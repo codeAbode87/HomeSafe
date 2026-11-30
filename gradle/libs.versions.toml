@@ -49,7 +49,7 @@ lwjgl = "3.4.3"
 jna = "5.19.1"
 ffmpeg = "8.1.2-1.5.14"
 
-benchmark = "1.6.0-alpha01"
+benchmark = "1.6.0-alpha02"
 # In-process tracing (Tracing 2.0): Metro's binding spans and the app's own sections, written to a Perfetto
 # file by the app (see HomeSafeApplication). Android only: androidx.tracing has no iOS target.
 tracing = "2.0.5"
