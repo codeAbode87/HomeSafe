@@ -1,0 +1,69 @@
+# detekt's rules for this repository: its defaults (build.gradle.kts sets buildUponDefaultConfig),
+# with what is written here on top. Formatting is ktlint's job (.editorconfig), not detekt's.
+#
+# What the code already had when the gate arrived is in baseline.xml beside this file, so
+# `./gradlew detekt` fails on new findings only. `./gradlew detektBaseline` rewrites it.
+
+complexity:
+  # A composable is long because a screen is: its length is layout, not logic, and its branches
+  # are which children to draw. Count the functions that compute things.
+  LongMethod:
+    ignoreAnnotated: ['Composable']
+  CyclomaticComplexMethod:
+    ignoreAnnotated: ['Composable']
+    # A flat `when` over an enum or a sealed type is one decision however many cases it has.
+    ignoreSimpleWhenEntries: true
+  LongParameterList:
+    # A composable takes its state and its callbacks as parameters; that is state hoisting.
+    ignoreAnnotated: ['Composable']
+    ignoreDefaultParameters: true
+  TooManyFunctions:
+    # Previews are functions nobody calls, and a screen's file holds its private pieces.
+    ignoreAnnotatedFunctions: ['Preview', 'PreviewTest']
+    ignorePrivate: true
+
+naming:
+  # @Composable functions are PascalCase by convention (.editorconfig says the same to ktlint).
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  # Compose's own constants are PascalCase too (`val CardShape = RoundedCornerShape(…)`).
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+
+style:
+  # Off for the reason ktlint's max_line_length is off: the long lines are explanatory KDoc, and
+  # a limit means reflowing paragraphs.
+  MaxLineLength:
+    active: false
+  MagicNumber:
+    # A property that names the number is the constant the rule asks for.
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreLocalVariableDeclaration: true
+    ignoreEnums: true
+    ignoreRanges: true
+    # Sample data, and the sizes a preview is drawn at.
+    ignoreAnnotated: ['Preview', 'PreviewTest']
+    excludes: &tests
+      - '**/test/**'
+      - '**/commonTest/**'
+      - '**/androidTest/**'
+      - '**/androidHostTest/**'
+      - '**/androidDeviceTest/**'
+      - '**/desktopTest/**'
+      - '**/iosTest/**'
+      - '**/integrationTest/**'
+      - '**/journeysTest/**'
+      - '**/uiTest/**'
+      - '**/screenshotTest/**'
+      - '**/screenshotTestDefaultDebug/**'
+  # Previews are private functions that only the tooling calls.
+  UnusedPrivateFunction:
+    ignoreAnnotated: ['Preview', 'PreviewTest']
+  # An early `return` per guard reads better than the nesting it replaces.
+  ReturnCount:
+    max: 4
+    excludeGuardClauses: true
+  # Test fixtures are JSON and SQL written inline; a raw string would change their bytes.
+  StringShouldBeRawString:
+    excludes: *tests
