@@ -1,4 +1,4 @@
-# lintel baseline v1
+# dittomark baseline v1
 androidApp/src/main/AndroidManifest.xml
   DataExtractionRules 00000000
 androidApp/src/main/kotlin/com/meticulouscreations/homesafe/MainActivity.kt

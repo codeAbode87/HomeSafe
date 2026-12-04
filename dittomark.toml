@@ -1,11 +1,11 @@
-# lintel: detekt's and Android lint's rules in one pass over the sources, with one baseline.
-# It reads the same configuration the Gradle tasks do; see the lintel job in .github/workflows/ci.yml.
+# dittomark: detekt's and Android lint's rules in one pass over the sources, with one baseline.
+# It reads the same configuration the Gradle tasks do; see the dittomark job in .github/workflows/ci.yml.
 #
-#   lintel check            fails on findings the baseline doesn't hold
-#   lintel baseline         writes the baseline again
+#   dittomark check            fails on findings the baseline doesn't hold
+#   dittomark baseline         writes the baseline again
 
 exclude = ["**/build/**", "iosApp/**", "relay/**"]
-baseline = "config/lintel/baseline.txt"
+baseline = "config/dittomark/baseline.txt"
 
 [detekt]
 # As `./gradlew detekt` (build.gradle.kts): detekt's defaults with config/detekt/detekt.yml on
@@ -24,4 +24,4 @@ disable = ["GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVers
 # Findings only the real lint can make (they need types), taken from a report of
 # `./gradlew :androidApp:lintDebug` copied here. A missing file is skipped, as in CI today, where
 # the Android lint leg still checks those.
-lint = ["build/lintel/lint-results-debug.xml"]
+lint = ["build/dittomark/lint-results-debug.xml"]
