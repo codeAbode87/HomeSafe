@@ -7,6 +7,7 @@ name: CI
 # The app is Android and iOS: :shared (the core), the feature modules under features/ and :app
 # (the composition root). Task names without a project path (`testAndroidHostTest`,
 # `stabilityCheck`, `ktlintCheck`, `iosSimulatorArm64Test`) run in every module that has them.
+# `detekt` is the root project's alone, and reads every module's sources itself.
 
 # workflow_dispatch is how the "Dependency updates" workflow starts a run: on a Dependabot branch
 # after it has pushed a commit there, and on main after it has merged one. Both of those are done
@@ -55,19 +56,36 @@ jobs:
               app/build/reports/tests/**
               app/build/test-results/**
               fake-frigate/build/reports/tests/**
-          - name: Android build, lint and stability gate
-            # All three share every module's Android compilation, so they belong on one runner.
+          - name: Android build and stability gate
+            # Both share every module's Android compilation, so they belong on one runner.
             # Each module with composables has its own stability baseline (<module>/stability).
-            tasks: :androidApp:assembleDebug :androidApp:lintDebug stabilityCheck
+            tasks: :androidApp:assembleDebug stabilityCheck
             # The debug APK it builds is kept too (homesafe-debug-apk), so a commit's build can
             # be installed without building it again: Greenroom's ci recipe fetches it.
             apk: androidApp/build/outputs/apk/debug/androidApp-debug.apk
             artifact: android-reports
             reports: |
-              androidApp/build/reports/**
               shared/build/reports/**
               features/*/build/reports/**
               app/build/reports/**
+          - name: Android lint
+            # One report for the whole app: :androidApp's lint analyses every module it is built
+            # from (checkDependencies, androidApp/build.gradle.kts). It compiles what the build
+            # leg compiles, on a runner of its own, so that what lint costs can be read off this
+            # job's duration. New findings fail it; the old ones are in
+            # androidApp/lint-baseline.xml.
+            tasks: :androidApp:lintDebug
+            artifact: lint-reports
+            reports: |
+              androidApp/build/reports/lint-results-debug.*
+          - name: Detekt
+            # One task over every module's hand-written Kotlin, without type resolution, so it
+            # compiles nothing (build.gradle.kts). New findings fail it; the old ones are in
+            # config/detekt/baseline.xml.
+            tasks: detekt
+            artifact: detekt-reports
+            reports: |
+              build/reports/detekt/**
           - name: Kotlin style
             # ktlint + compose-rules. Needs no compilation (its tasks are handed only the
             # hand-written sources; see shared/build.gradle.kts), so it is the cheapest leg here
@@ -110,7 +128,7 @@ jobs:
         run: ./gradlew ${{ matrix.tasks }} --stacktrace
 
       - uses: actions/upload-artifact@v7
-        # Kept when lint or the stability gate fails after the APK was built: it still installs.
+        # Kept when the stability gate fails after the APK was built: it still installs.
         if: ${{ !cancelled() && matrix.apk && hashFiles(matrix.apk) != '' }}
         with:
           name: homesafe-debug-apk
@@ -123,6 +141,61 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.reports }}
           retention-days: 7
+
+  # dittomark (github.com/aglose/dittomark, private) runs detekt's rules and Android lint's
+  # file-local rules in one pass over the sources, with no Gradle and no compilation, against
+  # dittomark.toml and config/dittomark/baseline.txt. It runs in shadow while it is compared with
+  # the Detekt and Android lint legs above: it is not in ci-green's needs, so its result gates
+  # nothing yet. lint's checks that need types (UnsafeOptInUsageError, MissingPermission, ...) stay
+  # with the Android lint leg.
+  #
+  # The binary is built from the pinned commit once and cached under that commit, so a run is a
+  # cache restore and a fraction of a second of checking. Reading the private repository takes the
+  # DITTOMARK_TOKEN secret (a fine-grained token with read access to its contents). Without it
+  # (fork pull requests, Dependabot) the job says so and passes.
+  dittomark:
+    name: dittomark (shadow)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DITTOMARK_REF: 0ae0c2b0dafd14c23cf0fe4a796cac2cc1bf1f2c
+    steps:
+      - name: Look for the token
+        id: token
+        env:
+          DITTOMARK_TOKEN: ${{ secrets.DITTOMARK_TOKEN }}
+        run: |
+          if [ -n "$DITTOMARK_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "DITTOMARK_TOKEN secret not set; skipping dittomark."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.present
+      - uses: actions/cache@v6
+        if: steps.token.outputs.present
+        id: binary
+        with:
+          path: ~/.dittomark/bin
+          key: dittomark-${{ runner.os }}-${{ env.DITTOMARK_REF }}
+      - uses: actions/checkout@v7
+        if: steps.token.outputs.present && steps.binary.outputs.cache-hit != 'true'
+        with:
+          repository: aglose/dittomark
+          ref: ${{ env.DITTOMARK_REF }}
+          token: ${{ secrets.DITTOMARK_TOKEN }}
+          path: .dittomark-src
+      - name: Build dittomark
+        if: steps.token.outputs.present && steps.binary.outputs.cache-hit != 'true'
+        run: |
+          cargo build --release --locked --manifest-path .dittomark-src/Cargo.toml
+          mkdir -p ~/.dittomark/bin
+          cp .dittomark-src/target/release/dittomark ~/.dittomark/bin/
+          # Its test fixtures are Kotlin and XML that the check would otherwise read as HomeSafe's.
+          rm -rf .dittomark-src
+      - name: dittomark check
+        if: steps.token.outputs.present
+        run: ~/.dittomark/bin/dittomark check
 
   # The relay is deployed by hand, so this is the only place a new version of one of its packages
   # or of its base image is tried before it reaches the box: the image has to build, and relay.py

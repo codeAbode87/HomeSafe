@@ -1,0 +1,27 @@
+# dittomark: detekt's and Android lint's rules in one pass over the sources, with one baseline.
+# It reads the same configuration the Gradle tasks do; see the dittomark job in .github/workflows/ci.yml.
+#
+#   dittomark check            fails on findings the baseline doesn't hold
+#   dittomark baseline         writes the baseline again
+
+exclude = ["**/build/**", "iosApp/**", "relay/**"]
+baseline = "config/dittomark/baseline.txt"
+
+[detekt]
+# As `./gradlew detekt` (build.gradle.kts): detekt's defaults with config/detekt/detekt.yml on
+# top, over every module's hand-written Kotlin.
+config = "config/detekt/detekt.yml"
+build-upon-default-config = true
+include = ["*/src/**/*.kt", "features/*/src/**/*.kt"]
+
+[lint]
+# As `./gradlew :androidApp:lintDebug` (androidApp/build.gradle.kts): every module the app is
+# built from, minus the checks whose answer depends on the day (Dependabot's job).
+min-sdk = 33
+disable = ["GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleVersion"]
+
+[import]
+# Findings only the real lint can make (they need types), taken from a report of
+# `./gradlew :androidApp:lintDebug` copied here. A missing file is skipped, as in CI today, where
+# the Android lint leg still checks those.
+lint = ["build/dittomark/lint-results-debug.xml"]

@@ -1,0 +1,1870 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 9.6.0-alpha06" type="baseline" client="gradle" dependencies="true" name="AGP (9.6.0-alpha06)" variant="all" version="9.6.0-alpha06">
+
+    <issue
+        id="MissingPermission"
+        message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
+        errorLine1="            fused.getCurrentLocation(request, cancel.token)"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceMonitor.android.kt"
+            line="162"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingPermission"
+        message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
+        errorLine1="                manager.getCurrentLocation(provider, cancel, context.mainExecutor) { location ->"
+        errorLine2="                ^">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceMonitor.android.kt"
+            line="177"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="MissingPermission"
+        message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
+        errorLine1="        return manager.allProviders.mapNotNull { manager.getLastKnownLocation(it) }.maxByOrNull { it.time }?.toGeoPoint()"
+        errorLine2="                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceMonitor.android.kt"
+            line="187"
+            column="50"/>
+    </issue>
+
+    <issue
+        id="MissingClass"
+        message="Class referenced in the manifest, `com.meticulouscreations.homesafe.fitness.HealthRationaleActivity`, was not found in the project or the libraries"
+        errorLine1="            android:name=&quot;com.meticulouscreations.homesafe.fitness.HealthRationaleActivity&quot;"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/AndroidManifest.xml"
+            line="83"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="MissingClass"
+        message="Class referenced in the manifest, `com.meticulouscreations.homesafe.fitness.data.RunRecordingService`, was not found in the project or the libraries"
+        errorLine1="            android:name=&quot;com.meticulouscreations.homesafe.fitness.data.RunRecordingService&quot;"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/AndroidManifest.xml"
+            line="101"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="MissingClass"
+        message="Class referenced in the manifest, `com.meticulouscreations.homesafe.fitness.live.WorkoutSessionService`, was not found in the project or the libraries"
+        errorLine1="            android:name=&quot;com.meticulouscreations.homesafe.fitness.live.WorkoutSessionService&quot;"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/AndroidManifest.xml"
+            line="106"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="MissingClass"
+        message="Class referenced in the manifest, `com.meticulouscreations.homesafe.fitness.live.WorkoutActionReceiver`, was not found in the project or the libraries"
+        errorLine1="            android:name=&quot;com.meticulouscreations.homesafe.fitness.live.WorkoutActionReceiver&quot;"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/AndroidManifest.xml"
+            line="112"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="StartActivityAndCollapseDeprecated"
+        message="TileService#startActivityAndCollapse(Intent) is deprecated. Use TileService#startActivityAndCollapse(PendingIntent) instead."
+        errorLine1="            startActivityAndCollapse(intent)"
+        errorLine2="                                     ~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/tile/DoorsTileService.kt"
+            line="109"
+            column="38"/>
+    </issue>
+
+    <issue
+        id="ForegroundServicePermission"
+        message="foregroundServiceType:health requires permission:[android.permission.FOREGROUND_SERVICE_HEALTH] AND any permission in list:[android.permission.ACTIVITY_RECOGNITION, android.permission.BODY_SENSORS, android.permission.HIGH_SAMPLING_RATE_SENSORS]"
+        errorLine1="        &lt;service"
+        errorLine2="        ^">
+        <location
+            file="src/androidMain/AndroidManifest.xml"
+            line="105"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="RememberInComposition"
+        message="Calling a @RememberInComposition annotated declaration inside composition without using `remember`"
+        errorLine1="                        modifier = Modifier.bringIntoViewRequester(cards.getOrPut(door.id) { BringIntoViewRequester() }),"
+        errorLine2="                                                                                             ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsScreen.kt"
+            line="162"
+            column="94"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="internal class ArrivalReportingExtractorFactory(private val arrivals: HlsSampleArrivals) : HlsExtractorFactory {"
+        errorLine2="                                                                                           ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="68"
+            column="92"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private val delegate = DefaultHlsExtractorFactory()"
+        errorLine2="                ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="69"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private val delegate = DefaultHlsExtractorFactory()"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="69"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        timestampAdjuster: TimestampAdjuster,"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="75"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        sniffingExtractorInput: ExtractorInput,"
+        errorLine2="                                ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="77"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        playerId: PlayerId,"
+        errorLine2="                  ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="78"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    ): HlsMediaChunkExtractor ="
+        errorLine2="       ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="79"
+            column="8"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        ReportingExtractor(delegate.createExtractor(uri, format, muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId))"
+        errorLine2="                                    ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="80"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): HlsExtractorFactory = apply {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="82"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): HlsExtractorFactory = apply {"
+        errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="82"
+            column="66"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun setSubtitleParserFactory(subtitleParserFactory: SubtitleParser.Factory): HlsExtractorFactory = apply {"
+        errorLine2="                                                                                          ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="82"
+            column="91"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        delegate.setSubtitleParserFactory(subtitleParserFactory)"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="83"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.ExperimentalApi` or `@OptIn(markerClass = androidx.media3.common.util.ExperimentalApi.class)`"
+        errorLine1="    override fun experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction: Boolean): HlsExtractorFactory = apply {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="86"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction: Boolean): HlsExtractorFactory = apply {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="86"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun experimentalParseSubtitlesDuringExtraction(parseSubtitlesDuringExtraction: Boolean): HlsExtractorFactory = apply {"
+        errorLine2="                                                                                                      ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="86"
+            column="103"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.ExperimentalApi` or `@OptIn(markerClass = androidx.media3.common.util.ExperimentalApi.class)`"
+        errorLine1="    override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies: Int): HlsExtractorFactory = apply {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="90"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies: Int): HlsExtractorFactory = apply {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="90"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParseWithinGopSampleDependencies: Int): HlsExtractorFactory = apply {"
+        errorLine2="                                                                                                                         ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="90"
+            column="122"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun getOutputTextFormat(sourceFormat: Format): Format = delegate.getOutputTextFormat(sourceFormat)"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="94"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    override fun getOutputTextFormat(sourceFormat: Format): Format = delegate.getOutputTextFormat(sourceFormat)"
+        errorLine2="                                                                              ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="94"
+            column="79"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingExtractor(private val extractor: HlsMediaChunkExtractor) : HlsMediaChunkExtractor {"
+        errorLine2="                                                                  ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="96"
+            column="67"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingExtractor(private val extractor: HlsMediaChunkExtractor) : HlsMediaChunkExtractor {"
+        errorLine2="                                                                                            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="96"
+            column="93"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun init(extractorOutput: ExtractorOutput) = extractor.init(ReportingOutput(extractorOutput))"
+        errorLine2="                     ~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="97"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun init(extractorOutput: ExtractorOutput) = extractor.init(ReportingOutput(extractorOutput))"
+        errorLine2="                                           ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="97"
+            column="44"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun init(extractorOutput: ExtractorOutput) = extractor.init(ReportingOutput(extractorOutput))"
+        errorLine2="                                                                        ~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="97"
+            column="73"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun read(extractorInput: ExtractorInput): Boolean = extractor.read(extractorInput)"
+        errorLine2="                     ~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="98"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun read(extractorInput: ExtractorInput): Boolean = extractor.read(extractorInput)"
+        errorLine2="                                          ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="98"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun read(extractorInput: ExtractorInput): Boolean = extractor.read(extractorInput)"
+        errorLine2="                                                                               ~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="98"
+            column="80"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun isPackedAudioExtractor(): Boolean = extractor.isPackedAudioExtractor"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="99"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun isPackedAudioExtractor(): Boolean = extractor.isPackedAudioExtractor"
+        errorLine2="                                                                   ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="99"
+            column="68"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun isReusable(): Boolean = extractor.isReusable"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="100"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun isReusable(): Boolean = extractor.isReusable"
+        errorLine2="                                                       ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="100"
+            column="56"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun recreate(): HlsMediaChunkExtractor = ReportingExtractor(extractor.recreate())"
+        errorLine2="                     ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="101"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun recreate(): HlsMediaChunkExtractor = ReportingExtractor(extractor.recreate())"
+        errorLine2="                                 ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="101"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun recreate(): HlsMediaChunkExtractor = ReportingExtractor(extractor.recreate())"
+        errorLine2="                                                                                       ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="101"
+            column="88"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onTruncatedSegmentParsed() = extractor.onTruncatedSegmentParsed()"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="102"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onTruncatedSegmentParsed() = extractor.onTruncatedSegmentParsed()"
+        errorLine2="                                                            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="102"
+            column="61"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingOutput(private val output: ExtractorOutput) : ExtractorOutput {"
+        errorLine2="                                                            ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="105"
+            column="61"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingOutput(private val output: ExtractorOutput) : ExtractorOutput {"
+        errorLine2="                                                                               ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="105"
+            column="80"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun track(id: Int, type: Int): TrackOutput {"
+        errorLine2="                     ~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="106"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun track(id: Int, type: Int): TrackOutput {"
+        errorLine2="                                                ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="106"
+            column="49"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            val track = output.track(id, type)"
+        errorLine2="                ~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="107"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            val track = output.track(id, type)"
+        errorLine2="                               ~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="107"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun endTracks() = output.endTracks()"
+        errorLine2="                     ~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="111"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun endTracks() = output.endTracks()"
+        errorLine2="                                          ~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="111"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun seekMap(seekMap: SeekMap) = output.seekMap(seekMap)"
+        errorLine2="                     ~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="112"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun seekMap(seekMap: SeekMap) = output.seekMap(seekMap)"
+        errorLine2="                                      ~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="112"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun seekMap(seekMap: SeekMap) = output.seekMap(seekMap)"
+        errorLine2="                                                        ~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="112"
+            column="57"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingTrack(private val track: TrackOutput) : TrackOutput {"
+        errorLine2="                                                          ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="116"
+            column="59"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="    private inner class ReportingTrack(private val track: TrackOutput) : TrackOutput {"
+        errorLine2="                                                                         ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="116"
+            column="74"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun durationUs(durationUs: Long) = track.durationUs(durationUs)"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="117"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun durationUs(durationUs: Long) = track.durationUs(durationUs)"
+        errorLine2="                                                          ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="117"
+            column="59"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun format(format: Format) = track.format(format)"
+        errorLine2="                     ~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="118"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun format(format: Format) = track.format(format)"
+        errorLine2="                                                    ~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="118"
+            column="53"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean): Int = track.sampleData(input, length, allowEndOfInput)"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="119"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean): Int = track.sampleData(input, length, allowEndOfInput)"
+        errorLine2="                                       ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="119"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean): Int = track.sampleData(input, length, allowEndOfInput)"
+        errorLine2="                                                                                                       ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="119"
+            column="104"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int) = track.sampleData(data, length)"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="120"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int) = track.sampleData(data, length)"
+        errorLine2="                                      ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="120"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int) = track.sampleData(data, length)"
+        errorLine2="                                                                              ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="120"
+            column="79"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int ="
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="122"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int ="
+        errorLine2="                                       ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="122"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            track.sampleData(input, length, allowEndOfInput, sampleDataPart)"
+        errorLine2="                  ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="123"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) = track.sampleData(data, length, sampleDataPart)"
+        errorLine2="                     ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="125"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) = track.sampleData(data, length, sampleDataPart)"
+        errorLine2="                                      ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="125"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) = track.sampleData(data, length, sampleDataPart)"
+        errorLine2="                                                                                                   ~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="125"
+            column="100"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {"
+        errorLine2="                     ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="127"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {"
+        errorLine2="                                                                                                  ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="127"
+            column="99"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            track.sampleMetadata(timeUs, flags, size, offset, cryptoData)"
+        errorLine2="                  ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HlsSampleArrivals.android.kt"
+            line="129"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        .setLoadControl("
+        errorLine2="         ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="105"
+            column="10"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            DefaultLoadControl.Builder()"
+        errorLine2="                               ~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="106"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                .setBufferDurationsMs(1_500, 8_000, 250, 1_000)"
+        errorLine2="                 ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="112"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                .build(),"
+        errorLine2="                 ~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="113"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {"
+        errorLine2="                     ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="321"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {"
+        errorLine2="                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="321"
+            column="49"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {"
+        errorLine2="                                                                                            ~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="321"
+            column="93"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo, mediaLoadData: MediaLoadData) {"
+        errorLine2="                                                                                                                          ~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="321"
+            column="123"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA) hlsBytesLoaded += loadEventInfo.bytesLoaded"
+        errorLine2="                              ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="322"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA) hlsBytesLoaded += loadEventInfo.bytesLoaded"
+        errorLine2="                                            ~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="322"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA) hlsBytesLoaded += loadEventInfo.bytesLoaded"
+        errorLine2="                                                             ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="322"
+            column="62"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA) hlsBytesLoaded += loadEventInfo.bytesLoaded"
+        errorLine2="                                                                                             ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="322"
+            column="94"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }"
+        errorLine2="            ~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="480"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="480"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val counters = player.videoDecoderCounters?.also { it.ensureUpdated() }"
+        errorLine2="                                                              ~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="480"
+            column="63"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val framesPerSecond = frames.perSecond(counters?.renderedOutputBufferCount?.toLong(), now)"
+        errorLine2="                                                         ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="482"
+            column="58"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val format = player.videoFormat"
+        errorLine2="                            ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="487"
+            column="29"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            droppedFrames = counters?.droppedBufferCount?.toLong(),"
+        errorLine2="                                      ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="497"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val dataSourceFactory = DefaultHttpDataSource.Factory().setDefaultRequestProperties(toLoad.headers)"
+        errorLine2="                                                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="814"
+            column="65"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val mediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="815"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val mediaSourceFactory = HlsMediaSource.Factory(dataSourceFactory)"
+        errorLine2="                                                ~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="815"
+            column="49"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        if (toLoad is VideoSource.Live) mediaSourceFactory.setExtractorFactory(ArrivalReportingExtractorFactory(hlsArrivals))"
+        errorLine2="                                                           ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="819"
+            column="60"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val mediaSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(toLoad.url))"
+        errorLine2="            ~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="820"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val mediaSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(toLoad.url))"
+        errorLine2="                                             ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="820"
+            column="46"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            is VideoSource.Live -> player.setMediaSource(mediaSource)"
+        errorLine2="                                          ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="822"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            is VideoSource.Recording -> player.setMediaSource(mediaSource, resumePositionMs ?: toLoad.startPositionMs)"
+        errorLine2="                                               ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt"
+            line="823"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="ModifierParameter"
+        message="Modifier parameter should be the first optional parameter"
+        errorLine1="internal fun SettingsCaption(text: String, error: Boolean = false, modifier: Modifier = Modifier) {"
+        errorLine2="                                                                   ~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt"
+            line="861"
+            column="68"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    remember(appGraph) { startAppServices(appGraph) }"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt"
+            line="58"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="RememberReturnType"
+        message="`remember` calls must not return `Unit`"
+        errorLine1="    remember(scene, held) { animator.aim(scene, palette, held) }"
+        errorLine2="    ~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/sky/WeatherSky.kt"
+            line="78"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="ReturnFromAwaitPointerEventScope"
+        message="Returning from awaitPointerEventScope may cause some input events to be dropped"
+        errorLine1="    private suspend fun PointerInputScope.takeAwayLifts() = awaitPointerEventScope {"
+        errorLine2="                                                            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/FinanceDetailPillUiTest.kt"
+            line="65"
+            column="61"/>
+    </issue>
+
+    <issue
+        id="UnusedContentLambdaTargetStateParameter"
+        message="Target state parameter `it` is not used"
+        errorLine1="        AnimatedContent(targetState = Unit, label = &quot;preview&quot;) {"
+        errorLine2="                                                               ^">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/preview/PreviewSupport.kt"
+            line="36"
+            column="64"/>
+    </issue>
+
+    <issue
+        id="UseCompatLoadingForDrawables"
+        message="Use `AppCompatResources.getDrawable()`"
+        errorLine1="        checkNotNull(context.getDrawable(glyph)).mutate().apply {"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="183"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="MissingQuantity"
+        message="For locale &quot;es&quot; (Spanish) the following quantity should also be defined: `many`"
+        errorLine1="    &lt;plurals name=&quot;notif_parking_limit_hours&quot;>"
+        errorLine2="    ^">
+        <location
+            file="src/androidMain/res/values-es/strings.xml"
+            line="35"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="MissingQuantity"
+        message="For locale &quot;es&quot; (Spanish) the following quantity should also be defined: `many`"
+        errorLine1="    &lt;plurals name=&quot;notif_parking_limit_minutes&quot;>"
+        errorLine2="    ^">
+        <location
+            file="src/androidMain/res/values-es/strings.xml"
+            line="39"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="MissingQuantity"
+        message="For locale &quot;es&quot; (Spanish) the following quantity should also be defined: `many`"
+        errorLine1="    &lt;plurals name=&quot;notif_budget_body_spent&quot;>"
+        errorLine2="    ^">
+        <location
+            file="src/androidMain/res/values-es/strings.xml"
+            line="64"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="MissingQuantity"
+        message="For locale &quot;es&quot; (Spanish) the following quantity should also be defined: `many`"
+        errorLine1="    &lt;plurals name=&quot;notif_package_morning_count&quot;>"
+        errorLine2="    ^">
+        <location
+            file="src/androidMain/res/values-es/strings.xml"
+            line="125"
+            column="5"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_channel_doors_name&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_channel_doors_name&quot;>Doors&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="13"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_channel_doors_description&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_channel_doors_description&quot;>A door opening while someone is home&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="14"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_channel_run_name&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_channel_run_name&quot;>Run recording&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="17"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_channel_run_description&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_channel_run_description&quot;>While a run is being recorded: how long and how far&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="18"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_run_title&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_run_title&quot;>Recording a run&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="19"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_run_searching&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_run_searching&quot;>Finding GPS…&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_run_distance&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_run_distance&quot;>%1$s mi&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="22"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_run_paused_title&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_run_paused_title&quot;>Run paused&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="23"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_run_paused_text&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_run_paused_text&quot;>%1$s · %2$s&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="25"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;notif_group_doors&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;notif_group_doors&quot;>Doors&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="74"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;tile_doors_label&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;tile_doors_label&quot;>Doors&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="111"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;tile_doors_all_closed&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;tile_doors_all_closed&quot;>All closed&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="112"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;tile_doors_one_open&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;tile_doors_one_open&quot;>%1$s open&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="113"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;tile_doors_open&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;plurals name=&quot;tile_doors_open&quot;>"
+        errorLine2="             ~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="114"
+            column="14"/>
+    </issue>
+
+    <issue
+        id="MissingTranslation"
+        message="&quot;tile_doors_unreachable&quot; is not translated in &quot;es&quot; (Spanish)"
+        errorLine1="    &lt;string name=&quot;tile_doors_unreachable&quot;>Can\&apos;t reach the server&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/res/values/strings.xml"
+            line="118"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="InsecureBaseConfiguration"
+        message="Insecure Base Configuration"
+        errorLine1="    &lt;base-config cleartextTrafficPermitted=&quot;true&quot; />"
+        errorLine2="                                            ~~~~">
+        <location
+            file="src/main/res/xml/network_security_config.xml"
+            line="9"
+            column="45"/>
+    </issue>
+
+    <issue
+        id="DataExtractionRules"
+        message="The attribute `android:allowBackup` is deprecated from Android 12 and the default allows backup"
+        errorLine1="        android:allowBackup=&quot;true&quot;"
+        errorLine2="                             ~~~~">
+        <location
+            file="src/main/AndroidManifest.xml"
+            line="20"
+            column="30"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 33"
+        errorLine1="        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/com/meticulouscreations/homesafe/MainActivity.kt"
+            line="71"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 33"
+        errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/RunLocation.android.kt"
+            line="101"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 33"
+        errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/RunLocation.android.kt"
+            line="190"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ObsoleteSdkInt"
+        message="Unnecessary; `SDK_INT` is always >= 33"
+        errorLine1="            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &amp;&amp; e is ForegroundServiceStartNotAllowedException) {"
+        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/RunLocation.android.kt"
+            line="198"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="        mutableStateOf((lastOpenable downTo first).firstOrNull { day -> days.index(day)?.let { days.trackedSeconds[it] > 0 } == true } ?: first)"
+        errorLine2="        ~~~~~~~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/DaysScreen.kt"
+            line="212"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="AutoboxingStateCreation"
+        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
+        errorLine1="    var lastTick by remember { mutableStateOf(-1) }"
+        errorLine2="                               ~~~~~~~~~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarScreen.kt"
+            line="339"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="UseOfNonLambdaOffsetOverload"
+        message="State backed values should use the lambda overload of Modifier.offset"
+        errorLine1="                .offset(x = pillX + 4.dp)"
+        errorLine2="                 ~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/FinanceWidgets.kt"
+            line="215"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="UseOfNonLambdaOffsetOverload"
+        message="State backed values should use the lambda overload of Modifier.offset"
+        errorLine1="                    .offset(x = (w - 16.dp) * marker.value)"
+        errorLine2="                     ~~~~~~">
+        <location
+            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/LaymanWidgets.kt"
+            line="226"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `CarTextureView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="private class CarTextureView(context: Context, private val firstFrame: () -> Unit) :"
+        errorLine2="              ~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/car3d/CarSurface.android.kt"
+            line="50"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `WebRtcTextureRenderer` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class WebRtcTextureRenderer("
+        errorLine2="               ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/WebRtcTextureRenderer.android.kt"
+            line="59"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ReportShortcutUsage"
+        message="Calling this method indicates use of dynamic shortcuts, but there are no calls to methods that track shortcut usage, such as `pushDynamicShortcut` or `reportShortcutUsed`. Calling these methods is recommended, as they track shortcut usage and allow launchers to adjust which shortcuts appear based on activation history. Please see https://developer.android.com/develop/ui/views/launch/shortcuts/managing-shortcuts#track-usage"
+        errorLine1="        manager.setDynamicShortcuts("
+        errorLine2="        ^">
+        <location
+            file="../shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="156"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { frame ->"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/AlertNotificationPoster.kt"
+            line="502"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(PREF_ASKED, true).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/AlertNotifier.android.kt"
+            line="66"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            preferences.edit().remove(PREF_KEY).remove(PREF_IV).apply()"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ApiKeyStore.android.kt"
+            line="33"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        preferences.edit()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ApiKeyStore.android.kt"
+            line="38"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        preferences.edit().apply { if (value == null) remove(PREF_PREFIX + name) else putString(PREF_PREFIX + name, value) }.apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ApiKeyStore.android.kt"
+            line="47"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#1F6BD6&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="69"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#D9441A&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="77"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#1B8A5A&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="85"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#C27815&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="93"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#1A7F8A&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="101"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toColorInt` instead?"
+        errorLine1="            background = Color.parseColor(&quot;#2E7D6F&quot;),"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="109"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX function `createBitmap` instead?"
+        errorLine1="        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt"
+            line="179"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/BiometricCredentialStore.android.kt"
+            line="90"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().remove(PREF_CIPHERTEXT).remove(PREF_IV).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/BiometricCredentialStore.android.kt"
+            line="115"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        preferences.edit().putInt(tip, timesShown(tip) + 1).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/finance/data/FinanceTipLedger.android.kt"
+            line="13"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(PREF_ASKED, true).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceMonitor.android.kt"
+            line="108"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            Intent(Intent.ACTION_VIEW, Uri.parse(&quot;market://details?id=$GOOGLE_HOME_PACKAGE&quot;)),"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GoogleHomeApp.android.kt"
+            line="20"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            Intent(Intent.ACTION_VIEW, Uri.parse(&quot;https://play.google.com/store/apps/details?id=$GOOGLE_HOME_PACKAGE&quot;)),"
+        errorLine2="                                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GoogleHomeApp.android.kt"
+            line="21"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            listOf(Intent(Intent.ACTION_VIEW, Uri.parse(&quot;market://details?id=$PROVIDER&amp;url=healthconnect%3A%2F%2Fonboarding&quot;)).setPackage(&quot;com.android.vending&quot;))"
+        errorLine2="                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/HealthSource.android.kt"
+            line="169"
+            column="47"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = preferences.edit().clear()"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LiveTransportStore.android.kt"
+            line="12"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        preferences.edit().putBoolean(NotificationMuteStore.KEY_MUTED, muted).apply()"
+        errorLine2="        ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/data/NotificationMuteStore.android.kt"
+            line="33"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val edit = prefs.edit().putLong(notificationId, sentAtMillis)"
+        errorLine2="                   ~~~~~~~~~~~~">
+        <location
+            file="src/main/kotlin/com/meticulouscreations/homesafe/push/PushOrder.kt"
+            line="34"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="129"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="130"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedeco)"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="166"
+            column="25"/>
+    </issue>
+
+    <issue
+        id="UseTomlInstead"
+        message="Use version catalog instead"
+        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedeco)"
+        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="167"
+            column="25"/>
+    </issue>
+
+</issues>

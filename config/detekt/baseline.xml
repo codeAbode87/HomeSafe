@@ -1,0 +1,2384 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AtlasAnalysis.kt:AtlasAnalyzer$days.places[i] == 1 &amp;&amp; days.farthestKm[i] &lt; 0.5f &amp;&amp; days.groundMeters[i] &lt; 500f &amp;&amp; days.trackedSeconds[i] &gt;= 18 * 3600</ID>
+    <ID>ComplexCondition:AtlasApp.kt:page != null || tab != AtlasTab.MAP || !state.loaded || state.empty</ID>
+    <ID>ComplexCondition:AtlasMap.kt:dstSize.width &lt;= 0 || dstSize.height &lt;= 0 || srcSize.width &lt;= 0 || srcSize.height &lt;= 0</ID>
+    <ID>ComplexCondition:AtlasMap.kt:max(ax, bx) &lt; 0f || min(ax, bx) &gt; size.width || max(ay, by) &lt; 0f || min(ay, by) - bow &gt; size.height</ID>
+    <ID>ComplexCondition:AtlasMap.kt:x &lt; -40f || y &lt; -40f || x &gt; size.width + 40f || y &gt; size.height + 40f</ID>
+    <ID>ComplexCondition:AtlasMap.kt:x &lt; 0f || y &lt; 0f || x &gt; size.width || y &gt; size.height</ID>
+    <ID>ComplexCondition:BudgetAssistantText.kt:ask.from != null &amp;&amp; ask.search == null &amp;&amp; ask.category == null &amp;&amp; ask.card == null</ID>
+    <ID>ComplexCondition:CameraDetailScreen.kt:fullScreen &amp;&amp; chromeShown &amp;&amp; !chromeHeld &amp;&amp; !chromeFocused &amp;&amp; playback.isPlaying &amp;&amp; !scrubbing</ID>
+    <ID>ComplexCondition:CameraDetailViewModel.kt:CameraDetailViewModel$current.isLive &amp;&amp; current.quality == StreamQuality.AUTO &amp;&amp; current.playerRequest != null &amp;&amp; found != null &amp;&amp; found.streamUrl == liveUrl</ID>
+    <ID>ComplexCondition:CameraDetailViewModel.kt:CameraDetailViewModel$playlist != null &amp;&amp; target in playlist &amp;&amp; request?.source is VideoSource.Recording &amp;&amp; !current.isLoadingPlaylist</ID>
+    <ID>ComplexCondition:CameraFullScreenChrome.kt:playback.playerRequest != null &amp;&amp; !playback.isLoadingPlaylist &amp;&amp; !(playback.isBuffering &amp;&amp; playback.isPlaying)</ID>
+    <ID>ComplexCondition:CarTagging.kt:marker in 0xC0..0xCF &amp;&amp; marker != 0xC4 &amp;&amp; marker != 0xC8 &amp;&amp; marker != 0xCC</ID>
+    <ID>ComplexCondition:ChargingApp.kt:state.loaded &amp;&amp; error != null &amp;&amp; (page !is ChargingPage.Charge || state.sessions.any { it.id == page.id } || state.detail?.session?.id == page.id)</ID>
+    <ID>ComplexCondition:DesktopVideoEngine.kt:DesktopVideoEngine$previous is VideoSource.Live &amp;&amp; next is VideoSource.Live &amp;&amp; running &amp;&amp; moving</ID>
+    <ID>ComplexCondition:DoorText.kt:signal != null &amp;&amp; door.linkQuality != null &amp;&amp; (door.online != false || signal == DoorSignal.WEAK)</ID>
+    <ID>ComplexCondition:FinanceRepositoryImpl.kt:FinanceRepositoryImpl$!refresh &amp;&amp; cached != null &amp;&amp; keptSheetOwner == owner() &amp;&amp; cached.first.elapsedNow().inWholeMilliseconds &lt; SHEET_MAX_AGE_MS</ID>
+    <ID>ComplexCondition:FitnessApp.kt:active &amp;&amp; workout != null &amp;&amp; awake &amp;&amp; !LocalInspectionMode.current</ID>
+    <ID>ComplexCondition:FitnessLogSyncImplTest.kt:FitnessLogSyncImplTest.FakeRelay$(held != null &amp;&amp; held.data == change.data) || (held == null &amp;&amp; change.data == null)</ID>
+    <ID>ComplexCondition:FitnessLogSyncImplTest.kt:FitnessLogSyncImplTest.FakeRelay$request.since &gt; head || (request.since == 0L &amp;&amp; head &gt; 0 &amp;&amp; request.changes.isNotEmpty())</ID>
+    <ID>ComplexCondition:HealthUploader.kt:HealthUploader$unstamped == settled &amp;&amp; at - settledAt &lt; RESEND_SECONDS &amp;&amp; settledTracks == tracks.keys &amp;&amp; routesOnTheirWay.isEmpty()</ID>
+    <ID>ComplexCondition:HeartRateMonitorImpl.kt:HeartRateMonitorImpl$!ready(ask &amp;&amp; !everLinked &amp;&amp; failures == 0 &amp;&amp; misses == 0)</ID>
+    <ID>ComplexCondition:HeatRaster.kt:HeatRaster$(ax &lt; -outer &amp;&amp; bx &lt; -outer) || (ay &lt; -outer &amp;&amp; by &lt; -outer) || (ax &gt; limit &amp;&amp; bx &gt; limit) || (ay &gt; limit &amp;&amp; by &gt; limit)</ID>
+    <ID>ComplexCondition:HeatRaster.kt:HeatRaster$max(ax, bx) &lt; -wide - 1 || min(ax, bx) &gt; limit || max(ay, by) &lt; -wide - 1 || min(min(ay, by), cy) &gt; limit</ID>
+    <ID>ComplexCondition:HeatRaster.kt:HeatRaster$track.maxX &lt; west || track.minX &gt; east || track.maxY &lt; north || track.minY &gt; south || trackYears[index] and years == 0</ID>
+    <ID>ComplexCondition:IosWeatherActions.kt:IosWeatherActions$!allowed || content == null || delay == null || delay &lt;= 0</ID>
+    <ID>ComplexCondition:LineChart.kt:sx != null &amp;&amp; primary != null &amp;&amp; primaryGeo != null &amp;&amp; scrubIndex &gt;= 0 &amp;&amp; scrubIndex &lt; primary.series.size</ID>
+    <ID>ComplexCondition:LivePlayerPool.android.kt:LivePlayerHolder$active != null &amp;&amp; activeEndpoint != null &amp;&amp; transport == LiveTransport.WEBRTC &amp;&amp; LivePlaybackPolicy.canServe(activeEndpoint, endpoint)</ID>
+    <ID>ComplexCondition:LivePlayerPool.android.kt:LivePlayerHolder$endpoint != null &amp;&amp; hlsCarrying &amp;&amp; activeBinders &gt; 0 &amp;&amp; LiveTransportMemory.shared.allowsWebRtc(next.url)</ID>
+    <ID>ComplexCondition:LivePlayerPool.ios.kt:LivePlayerHolder$active != null &amp;&amp; activeEndpoint != null &amp;&amp; transport == LiveTransport.WEBRTC &amp;&amp; LivePlaybackPolicy.canServe(activeEndpoint, endpoint)</ID>
+    <ID>ComplexCondition:LivePlayerPool.ios.kt:LivePlayerHolder$endpoint != null &amp;&amp; hlsCarrying &amp;&amp; activeBinders &gt; 0 &amp;&amp; webRtcAllowed(next.url)</ID>
+    <ID>ComplexCondition:LiveStreamStats.kt:RateMeter$value == null || before == null || value &lt; before || elapsedMs &lt;= 0</ID>
+    <ID>ComplexCondition:MomentsRepositoryImpl.kt:MomentsRepositoryImpl$target == null || oldest == null || target.first != server.identity || !_paging.value.hasOlder</ID>
+    <ID>ComplexCondition:PackagesFormat.kt:parcel.stage == ParcelStage.OUT_FOR_DELIVERY &amp;&amp; (due &lt; today || (due == today &amp;&amp; parcel.windowEnd == null))</ID>
+    <ID>ComplexCondition:ParcelScreen.kt:event.detail != null &amp;&amp; event.kind != "camera_seen" &amp;&amp; event.kind != "camera_confirmed" &amp;&amp; event.detail != "frames"</ID>
+    <ID>ComplexCondition:PinchZoom.kt:finger != null &amp;&amp; finger.previousPressed &amp;&amp; !(requireUnconsumed &amp;&amp; finger.isConsumed) &amp;&amp; isHeld()</ID>
+    <ID>ComplexCondition:PlacesScreen.kt:ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '.' || ch == '~'</ID>
+    <ID>ComplexCondition:PushRelayApi.kt:RelayCarFix$lat == null || lng == null || lat !in -90.0..90.0 || lng !in -180.0..180.0</ID>
+    <ID>ComplexCondition:RunEnd.kt:RunEnds$from &gt; over + CONTIGUOUS_MILLIS || speed &lt; LEAST_METERS_PER_SECOND || speed &gt; FASTEST_METERS_PER_SECOND || (moving[bin] &amp;&amp; !running[bin])</ID>
+    <ID>ComplexCondition:RunsUi.kt:!longest &amp;&amp; !fastest &amp;&amp; !run.treadmill &amp;&amp; !run.recorded</ID>
+    <ID>ComplexCondition:ShapedVideo.kt:MeasuredVideoShapes$width == null || height == null || width &lt;= 0 || height &lt;= 0</ID>
+    <ID>ComplexCondition:SheetChartReader.kt:SheetChartReader$range == null || range.startColumn == 0 || range.endColumn != range.startColumn + 1 || points.isEmpty()</ID>
+    <ID>ComplexCondition:SkiApis.kt:SkiRoutesApi$status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden || (status == HttpStatusCode.BadRequest &amp;&amp; "API_KEY_INVALID" in response.bodyAsText())</ID>
+    <ID>ComplexCondition:SkiPlanner.kt:SkiPlanner$lifts != null &amp;&amp; total != null &amp;&amp; total &gt; 0 &amp;&amp; lifts &gt; 0</ID>
+    <ID>ComplexCondition:SkiViewModel.kt:SkiViewModel$active &amp;&amp; (before.resorts != plan.resorts || before.regions != plan.regions || before.origin != plan.origin || before.passes != plan.passes || before.tripDays != plan.tripDays)</ID>
+    <ID>ComplexCondition:SkiViewModel.kt:SkiViewModel$latest.tripEpochDay != day || latest.plan.origin != state.plan.origin || latest.plan.tripDays != state.plan.tripDays || from.rounded() != startingPoint.rounded()</ID>
+    <ID>ComplexCondition:SyncScreen.kt:server.serviceAccount != null &amp;&amp; (problem == AtlasSetupProblem.NOT_SHARED || problem == AtlasSetupProblem.EMPTY || !server.driveConfigured)</ID>
+    <ID>ComplexCondition:Volume.kt:Volume$set.isBenchmark || set.imported || set.epochSeconds &lt; fromEpochSeconds || set.epochSeconds &gt; toEpochSeconds || set.reps &lt;= 0</ID>
+    <ID>ComplexCondition:WeatherAlertCheck.kt:WeatherAlertCheck$!prefs.notices.enabled || !prefs.notices.precipitationSoon || mute.muted.value || !notifier.isAllowed()</ID>
+    <ID>ComplexCondition:WeatherRepositoryImpl.kt:WeatherLocator$known != null &amp;&amp; known.name.isNotBlank() &amp;&amp; abs(known.latitude - point.latitude) &lt; 0.03 &amp;&amp; abs(known.longitude - point.longitude) &lt; 0.03</ID>
+    <ID>ComplexCondition:WeatherSky.kt:SkyAnimator$settling || current[RAIN] &gt; 0.01f || current[SNOW] &gt; 0.01f || boltPower &gt; 0f</ID>
+    <ID>ComplexCondition:WebRtcTextureRenderer.android.kt:WebRtcTextureRenderer$copyPending || width &lt;= 0 || (lastCopyAskedAtNs != 0L &amp;&amp; now - lastCopyAskedAtNs &lt; FRAME_COPY_INTERVAL_NS)</ID>
+    <ID>ComplexCondition:WorkoutIsland.kt:current == null || hidden.first != current.workoutId || (rest != null &amp;&amp; rest != hidden.second)</ID>
+    <ID>CyclomaticComplexMethod:AlertNotificationPoster.kt:AlertNotificationPoster$suspend fun show: Unit</ID>
+    <ID>CyclomaticComplexMethod:AlertNotifier.ios.kt:IosAlertNotifier$override fun notify</ID>
+    <ID>CyclomaticComplexMethod:AnthropicApi.kt:AnthropicApi.MessageAssembler$fun accept</ID>
+    <ID>CyclomaticComplexMethod:AssistantViewModel.kt:AssistantViewModel$fun ask</ID>
+    <ID>CyclomaticComplexMethod:AtlasAnalysis.kt:AtlasAnalyzer$internal fun eras: List&lt;Era&gt;</ID>
+    <ID>CyclomaticComplexMethod:AtlasAnalysis.kt:AtlasAnalyzer$private fun insights: List&lt;Insight&gt;</ID>
+    <ID>CyclomaticComplexMethod:AtlasAnalysis.kt:AtlasAnalyzer$private fun records: Records</ID>
+    <ID>CyclomaticComplexMethod:AtlasDensity.kt:AtlasDensity.Companion$internal fun level: DensityLevel</ID>
+    <ID>CyclomaticComplexMethod:AtlasHeat.kt:AtlasHeat$fun want</ID>
+    <ID>CyclomaticComplexMethod:AtlasMap.kt:private suspend fun PointerInputScope.detectMapGestures</ID>
+    <ID>CyclomaticComplexMethod:AtlasRepositoryImpl.kt:AtlasRepositoryImpl$private suspend fun fetch: Result&lt;Unit&gt;</ID>
+    <ID>CyclomaticComplexMethod:BankSyncViewModel.kt:BankSyncViewModel$private suspend fun followLink</ID>
+    <ID>CyclomaticComplexMethod:BudgetAssistantText.kt:private fun StringBuilder.appendMonth</ID>
+    <ID>CyclomaticComplexMethod:BudgetPace.kt:BudgetPace.Companion$fun of: BudgetPace</ID>
+    <ID>CyclomaticComplexMethod:BudgetScreen.kt:private fun LazyListScope.budgetDeskItems</ID>
+    <ID>CyclomaticComplexMethod:CameraFramingScreen.kt:private fun Modifier.framingGestures: Modifier</ID>
+    <ID>CyclomaticComplexMethod:CameraStreamStats.kt:internal fun streamStatsRows: List&lt;StreamStatsRow&gt;</ID>
+    <ID>CyclomaticComplexMethod:CarScene.kt:CarScene$fun draw</ID>
+    <ID>CyclomaticComplexMethod:CarTagging.kt:fun jpegSize: Pair&lt;Int, Int&gt;?</ID>
+    <ID>CyclomaticComplexMethod:ClipToDownloads.android.kt:private fun remuxToMp4</ID>
+    <ID>CyclomaticComplexMethod:DesktopVideoEngine.kt:DesktopVideoEngine$private fun play</ID>
+    <ID>CyclomaticComplexMethod:DesktopVideoEngine.kt:DesktopVideoEngine$private fun playUntilReplaced</ID>
+    <ID>CyclomaticComplexMethod:FakeFrigateServer.kt:FakeFrigateServer$private fun classification: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeFrigateServer.kt:FakeFrigateServer$private fun dispatch: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeFrigateServer.kt:FakeFrigateServer$private fun faces: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeFrigateServer.kt:FakeFrigateServer$private fun setConfig: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeRelayServer.kt:FakeRelayServer$private fun charging: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeRelayServer.kt:FakeRelayServer$private fun packages: Reply</ID>
+    <ID>CyclomaticComplexMethod:FakeRelayServer.kt:FakeRelayServer$private fun timeline: Reply</ID>
+    <ID>CyclomaticComplexMethod:FinanceRepositoryImpl.kt:FinanceRepositoryImpl$override suspend fun personalFinance: Result&lt;PersonalFinance&gt;</ID>
+    <ID>CyclomaticComplexMethod:FitnessBoard.kt:FitnessBoardBuilder$fun build: FitnessBoards</ID>
+    <ID>CyclomaticComplexMethod:FitnessLogSyncImpl.kt:FitnessLogSyncImpl$private suspend fun bringTogether: FitnessSyncStatus</ID>
+    <ID>CyclomaticComplexMethod:FitnessLogSyncImpl.kt:FitnessLogSyncImpl$private suspend fun land</ID>
+    <ID>CyclomaticComplexMethod:FitnessLogSyncImplTest.kt:FitnessLogSyncImplTest.FakeRelay$override suspend fun sync: FitnessSyncAnswer</ID>
+    <ID>CyclomaticComplexMethod:FitnessViewModel.kt:FitnessViewModel$private fun onSensor</ID>
+    <ID>CyclomaticComplexMethod:HealthViewModel.kt:HealthViewModel$private fun refresh</ID>
+    <ID>CyclomaticComplexMethod:HealthViewModel.kt:HealthViewModel$private fun settleRuns</ID>
+    <ID>CyclomaticComplexMethod:HeartRateMonitorImpl.kt:HeartRateMonitorImpl$private suspend fun find: HeartSensor</ID>
+    <ID>CyclomaticComplexMethod:HeartRateMonitorImpl.kt:HeartRateMonitorImpl$private suspend fun hold</ID>
+    <ID>CyclomaticComplexMethod:HeatRaster.kt:HeatRaster$fun arcs</ID>
+    <ID>CyclomaticComplexMethod:HeatRaster.kt:HeatRaster$private fun line</ID>
+    <ID>CyclomaticComplexMethod:HomeSafeMessagingService.kt:HomeSafeMessagingService$override fun onMessageReceived</ID>
+    <ID>CyclomaticComplexMethod:KeyVaultTest.kt:KeyVaultTest.FakeVaultRelay$suspend fun answer: Pair&lt;HttpStatusCode, String&gt;</ID>
+    <ID>CyclomaticComplexMethod:LineChart.kt:internal fun geometryOf: Geometry</ID>
+    <ID>CyclomaticComplexMethod:LineChart.kt:private fun DrawScope.drawChartLine</ID>
+    <ID>CyclomaticComplexMethod:LivePlayerPool.ios.kt:LivePlayerHolder$suspend fun reportStats: Nothing</ID>
+    <ID>CyclomaticComplexMethod:LiveStreamStats.kt:WebRtcStatsMeter$fun update: LiveStreamStats?</ID>
+    <ID>CyclomaticComplexMethod:LiveTransport.kt:WebRtcConnectFlow$private suspend fun connectStages: StageOutcome</ID>
+    <ID>CyclomaticComplexMethod:LogCopy.kt:LogCopies$fun merge: LogMerge</ID>
+    <ID>CyclomaticComplexMethod:LogCopy.kt:LogCopyText$fun read: LogCopyRead</ID>
+    <ID>CyclomaticComplexMethod:LongRun.kt:LongRunStats.Companion$fun of: LongRunStats?</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun openMomentFrom</ID>
+    <ID>CyclomaticComplexMethod:MapTileStore.kt:MapTileStore$override fun request</ID>
+    <ID>CyclomaticComplexMethod:MoneyCheckup.kt:private fun costlyDebt: Check?</ID>
+    <ID>CyclomaticComplexMethod:MoneyCheckup.kt:private fun savingsRate: Check?</ID>
+    <ID>CyclomaticComplexMethod:MovementForge.kt:internal fun DrawScope.forged</ID>
+    <ID>CyclomaticComplexMethod:MovementKind.kt:MovementClassifier$fun match: MovementMatch</ID>
+    <ID>CyclomaticComplexMethod:MovementRig.kt:private fun props: List&lt;Prop&gt;</ID>
+    <ID>CyclomaticComplexMethod:MovementStone.kt:internal fun DrawScope.marble</ID>
+    <ID>CyclomaticComplexMethod:MovementStyles.kt:internal fun DrawScope.callouts</ID>
+    <ID>CyclomaticComplexMethod:Narrator.kt:Narrator$fun briefing: Briefing</ID>
+    <ID>CyclomaticComplexMethod:Narrator.kt:Narrator$fun brightSide: UiText?</ID>
+    <ID>CyclomaticComplexMethod:Narrator.kt:Narrator$fun forYou: UiText?</ID>
+    <ID>CyclomaticComplexMethod:NotAPersonReceiver.kt:NotAPersonReceiver$override fun onReceive</ID>
+    <ID>CyclomaticComplexMethod:NotesImport.kt:NotesImport$fun plan: ImportPlan</ID>
+    <ID>CyclomaticComplexMethod:NotesParser.kt:NotesParser$private fun parseEntry: Entry?</ID>
+    <ID>CyclomaticComplexMethod:PackagesAssistantTool.kt:PackagesAssistantTool$private fun describe: String</ID>
+    <ID>CyclomaticComplexMethod:PackagesBoard.kt:PackagesAnalysis$fun insights: PackagesInsights</ID>
+    <ID>CyclomaticComplexMethod:PackagesBoard.kt:PackagesBoard.Companion$fun of: PackagesBoard</ID>
+    <ID>CyclomaticComplexMethod:PersonalFinanceParser.kt:PersonalFinanceParser$fun parse: PersonalFinance</ID>
+    <ID>CyclomaticComplexMethod:PersonalFinanceParser.kt:PersonalFinanceParser$private fun contributions: List&lt;ContributionYear&gt;</ID>
+    <ID>CyclomaticComplexMethod:PersonalFinanceParser.kt:PersonalFinanceParser$private fun history: List&lt;Snapshot&gt;</ID>
+    <ID>CyclomaticComplexMethod:PersonalFinanceParser.kt:PersonalFinanceParser$private fun mortgagePlan: MortgagePlan?</ID>
+    <ID>CyclomaticComplexMethod:PersonalFinanceParser.kt:PersonalFinanceParser$private fun vesting: List&lt;VestEvent&gt;</ID>
+    <ID>CyclomaticComplexMethod:PinchZoom.kt:private suspend fun PointerInputScope.detectPinch</ID>
+    <ID>CyclomaticComplexMethod:Progression.kt:Progression$fun nextTarget: Target?</ID>
+    <ID>CyclomaticComplexMethod:ResortSites.kt:ResortSiteApi$suspend fun news: SkiResortNews?</ID>
+    <ID>CyclomaticComplexMethod:RunEnd.kt:RunEnds$fun inferred: Long?</ID>
+    <ID>CyclomaticComplexMethod:RunRecording.kt:RunTracker$private fun take</ID>
+    <ID>CyclomaticComplexMethod:SheetChartReader.kt:SheetChartReader$private fun read: SheetChart</ID>
+    <ID>CyclomaticComplexMethod:SkiApis.kt:MountainDto$fun toForecast: SkiForecast?</ID>
+    <ID>CyclomaticComplexMethod:SkiPlanner.kt:SkiPlanner$fun trip: SkiTripCost</ID>
+    <ID>CyclomaticComplexMethod:SkiRepositoryImpl.kt:SkiRepositoryImpl$override suspend fun resortPrices: SkiResortPrices?</ID>
+    <ID>CyclomaticComplexMethod:SkiViewModel.kt:SkiViewModel$private suspend fun loadResort</ID>
+    <ID>CyclomaticComplexMethod:WalletScreen.kt:private fun topicSections: List&lt;TopicSection&gt;</ID>
+    <ID>CyclomaticComplexMethod:WeatherNoticePainter.kt:internal fun DrawScope.drawNoticeCard</ID>
+    <ID>CyclomaticComplexMethod:WeatherNotices.kt:WeatherNoticePlanner$fun plan: List&lt;WeatherNotice&gt;</ID>
+    <ID>CyclomaticComplexMethod:WeatherNotices.kt:WeatherNoticePlanner$private fun soon: WeatherNotice?</ID>
+    <ID>CyclomaticComplexMethod:WeatherNotices.kt:WeatherNoticePlanner$private fun today: WeatherNotice?</ID>
+    <ID>CyclomaticComplexMethod:WeatherPreviews.kt:WeatherFixtures$private fun hour: HourForecast</ID>
+    <ID>CyclomaticComplexMethod:WeatherStory.kt:WeatherStory$fun nearTerm: NearTerm</ID>
+    <ID>CyclomaticComplexMethod:WeatherStory.kt:WeatherStory$private fun outlook: DayOutlook</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:ResortPages.kt:ResortPages$val (fromMonth, fromDay, fromYear, toMonth, toDay, toYear) = m.destructured</ID>
+    <ID>ExplicitItLambdaMultipleParameters:FinanceDesk.kt:{ i, it -&gt; if (i % columns == c) item(it) }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:FitnessPreviews.kt:FitnessFixtures${ index, it -&gt; if (index == 0) it.copy(restSeconds = it.restSeconds + 30) else it }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:LogCopy.kt:LogCopyText${ index, it -&gt; Phase(index + 1L, enumOr(it.kind, PhaseKind.MAINTAIN), it.start) }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:MomentsScreen.kt:{ _, it -&gt; if (it.kind == VisitKind.ROUTINE) "routine-row" else "moment-card" }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:MomentsScreen.kt:{ _, it -&gt; it.key }</ID>
+    <ID>ForEachOnRange:FitnessHealthUiTest.kt:FitnessHealthUiTest$1..4</ID>
+    <ID>ForEachOnRange:TripsScreen.kt:trip.startDay..trip.endDay</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a backlog is gone through to its end however little faster than real time it decodes`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a frame that arrives late is shown at once and leaves the clock alone`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a gap in a recording's timestamps is played out`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a jump forward in the timestamps doesn't freeze the picture until it comes round`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a playlist asking for sound keeps what it asked for`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a recording that has fallen a long way behind starts its clock again`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a recording's frames, always early, are never skipped towards`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a silent stream's playlist becomes the continuous stream of its video alone`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a stall leaves live video caught up, not as far behind as it stalled`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a steady stream plays at its own pace, with nothing added`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a stream merely named video still asks for its video`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `a stream steadily ahead of the clock is caught up with`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `anything but go2rtc's playlist is left alone`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `frames due later wait for their time`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `frames that came late give the clock that much room to ride out the next lot`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `live timestamps out of step with the clock for a whole window start it again`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `one frame running ahead isn't taken for a backlog`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `restarting shows the next frame at once and runs the clock from it`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `the frame rate comes out every couple of seconds`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `the room for late frames doesn't add up past its limit`</ID>
+    <ID>FunctionNaming:DesktopLiveStreamTest.kt:DesktopLiveStreamTest$@Test fun `the room for late frames has a limit`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a continuous stream with a sound track says so, unsampled`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a go2rtc playlist plays as its continuous stream, said to be silent`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a join that never drew stays cancelled if the stream on screen ended before the next choice`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a pause during a long back-off is not waited out on resuming`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a paused live stream lets go of its connection and joins again on resuming, keeping its picture`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a raster image keeps its own copy of the pixels it was made from`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a recording is a cold start`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a recording's last picture is shown even if the UI gets to it after the end`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `a slow camera doesn't hold up another camera's start`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `changing mind during a join drops the join and keeps the picture on screen until the last choice lands`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `the sound button goes on being about the stream on screen until the next has a picture`</ID>
+    <ID>FunctionNaming:DesktopVideoEngineTest.kt:DesktopVideoEngineTest$@Test fun `the stream on screen plays on with no poster until the next has a picture, then lets go`</ID>
+    <ID>FunctionNaming:IosShell.kt:@Suppress("ktlint:standard:function-naming", "unused") fun SignInViewController: UIViewController</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `a page that never answered is no answer`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `a program that stopped answering is given up on, a little after its own time`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `a program that won't start is no answer, not a crash`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `an engine that fell over is no answer, whatever it said on the way`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `cancelling a read ends the program`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `reads take turns, as there is one hidden page at a time`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `the page goes as an argument, the script on stdin, and the answer comes back as is`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `the unsupported browser answers nothing`</ID>
+    <ID>FunctionNaming:MacSkiBrowserTest.kt:MacSkiBrowserTest$@Test fun `with the program in the resources there is a browser, and without it none`</ID>
+    <ID>FunctionNaming:MainViewController.kt:@Suppress("ktlint:standard:function-naming") fun MainViewController</ID>
+    <ID>LargeClass:FitnessAppUiTest.kt:FitnessAppUiTest</ID>
+    <ID>LargeClass:FitnessBoardBuilderTest.kt:FitnessBoardBuilderTest</ID>
+    <ID>LargeClass:FitnessLogSyncImplTest.kt:FitnessLogSyncImplTest</ID>
+    <ID>LargeClass:FitnessViewModelTest.kt:FitnessViewModelTest</ID>
+    <ID>LargeClass:HealthViewModelTest.kt:HealthViewModelTest</ID>
+    <ID>LargeClass:MomentsRepositoryImplTest.kt:MomentsRepositoryImplTest</ID>
+    <ID>LargeClass:Narrator.kt:Narrator</ID>
+    <ID>LargeClass:PersonalFinanceParser.kt:PersonalFinanceParser</ID>
+    <ID>LargeClass:SkiRepositoryImplTest.kt:SkiRepositoryImplTest</ID>
+    <ID>LargeClass:WeatherApisTest.kt:WeatherApisTest</ID>
+    <ID>LargeClass:WeatherNoticePlannerTest.kt:WeatherNoticePlannerTest</ID>
+    <ID>LargeClass:WeatherStoryTest.kt:WeatherStoryTest</ID>
+    <ID>LargeClass:WeatherViewModelTest.kt:WeatherViewModelTest</ID>
+    <ID>LongMethod:AtlasAnalysis.kt:AtlasAnalyzer$private fun insights: List&lt;Insight&gt;</ID>
+    <ID>LongMethod:AtlasDensity.kt:AtlasDensity.Companion$internal fun level: DensityLevel</ID>
+    <ID>LongMethod:AtlasHeat.kt:AtlasHeat$fun want</ID>
+    <ID>LongMethod:BudgetRelayApi.kt:RelayBudget$fun toDomain</ID>
+    <ID>LongMethod:BudgetScreen.kt:private fun LazyListScope.budgetDeskItems</ID>
+    <ID>LongMethod:DesktopVideoEngine.kt:DesktopVideoEngine$private fun play</ID>
+    <ID>LongMethod:FakeFrigateState.kt:FakeFrigateState.Companion$fun household: FakeFrigateState</ID>
+    <ID>LongMethod:FakeRelayState.kt:FakeRelayState$fun chargingBody: JsonObject</ID>
+    <ID>LongMethod:FitnessBoard.kt:FitnessBoardBuilder$fun build: FitnessBoards</ID>
+    <ID>LongMethod:HealthViewModel.kt:HealthViewModel$private fun refresh</ID>
+    <ID>LongMethod:KeyVaultTest.kt:KeyVaultTest.FakeVaultRelay$suspend fun answer: Pair&lt;HttpStatusCode, String&gt;</ID>
+    <ID>LongMethod:MoneyCheckup.kt:private fun costlyDebt: Check?</ID>
+    <ID>LongMethod:MoneyCheckup.kt:private fun debtRatio: Check?</ID>
+    <ID>LongMethod:MoneyCheckup.kt:private fun emergencyFund: Check?</ID>
+    <ID>LongMethod:MoneyCheckup.kt:private fun savingsRate: Check?</ID>
+    <ID>LongMethod:MovementAnatomy.kt:internal fun Movement.work: Map&lt;HeadId, Float&gt;</ID>
+    <ID>LongMethod:MovementRig.kt:private fun props: List&lt;Prop&gt;</ID>
+    <ID>LongMethod:MovementStone.kt:internal fun DrawScope.marble</ID>
+    <ID>LongMethod:Narrator.kt:Narrator$fun briefing: Briefing</ID>
+    <ID>LongMethod:Narrator.kt:Narrator$fun forYou: UiText?</ID>
+    <ID>LongMethod:NotesParser.kt:NotesParser$private fun parseEntry: Entry?</ID>
+    <ID>LongMethod:PackagesRepositoryImpl.kt:internal fun RelayPackage.toParcel</ID>
+    <ID>LongMethod:ResortPages.kt:ResortScripts$fun shop: String</ID>
+    <ID>LongMethod:RunEnd.kt:RunEnds$fun inferred: Long?</ID>
+    <ID>LongMethod:SheetChartReader.kt:SheetChartReader$private fun read: SheetChart</ID>
+    <ID>LongMethod:WalletScreen.kt:private fun topicSections: List&lt;TopicSection&gt;</ID>
+    <ID>LongMethod:WeatherNotices.kt:WeatherNoticePlanner$private fun soon: WeatherNotice?</ID>
+    <ID>LoopWithTooManyJumpStatements:AnthropicApi.kt:AnthropicApi$while</ID>
+    <ID>LoopWithTooManyJumpStatements:AtlasHeat.kt:AtlasHeat$for</ID>
+    <ID>LoopWithTooManyJumpStatements:AtlasMap.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:BankSyncViewModel.kt:BankSyncViewModel$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CarTagging.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipDownloader.android.kt:AndroidClipDownloader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipDownloader.desktop.kt:DesktopClipDownloader$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipDownloader.desktop.kt:DesktopClipDownloader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipDownloader.ios.kt:IosClipDownloader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipToDownloads.android.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:ClipTrimmer.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:DesktopAffordances.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:DesktopVideoEngine.kt:DesktopVideoEngine$while</ID>
+    <ID>LoopWithTooManyJumpStatements:FinanceDetailPill.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:FitnessBoard.kt:FitnessBoardBuilder$for</ID>
+    <ID>LoopWithTooManyJumpStatements:FitnessLogSyncImpl.kt:FitnessLogSyncImpl$for</ID>
+    <ID>LoopWithTooManyJumpStatements:HeartRateMonitorImpl.kt:HeartRateMonitorImpl$while</ID>
+    <ID>LoopWithTooManyJumpStatements:HeatRaster.kt:HeatRaster$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LineChart.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:LivePlayerPool.ios.kt:LivePlayerHolder$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MapTileStore.kt:MapTileStore$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MomentsRepositoryImpl.kt:MomentsRepositoryImpl$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PersonalFinanceParser.kt:PersonalFinanceParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:PersonalFinanceParser.kt:PersonalFinanceParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:RadarDecoder.kt:RadarDecoder$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ResortSites.kt:ResortSiteApi$for</ID>
+    <ID>LoopWithTooManyJumpStatements:RunEnd.kt:RunEnds$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Series.kt:Series$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SheetGrid.kt:SheetGrid$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SkiApis.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:Volume.kt:Volume$for</ID>
+    <ID>LoopWithTooManyJumpStatements:WeatherStory.kt:WeatherStory$for</ID>
+    <ID>MagicNumber:AlertMediaStages.kt:1000</ID>
+    <ID>MagicNumber:AlertRulesSection.kt:11</ID>
+    <ID>MagicNumber:AlertRulesSection.kt:12</ID>
+    <ID>MagicNumber:AlertSettings.kt:QuietHours$22</ID>
+    <ID>MagicNumber:AlertSettings.kt:QuietHours$60</ID>
+    <ID>MagicNumber:AlertSettings.kt:QuietHours$7</ID>
+    <ID>MagicNumber:AllScreen.kt:12</ID>
+    <ID>MagicNumber:AndroidGl.kt:AndroidGl$12</ID>
+    <ID>MagicNumber:AndroidGl.kt:AndroidGl$3</ID>
+    <ID>MagicNumber:AndroidGl.kt:AndroidGl$4</ID>
+    <ID>MagicNumber:AndroidGl.kt:AndroidGl$8</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AnthropicApi$1_000</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AnthropicApi$500</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AnthropicApi.Companion$500</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AssistantProviders$120_000</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AssistantProviders$15</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AssistantProviders$15_000</ID>
+    <ID>MagicNumber:AnthropicApi.kt:AssistantProviders$60_000L</ID>
+    <ID>MagicNumber:ApertureRefresh.kt:1.45f</ID>
+    <ID>MagicNumber:ApertureRefresh.kt:1_000_000_000f</ID>
+    <ID>MagicNumber:ApertureRefresh.kt:90f</ID>
+    <ID>MagicNumber:ApiKeyStore.android.kt:KeystoreApiKeyStore$256</ID>
+    <ID>MagicNumber:AppGraph.kt:AppGraph$10_000</ID>
+    <ID>MagicNumber:AssistantAgent.kt:AssistantAgent$400</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.01f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.08f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.12f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.22f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.28f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.55f</ID>
+    <ID>MagicNumber:AssistantGlow.kt:0.9f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:0.45f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:0.4f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:0.55f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:0.6f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:1e9f</ID>
+    <ID>MagicNumber:AssistantOverlay.kt:4f</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$0.5</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$2_440_587.5</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$2_451_545.0</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$360.0</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$36_525.0</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$4</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$86_400</ID>
+    <ID>MagicNumber:Astronomy.kt:Astronomy$86_400.0</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$0.5</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$0.5f</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$10</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$100</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$1000</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$120</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$150_000</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$18</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$1_000_000L</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$24</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$3</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$30</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$3600</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$4</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$40</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$48</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$5</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$50</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$500f</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$6</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$60.0</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$7</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:AtlasAnalyzer$8</ID>
+    <ID>MagicNumber:AtlasAnalysis.kt:Routine$24</ID>
+    <ID>MagicNumber:AtlasApp.kt:0.7f</ID>
+    <ID>MagicNumber:AtlasApp.kt:0.94f</ID>
+    <ID>MagicNumber:AtlasApp.kt:140</ID>
+    <ID>MagicNumber:AtlasApp.kt:200</ID>
+    <ID>MagicNumber:AtlasApp.kt:220</ID>
+    <ID>MagicNumber:AtlasApp.kt:260</ID>
+    <ID>MagicNumber:AtlasApp.kt:4</ID>
+    <ID>MagicNumber:AtlasAssistantTool.kt:AtlasAssistantTool$20_000</ID>
+    <ID>MagicNumber:AtlasAssistantTool.kt:AtlasAssistantTool$3</ID>
+    <ID>MagicNumber:AtlasDensity.kt:AtlasDensity$31</ID>
+    <ID>MagicNumber:AtlasDensity.kt:AtlasDensity.Companion$0.5</ID>
+    <ID>MagicNumber:AtlasDensity.kt:AtlasDensity.Companion$0xFF</ID>
+    <ID>MagicNumber:AtlasDensity.kt:AtlasDensity.Companion$32</ID>
+    <ID>MagicNumber:AtlasDensity.kt:AtlasDensity.Companion.Keys$14</ID>
+    <ID>MagicNumber:AtlasDrawerCard.kt:0x33000000</ID>
+    <ID>MagicNumber:AtlasDrawerCard.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:AtlasDrawerCard.kt:0x8C000000</ID>
+    <ID>MagicNumber:AtlasDrawerCard.kt:0xFFB85C00</ID>
+    <ID>MagicNumber:AtlasFixtures.kt:AtlasFixtures.Builder$1.3</ID>
+    <ID>MagicNumber:AtlasFixtures.kt:AtlasFixtures.Builder$60L</ID>
+    <ID>MagicNumber:AtlasFormat.kt:11</ID>
+    <ID>MagicNumber:AtlasFormat.kt:12</ID>
+    <ID>MagicNumber:AtlasFormat.kt:24</ID>
+    <ID>MagicNumber:AtlasFormat.kt:30</ID>
+    <ID>MagicNumber:AtlasFormat.kt:365</ID>
+    <ID>MagicNumber:AtlasFormat.kt:4</ID>
+    <ID>MagicNumber:AtlasFormat.kt:60</ID>
+    <ID>MagicNumber:AtlasFormat.kt:730</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$10</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$10.0</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$12</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$3</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$7</ID>
+    <ID>MagicNumber:AtlasFormat.kt:AtlasFormat$9.95</ID>
+    <ID>MagicNumber:AtlasHeat.kt:0.5f</ID>
+    <ID>MagicNumber:AtlasHeat.kt:AtlasHeat$0.35f</ID>
+    <ID>MagicNumber:AtlasHeat.kt:AtlasHeat$0xFFFFFF</ID>
+    <ID>MagicNumber:AtlasHeat.kt:AtlasHeat$24</ID>
+    <ID>MagicNumber:AtlasHeat.kt:AtlasHeat$3</ID>
+    <ID>MagicNumber:AtlasHeat.kt:AtlasHeat$48</ID>
+    <ID>MagicNumber:AtlasHistory.kt:AtlasHistory$100_000L</ID>
+    <ID>MagicNumber:AtlasHistory.kt:AtlasHistory$4</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$100</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$12</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$146_097</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$153</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$365</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$4</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$400</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$5</ID>
+    <ID>MagicNumber:AtlasHistory.kt:CivilDate.Companion$719_468</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.001</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.002</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.005</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.01</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.02</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.05</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.1</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.25</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.38f</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.5</ID>
+    <ID>MagicNumber:AtlasMap.kt:0.82f</ID>
+    <ID>MagicNumber:AtlasMap.kt:10.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:15.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:2048</ID>
+    <ID>MagicNumber:AtlasMap.kt:3.2f</ID>
+    <ID>MagicNumber:AtlasMap.kt:30.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:4</ID>
+    <ID>MagicNumber:AtlasMap.kt:4.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:40f</ID>
+    <ID>MagicNumber:AtlasMap.kt:45.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:5.0</ID>
+    <ID>MagicNumber:AtlasMap.kt:AtlasMapState$0.25</ID>
+    <ID>MagicNumber:AtlasMap.kt:AtlasMapState$0.38</ID>
+    <ID>MagicNumber:AtlasMap.kt:AtlasMapState$3.5</ID>
+    <ID>MagicNumber:AtlasModels.kt:3</ID>
+    <ID>MagicNumber:AtlasModels.kt:60</ID>
+    <ID>MagicNumber:AtlasModels.kt:60L</ID>
+    <ID>MagicNumber:AtlasModels.kt:7</ID>
+    <ID>MagicNumber:AtlasModels.kt:Place.Companion$1000</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0.15f</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0.35f</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0.5f</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0.85f</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0x1FFFFFFF</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0x94FFFFFF</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xC7FFFFFF</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF04060B</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF0C1019</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF151B28</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF3A2A4D</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF3CD6B4</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF5BE38C</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF5CE1E6</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF6FA8FF</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFF8E97A8</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFB18CFF</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFF5D5D</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFF6B3D</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFFB454</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFFD86B</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFFF4D6</ID>
+    <ID>MagicNumber:AtlasTheme.kt:AtlasPalette$0xFFFFFFFF</ID>
+    <ID>MagicNumber:AtlasViewModel.kt:AtlasViewModel$60</ID>
+    <ID>MagicNumber:AtlasWidgets.kt:0.5f</ID>
+    <ID>MagicNumber:AtlasWidgets.kt:0xFF04060B</ID>
+    <ID>MagicNumber:BankSyncScreen.kt:0.6f</ID>
+    <ID>MagicNumber:BankSyncScreen.kt:50</ID>
+    <ID>MagicNumber:BaseMap.kt:BaseMap.Google$8</ID>
+    <ID>MagicNumber:Body.kt:ReadinessScore$100</ID>
+    <ID>MagicNumber:Body.kt:ReadinessScore$100.0</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.08f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.16f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.28f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.36f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.52f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.5f</ID>
+    <ID>MagicNumber:BodyOutline.kt:0.65f</ID>
+    <ID>MagicNumber:BodyOutline.kt:1.5f</ID>
+    <ID>MagicNumber:BodyOutline.kt:3f</ID>
+    <ID>MagicNumber:BodyUi.kt:0.06f</ID>
+    <ID>MagicNumber:BodyUi.kt:0xFF0E8F7A</ID>
+    <ID>MagicNumber:BodyUi.kt:0xFFB3123A</ID>
+    <ID>MagicNumber:BodyUi.kt:100f</ID>
+    <ID>MagicNumber:BudgetAmazon.kt:0.001f</ID>
+    <ID>MagicNumber:BudgetAssistantText.kt:100</ID>
+    <ID>MagicNumber:BudgetAssistantText.kt:12</ID>
+    <ID>MagicNumber:BudgetAssistantText.kt:4</ID>
+    <ID>MagicNumber:BudgetAssistantText.kt:5</ID>
+    <ID>MagicNumber:BudgetAssistantText.kt:8</ID>
+    <ID>MagicNumber:BudgetPreviews.kt:BudgetFixtures$8</ID>
+    <ID>MagicNumber:BudgetRelayApi.kt:BudgetRelayApi$40_000</ID>
+    <ID>MagicNumber:BudgetScreen.kt:0.001f</ID>
+    <ID>MagicNumber:BudgetScreen.kt:0.9f</ID>
+    <ID>MagicNumber:BudgetScreen.kt:4</ID>
+    <ID>MagicNumber:BudgetScreen.kt:5</ID>
+    <ID>MagicNumber:BudgetScreen.kt:6</ID>
+    <ID>MagicNumber:CameraDetailViewModel.kt:CameraDetailViewModel$1000</ID>
+    <ID>MagicNumber:CameraDetailViewModel.kt:CameraDetailViewModel$1000.0</ID>
+    <ID>MagicNumber:CameraFramingScreen.kt:10</ID>
+    <ID>MagicNumber:CameraFramingScreen.kt:10f</ID>
+    <ID>MagicNumber:CameraLayout.kt:CameraCrop$0.5f</ID>
+    <ID>MagicNumber:CameraLayout.kt:CameraOrientation$4</ID>
+    <ID>MagicNumber:CameraPlayerBarPreviews.kt:16f</ID>
+    <ID>MagicNumber:CameraPlayerBarPreviews.kt:9f</ID>
+    <ID>MagicNumber:CameraQuickActions.kt:OriginProbe$0.5f</ID>
+    <ID>MagicNumber:CameraStreamPlayer.ios.kt:1000</ID>
+    <ID>MagicNumber:CameraStreamPlayer.ios.kt:1000.0</ID>
+    <ID>MagicNumber:CameraStreamStats.kt:10</ID>
+    <ID>MagicNumber:CameraStreamStats.kt:100</ID>
+    <ID>MagicNumber:CameraStreamStats.kt:50</ID>
+    <ID>MagicNumber:CarFiles.kt:CarEnvironmentFile$27</ID>
+    <ID>MagicNumber:CarFiles.kt:LittleEndianReader$0xff</ID>
+    <ID>MagicNumber:CarFiles.kt:LittleEndianReader$3</ID>
+    <ID>MagicNumber:CarFiles.kt:LittleEndianReader$4</ID>
+    <ID>MagicNumber:CarLook.kt:0.004</ID>
+    <ID>MagicNumber:CarLook.kt:0.005</ID>
+    <ID>MagicNumber:CarLook.kt:0.006</ID>
+    <ID>MagicNumber:CarLook.kt:0.01</ID>
+    <ID>MagicNumber:CarLook.kt:0.012</ID>
+    <ID>MagicNumber:CarLook.kt:0.016</ID>
+    <ID>MagicNumber:CarLook.kt:0.018</ID>
+    <ID>MagicNumber:CarLook.kt:0.02</ID>
+    <ID>MagicNumber:CarLook.kt:0.022</ID>
+    <ID>MagicNumber:CarLook.kt:0.03</ID>
+    <ID>MagicNumber:CarLook.kt:0.035</ID>
+    <ID>MagicNumber:CarLook.kt:0.05</ID>
+    <ID>MagicNumber:CarLook.kt:0.09</ID>
+    <ID>MagicNumber:CarLook.kt:0.095</ID>
+    <ID>MagicNumber:CarLook.kt:0.2</ID>
+    <ID>MagicNumber:CarLook.kt:0.21</ID>
+    <ID>MagicNumber:CarLook.kt:0.3</ID>
+    <ID>MagicNumber:CarLook.kt:0.31</ID>
+    <ID>MagicNumber:CarLook.kt:0.42</ID>
+    <ID>MagicNumber:CarLook.kt:0.44</ID>
+    <ID>MagicNumber:CarLook.kt:0.55</ID>
+    <ID>MagicNumber:CarLook.kt:0.57</ID>
+    <ID>MagicNumber:CarLook.kt:0.6</ID>
+    <ID>MagicNumber:CarLook.kt:0.62</ID>
+    <ID>MagicNumber:CarLook.kt:0.8</ID>
+    <ID>MagicNumber:CarLook.kt:0.9</ID>
+    <ID>MagicNumber:CarProfile.kt:3</ID>
+    <ID>MagicNumber:CarScene.kt:CarScene$10</ID>
+    <ID>MagicNumber:CarScene.kt:CarScene.Companion$16</ID>
+    <ID>MagicNumber:CarScene.kt:CarScene.Companion$180f</ID>
+    <ID>MagicNumber:CarScene.kt:CarScene.Companion$3</ID>
+    <ID>MagicNumber:CarScene.kt:CarScene.Companion$4</ID>
+    <ID>MagicNumber:CarScreen.kt:0.8f</ID>
+    <ID>MagicNumber:CarScreen.kt:0.9f</ID>
+    <ID>MagicNumber:CarScreen.kt:1.15f</ID>
+    <ID>MagicNumber:CarScreen.kt:100</ID>
+    <ID>MagicNumber:CarSurface.android.kt:CarEgl$3</ID>
+    <ID>MagicNumber:CarSurface.desktop.kt:4</ID>
+    <ID>MagicNumber:CarTagging.kt:0xC4</ID>
+    <ID>MagicNumber:CarTagging.kt:0xC8</ID>
+    <ID>MagicNumber:CarTagging.kt:0xCC</ID>
+    <ID>MagicNumber:CarTagging.kt:0xD8</ID>
+    <ID>MagicNumber:CarTagging.kt:0xFF</ID>
+    <ID>MagicNumber:CarTagging.kt:3</ID>
+    <ID>MagicNumber:CarTagging.kt:4</ID>
+    <ID>MagicNumber:CarTagging.kt:8</ID>
+    <ID>MagicNumber:CarWords.kt:24</ID>
+    <ID>MagicNumber:CarWords.kt:48</ID>
+    <ID>MagicNumber:CarWords.kt:60</ID>
+    <ID>MagicNumber:CarsPreviews.kt:60L</ID>
+    <ID>MagicNumber:CarsScreen.kt:0.25f</ID>
+    <ID>MagicNumber:CarsScreen.kt:60</ID>
+    <ID>MagicNumber:ChargeScreen.kt:0.7f</ID>
+    <ID>MagicNumber:ChargeScreen.kt:0.8f</ID>
+    <ID>MagicNumber:ChargeScreen.kt:0.9f</ID>
+    <ID>MagicNumber:ChargeScreen.kt:1.2f</ID>
+    <ID>MagicNumber:ChargeScreen.kt:3600.0</ID>
+    <ID>MagicNumber:ChargingApp.kt:0.5f</ID>
+    <ID>MagicNumber:ChargingApp.kt:0.7f</ID>
+    <ID>MagicNumber:ChargingApp.kt:0.84f</ID>
+    <ID>MagicNumber:ChargingApp.kt:140</ID>
+    <ID>MagicNumber:ChargingApp.kt:200</ID>
+    <ID>MagicNumber:ChargingApp.kt:220</ID>
+    <ID>MagicNumber:ChargingApp.kt:260</ID>
+    <ID>MagicNumber:ChargingApp.kt:4</ID>
+    <ID>MagicNumber:ChargingCharts.kt:12</ID>
+    <ID>MagicNumber:ChargingCharts.kt:18</ID>
+    <ID>MagicNumber:ChargingCharts.kt:6</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0x2A4CE08A</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFF06140F</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFF07211A</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFF0C3B2B</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFF0C8A4A</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFF4CE08A</ID>
+    <ID>MagicNumber:ChargingDrawerCard.kt:0xFFD9FFE9</ID>
+    <ID>MagicNumber:ChargingFixtures.kt:ChargingFixtures$42</ID>
+    <ID>MagicNumber:ChargingFixtures.kt:ChargingFixtures$80</ID>
+    <ID>MagicNumber:ChargingFormat.kt:11</ID>
+    <ID>MagicNumber:ChargingFormat.kt:12</ID>
+    <ID>MagicNumber:ChargingFormat.kt:24</ID>
+    <ID>MagicNumber:ChargingFormat.kt:3</ID>
+    <ID>MagicNumber:ChargingFormat.kt:60</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$10</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$100</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$11</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$3</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$4</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$5</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$6</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$7</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$8</ID>
+    <ID>MagicNumber:ChargingFormat.kt:ChargingFormat$9</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0x1FFFFFFF</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0x94FFFFFF</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xC7FFFFFF</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFF060A09</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFF0D1412</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFF17211E</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFF4CE08A</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFF5CB8FF</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFFB79BFF</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFFFF6B5D</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFFFFB454</ID>
+    <ID>MagicNumber:ChargingTheme.kt:ChargingPalette$0xFFFFFFFF</ID>
+    <ID>MagicNumber:ChargingViewModel.kt:ChargingViewModel$1000</ID>
+    <ID>MagicNumber:ChartSettingsScreen.kt:100</ID>
+    <ID>MagicNumber:CheckupUi.kt:0.12f</ID>
+    <ID>MagicNumber:CheckupUi.kt:0.15f</ID>
+    <ID>MagicNumber:CheckupUi.kt:0.7f</ID>
+    <ID>MagicNumber:CheckupUi.kt:120</ID>
+    <ID>MagicNumber:CheckupUi.kt:180</ID>
+    <ID>MagicNumber:CheckupUi.kt:220</ID>
+    <ID>MagicNumber:CheckupUi.kt:260</ID>
+    <ID>MagicNumber:CheckupUi.kt:8</ID>
+    <ID>MagicNumber:CheckupUi.kt:800</ID>
+    <ID>MagicNumber:CheckupUi.kt:900</ID>
+    <ID>MagicNumber:ClassifierDataset.kt:UnlabeledCrop.Companion$3</ID>
+    <ID>MagicNumber:ClassifierDataset.kt:UnlabeledCrop.Companion$5</ID>
+    <ID>MagicNumber:ClassifierLabelingScreen.kt:100</ID>
+    <ID>MagicNumber:ClassifierRepositoryImpl.kt:ClassifierRepositoryImpl$4</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:100</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:120</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:150</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:160</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:16f</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:180</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:200</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:220</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:260</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:3</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:60</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:90</ID>
+    <ID>MagicNumber:ClipEditorScreen.kt:9f</ID>
+    <ID>MagicNumber:ClipEditorViewModel.kt:ClipEditorViewModel$1000</ID>
+    <ID>MagicNumber:ClipEditorViewModel.kt:ClipEditorViewModel$1000.0</ID>
+    <ID>MagicNumber:ClipTrimmer.kt:50</ID>
+    <ID>MagicNumber:ConnectionRepositoryImpl.kt:16</ID>
+    <ID>MagicNumber:ConnectionsScreen.kt:0.75f</ID>
+    <ID>MagicNumber:ConnectionsScreen.kt:140</ID>
+    <ID>MagicNumber:ConnectionsScreen.kt:220</ID>
+    <ID>MagicNumber:ConnectionsScreen.kt:3800</ID>
+    <ID>MagicNumber:ConnectionsScreen.kt:4</ID>
+    <ID>MagicNumber:DayScreen.kt:0.32f</ID>
+    <ID>MagicNumber:DayScreen.kt:0.36f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.01f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.2f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.35f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.5f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.62f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.6f</ID>
+    <ID>MagicNumber:DayTimeline.kt:0.9f</ID>
+    <ID>MagicNumber:DayTimeline.kt:180f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$0.012f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$0.035f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$0.05f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$0.22f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$0.5f</ID>
+    <ID>MagicNumber:DayTimeline.kt:DayJelly$180</ID>
+    <ID>MagicNumber:DaysScreen.kt:0.16f</ID>
+    <ID>MagicNumber:DaysScreen.kt:0.1f</ID>
+    <ID>MagicNumber:DaysScreen.kt:0.25f</ID>
+    <ID>MagicNumber:DaysScreen.kt:0.55f</ID>
+    <ID>MagicNumber:DaysScreen.kt:0.8f</ID>
+    <ID>MagicNumber:DaysScreen.kt:8.3f</ID>
+    <ID>MagicNumber:DesktopGl.kt:DesktopGl$12</ID>
+    <ID>MagicNumber:DesktopGl.kt:DesktopGl$4</ID>
+    <ID>MagicNumber:DesktopGl.kt:DesktopGl$8L</ID>
+    <ID>MagicNumber:DesktopVideoEngine.kt:DesktopVideoEngine$1000</ID>
+    <ID>MagicNumber:DesktopVideoEngine.kt:DesktopVideoEngine$1_000_000</ID>
+    <ID>MagicNumber:DesktopVideoEngine.kt:DesktopVideoEngine$4</ID>
+    <ID>MagicNumber:DesktopVideoEngine.kt:DesktopVideoEngine$8</ID>
+    <ID>MagicNumber:DetectionAlertService.kt:DetectionAlertService$60</ID>
+    <ID>MagicNumber:DetectionMask.kt:DetectionBox.Companion$4</ID>
+    <ID>MagicNumber:DetectionNames.kt:3</ID>
+    <ID>MagicNumber:DoorOutlinePreviews.kt:0x33000000</ID>
+    <ID>MagicNumber:DoorOutlinePreviews.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:DoorOutlinePreviews.kt:0x99000000</ID>
+    <ID>MagicNumber:DoorText.kt:3_600</ID>
+    <ID>MagicNumber:DoorText.kt:60</ID>
+    <ID>MagicNumber:DoorText.kt:86_400</ID>
+    <ID>MagicNumber:DoorsFloorPlan.kt:0.35f</ID>
+    <ID>MagicNumber:DoorsFloorPlan.kt:0.8f</ID>
+    <ID>MagicNumber:DoorsFloorPlan.kt:1.9f</ID>
+    <ID>MagicNumber:DoorsPairing.kt:1000.0</ID>
+    <ID>MagicNumber:DoorsScreen.kt:1000.0</ID>
+    <ID>MagicNumber:DrawerCardPreviews.kt:0xFF1B1B1B</ID>
+    <ID>MagicNumber:DrawerQuickStrip.kt:0xFFFF7A45</ID>
+    <ID>MagicNumber:DrawerQuickStrip.kt:3</ID>
+    <ID>MagicNumber:EconomyScreens.kt:1.25f</ID>
+    <ID>MagicNumber:EconomyScreens.kt:1.5f</ID>
+    <ID>MagicNumber:EconomyScreens.kt:900</ID>
+    <ID>MagicNumber:ExerciseFigure.kt:0.16f</ID>
+    <ID>MagicNumber:ExerciseFigure.kt:MuscleLights$255f</ID>
+    <ID>MagicNumber:ExerciseFigure.kt:MuscleLights$4</ID>
+    <ID>MagicNumber:ExerciseFigure.kt:MuscleLights$5</ID>
+    <ID>MagicNumber:ExplainSheet.kt:120</ID>
+    <ID>MagicNumber:ExplainSheet.kt:220</ID>
+    <ID>MagicNumber:ExplainSheet.kt:260</ID>
+    <ID>MagicNumber:ExplainSheet.kt:8</ID>
+    <ID>MagicNumber:FaceLibraryScreen.kt:100</ID>
+    <ID>MagicNumber:FakeFrigateServer.kt:FakeFrigateServer$3</ID>
+    <ID>MagicNumber:FakeFrigateServer.kt:FakeFrigateServer$4</ID>
+    <ID>MagicNumber:FakeFrigateServer.kt:FakeFrigateServer$5</ID>
+    <ID>MagicNumber:FakeFrigateServer.kt:FakeFrigateServer$6</ID>
+    <ID>MagicNumber:FakeFrigateServer.kt:FakeFrigateServer$7</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeEvent$0.2</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeEvent$0.3</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeEvent$0.4</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeEvent$0.5</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeEvent$20.0</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeFrigateState.Companion$1000.0</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeFrigateState.Companion$5</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeFrigateState.Companion$8_990</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeFrigateState.Companion$9</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeFrigateState.Companion$9_000</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeServerInfo$24</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeServerInfo$3</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeServerInfo$4</ID>
+    <ID>MagicNumber:FakeFrigateState.kt:FakeServerInfo$60</ID>
+    <ID>MagicNumber:FakeRelayServer.kt:FakeRelayServer$3</ID>
+    <ID>MagicNumber:FakeRelayServer.kt:FakeRelayServer$4</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$0.10</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$0.40</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$0.9</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$1000.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$12.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$16</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$21</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$24</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$240.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$25.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$3600</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$4.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$600</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$7</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$80.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$9.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState$90.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$0.010</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$0.030</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$0.040</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$1000.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$17</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$18</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$19</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$30.010</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$30.020</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$30.040</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$3600</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$3_000.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$5_000.0</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$8</ID>
+    <ID>MagicNumber:FakeRelayState.kt:FakeRelayState.Companion$9</ID>
+    <ID>MagicNumber:FakeVideo.kt:FakeVideo$4</ID>
+    <ID>MagicNumber:FakeWeb.kt:WeatherPayloads$15</ID>
+    <ID>MagicNumber:FakeWeb.kt:WeatherPayloads$3</ID>
+    <ID>MagicNumber:FakeWeb.kt:WeatherPayloads$3_600L</ID>
+    <ID>MagicNumber:FakeWeb.kt:WeatherPayloads$5</ID>
+    <ID>MagicNumber:FinanceApp.kt:0.75f</ID>
+    <ID>MagicNumber:FinanceApp.kt:0.8f</ID>
+    <ID>MagicNumber:FinanceApp.kt:0.92f</ID>
+    <ID>MagicNumber:FinanceApp.kt:120</ID>
+    <ID>MagicNumber:FinanceApp.kt:140</ID>
+    <ID>MagicNumber:FinanceApp.kt:160</ID>
+    <ID>MagicNumber:FinanceApp.kt:180</ID>
+    <ID>MagicNumber:FinanceApp.kt:200</ID>
+    <ID>MagicNumber:FinanceApp.kt:220</ID>
+    <ID>MagicNumber:FinanceApp.kt:240</ID>
+    <ID>MagicNumber:FinanceApp.kt:260</ID>
+    <ID>MagicNumber:FinanceApp.kt:320</ID>
+    <ID>MagicNumber:FinanceApp.kt:4</ID>
+    <ID>MagicNumber:FinanceApp.kt:6</ID>
+    <ID>MagicNumber:FinanceAssistantTools.kt:MarketsTool$100</ID>
+    <ID>MagicNumber:FinanceAssistantTools.kt:MarketsTool$100.0</ID>
+    <ID>MagicNumber:FinanceCommon.kt:120</ID>
+    <ID>MagicNumber:FinanceCommon.kt:160</ID>
+    <ID>MagicNumber:FinanceCommon.kt:50</ID>
+    <ID>MagicNumber:FinanceDetailPill.kt:0.92f</ID>
+    <ID>MagicNumber:FinanceDetailPill.kt:120</ID>
+    <ID>MagicNumber:FinanceDetailPill.kt:160</ID>
+    <ID>MagicNumber:FinanceDetailPill.kt:180</ID>
+    <ID>MagicNumber:FinanceDrawerCard.kt:0xFF000000</ID>
+    <ID>MagicNumber:FinanceDrawerCard.kt:0xFF07140A</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$100</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$1000</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$12</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$1e12</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$1e3</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$1e6</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$1e9</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$3</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$30.4</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$36</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$365</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$365.25</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$3_600</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$4</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$45</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$60</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$999.5</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$999_500</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$999_950</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$999_995e3</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$999_995e6</ID>
+    <ID>MagicNumber:FinanceFormat.kt:FinanceFormat$9_999.5</ID>
+    <ID>MagicNumber:FinancePageCodec.kt:FinancePageCodec$3</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.012</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.12</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.14</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.15</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.27</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.4</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.6</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$0.73</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$1_300.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$1_442_695_040_888_963_407L</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$1_900.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$2_400.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$3</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$30</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$4</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$4_200.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$5</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$6</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$64_000.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$650.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$6_364_136_223_846_793_005L</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$7</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$880.0</ID>
+    <ID>MagicNumber:FinancePreviews.kt:FinanceFixtures$9.0</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF000000</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF00C805</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF0E0F0E</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF17191A</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF242628</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF3DDBD9</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF5AC8FA</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF777E82</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFF9BA1A6</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFB18CFF</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFCCFF00</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFFF5000</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFFF7AB6</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFFFB800</ID>
+    <ID>MagicNumber:FinanceTheme.kt:FinancePalette$0xFFFFFFFF</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:0.01f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:0.1f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:0.4f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:0.8f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:10f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:1100</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:360f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:440</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:520</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:5f</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:650</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:800</ID>
+    <ID>MagicNumber:FinanceWidgets.kt:900</ID>
+    <ID>MagicNumber:FitnessApp.kt:0.7f</ID>
+    <ID>MagicNumber:FitnessApp.kt:0.92f</ID>
+    <ID>MagicNumber:FitnessApp.kt:140</ID>
+    <ID>MagicNumber:FitnessApp.kt:160</ID>
+    <ID>MagicNumber:FitnessApp.kt:1_000</ID>
+    <ID>MagicNumber:FitnessApp.kt:200</ID>
+    <ID>MagicNumber:FitnessApp.kt:220</ID>
+    <ID>MagicNumber:FitnessApp.kt:260</ID>
+    <ID>MagicNumber:FitnessApp.kt:3600</ID>
+    <ID>MagicNumber:FitnessApp.kt:4</ID>
+    <ID>MagicNumber:FitnessBoard.kt:FitnessBoardBuilder$12</ID>
+    <ID>MagicNumber:FitnessBoard.kt:FitnessBoardBuilder$3</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:0x40FFFFFF</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:0x4D000000</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:0x99000000</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:0xFFD9441A</ID>
+    <ID>MagicNumber:FitnessDrawerCard.kt:100f</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$0.05</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$10</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$100</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$11</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$12</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$1_000</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$3</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$30_000</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$45L</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$60</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$60_000</ID>
+    <ID>MagicNumber:FitnessFormat.kt:FitnessFormat$7</ID>
+    <ID>MagicNumber:FitnessPageCodec.kt:FitnessPageCodec$3</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$10</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$1000</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$11</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$12</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$150</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$16</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$180.0</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$20</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$200</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$200.0</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$24</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$290.0</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$3</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$4</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$52</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$540L</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$60</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$8</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$84</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$9</ID>
+    <ID>MagicNumber:FitnessPreviews.kt:FitnessFixtures$96_000</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.1f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.25f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.35f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.36f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.4f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.55f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.5f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:0.7f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:1500</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:1e9f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:360f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:600f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:90f</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:FiberTouches$3</ID>
+    <ID>MagicNumber:FitnessSurfaces.kt:FiberTouches$4</ID>
+    <ID>MagicNumber:FitnessSyncRows.kt:FitnessSyncRows$3</ID>
+    <ID>MagicNumber:FitnessSyncRows.kt:FitnessSyncRows$4</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0x1FFFFFFF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0x94FFFFFF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xC7FFFFFF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF07080A</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF0E8F7A</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF111318</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF14808F</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF1B1E25</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF2A2E37</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF2B2FCB</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF2B4BCB</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF3FB6FF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF45D4FF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF5B2FD6</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF5BE38C</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF7B5BD6</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF7BEA5B</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFF9FB3C8</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFA78BFF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFB3123A</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFC08BFF</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFD9541E</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFF5A1F</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFF5D5D</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFF6A2B</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFFB238</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFFC23D</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFFD86B</ID>
+    <ID>MagicNumber:FitnessTheme.kt:FitnessPalette$0xFFFFFFFF</ID>
+    <ID>MagicNumber:FitnessViewModel.kt:FitnessViewModel$1000L</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:0.4f</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:0.5f</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:0.6f</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:0.88f</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:100</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:140</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:180</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:500</ID>
+    <ID>MagicNumber:FitnessWidgets.kt:70</ID>
+    <ID>MagicNumber:ForecastScreen.kt:0.5f</ID>
+    <ID>MagicNumber:ForecastScreen.kt:0x73000000</ID>
+    <ID>MagicNumber:FrameGrid.kt:0.5f</ID>
+    <ID>MagicNumber:FrameGrid.kt:1e9f</ID>
+    <ID>MagicNumber:FrigateAppShell.kt:0.92f</ID>
+    <ID>MagicNumber:FrigateAppShell.kt:4f</ID>
+    <ID>MagicNumber:FrigateJson.kt:FrigateJson$1.2</ID>
+    <ID>MagicNumber:FrigateJson.kt:FrigateJson$320</ID>
+    <ID>MagicNumber:FrigateModels.kt:FrigateEventData$3</ID>
+    <ID>MagicNumber:FrigateModels.kt:FrigateEventData$4</ID>
+    <ID>MagicNumber:FrigatePolygonFormat.kt:1000</ID>
+    <ID>MagicNumber:FrigatePolygonFormat.kt:3</ID>
+    <ID>MagicNumber:FrigateSession.kt:3</ID>
+    <ID>MagicNumber:GeofenceBroadcastReceiver.kt:BootReceiver$9_000L</ID>
+    <ID>MagicNumber:GoogleMapTiles.kt:MapsProviders$10_000</ID>
+    <ID>MagicNumber:GoogleMapTiles.kt:MapsProviders$20_000</ID>
+    <ID>MagicNumber:GroupedBarChart.kt:0.06f</ID>
+    <ID>MagicNumber:GroupedBarChart.kt:0.88f</ID>
+    <ID>MagicNumber:GroupedBarChart.kt:900</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$0.9</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$1.3</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$1.7</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$29</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$3</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$3_600</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$400</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$46</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$48</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$5</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$54</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$60L</ID>
+    <ID>MagicNumber:HealthPreviews.kt:HealthFixtures$8</ID>
+    <ID>MagicNumber:HealthViewModel.kt:HealthViewModel$1_000</ID>
+    <ID>MagicNumber:HeartRate.kt:HeartRateMeasurement.Companion$3</ID>
+    <ID>MagicNumber:HeartRate.kt:HeartZones$0.7</ID>
+    <ID>MagicNumber:HeartRate.kt:HeartZones$208</ID>
+    <ID>MagicNumber:HeartRateMonitorImpl.kt:HeartRateMonitorImpl.Companion$4</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.04f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.12f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.24f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.3f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.45f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:0.55f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:1.5f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:120</ID>
+    <ID>MagicNumber:HeartRateUi.kt:1e9f</ID>
+    <ID>MagicNumber:HeartRateUi.kt:200</ID>
+    <ID>MagicNumber:HeartRateUi.kt:60</ID>
+    <ID>MagicNumber:HeartRateUi.kt:60f</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$0.5</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$0xFF</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$16</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$1e-6f</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$255</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$255f</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$4</ID>
+    <ID>MagicNumber:HeatRaster.kt:HeatRaster$8</ID>
+    <ID>MagicNumber:HistoryScreen.kt:12</ID>
+    <ID>MagicNumber:HistoryScreen.kt:140</ID>
+    <ID>MagicNumber:HistoryScreen.kt:200</ID>
+    <ID>MagicNumber:HistoryScreen.kt:260</ID>
+    <ID>MagicNumber:HistoryScreen.kt:3</ID>
+    <ID>MagicNumber:HistoryScreen.kt:3_600.0</ID>
+    <ID>MagicNumber:HistoryScreen.kt:6</ID>
+    <ID>MagicNumber:HistoryScreen.kt:7</ID>
+    <ID>MagicNumber:HomeLiveViewScreen.kt:16f</ID>
+    <ID>MagicNumber:HomeLiveViewScreen.kt:9f</ID>
+    <ID>MagicNumber:HomeSafeMessagingService.kt:HomeSafeMessagingService$1000</ID>
+    <ID>MagicNumber:HomeSafeTray.kt:15</ID>
+    <ID>MagicNumber:HomeSafeTray.kt:RestRingGlyph$360f</ID>
+    <ID>MagicNumber:HomeSafeTray.kt:RestRingGlyph$90f</ID>
+    <ID>MagicNumber:HomeSafeTray.kt:TrayGlyph$10.6f</ID>
+    <ID>MagicNumber:HomeSafeTray.kt:TrayGlyph$9f</ID>
+    <ID>MagicNumber:HomeSkeleton.android.kt:1000f</ID>
+    <ID>MagicNumber:HomeSkeleton.android.kt:37f</ID>
+    <ID>MagicNumber:HomeSkeleton.kt:16f</ID>
+    <ID>MagicNumber:HomeSkeleton.kt:9f</ID>
+    <ID>MagicNumber:HomeTools.kt:MomentsTool$100</ID>
+    <ID>MagicNumber:HouseholdPresence.kt:120</ID>
+    <ID>MagicNumber:HouseholdPresence.kt:3_600</ID>
+    <ID>MagicNumber:HouseholdPresence.kt:60</ID>
+    <ID>MagicNumber:HouseholdPresence.kt:86_400</ID>
+    <ID>MagicNumber:Indicators.kt:Combine$100.0</ID>
+    <ID>MagicNumber:Indicators.kt:StressScore.Companion$100.0</ID>
+    <ID>MagicNumber:Indicators.kt:Thresholds$0.5</ID>
+    <ID>MagicNumber:InsightsScreen.kt:12</ID>
+    <ID>MagicNumber:InsightsScreen.kt:17</ID>
+    <ID>MagicNumber:Journeys.kt:0.35f</ID>
+    <ID>MagicNumber:Journeys.kt:0.3f</ID>
+    <ID>MagicNumber:Journeys.kt:0.45f</ID>
+    <ID>MagicNumber:Journeys.kt:0.4f</ID>
+    <ID>MagicNumber:Journeys.kt:0.55f</ID>
+    <ID>MagicNumber:Journeys.kt:0.5f</ID>
+    <ID>MagicNumber:Journeys.kt:0.65f</ID>
+    <ID>MagicNumber:Journeys.kt:0.6f</ID>
+    <ID>MagicNumber:Journeys.kt:0.7f</ID>
+    <ID>MagicNumber:Journeys.kt:1000L</ID>
+    <ID>MagicNumber:Journeys.kt:1_200</ID>
+    <ID>MagicNumber:Journeys.kt:20</ID>
+    <ID>MagicNumber:Journeys.kt:2_000</ID>
+    <ID>MagicNumber:Journeys.kt:2_500</ID>
+    <ID>MagicNumber:Journeys.kt:3</ID>
+    <ID>MagicNumber:Journeys.kt:3.5f</ID>
+    <ID>MagicNumber:Journeys.kt:3_000</ID>
+    <ID>MagicNumber:Journeys.kt:4</ID>
+    <ID>MagicNumber:Journeys.kt:400</ID>
+    <ID>MagicNumber:Journeys.kt:4_000</ID>
+    <ID>MagicNumber:Journeys.kt:5</ID>
+    <ID>MagicNumber:Journeys.kt:500</ID>
+    <ID>MagicNumber:Journeys.kt:6</ID>
+    <ID>MagicNumber:Journeys.kt:60</ID>
+    <ID>MagicNumber:Journeys.kt:700</ID>
+    <ID>MagicNumber:Journeys.kt:80</ID>
+    <ID>MagicNumber:Journeys.kt:9.5f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.02f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.06f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.08f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.17f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.19f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.1f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.22f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.28f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.32f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.34f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.36f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.38f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.42f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.44f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.45f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.4f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.58f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.5f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.62f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.6f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.7f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.8f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0.9f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0xFF6B7378</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0xFF8E979D</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:0xFFD9DEE2</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1.2f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1.35f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1.5f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1.8f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1.9f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:100</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:1100</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:160</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:20f</ID>
+    <ID>MagicNumber:LaymanWidgets.kt:220</ID>
+    <ID>MagicNumber:LiftsScreen.kt:100</ID>
+    <ID>MagicNumber:LiftsScreen.kt:1000</ID>
+    <ID>MagicNumber:LineChart.kt:0.06f</ID>
+    <ID>MagicNumber:LineChart.kt:0.10f</ID>
+    <ID>MagicNumber:LineChart.kt:0.14f</ID>
+    <ID>MagicNumber:LineChart.kt:0.18f</ID>
+    <ID>MagicNumber:LineChart.kt:0.1f</ID>
+    <ID>MagicNumber:LineChart.kt:0.22f</ID>
+    <ID>MagicNumber:LineChart.kt:0.32f</ID>
+    <ID>MagicNumber:LineChart.kt:0.3f</ID>
+    <ID>MagicNumber:LineChart.kt:0.4f</ID>
+    <ID>MagicNumber:LineChart.kt:0.5</ID>
+    <ID>MagicNumber:LineChart.kt:0.5f</ID>
+    <ID>MagicNumber:LineChart.kt:0.6</ID>
+    <ID>MagicNumber:LineChart.kt:0.7f</ID>
+    <ID>MagicNumber:LineChart.kt:1.5f</ID>
+    <ID>MagicNumber:LineChart.kt:1.7f</ID>
+    <ID>MagicNumber:LineChart.kt:14</ID>
+    <ID>MagicNumber:LineChart.kt:2.2f</ID>
+    <ID>MagicNumber:LineChart.kt:3</ID>
+    <ID>MagicNumber:LineChart.kt:3f</ID>
+    <ID>MagicNumber:LineChart.kt:4</ID>
+    <ID>MagicNumber:LineChart.kt:4.5f</ID>
+    <ID>MagicNumber:LineChart.kt:420</ID>
+    <ID>MagicNumber:LineChart.kt:4f</ID>
+    <ID>MagicNumber:LineChart.kt:5</ID>
+    <ID>MagicNumber:LineChart.kt:700</ID>
+    <ID>MagicNumber:LineChart.kt:8f</ID>
+    <ID>MagicNumber:LiquidLens.kt:LiquidLensState$1_000_000_000f</ID>
+    <ID>MagicNumber:LivePlayerPool.ios.kt:LivePlayerHolder$1000</ID>
+    <ID>MagicNumber:LivePlayerPool.ios.kt:LivePlayerHolder$1000.0</ID>
+    <ID>MagicNumber:LiveWorkout.kt:LiveWorkout$1000</ID>
+    <ID>MagicNumber:LiveWorkout.kt:LiveWorkout$999</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:0.8f</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:15</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:2.2f</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:250</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:360f</ID>
+    <ID>MagicNumber:LiveWorkoutIsland.kt:90f</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:0xFF2B3140</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:10</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:185.0</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:190.0</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:70.0</ID>
+    <ID>MagicNumber:LiveWorkoutIslandPreviews.kt:8</ID>
+    <ID>MagicNumber:LiveWorkoutSurface.android.kt:AndroidLiveWorkoutSurface$1_000</ID>
+    <ID>MagicNumber:LiveWorkoutSurface.android.kt:WorkoutNotifications$60_000L</ID>
+    <ID>MagicNumber:LongRun.kt:LongRunStats.Companion$10</ID>
+    <ID>MagicNumber:LongRun.kt:LongRunStats.Companion$100</ID>
+    <ID>MagicNumber:LongRun.kt:LongRunStats.Companion$14</ID>
+    <ID>MagicNumber:LongRun.kt:LongRunStats.Companion$5</ID>
+    <ID>MagicNumber:LongRun.kt:LongRunStats.Companion$86_400</ID>
+    <ID>MagicNumber:MacOffscreen.kt:MacOffscreen$0x4100</ID>
+    <ID>MagicNumber:MacOffscreen.kt:MacOffscreen$24</ID>
+    <ID>MagicNumber:MacOffscreen.kt:MacOffscreen$32</ID>
+    <ID>MagicNumber:Main.kt:1000</ID>
+    <ID>MagicNumber:Main.kt:1000.0</ID>
+    <ID>MagicNumber:MapCredit.kt:180.0</ID>
+    <ID>MagicNumber:MapCredit.kt:360.0</ID>
+    <ID>MagicNumber:MapCredit.kt:4</ID>
+    <ID>MagicNumber:MapMath.kt:MapCamera$0.02</ID>
+    <ID>MagicNumber:MapMath.kt:MapCamera$0.5</ID>
+    <ID>MagicNumber:MapMath.kt:MapCamera$0.98</ID>
+    <ID>MagicNumber:MapMath.kt:WebMercator$180.0</ID>
+    <ID>MagicNumber:MapMath.kt:WebMercator$360.0</ID>
+    <ID>MagicNumber:MapMath.kt:WebMercator$40_075.017</ID>
+    <ID>MagicNumber:MapScreen.kt:0.22</ID>
+    <ID>MagicNumber:MapScreen.kt:0.3</ID>
+    <ID>MagicNumber:MapScreen.kt:0.5f</ID>
+    <ID>MagicNumber:MapTileStore.kt:MapTileStore$10</ID>
+    <ID>MagicNumber:MapTileStore.kt:MapTileStore$8</ID>
+    <ID>MagicNumber:MarketDataApis.kt:FinanceDataProviders$10_000</ID>
+    <ID>MagicNumber:MarketDataApis.kt:FinanceDataProviders$20_000</ID>
+    <ID>MagicNumber:MarketsScreen.kt:60_000</ID>
+    <ID>MagicNumber:MaskPolygonEditor.kt:0.6f</ID>
+    <ID>MagicNumber:MaskPolygonEditor.kt:1.35f</ID>
+    <ID>MagicNumber:MetalGl.kt:MetalGl$3</ID>
+    <ID>MagicNumber:MetalGl.kt:MetalGl$4</ID>
+    <ID>MagicNumber:MetalGl.kt:MetalGl$8u</ID>
+    <ID>MagicNumber:MomentEvent.kt:12</ID>
+    <ID>MagicNumber:MomentVisits.kt:3</ID>
+    <ID>MagicNumber:MomentsRepositoryImpl.kt:MomentsRepositoryImpl$1000.0</ID>
+    <ID>MagicNumber:MomentsScreen.kt:50</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:0.1</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:0.35</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:0.5</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:1.15</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:1.2</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:1.5</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:100</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:100.0</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:1000.0</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:24.0</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:250.0</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:500.0</ID>
+    <ID>MagicNumber:MoneyCheckup.kt:9.0</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:0.009f</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:0.014f</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:0.018f</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:0.036f</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:1e-6f</ID>
+    <ID>MagicNumber:MovementAnatomy.kt:3f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.22f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.25f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.2f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.35f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.4f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.5f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.6f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.85f</ID>
+    <ID>MagicNumber:MovementForge.kt:0.8f</ID>
+    <ID>MagicNumber:MovementForge.kt:0xFF07080A</ID>
+    <ID>MagicNumber:MovementForge.kt:0xFF171A22</ID>
+    <ID>MagicNumber:MovementForge.kt:2.6f</ID>
+    <ID>MagicNumber:MovementForge.kt:6f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.003f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.004f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.005f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.006f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.008f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.011f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.012f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.013f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.014f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.015f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.016f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.018f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.019f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.01f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.021f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.022f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.024f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.025f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.026f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.027f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.028f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.029f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.02f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.032f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.036f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.038f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.03f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.041f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.043f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.045f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.04f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.058f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.05f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.062f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.06f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.075f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.07f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.082f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.085f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.086f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.088f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.08f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.094f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.098f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.09f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.11f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.12f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.13f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.15f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.16f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.18f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.193f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.1f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.206f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.22f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.24f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.25f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.26f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.275f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.27f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.298f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.2f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.325f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.32f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.34f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.365f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.36f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.38f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.3f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.405f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.42f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.43f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.44f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.46f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.47f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.48f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.4f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.52f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.53f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.54f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.5f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.62f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.68f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.74f</ID>
+    <ID>MagicNumber:MovementRig.kt:0.8f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.03f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.04f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.05f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.3f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.4f</ID>
+    <ID>MagicNumber:MovementRig.kt:1.6f</ID>
+    <ID>MagicNumber:MovementRig.kt:10f</ID>
+    <ID>MagicNumber:MovementRig.kt:15f</ID>
+    <ID>MagicNumber:MovementRig.kt:180.0</ID>
+    <ID>MagicNumber:MovementRig.kt:1e-6f</ID>
+    <ID>MagicNumber:MovementRig.kt:3.0f</ID>
+    <ID>MagicNumber:MovementRig.kt:3f</ID>
+    <ID>MagicNumber:MovementRig.kt:6f</ID>
+    <ID>MagicNumber:MovementRig.kt:Torso$0.035f</ID>
+    <ID>MagicNumber:MovementRig.kt:Torso$0.11f</ID>
+    <ID>MagicNumber:MovementRig.kt:Torso$0.8f</ID>
+    <ID>MagicNumber:MovementRig.kt:Torso$1e-4f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.001f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.002f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.004f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.009f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.012f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.014f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.016f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.018f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.022f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.024f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.02f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.032f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.042f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.04f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.05f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.07f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.09f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.2f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.34f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.36f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.4f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.56f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.5f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.66f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.6f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.7f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.82f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.86f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.95f</ID>
+    <ID>MagicNumber:MovementStone.kt:0.96f</ID>
+    <ID>MagicNumber:MovementStone.kt:0x002C364B</ID>
+    <ID>MagicNumber:MovementStone.kt:0xC0000000</ID>
+    <ID>MagicNumber:MovementStone.kt:0xFF2C364B</ID>
+    <ID>MagicNumber:MovementStone.kt:1.05f</ID>
+    <ID>MagicNumber:MovementStone.kt:1.5f</ID>
+    <ID>MagicNumber:MovementStone.kt:1e-6f</ID>
+    <ID>MagicNumber:MovementStone.kt:2.4f</ID>
+    <ID>MagicNumber:MovementStone.kt:3</ID>
+    <ID>MagicNumber:MovementStone.kt:4</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.04f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.4f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.5f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.6f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.7f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.96f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0.9f</ID>
+    <ID>MagicNumber:MovementStyles.kt:0xFF1A1D24</ID>
+    <ID>MagicNumber:MovementStyles.kt:0xFF26242B</ID>
+    <ID>MagicNumber:MovementStyles.kt:1.2f</ID>
+    <ID>MagicNumber:MovementStyles.kt:1.5f</ID>
+    <ID>MagicNumber:MovementStyles.kt:3f</ID>
+    <ID>MagicNumber:MovementStyles.kt:6</ID>
+    <ID>MagicNumber:MovementStyles.kt:6f</ID>
+    <ID>MagicNumber:MovementStyles.kt:Scene$0.008f</ID>
+    <ID>MagicNumber:MovementStyles.kt:Scene$0.45f</ID>
+    <ID>MagicNumber:MovementStyles.kt:Scene$0.55f</ID>
+    <ID>MagicNumber:MuscleMap.kt:0.55f</ID>
+    <ID>MagicNumber:MuscleMap.kt:1.1f</ID>
+    <ID>MagicNumber:MuscleMap.kt:10.5f</ID>
+    <ID>MagicNumber:MuscleMap.kt:10f</ID>
+    <ID>MagicNumber:MuscleMap.kt:11.5f</ID>
+    <ID>MagicNumber:MuscleMap.kt:1100</ID>
+    <ID>MagicNumber:MuscleMap.kt:12.5f</ID>
+    <ID>MagicNumber:MuscleMap.kt:120f</ID>
+    <ID>MagicNumber:MuscleMap.kt:12f</ID>
+    <ID>MagicNumber:MuscleMap.kt:13f</ID>
+    <ID>MagicNumber:MuscleMap.kt:14f</ID>
+    <ID>MagicNumber:MuscleMap.kt:150f</ID>
+    <ID>MagicNumber:MuscleMap.kt:15f</ID>
+    <ID>MagicNumber:MuscleMap.kt:18f</ID>
+    <ID>MagicNumber:MuscleMap.kt:194f</ID>
+    <ID>MagicNumber:MuscleMap.kt:19f</ID>
+    <ID>MagicNumber:MuscleMap.kt:216f</ID>
+    <ID>MagicNumber:MuscleMap.kt:22f</ID>
+    <ID>MagicNumber:MuscleMap.kt:24f</ID>
+    <ID>MagicNumber:MuscleMap.kt:27f</ID>
+    <ID>MagicNumber:MuscleMap.kt:29f</ID>
+    <ID>MagicNumber:MuscleMap.kt:33f</ID>
+    <ID>MagicNumber:MuscleMap.kt:34f</ID>
+    <ID>MagicNumber:MuscleMap.kt:38.5f</ID>
+    <ID>MagicNumber:MuscleMap.kt:38f</ID>
+    <ID>MagicNumber:MuscleMap.kt:3f</ID>
+    <ID>MagicNumber:MuscleMap.kt:42f</ID>
+    <ID>MagicNumber:MuscleMap.kt:43f</ID>
+    <ID>MagicNumber:MuscleMap.kt:44f</ID>
+    <ID>MagicNumber:MuscleMap.kt:46f</ID>
+    <ID>MagicNumber:MuscleMap.kt:4f</ID>
+    <ID>MagicNumber:MuscleMap.kt:50f</ID>
+    <ID>MagicNumber:MuscleMap.kt:58f</ID>
+    <ID>MagicNumber:MuscleMap.kt:5f</ID>
+    <ID>MagicNumber:MuscleMap.kt:6.8f</ID>
+    <ID>MagicNumber:MuscleMap.kt:64f</ID>
+    <ID>MagicNumber:MuscleMap.kt:65f</ID>
+    <ID>MagicNumber:MuscleMap.kt:6f</ID>
+    <ID>MagicNumber:MuscleMap.kt:72f</ID>
+    <ID>MagicNumber:MuscleMap.kt:78f</ID>
+    <ID>MagicNumber:MuscleMap.kt:7f</ID>
+    <ID>MagicNumber:MuscleMap.kt:8.6f</ID>
+    <ID>MagicNumber:MuscleMap.kt:81f</ID>
+    <ID>MagicNumber:MuscleMap.kt:8f</ID>
+    <ID>MagicNumber:MuscleMap.kt:90f</ID>
+    <ID>MagicNumber:MuscleMap.kt:96f</ID>
+    <ID>MagicNumber:MuscleMap.kt:97f</ID>
+    <ID>MagicNumber:MuscleMap.kt:99f</ID>
+    <ID>MagicNumber:Narrator.kt:30</ID>
+    <ID>MagicNumber:Narrator.kt:50</ID>
+    <ID>MagicNumber:Narrator.kt:70</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$0.05</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$0.2</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$0.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$100</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$1000</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$1000.0</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$2.2</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$2.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$20</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$25</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$250</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$3</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$3.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$30</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$300</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$4</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$4.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$5.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$500_000.0</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$6</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$6.5</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$60</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$8</ID>
+    <ID>MagicNumber:Narrator.kt:Narrator$80</ID>
+    <ID>MagicNumber:NavTransitions.kt:3</ID>
+    <ID>MagicNumber:NestCameraPreviews.kt:0xFF2E5A88</ID>
+    <ID>MagicNumber:NestCameraPreviews.kt:0xFFB0703C</ID>
+    <ID>MagicNumber:NestCameraPreviews.kt:16f</ID>
+    <ID>MagicNumber:NestCameraPreviews.kt:9f</ID>
+    <ID>MagicNumber:NotesImport.kt:NotesImport$2.5</ID>
+    <ID>MagicNumber:NotesImport.kt:NotesImport$5.0</ID>
+    <ID>MagicNumber:NotesParser.kt:NotesParser$146097L</ID>
+    <ID>MagicNumber:NotesParser.kt:NotesParser$15</ID>
+    <ID>MagicNumber:NotesParser.kt:NotesParser$4</ID>
+    <ID>MagicNumber:NotesParser.kt:NotesParser$719468L</ID>
+    <ID>MagicNumber:NoticeArt.android.kt:100</ID>
+    <ID>MagicNumber:NotificationGlyphs.kt:10</ID>
+    <ID>MagicNumber:NotificationGlyphs.kt:2</ID>
+    <ID>MagicNumber:OnTheSnowPages.kt:NextFlightRows.Companion$6</ID>
+    <ID>MagicNumber:OnTheSnowPages.kt:OnTheSnowPages$10</ID>
+    <ID>MagicNumber:OnTheSnowPages.kt:OnTheSnowPages$3</ID>
+    <ID>MagicNumber:OnTheSnowPages.kt:OnTheSnowPages$5</ID>
+    <ID>MagicNumber:OnTheSnowPages.kt:OnTheSnowPages$6</ID>
+    <ID>MagicNumber:OutlookTiles.kt:0xFF4A8AC8</ID>
+    <ID>MagicNumber:OutlookTiles.kt:0xFF7DB4E6</ID>
+    <ID>MagicNumber:OverviewScreen.kt:100</ID>
+    <ID>MagicNumber:OverviewScreen.kt:60L</ID>
+    <ID>MagicNumber:PackagesApp.kt:0.82f</ID>
+    <ID>MagicNumber:PackagesApp.kt:0.94f</ID>
+    <ID>MagicNumber:PackagesApp.kt:140</ID>
+    <ID>MagicNumber:PackagesApp.kt:160</ID>
+    <ID>MagicNumber:PackagesApp.kt:200</ID>
+    <ID>MagicNumber:PackagesApp.kt:220</ID>
+    <ID>MagicNumber:PackagesApp.kt:260</ID>
+    <ID>MagicNumber:PackagesApp.kt:4</ID>
+    <ID>MagicNumber:PackagesBoard.kt:PackagesAnalysis$23</ID>
+    <ID>MagicNumber:PackagesBoard.kt:PackagesAnalysis$3600</ID>
+    <ID>MagicNumber:PackagesBoard.kt:PackagesAnalysis$6</ID>
+    <ID>MagicNumber:PackagesBoard.kt:PackagesAnalysis$86_400L</ID>
+    <ID>MagicNumber:PackagesBoard.kt:ParcelDays$146097</ID>
+    <ID>MagicNumber:PackagesBoard.kt:ParcelDays$3</ID>
+    <ID>MagicNumber:PackagesBoard.kt:ParcelDays$400</ID>
+    <ID>MagicNumber:PackagesBoard.kt:ParcelDays$7</ID>
+    <ID>MagicNumber:PackagesBoard.kt:ParcelDays$719468</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0.18f</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0.5f</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0.75f</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0.85f</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0x11000000</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0x66000000</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0xFF8A5A22</ID>
+    <ID>MagicNumber:PackagesDrawerCard.kt:0xFFFFC9A3</ID>
+    <ID>MagicNumber:PackagesFixtures.kt:PackagesFixtures$3600</ID>
+    <ID>MagicNumber:PackagesFixtures.kt:PackagesFixtures$60</ID>
+    <ID>MagicNumber:PackagesFixtures.kt:PackagesFixtures$86_400L</ID>
+    <ID>MagicNumber:PackagesFormat.kt:0.07f</ID>
+    <ID>MagicNumber:PackagesFormat.kt:0.08f</ID>
+    <ID>MagicNumber:PackagesFormat.kt:0.28f</ID>
+    <ID>MagicNumber:PackagesFormat.kt:0.86f</ID>
+    <ID>MagicNumber:PackagesFormat.kt:11</ID>
+    <ID>MagicNumber:PackagesFormat.kt:12</ID>
+    <ID>MagicNumber:PackagesFormat.kt:24</ID>
+    <ID>MagicNumber:PackagesFormat.kt:3600</ID>
+    <ID>MagicNumber:PackagesFormat.kt:5</ID>
+    <ID>MagicNumber:PackagesFormat.kt:6</ID>
+    <ID>MagicNumber:PackagesFormat.kt:60</ID>
+    <ID>MagicNumber:PackagesFormat.kt:86_400</ID>
+    <ID>MagicNumber:PackagesFormat.kt:90</ID>
+    <ID>MagicNumber:PackagesFormat.kt:PackagesFormat$100</ID>
+    <ID>MagicNumber:PackagesFormat.kt:PackagesFormat$60</ID>
+    <ID>MagicNumber:PackagesFormat.kt:PackagesFormat$86_400L</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0.5f</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0x24FFE8C8</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0x99FFEBD2</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xC9FFF0DC</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF0D0A08</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF17120E</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF221B15</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF4A2C86</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF4A3524</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF58DCCB</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF6FA8FF</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF79B4FF</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFF7BDF96</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFB98CFF</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFB9AFA3</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFC79BFF</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFC89A5E</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFD69A55</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFF0C678</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFF5EAD5</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFF7468</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFF8FB1</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFFB454</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFFB457</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFFD84D</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFFF0CF</ID>
+    <ID>MagicNumber:PackagesTheme.kt:PackagesPalette$0xFFFFF7EA</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0.06f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0.07f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0.14f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0.34f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0.62f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0xFF0D0A08</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0xFF3A2A1C</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0xFFC89A5E</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:0xFFF0C678</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:1000f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:1500</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:420</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:46</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:57.3f</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:650</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:8</ID>
+    <ID>MagicNumber:PackagesWidgets.kt:900</ID>
+    <ID>MagicNumber:ParcelCard.kt:0.55f</ID>
+    <ID>MagicNumber:ParcelCard.kt:0x66140A24</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.05f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.18f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.24f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.2f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.38f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.3f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.42f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.46f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.5f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0.64f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0x99000000</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0xB3120820</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0xFF3A4A44</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0xFF8A6A42</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0xFFC89A5E</ID>
+    <ID>MagicNumber:ParcelScreen.kt:0xFFF0C678</ID>
+    <ID>MagicNumber:ParcelScreen.kt:1.08f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:1.1f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:1.75f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:1000</ID>
+    <ID>MagicNumber:ParcelScreen.kt:1100</ID>
+    <ID>MagicNumber:ParcelScreen.kt:260</ID>
+    <ID>MagicNumber:ParcelScreen.kt:30</ID>
+    <ID>MagicNumber:ParcelScreen.kt:350</ID>
+    <ID>MagicNumber:ParcelScreen.kt:4f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:500</ID>
+    <ID>MagicNumber:ParcelScreen.kt:600</ID>
+    <ID>MagicNumber:ParcelScreen.kt:6f</ID>
+    <ID>MagicNumber:ParcelScreen.kt:90</ID>
+    <ID>MagicNumber:ParkingMapOverlay.kt:3</ID>
+    <ID>MagicNumber:ParkingMapOverlay.kt:60</ID>
+    <ID>MagicNumber:ParkingMapOverlay.kt:7</ID>
+    <ID>MagicNumber:ParkingMapOverlay.kt:86_400L</ID>
+    <ID>MagicNumber:ParkingMapPreviews.kt:0xFF101010</ID>
+    <ID>MagicNumber:ParkingRules.kt:1440</ID>
+    <ID>MagicNumber:ParkingRules.kt:3</ID>
+    <ID>MagicNumber:ParkingRules.kt:4L</ID>
+    <ID>MagicNumber:ParkingRules.kt:60</ID>
+    <ID>MagicNumber:ParkingRules.kt:60L</ID>
+    <ID>MagicNumber:ParkingRules.kt:7</ID>
+    <ID>MagicNumber:ParkingRules.kt:86_400</ID>
+    <ID>MagicNumber:PatternsScreen.kt:0.001f</ID>
+    <ID>MagicNumber:PatternsScreen.kt:0.25f</ID>
+    <ID>MagicNumber:PatternsScreen.kt:0.5f</ID>
+    <ID>MagicNumber:PatternsScreen.kt:0.75f</ID>
+    <ID>MagicNumber:PatternsScreen.kt:10</ID>
+    <ID>MagicNumber:PatternsScreen.kt:10.0</ID>
+    <ID>MagicNumber:PatternsScreen.kt:1000</ID>
+    <ID>MagicNumber:PatternsScreen.kt:1000.0</ID>
+    <ID>MagicNumber:PatternsScreen.kt:3</ID>
+    <ID>MagicNumber:PatternsScreen.kt:4</ID>
+    <ID>MagicNumber:PatternsScreen.kt:52f</ID>
+    <ID>MagicNumber:PersonalFinanceParser.kt:PersonalFinanceParser$100</ID>
+    <ID>MagicNumber:PersonalFinanceParser.kt:PersonalFinanceParser$25_569.0</ID>
+    <ID>MagicNumber:PersonalFinanceParser.kt:PersonalFinanceParser$3</ID>
+    <ID>MagicNumber:PersonalFinanceParser.kt:PersonalFinanceParser$86_400.0</ID>
+    <ID>MagicNumber:PinMap.kt:450</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0.006</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0.008</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0.01f</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0.6f</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0x33000000</ID>
+    <ID>MagicNumber:PlacesScreen.kt:0x8C000000</ID>
+    <ID>MagicNumber:PlacesScreen.kt:100</ID>
+    <ID>MagicNumber:PlacesScreen.kt:2.6f</ID>
+    <ID>MagicNumber:PlacesScreen.kt:24</ID>
+    <ID>MagicNumber:PlacesScreen.kt:25</ID>
+    <ID>MagicNumber:PlacesScreen.kt:4</ID>
+    <ID>MagicNumber:PlacesScreen.kt:56</ID>
+    <ID>MagicNumber:PlacesScreen.kt:6</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$0x20</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$0x20L</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$1e5</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$30</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$5</ID>
+    <ID>MagicNumber:Polyline.kt:Polyline$63</ID>
+    <ID>MagicNumber:ProgressScreen.kt:0.995f</ID>
+    <ID>MagicNumber:ProgressScreen.kt:1.02f</ID>
+    <ID>MagicNumber:ProgressScreen.kt:100</ID>
+    <ID>MagicNumber:ProgressScreen.kt:50.0</ID>
+    <ID>MagicNumber:ProgressScreen.kt:500.0</ID>
+    <ID>MagicNumber:ProgressScreen.kt:7f</ID>
+    <ID>MagicNumber:Progression.kt:Progression$0.5</ID>
+    <ID>MagicNumber:Progression.kt:Progression$0.65</ID>
+    <ID>MagicNumber:Progression.kt:Progression$0.72</ID>
+    <ID>MagicNumber:Progression.kt:Progression$0.82</ID>
+    <ID>MagicNumber:Progression.kt:Progression$0.90</ID>
+    <ID>MagicNumber:Progression.kt:Progression$120</ID>
+    <ID>MagicNumber:Progression.kt:Progression$15</ID>
+    <ID>MagicNumber:Progression.kt:Progression$18</ID>
+    <ID>MagicNumber:Progression.kt:Progression$1e-6</ID>
+    <ID>MagicNumber:Progression.kt:Progression$25</ID>
+    <ID>MagicNumber:Progression.kt:Progression$3</ID>
+    <ID>MagicNumber:Progression.kt:Progression$31</ID>
+    <ID>MagicNumber:Progression.kt:Progression$4</ID>
+    <ID>MagicNumber:Progression.kt:Progression$5</ID>
+    <ID>MagicNumber:Progression.kt:Progression$6</ID>
+    <ID>MagicNumber:Progression.kt:Progression$60</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayCarLive$60</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayDoor$1000</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayDoorPairing$1000</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayDoors$1000</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayFloor$3</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayFloor$4</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayParkingSign$3</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayParkingSign$6</ID>
+    <ID>MagicNumber:PushRelayApi.kt:RelayParkingSign.Companion$60</ID>
+    <ID>MagicNumber:PushedAlertMedia.kt:PushedAlertMedia$1000.0</ID>
+    <ID>MagicNumber:QuickAppSwitcher.kt:0.45f</ID>
+    <ID>MagicNumber:QuickAppSwitcher.kt:28f</ID>
+    <ID>MagicNumber:QuickAppSwitcher.kt:3</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$0x40</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$0xFF</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$16</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$24</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$254f</ID>
+    <ID>MagicNumber:RadarDecoder.kt:RadarDecoder$8</ID>
+    <ID>MagicNumber:RadarDecoder.skia.kt:16</ID>
+    <ID>MagicNumber:RadarDecoder.skia.kt:24</ID>
+    <ID>MagicNumber:RadarDecoder.skia.kt:3</ID>
+    <ID>MagicNumber:RadarDecoder.skia.kt:4</ID>
+    <ID>MagicNumber:RadarDecoder.skia.kt:8</ID>
+    <ID>MagicNumber:RadarMap.kt:0.8f</ID>
+    <ID>MagicNumber:RadarMap.kt:0x66000000</ID>
+    <ID>MagicNumber:RadarMap.kt:0xFF2F8BFF</ID>
+    <ID>MagicNumber:RadarMap.kt:0xFFF2EFE9</ID>
+    <ID>MagicNumber:RadarMap.kt:18f</ID>
+    <ID>MagicNumber:RadarMap.kt:260</ID>
+    <ID>MagicNumber:RadarPalettes.kt:RadarPalettes$6</ID>
+    <ID>MagicNumber:RadarPalettes.kt:RadarPalettes$8</ID>
+    <ID>MagicNumber:RadarScreen.kt:0.5f</ID>
+    <ID>MagicNumber:RadarScreen.kt:0x55000000</ID>
+    <ID>MagicNumber:RadarScreen.kt:0xE605080E</ID>
+    <ID>MagicNumber:RadarScreen.kt:0xFF06121F</ID>
+    <ID>MagicNumber:RadarScreen.kt:13</ID>
+    <ID>MagicNumber:RadarScreen.kt:256f</ID>
+    <ID>MagicNumber:RadarScreen.kt:6</ID>
+    <ID>MagicNumber:RatesScreen.kt:100</ID>
+    <ID>MagicNumber:RatesScreen.kt:5</ID>
+    <ID>MagicNumber:RecordingUi.kt:1_000</ID>
+    <ID>MagicNumber:ResortPages.kt:ResortPages$3</ID>
+    <ID>MagicNumber:ResortPages.kt:ResortPages$4</ID>
+    <ID>MagicNumber:ResortPages.kt:ResortPages$5</ID>
+    <ID>MagicNumber:ResortPages.kt:ResortPages$6</ID>
+    <ID>MagicNumber:ResortPages.kt:ResortPages$86_400</ID>
+    <ID>MagicNumber:RunEnd.kt:RunEnds$1_000</ID>
+    <ID>MagicNumber:RunLocation.android.kt:RunRecordingService$1_000</ID>
+    <ID>MagicNumber:RunRecorderImpl.kt:RunRecorderImpl$1_000.0</ID>
+    <ID>MagicNumber:RunRecording.kt:Recording$1_000.0</ID>
+    <ID>MagicNumber:RunRecording.kt:RunTracker$1_000</ID>
+    <ID>MagicNumber:RunRecording.kt:RunTracker$1_000.0</ID>
+    <ID>MagicNumber:RunRecording.kt:RunTracker$4</ID>
+    <ID>MagicNumber:RunRecording.kt:RunTracker.Companion$180</ID>
+    <ID>MagicNumber:Runs.kt:RunTime.Companion$3_600</ID>
+    <ID>MagicNumber:Runs.kt:Runs$3</ID>
+    <ID>MagicNumber:Runs.kt:Runs$7</ID>
+    <ID>MagicNumber:RunsUi.kt:0.05f</ID>
+    <ID>MagicNumber:RunsUi.kt:3.0</ID>
+    <ID>MagicNumber:RunsUi.kt:64</ID>
+    <ID>MagicNumber:RunsUi.kt:RunFormat$100</ID>
+    <ID>MagicNumber:RunsUi.kt:RunFormat$3_600</ID>
+    <ID>MagicNumber:RunsUi.kt:RunFormat$60</ID>
+    <ID>MagicNumber:Series.kt:Series$100.0</ID>
+    <ID>MagicNumber:Series.kt:Series$3</ID>
+    <ID>MagicNumber:ServerOverview.kt:1_000</ID>
+    <ID>MagicNumber:ServerOverview.kt:1_000_000</ID>
+    <ID>MagicNumber:ServerSettingsScreen.kt:100</ID>
+    <ID>MagicNumber:ServerUptime.kt:10</ID>
+    <ID>MagicNumber:ServerUptime.kt:100</ID>
+    <ID>MagicNumber:ServerUptime.kt:100.0</ID>
+    <ID>MagicNumber:ServerUptime.kt:99.0</ID>
+    <ID>MagicNumber:ServerUptime.kt:99.9</ID>
+    <ID>MagicNumber:SetLogger.kt:8</ID>
+    <ID>MagicNumber:SetLogger.kt:99</ID>
+    <ID>MagicNumber:SettingsEntity.kt:SettingsEntity$22</ID>
+    <ID>MagicNumber:SettingsEntity.kt:SettingsEntity$60</ID>
+    <ID>MagicNumber:SettingsEntity.kt:SettingsEntity$7</ID>
+    <ID>MagicNumber:SettingsScreen.kt:0.9f</ID>
+    <ID>MagicNumber:SettingsScreen.kt:10</ID>
+    <ID>MagicNumber:SettingsScreen.kt:100</ID>
+    <ID>MagicNumber:SettingsScreen.kt:50</ID>
+    <ID>MagicNumber:ShaderClock.kt:0.1f</ID>
+    <ID>MagicNumber:ShaderClock.kt:1e9f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:0.1f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:0.3f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:0.5f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:135f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:1e9f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:270f</ID>
+    <ID>MagicNumber:ShaderSurfaces.kt:30f</ID>
+    <ID>MagicNumber:ShapedVideo.kt:0.5f</ID>
+    <ID>MagicNumber:SheetChartCard.kt:100</ID>
+    <ID>MagicNumber:SheetGrid.kt:SheetGrid$32</ID>
+    <ID>MagicNumber:SheetGrid.kt:SheetGrid.Companion$100.0</ID>
+    <ID>MagicNumber:SheetSyncScreen.kt:50</ID>
+    <ID>MagicNumber:ShellDrawer.kt:2.5f</ID>
+    <ID>MagicNumber:ShellDrawer.kt:220</ID>
+    <ID>MagicNumber:ShellDrawer.kt:320</ID>
+    <ID>MagicNumber:ShellDrawer.kt:460</ID>
+    <ID>MagicNumber:ShellNavigationSaver.kt:ShellNavigationCodec$5</ID>
+    <ID>MagicNumber:ShellNavigationSaver.kt:ShellNavigationCodec$6</ID>
+    <ID>MagicNumber:SkiApis.kt:0x20</ID>
+    <ID>MagicNumber:SkiApis.kt:1e5</ID>
+    <ID>MagicNumber:SkiApis.kt:5</ID>
+    <ID>MagicNumber:SkiApis.kt:SnowStationApi.Companion$180</ID>
+    <ID>MagicNumber:SkiApis.kt:SnowValueDto$3_600</ID>
+    <ID>MagicNumber:SkiBrowser.ios.kt:IosSkiBrowser$0.01</ID>
+    <ID>MagicNumber:SkiModels.kt:SkiForecast$3600</ID>
+    <ID>MagicNumber:SkiNotices.kt:SkiNoticePlanner$3</ID>
+    <ID>MagicNumber:SkiParts.kt:0.5f</ID>
+    <ID>MagicNumber:SkiParts.kt:0.75f</ID>
+    <ID>MagicNumber:SkiParts.kt:1.5f</ID>
+    <ID>MagicNumber:SkiParts.kt:60</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$0.005</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$1.5</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$10.0</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$100</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$15</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$20.0</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$3</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$3600</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$5</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$6</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$60</ID>
+    <ID>MagicNumber:SkiPlanner.kt:SkiPlanner$7</ID>
+    <ID>MagicNumber:SkiPreviews.kt:0xFF1B2638</ID>
+    <ID>MagicNumber:SkiPreviews.kt:0xFF47658A</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$12.0</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$120.0</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$14</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$15</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$20</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$26</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$39</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$3_600</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$4.0</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$70.0</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$8</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$9.0</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$90_000</ID>
+    <ID>MagicNumber:SkiPreviews.kt:SkiFixtures$95.0</ID>
+    <ID>MagicNumber:SkiRepositoryImpl.kt:SkiRepositoryImpl$100</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:0.1</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:0.5</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:100</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:16f</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:3</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:3.28084</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:99_999.0</ID>
+    <ID>MagicNumber:SkiResortScreen.kt:9f</ID>
+    <ID>MagicNumber:SkiScreen.kt:0.9f</ID>
+    <ID>MagicNumber:SkiScreen.kt:1.1f</ID>
+    <ID>MagicNumber:SkiScreen.kt:300f</ID>
+    <ID>MagicNumber:SkiViewModel.kt:SkiViewModel$100</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.25f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.55f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.5f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.6f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.85f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.95f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0.9f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0xFF6C7890</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$0xFFDDE6F0</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$1.6f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$13f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$2f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$3f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$4f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$5f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyPalette.Companion$7f</ID>
+    <ID>MagicNumber:SkyScene.kt:SkyScene.Companion$1800</ID>
+    <ID>MagicNumber:Strength.kt:Strength$1e-9</ID>
+    <ID>MagicNumber:Strength.kt:Strength$30.0</ID>
+    <ID>MagicNumber:SyncScreen.kt:0x33000000</ID>
+    <ID>MagicNumber:TailnetProbe.ios.kt:0xFFu</ID>
+    <ID>MagicNumber:TailnetProbe.ios.kt:8</ID>
+    <ID>MagicNumber:TailnetProbe.kt:100</ID>
+    <ID>MagicNumber:TailnetProbe.kt:4</ID>
+    <ID>MagicNumber:TodayScreen.kt:0.6f</ID>
+    <ID>MagicNumber:TodayScreen.kt:0x33000000</ID>
+    <ID>MagicNumber:TodayScreen.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:TodayScreen.kt:0x99000000</ID>
+    <ID>MagicNumber:TodayScreen.kt:0xA6000000</ID>
+    <ID>MagicNumber:TodayScreen.kt:0xDDFFFFFF</ID>
+    <ID>MagicNumber:TodayScreen.kt:120</ID>
+    <ID>MagicNumber:TodayScreen.kt:160</ID>
+    <ID>MagicNumber:TodayScreen.kt:16f</ID>
+    <ID>MagicNumber:TodayScreen.kt:2200</ID>
+    <ID>MagicNumber:TodayScreen.kt:30_000</ID>
+    <ID>MagicNumber:TodayScreen.kt:6</ID>
+    <ID>MagicNumber:TodayScreen.kt:9f</ID>
+    <ID>MagicNumber:TripsScreen.kt:0.5</ID>
+    <ID>MagicNumber:TripsScreen.kt:1000</ID>
+    <ID>MagicNumber:VideoTurn.kt:90f</ID>
+    <ID>MagicNumber:Volume.kt:Pace$0.0015</ID>
+    <ID>MagicNumber:Volume.kt:Pace$0.004</ID>
+    <ID>MagicNumber:Volume.kt:Pace$0.0055</ID>
+    <ID>MagicNumber:Volume.kt:Pace$0.0105</ID>
+    <ID>MagicNumber:Volume.kt:Volume$10.0</ID>
+    <ID>MagicNumber:Volume.kt:Volume$12.0</ID>
+    <ID>MagicNumber:Volume.kt:Volume$3.0</ID>
+    <ID>MagicNumber:Volume.kt:Volume$4.0</ID>
+    <ID>MagicNumber:Volume.kt:Volume$6.0</ID>
+    <ID>MagicNumber:Volume.kt:Volume$8.0</ID>
+    <ID>MagicNumber:WalletHub.kt:1_400</ID>
+    <ID>MagicNumber:WalletHub.kt:220</ID>
+    <ID>MagicNumber:WalletHub.kt:3</ID>
+    <ID>MagicNumber:WalletHub.kt:40</ID>
+    <ID>MagicNumber:WalletHub.kt:50</ID>
+    <ID>MagicNumber:WalletScreen.kt:0.001f</ID>
+    <ID>MagicNumber:WalletScreen.kt:100</ID>
+    <ID>MagicNumber:WalletScreen.kt:100f</ID>
+    <ID>MagicNumber:WalletScreen.kt:12</ID>
+    <ID>MagicNumber:WalletScreen.kt:2000</ID>
+    <ID>MagicNumber:WalletScreen.kt:2000f</ID>
+    <ID>MagicNumber:WalletScreen.kt:3</ID>
+    <ID>MagicNumber:WalletScreen.kt:5000</ID>
+    <ID>MagicNumber:WalletScreen.kt:5000f</ID>
+    <ID>MagicNumber:WalletScreen.kt:7</ID>
+    <ID>MagicNumber:WalletScreen.kt:8</ID>
+    <ID>MagicNumber:Watchlist.kt:Position$100</ID>
+    <ID>MagicNumber:WatchlistUi.kt:0.005</ID>
+    <ID>MagicNumber:WatchlistUi.kt:10</ID>
+    <ID>MagicNumber:WatchlistUi.kt:12</ID>
+    <ID>MagicNumber:WatchlistUi.kt:3600</ID>
+    <ID>MagicNumber:WatchlistUi.kt:5</ID>
+    <ID>MagicNumber:WeatherApis.kt:6</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$10</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$1080</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$11</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$13</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$14</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$16</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$4</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$5</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$7</ID>
+    <ID>MagicNumber:WeatherApis.kt:RadarApi.Companion$8</ID>
+    <ID>MagicNumber:WeatherApis.kt:WeatherDataProviders$10_000</ID>
+    <ID>MagicNumber:WeatherApis.kt:WeatherDataProviders$20_000</ID>
+    <ID>MagicNumber:WeatherApp.kt:0.86f</ID>
+    <ID>MagicNumber:WeatherApp.kt:0.8f</ID>
+    <ID>MagicNumber:WeatherApp.kt:0x29FFFFFF</ID>
+    <ID>MagicNumber:WeatherApp.kt:0x4D000000</ID>
+    <ID>MagicNumber:WeatherApp.kt:0xFF05080E</ID>
+    <ID>MagicNumber:WeatherApp.kt:140</ID>
+    <ID>MagicNumber:WeatherApp.kt:200</ID>
+    <ID>MagicNumber:WeatherApp.kt:220</ID>
+    <ID>MagicNumber:WeatherApp.kt:260</ID>
+    <ID>MagicNumber:WeatherApp.kt:4</ID>
+    <ID>MagicNumber:WeatherApp.kt:520f</ID>
+    <ID>MagicNumber:WeatherAssistantTool.kt:WeatherAssistantTool$10</ID>
+    <ID>MagicNumber:WeatherAssistantTool.kt:WeatherAssistantTool$24</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.05</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.2f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.3f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.46f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.4f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.5</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.5f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.62f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.6f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0.95f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0x10000000</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0x24FFFFFF</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0x33000000</ID>
+    <ID>MagicNumber:WeatherCharts.kt:0x99000000</ID>
+    <ID>MagicNumber:WeatherCharts.kt:12</ID>
+    <ID>MagicNumber:WeatherCharts.kt:120</ID>
+    <ID>MagicNumber:WeatherCharts.kt:18</ID>
+    <ID>MagicNumber:WeatherCharts.kt:2.5</ID>
+    <ID>MagicNumber:WeatherCharts.kt:3</ID>
+    <ID>MagicNumber:WeatherCharts.kt:30</ID>
+    <ID>MagicNumber:WeatherCharts.kt:6</ID>
+    <ID>MagicNumber:WeatherCharts.kt:60</ID>
+    <ID>MagicNumber:WeatherCharts.kt:6f</ID>
+    <ID>MagicNumber:WeatherCharts.kt:7.6</ID>
+    <ID>MagicNumber:WeatherCharts.kt:90</ID>
+    <ID>MagicNumber:WeatherDrawerCard.kt:0x33000000</ID>
+    <ID>MagicNumber:WeatherDrawerCard.kt:0x33FFFFFF</ID>
+    <ID>MagicNumber:WeatherDrawerCard.kt:0x80000000</ID>
+    <ID>MagicNumber:WeatherDrawerCard.kt:0xFF1F6BD6</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$0.0295299830714</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$0.621371</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$10</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$11</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$12</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$2.54</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$22.5</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$25.4</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$3</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$32</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$360</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$3600</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$45</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$5</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$60</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$60.0</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$7</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$8</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$86_400</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$86_400.0</ID>
+    <ID>MagicNumber:WeatherFormat.kt:WeatherFormat$9</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.03f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.04f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.05f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.065f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.06f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.07f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.16f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.18f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.24f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.27f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.2f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.36f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.38f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.3f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.42f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.4f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.55f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.56f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.58f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.5f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.62f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.64f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.68f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.6f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.72f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.78f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.7f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.82f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.8f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:0.95f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:1.2f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:1.38f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:1.82f</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:3</ID>
+    <ID>MagicNumber:WeatherGlyph.kt:4</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$3</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$45</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$48</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$51</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$53</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$55</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$56</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$57</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$61</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$63</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$65</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$66</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$67</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$71</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$73</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$75</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$77</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$80</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$81</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$82</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$85</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$86</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$95</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$96</ID>
+    <ID>MagicNumber:WeatherKind.kt:WeatherKind.Companion$99</ID>
+    <ID>MagicNumber:WeatherModels.kt:Place.Companion$100</ID>
+    <ID>MagicNumber:WeatherModels.kt:WeatherReport$3600</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.05</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.12f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.18f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.28f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.3f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.4f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.62f</ID>
+    <ID>MagicNumber:WeatherNoticePainter.kt:0.64f</ID>
+    <ID>MagicNumber:WeatherNoticePreviews.kt:900L</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticeIcon.Companion$4</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$0.5</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$12</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$17</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$21</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$3</ID>
+    <ID>MagicNumber:WeatherNotices.kt:WeatherNoticePlanner$6</ID>
+    <ID>MagicNumber:WeatherNotifier.android.kt:1000</ID>
+    <ID>MagicNumber:WeatherNotifier.android.kt:WeatherReminderWorker$1000</ID>
+    <ID>MagicNumber:WeatherPageCodec.kt:WeatherPageCodec$3</ID>
+    <ID>MagicNumber:WeatherPageCodec.kt:WeatherPageCodec$4</ID>
+    <ID>MagicNumber:WeatherPreviews.kt:WeatherFixtures$12.0</ID>
+    <ID>MagicNumber:WeatherPreviews.kt:WeatherFixtures$13</ID>
+    <ID>MagicNumber:WeatherPreviews.kt:WeatherFixtures$4</ID>
+    <ID>MagicNumber:WeatherSettingsScreen.kt:0.45f</ID>
+    <ID>MagicNumber:WeatherSettingsScreen.kt:0xFF06121F</ID>
+    <ID>MagicNumber:WeatherSky.kt:0.01f</ID>
+    <ID>MagicNumber:WeatherSky.kt:0.1f</ID>
+    <ID>MagicNumber:WeatherSky.kt:1e9f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.012f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.02f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.035f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.15f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.35f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.3f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.42f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.5f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.65f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$0.7f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$1.5f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$3f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$50f</ID>
+    <ID>MagicNumber:WeatherSky.kt:SkyAnimator$8f</ID>
+    <ID>MagicNumber:WeatherSoonPush.kt:WeatherSoonPush$3</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$0.5</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$0.55</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$1.5</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$1.6</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$100</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$11</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$17</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$18</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$180</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$2.5</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$24</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$25</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$3</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$30</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$4</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$4.0</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$40</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$5.0</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$55</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$6</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$60</ID>
+    <ID>MagicNumber:WeatherStory.kt:WeatherStory$7</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0x1FFFFFFF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0x24FFFFFF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0x850A1220</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xB80A1220</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xB8FFFFFF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xDBFFFFFF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFF0C121C</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFF161E2B</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFF5EB6FF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFF79E2A4</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFF8FD0FF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFC08BFF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFEAF2FF</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFFF6B5C</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFFFC14D</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFFFCB52</ID>
+    <ID>MagicNumber:WeatherTheme.kt:WeatherPalette$0xFFFFFFFF</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0.62f</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0.95f</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0x99000000</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xE6101622</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFF3F7DE0</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFF6E7BFF</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFF8FD0FF</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFFE8D9A8</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFFE9E6DC</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFFFF9A4D</ID>
+    <ID>MagicNumber:WeatherTiles.kt:0xFFFFD84D</ID>
+    <ID>MagicNumber:WeatherTiles.kt:100</ID>
+    <ID>MagicNumber:WeatherTiles.kt:100f</ID>
+    <ID>MagicNumber:WeatherTiles.kt:11.0</ID>
+    <ID>MagicNumber:WeatherTiles.kt:180f</ID>
+    <ID>MagicNumber:WeatherTiles.kt:300f</ID>
+    <ID>MagicNumber:WeatherTiles.kt:3600</ID>
+    <ID>MagicNumber:WeatherTiles.kt:4</ID>
+    <ID>MagicNumber:WeatherTiles.kt:60</ID>
+    <ID>MagicNumber:WeatherTiles.kt:7</ID>
+    <ID>MagicNumber:WeatherTiles.kt:980</ID>
+    <ID>MagicNumber:WebRtcPeer.android.kt:AndroidWebRtcPeer$1_000</ID>
+    <ID>MagicNumber:WorkoutIsland.kt:6</ID>
+    <ID>MagicNumber:WorkoutScreen.kt:1000</ID>
+    <ID>MagicNumber:WorkoutScreen.kt:1000f</ID>
+    <ID>MagicNumber:WorkoutScreen.kt:15</ID>
+    <ID>MagicNumber:WorkoutScreen.kt:180f</ID>
+    <ID>MatchingDeclarationName:AlertPresets.kt:AlertPreset</ID>
+    <ID>MatchingDeclarationName:AppIconSwitcher.desktop.kt:DesktopAppIcon : AppIconSwitcher</ID>
+    <ID>MatchingDeclarationName:BankSyncPreviews.kt:BankSyncFixtures</ID>
+    <ID>MatchingDeclarationName:BudgetAssistantText.kt:BudgetAsk</ID>
+    <ID>MatchingDeclarationName:BudgetPreviews.kt:BudgetFixtures</ID>
+    <ID>MatchingDeclarationName:CameraStreamStats.kt:StreamStatsRow</ID>
+    <ID>MatchingDeclarationName:CarAssets.kt:CarTier</ID>
+    <ID>MatchingDeclarationName:CarOrbit.kt:CarOrbitState</ID>
+    <ID>MatchingDeclarationName:CarsScreen.kt:CarUnitsViewModel : ViewModel</ID>
+    <ID>MatchingDeclarationName:ChargingCharts.kt:BarPart</ID>
+    <ID>MatchingDeclarationName:DaysScreen.kt:DayMeasure</ID>
+    <ID>MatchingDeclarationName:DesktopAffordances.kt:ShortcutKey</ID>
+    <ID>MatchingDeclarationName:DesktopProcess.kt:ProcessOutcome</ID>
+    <ID>MatchingDeclarationName:DoorsPairing.kt:DoorsPairingActions</ID>
+    <ID>MatchingDeclarationName:EconomyScreens.kt:EconRange</ID>
+    <ID>MatchingDeclarationName:ExerciseFigure.kt:FigureSize</ID>
+    <ID>MatchingDeclarationName:FinancePreviews.kt:FinanceFixtures</ID>
+    <ID>MatchingDeclarationName:FinanceShaders.kt:FinanceShader</ID>
+    <ID>MatchingDeclarationName:FitnessPreviews.kt:FitnessFixtures</ID>
+    <ID>MatchingDeclarationName:FitnessShaders.kt:FitnessShader</ID>
+    <ID>MatchingDeclarationName:FitnessShare.kt:FitnessShares</ID>
+    <ID>MatchingDeclarationName:GroupedBarChart.kt:BarSeries</ID>
+    <ID>MatchingDeclarationName:HealthPreviews.kt:HealthFixtures</ID>
+    <ID>MatchingDeclarationName:LivePlayback.kt:LivePlaybackPolicy</ID>
+    <ID>MatchingDeclarationName:LiveTransportStore.android.kt:SharedPreferencesTransportStore : Store</ID>
+    <ID>MatchingDeclarationName:LongRun.kt:LongRunStats</ID>
+    <ID>MatchingDeclarationName:Main.kt:DesktopApp</ID>
+    <ID>MatchingDeclarationName:MaskPolygonEditor.kt:EditorPolygon</ID>
+    <ID>MatchingDeclarationName:MomentsRobots.kt:MomentsRobot</ID>
+    <ID>MatchingDeclarationName:ParkingRules.kt:CurbSigns</ID>
+    <ID>MatchingDeclarationName:PlacesScreen.kt:PlaceSort</ID>
+    <ID>MatchingDeclarationName:Platform.android.kt:AndroidPlatform : Platform</ID>
+    <ID>MatchingDeclarationName:Platform.desktop.kt:DesktopPlatform : Platform</ID>
+    <ID>MatchingDeclarationName:Platform.ios.kt:IOSPlatform : Platform</ID>
+    <ID>MatchingDeclarationName:PlatformContext.desktop.kt:PlatformContext</ID>
+    <ID>MatchingDeclarationName:PushTokenProvider.ios.kt:IosPushToken</ID>
+    <ID>MatchingDeclarationName:RunEnd.kt:RunEnds</ID>
+    <ID>MatchingDeclarationName:RunsUi.kt:RunFormat</ID>
+    <ID>MatchingDeclarationName:SkiBackgroundRefresh.kt:SkiBackgroundRefreshImpl : SkiBackgroundRefresh</ID>
+    <ID>MatchingDeclarationName:SkiBrowser.desktop.kt:MacSkiBrowser : SkiBrowser</ID>
+    <ID>MatchingDeclarationName:SkiFindScreen.kt:SkiRegions</ID>
+    <ID>MatchingDeclarationName:SkiParts.kt:SkiActions</ID>
+    <ID>MatchingDeclarationName:SkiPreviews.kt:SkiFixtures</ID>
+    <ID>MatchingDeclarationName:WalletHub.kt:WalletTopic</ID>
+    <ID>MatchingDeclarationName:WeatherTestData.kt:WeatherData</ID>
+    <ID>MatchingDeclarationName:WorkoutIsland.kt:DesktopLiveWorkoutSurface : LiveWorkoutSurface</ID>
+    <ID>MayBeConstant:PreviewSupport.kt:val previewNowEpochSeconds = 1_732_650_000.0</ID>
+    <ID>NestedBlockDepth:ClipJourneyTest.kt:ClipJourneyTest$private fun decodeEveryFrame: Int</ID>
+    <ID>NestedBlockDepth:DesktopVideoEngine.kt:DesktopVideoEngine$private fun play</ID>
+    <ID>NestedBlockDepth:HeatRaster.kt:HeatRaster$private fun line</ID>
+    <ID>NestedBlockDepth:PersonalFinanceParser.kt:PersonalFinanceParser$private fun contributions: List&lt;ContributionYear&gt;</ID>
+    <ID>NestedBlockDepth:SkySceneTest.kt:SkySceneTest$@Test fun everyColourAndAmountIsWithinRangeAcrossTheDayAndEveryWeather</ID>
+    <ID>ReturnCount:AssistantAgent.kt:AssistantAgent$suspend fun answer: Answer</ID>
+    <ID>ReturnCount:BankSyncRepositoryImpl.kt:BankSyncRepositoryImpl$override suspend fun status: Result&lt;BankSync&gt;</ID>
+    <ID>ReturnCount:BankSyncViewModel.kt:BankSyncViewModel$private suspend fun followLink</ID>
+    <ID>ReturnCount:BudgetRepositoryImpl.kt:BudgetRepositoryImpl$override suspend fun budget: Result&lt;Budget&gt;</ID>
+    <ID>ReturnCount:CarSurface.ios.kt:CarMetalRenderer$override fun drawInMTKView</ID>
+    <ID>ReturnCount:CarTagging.kt:fun jpegSize: Pair&lt;Int, Int&gt;?</ID>
+    <ID>ReturnCount:ConnectionRepositoryImpl.kt:ConnectionRepositoryImpl$private suspend fun moveSession: Boolean</ID>
+    <ID>ReturnCount:DesktopNotifications.kt:DesktopNotifications$fun open</ID>
+    <ID>ReturnCount:DesktopProcess.kt:fun runProcess: ProcessOutcome?</ID>
+    <ID>ReturnCount:FitnessLogSyncImpl.kt:FitnessLogSyncImpl$private suspend fun exchange: FitnessSyncStatus</ID>
+    <ID>ReturnCount:IosApp.kt:@Suppress("unused") fun onOpenUrl: Boolean</ID>
+    <ID>ReturnCount:LiveTransport.kt:WebRtcConnectFlow$private suspend fun connectStages: StageOutcome</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$private fun openMomentFrom</ID>
+    <ID>ReturnCount:Narrator.kt:Narrator$fun forYou: UiText?</ID>
+    <ID>ReturnCount:NotesParser.kt:NotesParser$private fun heading: Heading</ID>
+    <ID>ReturnCount:Progression.kt:Progression$fun nextTarget: Target?</ID>
+    <ID>ReturnCount:ResortSites.kt:ResortSiteApi$suspend fun news: SkiResortNews?</ID>
+    <ID>ReturnCount:ResortSites.kt:ResortSiteApi$suspend fun priceTable: List&lt;SkiPriceTier&gt;</ID>
+    <ID>ReturnCount:RunRecording.kt:RunTracker$private fun take</ID>
+    <ID>ReturnCount:SkiPlanner.kt:SkiPlanner$fun cost: SkiCost</ID>
+    <ID>ReturnCount:SkiRepositoryImpl.kt:SkiStartingPointImpl$private suspend fun of: SkiPoint?</ID>
+    <ID>ReturnCount:WeatherAlertCheck.kt:WeatherAlertCheck$private suspend fun check: Int</ID>
+    <ID>StringShouldBeRawString:AndroidGl.kt:AndroidGl$"#version 300 es\nprecision highp float;\nprecision highp samplerCube;\nprecision highp sampler2D;\n$source"</ID>
+    <ID>StringShouldBeRawString:AssistantPreviews.kt:"Two visits so far:\n- **Mia** came home at 3:42 this afternoon\n- A delivery van stopped for about a minute at 11:05\n\nNothing since 4 PM."</ID>
+    <ID>StringShouldBeRawString:AssistantViewModel.kt:AssistantViewModel$"&lt;screen&gt;\nLocal time: $time, ${now.dayOfWeek.name.lowercase()} (${zone.id})\nOpen in HomeSafe:\n${screen.ifBlank { "(unknown)" }}\n&lt;/screen&gt;"</ID>
+    <ID>StringShouldBeRawString:AtlasAssistantTool.kt:AtlasAssistantTool$"Visits on $date:\n" + listing(visits, limit = 60) { visit -&gt; "${history.places[visit.placeKey]?.let(::describe) ?: visit.placeKey} (${visit.kind}) from ${visit.start} to ${visit.end}" } + "\nJourneys on $date:\n" + listing(moves, limit = 60) { move -&gt; "${move.mode}, ${move.meters.toLong()} m, from ${move.start} to ${move.end}" }</ID>
+    <ID>StringShouldBeRawString:BankTransactionsText.kt:head.take(room / 2) + "\n…(the rest of this list of accounts is too long to show)\n\n"</ID>
+    <ID>StringShouldBeRawString:BudgetAssistantText.kt:head.take(room / 2) + "\n…(the rest of this summary is too long to show)\n\n"</ID>
+    <ID>StringShouldBeRawString:FakeVideo.kt:FakeVideo$"#EXT-X-MAP:URI=\"$INIT_NAME\"\n"</ID>
+    <ID>StringShouldBeRawString:FakeVideo.kt:FakeVideo$"#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:$FRAGMENT_SECONDS\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n"</ID>
+    <ID>StringShouldBeRawString:FinanceAssistantTools.kt:BankTransactionsTool$"Only money going \"out\" or coming \"in\"."</ID>
+    <ID>StringShouldBeRawString:FinanceAssistantTools.kt:BankTransactionsTool$"Only those in this Plaid category or detailed category, e.g. \"INCOME\" or \"TRAVEL_FLIGHTS\"."</ID>
+    <ID>StringShouldBeRawString:FitnessPreviews.kt:FitnessFixtures$NOTES.substringBefore("Chest").trim() + "\n\nSissy squat\n- 25lbs - 12 reps\n??? what was this"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"(\\d+(?:\\.\\d+)?)\\s*(lbs?|kgs?|#)(?![a-z])"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"(\\d+)\\s*\\+?\\s*reps?\\b"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"(\\d+)\\s*plates?(?:\\s*\\+?\\s*(\\d+(?:\\.\\d+)?)\\s*lbs?)?"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"\\(?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:lbs?)?\\s*(?:body\\s?weight|\\bbw\\b)\\s*\\)?"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"\\(?\\s*-?\\s*(?:body\\s?weight|\\bbw\\b)\\s*:?\\s*(\\d+(?:\\.\\d+)?)\\s*(?:lbs?)?\\s*\\)?"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"\\bx\\s*2\\b"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"\\d+(?:\\.\\d+)?"</ID>
+    <ID>StringShouldBeRawString:NotesParser.kt:NotesParser$"^(\\d+(?:\\.\\d+)?\\s*)([a-zA-Z]*)"</ID>
+    <ID>StringShouldBeRawString:PersonalFinanceParser.kt:PersonalFinanceParser$"([A-Za-z]{3})[a-z]*\\.?\\s+(\\d{1,2})"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"$label ([\\d.]+|–)[″\"] ?([\\d.]+|–)?[″\"]?"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"$label AGES [\\d-]+ Pricing as low as \\$(\\d+).*?Up to \\$(\\d+)"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"$label \\([^)]*\\) \\$(\\d+) \\$(\\d+) \\$(\\d+) \\$(\\d+)"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"$label \\([^)]*\\) \\$(\\d+)"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"$label \\([^)]*\\) \\$(\\d+)/\\$?(\\d+)"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"([A-Z][a-z]+) (\\d{1,2})(?:, (\\d{4}))?\\s*(?:-|–|&amp;#8211;)\\s*(?:([A-Z][a-z]+) )?(\\d{1,2})(?:, (\\d{4}))?"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"([A-Z][a-z]+) (\\d{1,2}), (\\d{4}) (\\d{1,2}):(\\d{2}) ([ap])m"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"([A-Z][a-z]+) (\\d{1,2}), (\\d{4}) at (\\d{1,2}):(\\d{2}) ([AP])M"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"([A-Z][a-z]{2}) (\\d{1,2}), (\\d{4}) (\\d{1,2}):(\\d{2}) ([AP])M"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"(\\d{2})/(\\d{2})/(\\d{4}) (\\d{1,2}):(\\d{2}) ([AP])M"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"&lt;\\w+&gt;(\\w+)&lt;/\\w+&gt;"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"Last Updated: (\\d{2}/\\d{2}/\\d{4} \\d{1,2}:\\d{2} [AP]M)"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"Lift Ticket[^{}]*?\"price\":\"\\$(\\d+)\",\"priceDescription\":\"\\(starting at\\)\""</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"Report updated: \\w+ ([A-Z][a-z]{2}) (\\d{1,2}) \\| (\\d{1,2}):(\\d{2}) ([ap])m"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"Snow Report ([\\d.]+) inches 24 HRS ([\\d.]+) inches 48 HRS ([\\d.]+) inches BASE"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"Updated (\\d{2})/(\\d{2})/(\\d{4})"</ID>
+    <ID>StringShouldBeRawString:ResortPages.kt:ResortPages$"[A-Z][a-z]{2} ([A-Z][a-z]{2} \\d{1,2}, \\d{4} \\d{1,2}:\\d{2} [AP]M) Snow Reporter"</ID>
+    <ID>StringShouldBeRawString:ResortSites.kt:ResortSiteApi$"{ ecommerce { calendarPrices(slug:\"${shop.productSlug}\",forDate:\"$date\") { displayPrice date soldOut } } }"</ID>
+    <ID>StringShouldBeRawString:SheetGrid.kt:SheetGrid.Companion$"[-+]?\\d*\\.?\\d+"</ID>
+    <ID>StringShouldBeRawString:WeatherNotices.kt:WeatherNoticePlanner$"\\n\\s*\\n"</ID>
+    <ID>StringShouldBeRawString:WeatherNotices.kt:WeatherNoticePlanner$"\\s*\\n\\s*"</ID>
+    <ID>StringShouldBeRawString:WeatherPreviews.kt:WeatherFixtures$"* WHAT...South winds 20 to 30 mph with gusts up to 50 mph expected.\n\n* WHERE...Greater Portland Metro Area.\n\n* IMPACTS...Gusty winds could blow around unsecured objects. Tree limbs could be blown down and a few power outages may result."</ID>
+    <ID>SwallowedException:ClipDownloader.android.kt:AndroidClipDownloader$e: Exception</ID>
+    <ID>SwallowedException:ClipDownloader.android.kt:AndroidClipDownloader$e: IOException</ID>
+    <ID>SwallowedException:ClipDownloader.desktop.kt:DesktopClipDownloader$e: IOException</ID>
+    <ID>SwallowedException:DoorsTileService.kt:DoorsTileService$e: Exception</ID>
+    <ID>SwallowedException:FinanceRepositoryImpl.kt:TimedCache$e: CancellationException</ID>
+    <ID>SwallowedException:HealthSource.android.kt:HealthConnectSource$e: ActivityNotFoundException</ID>
+    <ID>SwallowedException:HealthSource.android.kt:HealthConnectSource$e: SecurityException</ID>
+    <ID>SwallowedException:HealthViewModel.kt:HealthViewModel$@Suppress("TooGenericExceptionCaught") e: Exception</ID>
+    <ID>SwallowedException:LiveTransport.kt:WebRtcConnectFlow$e: Exception</ID>
+    <ID>SwallowedException:MomentsRobots.kt:MomentsRobot$notYet: AssertionError</ID>
+    <ID>SwallowedException:MomentsRobots.kt:MomentsRobot$notYet: IllegalArgumentException</ID>
+    <ID>ThrowingExceptionsWithoutMessageOrCause:AppJourney.kt:Throwable()</ID>
+    <ID>ThrowsCount:LiveTransport.kt:WebRtcConnectFlow$private suspend fun connectStages: StageOutcome</ID>
+    <ID>ThrowsCount:WhepSignalingClient.kt:WhepSignalingClient$override suspend fun exchange: String</ID>
+    <ID>TooGenericExceptionCaught:AnthropicApi.kt:AnthropicApi$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AppJourney.kt:failure: Throwable</ID>
+    <ID>TooGenericExceptionCaught:AssistantAgent.kt:AssistantAgent$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AssistantViewModel.kt:AssistantViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChargingRelayApi.kt:ChargingRelayApi$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ClipDownloader.android.kt:AndroidClipDownloader$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ClipDownloader.desktop.kt:DesktopClipDownloader$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:ClipToDownloads.android.kt:e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:DoorsTileService.kt:DoorsTileService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:KeyVault.kt:KeyVault$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LiveTransport.kt:WebRtcConnectFlow$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LiveWorkoutSurface.android.kt:WorkoutSessionService$e: RuntimeException</ID>
+    <ID>TooGenericExceptionCaught:PackagesRelayApi.kt:PackagesRelayApi$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SaveRecordingClipUseCase.kt:SaveRecordingClipUseCase$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SuspendResult.kt:e: Throwable</ID>
+    <ID>TooManyFunctions:AlertRulesUiTest.kt:AlertRulesUiTest</ID>
+    <ID>TooManyFunctions:AndroidGl.kt:AndroidGl : Gl</ID>
+    <ID>TooManyFunctions:AppGraph.kt:AppGraph : ViewModelGraphBackgroundServicesWeatherBackgroundServices</ID>
+    <ID>TooManyFunctions:AppJourney.kt:AppJourney</ID>
+    <ID>TooManyFunctions:AtlasAnalysis.kt:AtlasAnalyzer</ID>
+    <ID>TooManyFunctions:AtlasAppUiTest.kt:AtlasAppUiTest</ID>
+    <ID>TooManyFunctions:AtlasEntities.kt:AtlasDao</ID>
+    <ID>TooManyFunctions:AtlasEntities.kt:InMemoryAtlasDao : AtlasDao</ID>
+    <ID>TooManyFunctions:BudgetScreenUiTest.kt:BudgetScreenUiTest</ID>
+    <ID>TooManyFunctions:BudgetViewModel.kt:BudgetViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:CameraDetailViewModel.kt:CameraDetailViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:ClassifierCropsUiTest.kt:ClassifierCropsUiTest</ID>
+    <ID>TooManyFunctions:ClassifierLabelingViewModel.kt:ClassifierLabelingViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:ClassifierRepository.kt:ClassifierRepository</ID>
+    <ID>TooManyFunctions:ClassifierRepositoryImpl.kt:ClassifierRepositoryImpl : ClassifierRepository</ID>
+    <ID>TooManyFunctions:ClipEditorViewModel.kt:ClipEditorViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:DesktopGl.kt:DesktopGl : Gl</ID>
+    <ID>TooManyFunctions:DesktopLiveStreamTest.kt:DesktopLiveStreamTest</ID>
+    <ID>TooManyFunctions:DesktopVideoEngineTest.kt:DesktopVideoEngineTest</ID>
+    <ID>TooManyFunctions:DetectionZonesViewModel.kt:DetectionZonesViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:FinanceCommon.kt:com.meticulouscreations.homesafe.finance.ui.FinanceCommon.kt</ID>
+    <ID>TooManyFunctions:FinanceFormat.kt:FinanceFormat</ID>
+    <ID>TooManyFunctions:FinanceViewModel.kt:FinanceViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:FinanceWidgets.kt:com.meticulouscreations.homesafe.finance.ui.components.FinanceWidgets.kt</ID>
+    <ID>TooManyFunctions:FitnessAppUiTest.kt:FitnessAppUiTest</ID>
+    <ID>TooManyFunctions:FitnessEntities.kt:FitnessDao</ID>
+    <ID>TooManyFunctions:FitnessEntities.kt:InMemoryFitnessDao : FitnessDao</ID>
+    <ID>TooManyFunctions:FitnessFormat.kt:FitnessFormat</ID>
+    <ID>TooManyFunctions:FitnessHealthUiTest.kt:FitnessHealthUiTest</ID>
+    <ID>TooManyFunctions:FitnessPreviews.kt:FitnessFixtures</ID>
+    <ID>TooManyFunctions:FitnessRepository.kt:FitnessRepository</ID>
+    <ID>TooManyFunctions:FitnessRepositoryImpl.kt:FitnessRepositoryImpl : FitnessRepository</ID>
+    <ID>TooManyFunctions:FitnessRunEntities.kt:FitnessRunDao</ID>
+    <ID>TooManyFunctions:FitnessRunEntities.kt:InMemoryFitnessRunDao : FitnessRunDao</ID>
+    <ID>TooManyFunctions:FitnessViewModel.kt:FitnessViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:FrigateApiClient.kt:FrigateApiClient</ID>
+    <ID>TooManyFunctions:FrigateAppShell.kt:ShellNavigation</ID>
+    <ID>TooManyFunctions:FrigateClassifierApi.kt:FrigateClassifierApi</ID>
+    <ID>TooManyFunctions:FrigateSession.kt:com.meticulouscreations.homesafe.network.FrigateSession.kt</ID>
+    <ID>TooManyFunctions:Gl.kt:Gl</ID>
+    <ID>TooManyFunctions:HealthSource.android.kt:HealthConnectSource : HealthSource</ID>
+    <ID>TooManyFunctions:HealthSource.kt:HealthSource</ID>
+    <ID>TooManyFunctions:HealthSource.kt:UnsupportedHealthSource : HealthSource</ID>
+    <ID>TooManyFunctions:HealthViewModel.kt:HealthViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:HomeFeedUiTest.kt:HomeFeedUiTest</ID>
+    <ID>TooManyFunctions:InMemorySettingsDao.kt:InMemorySettingsDao : SettingsDao</ID>
+    <ID>TooManyFunctions:LivePlayerPool.android.kt:LivePlayerHolder</ID>
+    <ID>TooManyFunctions:LivePlayerPool.ios.kt:LivePlayerHolder</ID>
+    <ID>TooManyFunctions:MaskEditorState.kt:MaskEditorState</ID>
+    <ID>TooManyFunctions:MetalGl.kt:MetalGl : Gl</ID>
+    <ID>TooManyFunctions:MomentCardsUiTest.kt:MomentCardsUiTest</ID>
+    <ID>TooManyFunctions:MomentsFeedUiTest.kt:MomentsFeedUiTest</ID>
+    <ID>TooManyFunctions:MomentsFiltersUiTest.kt:MomentsFiltersUiTest</ID>
+    <ID>TooManyFunctions:MomentsRepository.kt:MomentsRepository</ID>
+    <ID>TooManyFunctions:MomentsRepositoryImpl.kt:MomentsRepositoryImpl : MomentsRepository</ID>
+    <ID>TooManyFunctions:MomentsRobots.kt:MomentsRobot</ID>
+    <ID>TooManyFunctions:MomentsViewModel.kt:MomentsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:MovementStyles.kt:com.meticulouscreations.homesafe.fitness.ui.movement.MovementStyles.kt</ID>
+    <ID>TooManyFunctions:Narrator.kt:Narrator</ID>
+    <ID>TooManyFunctions:PackagesFormat.kt:com.meticulouscreations.homesafe.packages.ui.PackagesFormat.kt</ID>
+    <ID>TooManyFunctions:PackagesWidgets.kt:com.meticulouscreations.homesafe.packages.ui.PackagesWidgets.kt</ID>
+    <ID>TooManyFunctions:PushRelayApi.kt:PushRelayApi</ID>
+    <ID>TooManyFunctions:RelayHealthSource.kt:RelayHealthSource : HealthSource</ID>
+    <ID>TooManyFunctions:ResortPages.kt:ResortPages</ID>
+    <ID>TooManyFunctions:SettingsDao.kt:SettingsDao</ID>
+    <ID>TooManyFunctions:SettingsHomeUiTest.kt:SettingsHomeUiTest</ID>
+    <ID>TooManyFunctions:SettingsJourneyTest.kt:SettingsJourneyTest</ID>
+    <ID>TooManyFunctions:SettingsRobots.kt:ClassifierRobot</ID>
+    <ID>TooManyFunctions:SettingsRobots.kt:SettingsRobot</ID>
+    <ID>TooManyFunctions:SettingsSectionsUiTest.kt:SettingsSectionsUiTest</ID>
+    <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SheetGrid.kt:SheetGrid</ID>
+    <ID>TooManyFunctions:ShellNavigationUiTest.kt:ShellNavigationUiTest</ID>
+    <ID>TooManyFunctions:ShellScaffoldUiTest.kt:ShellScaffoldUiTest</ID>
+    <ID>TooManyFunctions:SkiParts.kt:com.meticulouscreations.homesafe.weather.ski.ui.SkiParts.kt</ID>
+    <ID>TooManyFunctions:SkiRepository.kt:SkiRepository</ID>
+    <ID>TooManyFunctions:SkiRepositoryImpl.kt:SkiRepositoryImpl : SkiRepository</ID>
+    <ID>TooManyFunctions:SkiViewModel.kt:SkiViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:WalletScreen.kt:com.meticulouscreations.homesafe.finance.ui.WalletScreen.kt</ID>
+    <ID>TooManyFunctions:WatchlistUi.kt:com.meticulouscreations.homesafe.finance.ui.WatchlistUi.kt</ID>
+    <ID>TooManyFunctions:WeatherAppUiTest.kt:WeatherAppUiTest</ID>
+    <ID>TooManyFunctions:WeatherEntities.kt:InMemoryWeatherDao : WeatherDao</ID>
+    <ID>TooManyFunctions:WeatherEntities.kt:WeatherDao</ID>
+    <ID>TooManyFunctions:WeatherFormat.kt:WeatherFormat</ID>
+    <ID>TooManyFunctions:WeatherStory.kt:WeatherStory</ID>
+    <ID>TooManyFunctions:WeatherTiles.kt:com.meticulouscreations.homesafe.weather.ui.WeatherTiles.kt</ID>
+    <ID>TooManyFunctions:WeatherViewModel.kt:WeatherViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:WebRtcPeer.android.kt:AndroidWebRtcPeer$&lt;no name provided&gt; : Observer</ID>
+  </CurrentIssues>
+</SmellBaseline>

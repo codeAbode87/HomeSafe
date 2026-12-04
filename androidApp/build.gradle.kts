@@ -258,6 +258,20 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // Android lint, as one report for the whole app: `./gradlew :androidApp:lintDebug`.
+    lint {
+        // Without this, lint here reads this module's eleven files and nothing else. With it, the
+        // one task analyses every module the app is built from (:app, :shared, the features).
+        checkDependencies = true
+        // What the code already had when the gate arrived; lint fails on new findings only.
+        // `./gradlew :androidApp:updateLintBaseline` writes it again.
+        baseline = file("lint-baseline.xml")
+        // "A newer version of X is available": Dependabot's job (.github/dependabot.yml), and a
+        // check whose answer changes with the day it is asked, so it can't sit in a baseline.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleVersion")
+        sarifReport = true
+    }
 }
 
 androidComponents {

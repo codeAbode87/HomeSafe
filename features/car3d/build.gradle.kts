@@ -8,6 +8,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
+    // the modules it depends on) would have nothing of this module's to read.
+    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeStabilityAnalyzer)
