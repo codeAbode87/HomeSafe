@@ -1,12 +1,12 @@
-fastapi==0.163.1
-uvicorn==0.54.0
-google-auth==2.62.2
+fastapi==0.165.0
+uvicorn==0.55.0
+google-auth==2.63.1
 requests==2.34.2
-pydantic==2.14.3
+pydantic==2.14.4
 tzdata==2026.6
 Pillow==13.0.0
 paho-mqtt==2.2.0
-httpx[http2]==0.28.1
+httpx[http2]==0.29.0
 h2==4.4.1
 cryptography==50.0.2
 pychromecast==14.1.1
