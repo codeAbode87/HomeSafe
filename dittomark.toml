@@ -13,6 +13,9 @@ baseline = "config/dittomark/baseline.txt"
 config = "config/detekt/detekt.yml"
 build-upon-default-config = true
 include = ["*/src/**/*.kt", "features/*/src/**/*.kt"]
+# `./gradlew detekt` runs without type resolution (not detektMain), so detekt's rules that need it
+# never run there: off here too.
+type-resolution = "off"
 
 [lint]
 # As `./gradlew :androidApp:lintDebug` (androidApp/build.gradle.kts): every module the app is

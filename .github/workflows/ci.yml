@@ -142,60 +142,25 @@ jobs:
           path: ${{ matrix.reports }}
           retention-days: 7
 
-  # dittomark (github.com/aglose/dittomark, private) runs detekt's rules and Android lint's
-  # file-local rules in one pass over the sources, with no Gradle and no compilation, against
-  # dittomark.toml and config/dittomark/baseline.txt. It runs in shadow while it is compared with
-  # the Detekt and Android lint legs above: it is not in ci-green's needs, so its result gates
-  # nothing yet. lint's checks that need types (UnsafeOptInUsageError, MissingPermission, ...) stay
-  # with the Android lint leg.
+  # dittomark (github.com/aglose/dittomark) runs detekt's rules and Android lint's file-local rules
+  # in one pass over the sources, with no Gradle and no compilation, against dittomark.toml and
+  # config/dittomark/baseline.txt. It runs in shadow while it is compared with the Detekt and
+  # Android lint legs above: it is not in ci-green's needs, so its result gates nothing yet. lint's
+  # checks that need types (UnsafeOptInUsageError, MissingPermission, ...) stay with the Android
+  # lint leg.
   #
-  # The binary is built from the pinned commit once and cached under that commit, so a run is a
-  # cache restore and a fraction of a second of checking. Reading the private repository takes the
-  # DITTOMARK_TOKEN secret (a fine-grained token with read access to its contents). Without it
-  # (fork pull requests, Dependabot) the job says so and passes.
+  # The action downloads the pinned release (checksum-verified, cached), and reports new findings
+  # as annotations on the pull request. dittomark is public: it needs no token of HomeSafe's, so
+  # it runs on fork and Dependabot pull requests too.
   dittomark:
     name: dittomark (shadow)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      DITTOMARK_REF: 0ae0c2b0dafd14c23cf0fe4a796cac2cc1bf1f2c
     steps:
-      - name: Look for the token
-        id: token
-        env:
-          DITTOMARK_TOKEN: ${{ secrets.DITTOMARK_TOKEN }}
-        run: |
-          if [ -n "$DITTOMARK_TOKEN" ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "DITTOMARK_TOKEN secret not set; skipping dittomark."
-          fi
       - uses: actions/checkout@v7
-        if: steps.token.outputs.present
-      - uses: actions/cache@v6
-        if: steps.token.outputs.present
-        id: binary
+      - uses: aglose/dittomark@v0.1.1
         with:
-          path: ~/.dittomark/bin
-          key: dittomark-${{ runner.os }}-${{ env.DITTOMARK_REF }}
-      - uses: actions/checkout@v7
-        if: steps.token.outputs.present && steps.binary.outputs.cache-hit != 'true'
-        with:
-          repository: aglose/dittomark
-          ref: ${{ env.DITTOMARK_REF }}
-          token: ${{ secrets.DITTOMARK_TOKEN }}
-          path: .dittomark-src
-      - name: Build dittomark
-        if: steps.token.outputs.present && steps.binary.outputs.cache-hit != 'true'
-        run: |
-          cargo build --release --locked --manifest-path .dittomark-src/Cargo.toml
-          mkdir -p ~/.dittomark/bin
-          cp .dittomark-src/target/release/dittomark ~/.dittomark/bin/
-          # Its test fixtures are Kotlin and XML that the check would otherwise read as HomeSafe's.
-          rm -rf .dittomark-src
-      - name: dittomark check
-        if: steps.token.outputs.present
-        run: ~/.dittomark/bin/dittomark check
+          version: v0.1.1
 
   # The relay is deployed by hand, so this is the only place a new version of one of its packages
   # or of its base image is tried before it reaches the box: the image has to build, and relay.py
