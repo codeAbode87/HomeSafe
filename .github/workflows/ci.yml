@@ -158,9 +158,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: aglose/dittomark@v0.1.0
+      - uses: aglose/dittomark@v0.1.1
         with:
-          version: v0.1.0
+          version: v0.1.1
 
   # The relay is deployed by hand, so this is the only place a new version of one of its packages
   # or of its base image is tried before it reaches the box: the image has to build, and relay.py
