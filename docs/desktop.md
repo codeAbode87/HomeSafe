@@ -127,6 +127,7 @@ acts on while it is up. On Android a hardware keyboard sends the same, with Ctrl
 | Downloads | Into `~/Downloads`, shown in Finder. |
 | Ski tickets | The resorts' shops are read with the Mac's own WebKit, by a small program the app runs one page at a time (`macos/SkiBrowser.swift`, see [The Ski tab](weather.md#the-ski-tab)). No Dock icon, no focus taken, and a window of a couple of points that can't be seen. A build without it, or another OS, shows each resort's other prices and a link to its shop. |
 | The network | Watched for changes every few seconds; the tailnet is read off the computer's own addresses, and Tailscale.app can be opened from the app. |
+| Tailscale | Kept on while the app runs, as the server is reached through it (`DesktopTailscale` in `network/TailscaleKeeper.kt`): at launch, every 15 minutes and shortly after a wake, the app asks Tailscale's CLI how it stands, opens Tailscale.app in the background if it isn't running, and switches the VPN on with a bare `tailscale up` if it's off. A sign-in is left to the person. `-Dhomesafe.keepTailscale=false` turns it off. |
 | Data | `~/Library/Application Support/HomeSafe` and the app's preferences. |
 | App icon | The one chosen in Settings goes in the Dock while the app runs. |
 | Not here | Away mode's location (a computer stays home, so the Ski tab's drives start from home or a city from the weather), Health Connect itself (Today shows [what the phone last read](fitness.md#on-another-device)) and run recording, heart-rate straps, push. |
