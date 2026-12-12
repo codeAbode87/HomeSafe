@@ -212,17 +212,8 @@ fun List<MomentEvent>.groupIntoVisits(links: CameraLinks = CameraLinks.NONE): Li
             if (open != null) open += event else routines += mutableListOf(event)
             continue
         }
-        val open = visits.lastOrNull { run ->
-            run.any { it.cameraName == event.cameraName } &&
-                run.first().label.equals(event.label, ignoreCase = true) &&
-                event.follows(run, MomentVisits.VISIT_GAP_SECONDS) &&
-                event.namedAlike(run)
-        } ?: visits.takeIf { event.isPerson }?.lastOrNull { run ->
-            run.first().isPerson &&
-                run.any { links.linked(it.cameraName, event.cameraName) } &&
-                event.follows(run, MomentVisits.CROSS_CAMERA_GAP_SECONDS) &&
-                event.namedAlike(run)
-        }
+        val open = visits.lastOrNull { event.continuesOnItsCamera(it) }
+            ?: visits.takeIf { event.isPerson }?.lastOrNull { event.walksOnFrom(it, links) }
         if (open != null) open += event else visits += mutableListOf(event)
     }
     return (
@@ -230,6 +221,20 @@ fun List<MomentEvent>.groupIntoVisits(links: CameraLinks = CameraLinks.NONE): Li
             visits.map { MomentVisit(if (it.intoTakes().size > 1) VisitKind.VISIT else VisitKind.SINGLE, it) }
         ).sortedByDescending { it.latestStartEpochSeconds }
 }
+
+/** More of [run] on a camera it was already seen on: the same label, within the ordinary gap, names alike. */
+private fun MomentEvent.continuesOnItsCamera(run: List<MomentEvent>): Boolean =
+    run.any { it.cameraName == cameraName } &&
+        run.first().label.equals(label, ignoreCase = true) &&
+        follows(run, MomentVisits.VISIT_GAP_SECONDS) &&
+        namedAlike(run)
+
+/** A person walking on from [run], a person's visit on a camera [links] ties to this one, within the cross-camera gap, names alike. */
+private fun MomentEvent.walksOnFrom(run: List<MomentEvent>, links: CameraLinks): Boolean =
+    run.first().isPerson &&
+        run.any { links.linked(it.cameraName, cameraName) } &&
+        follows(run, MomentVisits.CROSS_CAMERA_GAP_SECONDS) &&
+        namedAlike(run)
 
 /** Frigate's `person` label: the only kind that links across cameras. */
 private val MomentEvent.isPerson: Boolean get() = label.equals("person", ignoreCase = true)
