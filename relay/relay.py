@@ -1997,13 +1997,16 @@ class YardWatch:
         """
         The run on a camera linked to this person review's (see LINKED_CAMERAS) that it carries on:
         one still going or seen within LINK_GAP_SECONDS, with no name against theirs. The review is
-        added to it, so the run now spans both cameras.
+        added to it, so the run now spans both cameras. Not a run that has only held people folded
+        into a household car: nothing was pushed for it, so there is no notification to update, and
+        the driver walking in to the door stays in the summary.
         """
         camera = item.get("camera", "")
         start = float(item.get("start_time") or 0)
         names = person_names(review_kinds(item))
         runs = [run for c, run in self.by_camera.items()
-                if cameras_linked(camera, c) and start - run["last_seen"] <= LINK_GAP_SECONDS and names_fit(names, run["names"])]
+                if cameras_linked(camera, c) and run["sightings"] > 0 and start - run["last_seen"] <= LINK_GAP_SECONDS
+                and names_fit(names, run["names"])]
         run = max(runs, key=lambda r: r["last_seen"], default=None)
         if run is not None:
             run["items"].add(item["id"])

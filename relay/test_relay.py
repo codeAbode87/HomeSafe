@@ -2030,6 +2030,11 @@ class CrossCameraPushTest(_FakeFrigate):
         self.assertEqual("digest", relay.home_route(review("c", self.T + 40, ["person"], ["andrew"], camera="amcrest_1"), self.yard, self.T + 45)[0])
         self.assertEqual("digest", relay.home_route(review("d", self.T + 40, ["person"], camera="hikvision_2"), self.yard, self.T + 45)[0])
 
+    def test_v2_at_home_the_driver_walking_in_to_the_door_stays_in_the_summary(self):
+        # Folded into the car's notification on the yard, so the yard pushed nothing for the door to update.
+        self.yard.see(review("a", self.T, ["person"], end=self.T + 30), self.T + 5, folded=True)
+        self.assertEqual("digest", relay.home_route(review("b", self.T + 40, ["person"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+
     def test_the_links_answer_the_groups(self):
         saved, relay.authenticate = relay.authenticate, lambda request, device=None: "andrew"
         try:
