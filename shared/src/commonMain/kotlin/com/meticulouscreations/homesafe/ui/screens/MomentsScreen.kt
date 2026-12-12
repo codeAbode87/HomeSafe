@@ -124,6 +124,7 @@ import com.meticulouscreations.homesafe.viewmodel.MomentItem
 import com.meticulouscreations.homesafe.viewmodel.MomentsUiState
 import com.meticulouscreations.homesafe.viewmodel.MomentsViewModel
 import com.meticulouscreations.homesafe.viewmodel.NotAPersonUiState
+import com.meticulouscreations.homesafe.viewmodel.visitCameras
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.common_cancel
@@ -251,10 +252,11 @@ private val MomentCategory.icon: ImageVector?
  * [ApertureRefreshBox]).
  *
  * [onOpenFullScreen] hands a detection off to its camera's detail screen, which plays the
- * recording from that instant on the full-width player — the way out of the card-sized one.
+ * recording from that instant on the full-width player — the way out of the card-sized one —
+ * with the other cameras of a person's visit across linked cameras (see [MomentItem.cameras]).
  */
 @Composable
-fun MomentsTabContent(onOpenFullScreen: (MomentEvent) -> Unit, modifier: Modifier = Modifier, scrollToTopRequests: ScrollToTopRequests = ScrollToTopRequests.NONE) {
+fun MomentsTabContent(onOpenFullScreen: (MomentEvent, List<String>) -> Unit, modifier: Modifier = Modifier, scrollToTopRequests: ScrollToTopRequests = ScrollToTopRequests.NONE) {
     val viewModel: MomentsViewModel = metroViewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val downloadState by viewModel.downloadState.collectAsStateWithLifecycle()
@@ -287,7 +289,7 @@ fun MomentsTabContent(onOpenFullScreen: (MomentEvent) -> Unit, modifier: Modifie
             // Close the inline player on the way out: playback moves to the
             // detail screen, and two players on one clip would both hold audio.
             viewModel.collapse()
-            onOpenFullScreen(event)
+            onOpenFullScreen(event, state.visitCameras(event.id))
         },
         modifier = modifier,
         onTagCar = tagViewModel::open,
@@ -979,6 +981,28 @@ private fun KeepGrowingEntryInView(listState: LazyListState, trigger: String?, e
     }
 }
 
+/** One entry as the feed draws it, closed or opened onto its clips, with nothing playing: for previews. */
+@Composable
+internal fun MomentEntryPreview(item: MomentItem, clipsOpen: Boolean) {
+    MomentCard(
+        item = item,
+        clipsOpen = clipsOpen,
+        player = ClipPlayerState(),
+        isDownloading = false,
+        downloadSucceeded = false,
+        downloadErrorMessage = null,
+        onPlay = {},
+        onToggleClips = {},
+        onClipBuffering = {},
+        onClipError = {},
+        onClipEnd = {},
+        onClipPauseToggle = {},
+        onDownloadClick = {},
+        onFullScreenClick = {},
+        onTagCar = {},
+    )
+}
+
 /**
  * A detection, or a visit of several, as a card: the thumbnail beside what, when and where, and
  * the whole top of the card plays the clip — the thumbnail's play icon is only the hint. A visit
@@ -1100,7 +1124,9 @@ private fun MomentCard(
                         text = p.whenAndWhere.resolve(),
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        // A visit across cameras is placed by both, "Front Yard → Front Door", which
+                        // beside a time range doesn't fit a phone's line: it may take a second.
+                        maxLines = if (item.cameras.isEmpty()) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     p.sightingsLabel?.let {
@@ -1313,6 +1339,10 @@ private fun MomentClipList(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(text = clip.timeLabel.resolve(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                // Which camera, in a visit seen on more than one: the yard's clip, then the door's.
+                clip.cameraLabel?.let { camera ->
+                    Text(text = camera, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
                 Text(
                     text = clip.title.resolve(),
                     style = MaterialTheme.typography.bodySmall,

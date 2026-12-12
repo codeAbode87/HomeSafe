@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.meticulouscreations.homesafe.navigation.LocalNavigationEpoch
+import com.meticulouscreations.homesafe.navigation.MomentDeepLink
 import com.meticulouscreations.homesafe.navigation.SavedNavigation
 import com.meticulouscreations.homesafe.navigation.TopLevelRoute
 
@@ -120,6 +121,7 @@ internal object ShellNavigationCodec {
             route.openAtEpochSeconds?.toString().orEmpty(),
             route.openedEventId.orEmpty(),
             flag(route.tagCarOnOpen),
+            route.visitCameras.joinToString(","),
         )
 
         is NestCameraRoute -> listOf("nest", route.streamName)
@@ -140,7 +142,8 @@ internal object ShellNavigationCodec {
     fun decodeHomeRoute(parts: List<String>): Any? = when (parts.firstOrNull()) {
         "list" -> CameraListRoute.takeIf { parts.size == 1 }
 
-        "detail" -> if (parts.size != 5) {
+        // Six parts since a visit across cameras: a page saved by an older build has five.
+        "detail" -> if (parts.size != 5 && parts.size != 6) {
             null
         } else {
             val openAt = if (parts[2].isEmpty()) null else parts[2].toDoubleOrNull() ?: return null
@@ -152,6 +155,7 @@ internal object ShellNavigationCodec {
                 openAtEpochSeconds = openAt,
                 openedEventId = parts[3].ifEmpty { null },
                 tagCarOnOpen = tagCar,
+                visitCameras = MomentDeepLink.parseCameras(parts.getOrNull(5)),
             )
         }
 
