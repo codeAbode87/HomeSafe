@@ -593,6 +593,16 @@ internal fun com.meticulouscreations.homesafe.ui.screens.AlertsSection(state: co
     - onSendTest: STABLE (function type)
 
 @Composable
+internal fun com.meticulouscreations.homesafe.ui.screens.AlsoSeenOn(cameraName: kotlin.String, visitCameras: kotlin.collections.List<kotlin.String>, onSwitch: kotlin.Function1<kotlin.String, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - cameraName: STABLE (String is immutable)
+    - visitCameras: RUNTIME (requires runtime check)
+    - onSwitch: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 internal fun com.meticulouscreations.homesafe.ui.screens.AppIconOptions(icon: com.meticulouscreations.homesafe.appicon.AppIcon, onIcon: kotlin.Function1<com.meticulouscreations.homesafe.appicon.AppIcon, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
@@ -809,7 +819,7 @@ internal fun com.meticulouscreations.homesafe.ui.screens.CameraCardZoomOverlay(s
     - onOpenCamera: STABLE (function type)
 
 @Composable
-public fun com.meticulouscreations.homesafe.ui.screens.CameraDetailScreen(cameraName: kotlin.String, warmStreamUrl: kotlin.String?, warmPosterUrl: kotlin.String?, sharedTransitionScope: androidx.compose.animation.SharedTransitionScope, onBack: kotlin.Function0<kotlin.Unit>, onEditDetectionZones: kotlin.Function0<kotlin.Unit>, onTagCars: kotlin.Function0<kotlin.Unit>, onClip: kotlin.Function2<@[ParameterName(name = \, openAtEpochSeconds: kotlin.Double?, openedEventId: kotlin.String?, tagCarOnOpen: kotlin.Boolean): kotlin.Unit
+public fun com.meticulouscreations.homesafe.ui.screens.CameraDetailScreen(cameraName: kotlin.String, warmStreamUrl: kotlin.String?, warmPosterUrl: kotlin.String?, sharedTransitionScope: androidx.compose.animation.SharedTransitionScope, onBack: kotlin.Function0<kotlin.Unit>, onEditDetectionZones: kotlin.Function0<kotlin.Unit>, onTagCars: kotlin.Function0<kotlin.Unit>, onClip: kotlin.Function2<@[ParameterName(name = \, openAtEpochSeconds: kotlin.Double?, openedEventId: kotlin.String?, tagCarOnOpen: kotlin.Boolean, visitCameras: kotlin.collections.List<kotlin.String>, onSwitchCamera: kotlin.Function2<@[ParameterName(name = \): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -824,6 +834,8 @@ public fun com.meticulouscreations.homesafe.ui.screens.CameraDetailScreen(camera
     - openAtEpochSeconds: STABLE (class with no mutable properties)
     - openedEventId: STABLE (class with no mutable properties)
     - tagCarOnOpen: STABLE (primitive type)
+    - visitCameras: RUNTIME (requires runtime check)
+    - onSwitchCamera: STABLE (function type)
 
 @Composable
 private fun com.meticulouscreations.homesafe.ui.screens.CameraDetectionRows(state: com.meticulouscreations.homesafe.viewmodel.SettingsUiState, onDetection: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onMotion: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onDismissError: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -1195,6 +1207,13 @@ internal fun com.meticulouscreations.homesafe.ui.screens.CropCard(crop: com.meti
     - onLabel: STABLE (function type)
     - onDiscard: STABLE (function type)
     - knownAs: STABLE (class with no mutable properties)
+
+@Composable
+private fun com.meticulouscreations.homesafe.ui.screens.CrossCameraSample(clipsOpen: kotlin.Boolean): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - clipsOpen: STABLE (primitive type)
 
 @Composable
 public fun com.meticulouscreations.homesafe.ui.screens.DetectionZonesScreen(cameraName: kotlin.String, onBack: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -2021,6 +2040,14 @@ private fun com.meticulouscreations.homesafe.ui.screens.MomentDayPicker(initialD
     - onDismiss: STABLE (function type)
 
 @Composable
+internal fun com.meticulouscreations.homesafe.ui.screens.MomentEntryPreview(item: com.meticulouscreations.homesafe.viewmodel.MomentItem, clipsOpen: kotlin.Boolean): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - item: STABLE (marked @Stable or @Immutable)
+    - clipsOpen: STABLE (primitive type)
+
+@Composable
 private fun com.meticulouscreations.homesafe.ui.screens.MomentThumbnail(url: kotlin.String?, eventId: kotlin.String, inProgress: kotlin.Boolean): kotlin.Unit
   skippable: true
   restartable: true
@@ -2058,7 +2085,7 @@ internal fun com.meticulouscreations.homesafe.ui.screens.MomentsFeed(state: com.
     - onClipPauseToggle: STABLE (function type)
 
 @Composable
-public fun com.meticulouscreations.homesafe.ui.screens.MomentsTabContent(onOpenFullScreen: kotlin.Function1<com.meticulouscreations.homesafe.domain.model.MomentEvent, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, scrollToTopRequests: com.meticulouscreations.homesafe.ui.screens.ScrollToTopRequests): kotlin.Unit
+public fun com.meticulouscreations.homesafe.ui.screens.MomentsTabContent(onOpenFullScreen: kotlin.Function2<com.meticulouscreations.homesafe.domain.model.MomentEvent, kotlin.collections.List<kotlin.String>, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, scrollToTopRequests: com.meticulouscreations.homesafe.ui.screens.ScrollToTopRequests): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -2863,15 +2890,6 @@ private fun com.meticulouscreations.homesafe.ui.screens.ShellTabs(nav: com.metic
     - sidebar: STABLE (primitive type)
 
 @Composable
-private fun com.meticulouscreations.homesafe.ui.screens.SignInAppShortcuts(onOpen: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onAllApps: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - onOpen: STABLE (function type)
-    - onAllApps: STABLE (function type)
-    - modifier: STABLE (marked @Stable or @Immutable)
-
-@Composable
 private fun com.meticulouscreations.homesafe.ui.screens.Shimmer(modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
@@ -2901,6 +2919,15 @@ private fun com.meticulouscreations.homesafe.ui.screens.SidebarItem(icon: androi
     - modifier: STABLE (marked @Stable or @Immutable)
     - emphasised: STABLE (primitive type)
     - compact: STABLE (primitive type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.ui.screens.SignInAppShortcuts(onOpen: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onAllApps: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - onOpen: STABLE (function type)
+    - onAllApps: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 private fun com.meticulouscreations.homesafe.ui.screens.SkipBadge(skip: com.meticulouscreations.homesafe.ui.screens.SkipFeedback?, modifier: androidx.compose.ui.Modifier): kotlin.Unit

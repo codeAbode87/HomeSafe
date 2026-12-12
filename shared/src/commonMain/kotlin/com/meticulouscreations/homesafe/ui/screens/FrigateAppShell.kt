@@ -571,12 +571,23 @@ class ShellNavigation(
      * above the camera list, whatever Home had open before, so Back returns to the list — and
      * the Moments tab is one tap away.
      */
-    fun openDetection(event: MomentEvent) = openDetection(event.cameraName, event.startEpochSeconds, event.id, tagCar = false)
+    fun openDetection(event: MomentEvent, visitCameras: List<String> = emptyList()) =
+        openDetection(event.cameraName, event.startEpochSeconds, event.id, tagCar = false, visitCameras)
 
-    /** The same destination for a notification tap: see [MomentDeepLinks]. */
-    fun openMoment(link: MomentDeepLink) = openDetection(link.cameraName, link.startEpochSeconds, link.eventId, link.tagCar)
+    /**
+     * The same destination for a notification tap: see [MomentDeepLinks]. A visit across linked
+     * cameras opens where it began, at its start; its own detection was on another camera, so
+     * there is none to offer a tag for.
+     */
+    fun openMoment(link: MomentDeepLink) = openDetection(
+        link.openCameraName,
+        link.startEpochSeconds,
+        link.eventId.takeIf { link.openCameraName == link.cameraName }.orEmpty(),
+        link.tagCar,
+        link.cameras,
+    )
 
-    private fun openDetection(cameraName: String, startEpochSeconds: Double, eventId: String, tagCar: Boolean) {
+    private fun openDetection(cameraName: String, startEpochSeconds: Double, eventId: String, tagCar: Boolean, visitCameras: List<String>) {
         // A notification tap lands on the camera whatever was over the shell.
         drawerOpen = false
         quickSwitcherOpen = false
@@ -589,6 +600,7 @@ class ShellNavigation(
             // An older relay's push carries no event id; the screen then just plays the moment.
             openedEventId = eventId.takeIf { it.isNotBlank() },
             tagCarOnOpen = tagCar,
+            visitCameras = visitCameras,
         )
         // A second tap on the same notification (or a relaunch re-delivering it) is already up.
         if (homeBackStack.lastOrNull() != route) {
@@ -1380,6 +1392,9 @@ internal data object CameraListRoute
  *
  * [openedEventId] is that detection, so the screen can offer to tag its car when the classifier
  * didn't name it, and [tagCarOnOpen] opens the picker at once (a notification's "Tag car" button).
+ *
+ * [visitCameras] are the cameras a person's visit was seen on, in order, when it was more than one
+ * (the yard, then the door): the page offers the others at the same instant ([withCamera]).
  */
 internal data class CameraDetailRoute(
     val cameraName: String,
@@ -1388,7 +1403,16 @@ internal data class CameraDetailRoute(
     val openAtEpochSeconds: Double? = null,
     val openedEventId: String? = null,
     val tagCarOnOpen: Boolean = false,
-)
+    val visitCameras: List<String> = emptyList(),
+) {
+    /**
+     * The same visit on [camera] at [atEpochSeconds]: what replaces this page when one of its
+     * other cameras is picked, rather than going on top of it, so Back still leads to the list
+     * however often the cameras are switched. Nothing warm to bind to, and no detection of its own.
+     */
+    fun withCamera(camera: String, atEpochSeconds: Double): CameraDetailRoute =
+        CameraDetailRoute(camera, warmStreamUrl = null, warmPosterUrl = null, openAtEpochSeconds = atEpochSeconds, visitCameras = visitCameras)
+}
 
 /**
  * A Nest camera's live-only page, for [streamName], its go2rtc stream. The warm URLs
@@ -1544,6 +1568,11 @@ private fun HomeTabNav(
                             openAtEpochSeconds = route.openAtEpochSeconds,
                             openedEventId = route.openedEventId,
                             tagCarOnOpen = route.tagCarOnOpen,
+                            visitCameras = route.visitCameras,
+                            onSwitchCamera = { camera, at ->
+                                val index = backStack.lastIndexOf(route)
+                                if (index >= 0) backStack[index] = route.withCamera(camera, at)
+                            },
                         )
                     }
                 }

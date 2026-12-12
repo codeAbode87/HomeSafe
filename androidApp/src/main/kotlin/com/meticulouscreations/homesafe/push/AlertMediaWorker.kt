@@ -48,7 +48,12 @@ class AlertMediaWorker(context: Context, params: WorkerParameters) : CoroutineWo
             id = input.getString(KEY_ID) ?: return Result.failure(),
             title = input.getString(KEY_TITLE).orEmpty(),
             body = input.getString(KEY_BODY).orEmpty(),
-            target = MomentDeepLink(eventId, input.getString(KEY_CAMERA).orEmpty(), input.getDouble(KEY_TARGET_START, start)),
+            target = MomentDeepLink(
+                eventId,
+                input.getString(KEY_CAMERA).orEmpty(),
+                input.getDouble(KEY_TARGET_START, start),
+                cameras = MomentDeepLink.parseCameras(input.getString(KEY_CAMERAS)),
+            ),
             urgent = input.getBoolean(KEY_URGENT, false),
             silent = input.getBoolean(KEY_SILENT, false),
             offerCarTag = input.getBoolean(KEY_OFFER_CAR_TAG, false),
@@ -142,6 +147,9 @@ class AlertMediaWorker(context: Context, params: WorkerParameters) : CoroutineWo
         /** Where a tap opens: the visit's start, which may be well before this alert's own ([KEY_START]). */
         private const val KEY_TARGET_START = "target_start"
 
+        /** A person's visit across linked cameras: they, in order, for the tap to open the first (see [MomentDeepLink.cameras]). */
+        private const val KEY_CAMERAS = "cameras"
+
         /** Set on the second run, which adds the clip; the first adds the picture. */
         private const val KEY_CLIP = "clip"
 
@@ -176,6 +184,7 @@ class AlertMediaWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 KEY_OFFER_NOT_A_PERSON to text.offerNotAPerson,
                 KEY_SUBJECT to text.subject.name,
                 KEY_TARGET_START to (text.target?.startEpochSeconds ?: startEpochSeconds),
+                KEY_CAMERAS to text.target?.cameras?.joinToString(","),
             )
             val request = OneTimeWorkRequestBuilder<AlertMediaWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

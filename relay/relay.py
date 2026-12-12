@@ -664,7 +664,9 @@ def push_message(token: str, title: str, body: str, data: dict[str, str], away: 
 def apns_parts(title: str, body: str, data: dict[str, str], away: bool) -> tuple[dict[str, str], dict[str, Any]]:
     """What an iPhone is sent, by FCM or straight through APNs (see "APNs"): the APNs headers and the `aps` dictionary."""
     silent = data.get("silent") == "1"
-    aps: dict[str, Any] = {"alert": {"title": title, "body": body}, "thread-id": data.get("camera", "")}
+    # A visit across cameras stays in the stack of the camera it began on, where its first push landed.
+    thread = (data.get("cameras") or "").split(",")[0] or data.get("camera", "")
+    aps: dict[str, Any] = {"alert": {"title": title, "body": body}, "thread-id": thread}
     if away:
         aps["interruption-level"] = "time-sensitive"
     elif silent:
@@ -1617,6 +1619,47 @@ VISIT_GAP_SECONDS = 300.0
 ROUTINE_GAP_SECONDS = 3600.0
 BACKLOG_SECONDS = 600.0
 
+# One person, two cameras. Someone crossing the Front Yard to the Front Door used to be two visits,
+# two notifications, and the second one sounded: the door's camera had never seen them. Cameras
+# that look at the same stretch of ground are *linked* (LINKED_CAMERAS: groups separated by commas,
+# cameras in a group joined by "+", e.g. "hikvision_1+amcrest_1"; empty, nothing is linked). A
+# person on one joins a person visit on a linked camera when they turn up while it is still going
+# or within LINK_GAP_SECONDS of its latest sighting, unless both have names and the names differ.
+# The visit then spans both cameras, and either one continues it by the ordinary VISIT_GAP_SECONDS.
+# Only people link: a car or a dog on the door is its own visit, as before. The app groups its feed
+# by the same rule (MomentVisits.kt, CROSS_CAMERA_GAP_SECONDS) from GET /cameras/links.
+# LINK_GAP_SECONDS is an estimate of the walk from the yard's edge to the door; tune it from
+# `notify_log` (a person review on the door that should have joined, and how long after the yard).
+LINK_GAP_SECONDS = 90.0
+
+
+def parse_linked_cameras(raw: str) -> list[list[str]]:
+    """ "hikvision_1+amcrest_1, a+b+c" as groups of cameras; a group of one links nothing and is dropped."""
+    groups = [unique([c.strip() for c in group.split("+") if c.strip()]) for group in raw.split(",")]
+    return [group for group in groups if len(group) > 1]
+
+
+LINKED_CAMERAS = parse_linked_cameras(os.environ.get("LINKED_CAMERAS", ""))
+
+
+def cameras_linked(a: str, b: str) -> bool:
+    return a != b and any(a in group and b in group for group in LINKED_CAMERAS)
+
+
+def person_names(kinds: set[str]) -> set[str]:
+    """The faces among `review_kinds`: "person:sarah" as "sarah"."""
+    return {k.removeprefix("person:") for k in kinds if k.startswith("person:")}
+
+
+def names_fit(a: set[str], b: set[str]) -> bool:
+    """Two sightings may be the same person unless both carry names and none of them match; no name fits anyone."""
+    return not a or not b or bool(a & b)
+
+
+def cameras_title(cameras: list[str]) -> str:
+    """ "Front Yard → Front Door": the cameras in the order the visit reached them."""
+    return " → ".join(camera_name(c) for c in cameras)
+
 
 def review_kinds(item: dict[str, Any]) -> set[str]:
     """
@@ -1637,11 +1680,16 @@ def review_kinds(item: dict[str, Any]) -> set[str]:
 
 
 class Visit:
-    """One camera's run of alerts close together, and what they've shown so far."""
+    """
+    One camera's run of alerts close together, and what they've shown so far; or, when a person
+    walks on to a linked camera, both cameras' (see LINKED_CAMERAS), in `cameras` in the order the
+    visit reached them. `camera` is where it began.
+    """
 
     def __init__(self, item: dict[str, Any]):
         self.id: str = item["id"]
         self.camera: str = item.get("camera", "")
+        self.cameras: list[str] = [self.camera]
         self.first_start = float(item.get("start_time") or 0)
         self.last_seen = self.first_start
         # Each alert as last told (with what the vehicle memory made of its cars), in order.
@@ -1661,12 +1709,25 @@ class Visit:
         return unique([s for item in self.items.values() for s in ((item.get("data") or {}).get("sub_labels") or [])])
 
     @property
+    def latest_camera(self) -> str:
+        """The camera of its latest alert: where it is now."""
+        return next((item.get("camera", "") for item in reversed(self.items.values())), self.camera)
+
+    @property
     def zones(self) -> list[str]:
-        """Where it is now, not where it started."""
-        return next((list(z) for item in reversed(self.items.values()) if (z := (item.get("data") or {}).get("zones"))), [])
+        """Where it is now, not where it started: the latest alert's camera's zones, never another camera's."""
+        camera = self.latest_camera
+        return next((list(z) for item in reversed(self.items.values())
+                     if item.get("camera", "") == camera and (z := (item.get("data") or {}).get("zones"))), [])
+
+    @property
+    def has_person(self) -> bool:
+        return any(k == "person" or k.startswith("person:") for k in self.kinds)
 
     def add(self, item: dict[str, Any], now: float) -> None:
         self.items[item["id"]] = item
+        if item.get("camera", "") not in self.cameras:
+            self.cameras.append(item.get("camera", ""))
         self.kinds |= review_kinds(item)
         self.see(item, now)
 
@@ -1693,15 +1754,32 @@ class Visit:
         return moves[-1] if moves else None
 
     def sentence(self, required_zones: list[str]) -> tuple[str, str]:
+        """
+        Its title and body; `required_zones` are the alert zones of its latest camera. A visit on
+        two cameras is titled with both, "Front Yard → Front Door", and its body says where the
+        subject is now: "Person on the front lawn · Front Yard · 3 alerts" on the walk back.
+        """
         zone = alert_zone(self.zones, required_zones)
-        body = told(zone_subject(self.camera, zone, self.objects, self.sub_labels), zone, self.movement())
+        camera = self.latest_camera
+        if len(self.cameras) > 1:
+            # Who is there now: what the latest camera has seen, not the car the yard saw them walk past.
+            here = [item for item in self.items.values() if item.get("camera", "") == camera]
+            objects = unique([o for item in here for o in ((item.get("data") or {}).get("objects") or [])])
+            sub_labels = unique([s for item in here for s in ((item.get("data") or {}).get("sub_labels") or [])])
+            subject = zone_subject(camera, zone, objects, sub_labels)
+            body = f"{told(subject, zone) if zone else subject} · {camera_name(camera)}"
+        else:
+            body = told(zone_subject(camera, zone, self.objects, self.sub_labels), zone, self.movement())
         if self.count > 1:
             body += f" · {self.count} alerts"
-        return camera_name(self.camera), body
+        return cameras_title(self.cameras), body
 
 
 class Visits:
-    """Each camera's current visit, and when each household car was last seen, for `judge`."""
+    """
+    Each camera's current visit, and when each household car was last seen, for `judge`. A visit on
+    two linked cameras is filed under both.
+    """
 
     def __init__(self) -> None:
         self.by_camera: dict[str, Visit] = {}
@@ -1725,14 +1803,38 @@ class Visits:
         for car in (k for k in review_kinds(item) if k.startswith("car:")):
             self.car_seen[car] = max(self.car_seen.get(car, float("-inf")), seen)
 
+    def visit_for(self, item: dict[str, Any], kinds: set[str]) -> Visit | None:
+        """
+        The open visit this alert belongs to, if any. A person goes, first, to their own camera's
+        visit when someone is already in it; then to a person visit on a linked camera that is still
+        going or was seen within LINK_GAP_SECONDS, with no name against theirs (the latest seen, if
+        two); then to their own camera's visit whatever is in it. Anything but a person stays on its
+        own camera.
+        """
+        camera = item.get("camera", "")
+        start = float(item.get("start_time") or 0)
+        own = self.by_camera.get(camera)
+        if own is not None and start - own.last_seen > VISIT_GAP_SECONDS:
+            own = None
+        if "person" not in review_labels(item) or (own is not None and own.has_person):
+            return own
+        names = person_names(kinds)
+        linked = [v for c, v in self.by_camera.items()
+                  if cameras_linked(camera, c) and v.has_person and start - v.last_seen <= LINK_GAP_SECONDS
+                  and names_fit(names, person_names(v.kinds))]
+        return max(linked, key=lambda v: v.last_seen, default=own)
+
     def judge(self, item: dict[str, Any], now: float) -> tuple[Visit, bool]:
-        """Files this alert under its camera's visit (a new one if the last has gone quiet) and says whether it should sound."""
+        """
+        Files this alert under its visit (a new one if the last has gone quiet, see `visit_for`) and
+        says whether it should sound. Walking on to a linked camera is no news by itself: the push
+        is quiet unless the alert brings something new (a stranger after the family).
+        """
         camera = item.get("camera", "")
         start = float(item.get("start_time") or 0)
         kinds = review_kinds(item)
-        visit = self.by_camera.get(camera)
-        if visit is None or start - visit.last_seen > VISIT_GAP_SECONDS:
-            visit = self.by_camera[camera] = Visit(item)
+        visit = self.visit_for(item, kinds) or Visit(item)
+        self.by_camera[camera] = visit
         # A household car seen within the hour is no news, whether it's the whole alert or has just
         # been named in a visit that so far only had "a car".
         routine = {k for k in kinds if k.startswith("car:") and start - self.car_seen.get(k, float("-inf")) <= ROUTINE_GAP_SECONDS}
@@ -1741,6 +1843,29 @@ class Visits:
         self.see_cars(item, now)
         backlog = now - start >= BACKLOG_SECONDS
         return visit, news and not backlog
+
+
+def visit_push_data(item: dict[str, Any], visit: Visit, sound: bool) -> dict[str, str]:
+    """The data of one alert's push as part of its visit (see `push_message`)."""
+    data = {
+        "review_id": item["id"],
+        "notif_id": visit.id,
+        "camera": item.get("camera", ""),
+        # This alert's own object and start, so the picture and clip show what just
+        # happened (the clip is asked for once its preview window from `event_start` is over) ...
+        "event_id": ((item.get("data") or {}).get("detections") or [""])[0],
+        "event_start": str(item.get("start_time", "")),
+        "zones": ",".join(visit.zones),
+        # ... and the visit's start, so a tap opens it from the beginning.
+        "start_time": str(visit.first_start),
+    }
+    if len(visit.cameras) > 1:
+        # The cameras it has been on, where it began first: a tap opens that one at `start_time`.
+        data["cameras"] = ",".join(visit.cameras)
+    if not sound:
+        data["silent"] = "1"
+    data.update(offers(item))
+    return data
 
 
 # A car's name can come after its alert has been pushed (the vision model looks a minute in), and
@@ -1780,7 +1905,7 @@ class Followups:
             visit: Visit = f["visit"]
             for rid, item in list(visit.items.items()):
                 visit.retell(with_vehicle_memory(fresh.get(rid, item)))
-            title, body = visit.sentence(zones.get(visit.camera, []))
+            title, body = visit.sentence(zones.get(visit.latest_camera, []))
             if body == f["body"]:
                 continue
             last = list(visit.items.values())[-1]
@@ -1862,11 +1987,35 @@ class YardWatch:
         self.by_camera: dict[str, dict[str, Any]] = {}
 
     def observe(self, items: list[dict[str, Any]], now: float) -> None:
-        """Keeps a run going while any of its reviews is still in progress, as `Visits.observe` does."""
+        """Keeps a run going while any of its reviews is still in progress, as `Visits.observe` does; a linked camera's too."""
         for item in items:
-            run = self.by_camera.get(item.get("camera", ""))
-            if run is not None and item["id"] in run["items"]:
-                run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+            for run in self.by_camera.values():
+                if item["id"] in run["items"]:
+                    run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+
+    def linked(self, item: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """
+        The run on a camera linked to this person review's (see LINKED_CAMERAS) that it carries on:
+        one still going or seen within LINK_GAP_SECONDS, with no name against theirs. The review is
+        added to it, so the run now spans both cameras. Not a run that has only held people folded
+        into a household car: nothing was pushed for it, so there is no notification to update, and
+        the driver walking in to the door stays in the summary.
+        """
+        camera = item.get("camera", "")
+        start = float(item.get("start_time") or 0)
+        names = person_names(review_kinds(item))
+        runs = [run for c, run in self.by_camera.items()
+                if cameras_linked(camera, c) and run["sightings"] > 0 and start - run["last_seen"] <= LINK_GAP_SECONDS
+                and names_fit(names, run["names"])]
+        run = max(runs, key=lambda r: r["last_seen"], default=None)
+        if run is not None:
+            run["items"].add(item["id"])
+            run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+            run["sightings"] += 1
+            run["names"] |= names
+            if camera not in run["cameras"]:
+                run["cameras"].append(camera)
+        return run
 
     def see(self, item: dict[str, Any], now: float, folded: bool) -> tuple[dict[str, Any], bool]:
         """Files a person review in its camera's run (a new one once the camera has been empty YARD_QUIET_SECONDS) and says whether it sounds."""
@@ -1875,8 +2024,11 @@ class YardWatch:
         run = self.by_camera.get(camera)
         fresh = run is None or start - run["last_seen"] > YARD_QUIET_SECONDS
         if fresh:
-            run = self.by_camera[camera] = {"id": item["id"], "first_start": start, "last_seen": start, "items": set(), "sightings": 0}
+            run = self.by_camera[camera] = {"id": item["id"], "first_start": start, "last_seen": start, "items": set(), "sightings": 0,
+                                            "cameras": [camera], "names": set()}
         run["items"].add(item["id"])
+        if not folded:
+            run["names"] |= person_names(review_kinds(item))
         run["last_seen"] = max(run["last_seen"], seen_until(item, now))
         if not folded:
             run["sightings"] += 1
@@ -1884,14 +2036,25 @@ class YardWatch:
 
 
 def yard_sentence(run: dict[str, Any], item: dict[str, Any], required_zones: list[str]) -> tuple[str, str]:
-    """ "Front Yard", "Person on the front lawn · 3 sightings": who, by face when Frigate knows it, never the cars beside them."""
+    """
+    "Front Yard", "Person on the front lawn · 3 sightings": who, by face when Frigate knows it,
+    never the cars beside them. A run that walked on to a linked camera is titled with both and
+    says where they are now, as `Visit.sentence` does: "Front Yard → Front Door", "Person on the
+    porch · Front Door · 2 sightings".
+    """
     data = item.get("data") or {}
     names = review_names(item)
     faces = [n for n in names if n not in car_names(review_labels(item), names)]
-    body = told(subject_for(["person"], faces), alert_zone(data.get("zones") or [], required_zones))
+    subject = subject_for(["person"], faces)
+    zone = alert_zone(data.get("zones") or [], required_zones)
+    cameras = run.get("cameras") or [item.get("camera", "")]
+    if len(cameras) > 1:
+        body = f"{told(subject, zone) if zone else subject} · {camera_name(item.get('camera', ''))}"
+    else:
+        body = told(subject, zone)
     if run["sightings"] > 1:
         body += f" · {run['sightings']} sightings"
-    return camera_name(item.get("camera", "")), body
+    return cameras_title(cameras), body
 
 
 def awaiting_car_name(item: dict[str, Any], now: float) -> bool:
@@ -1903,8 +2066,14 @@ def awaiting_car_name(item: dict[str, Any], now: float) -> bool:
 def home_route(item: dict[str, Any], yard: YardWatch, now: float) -> tuple[str, dict[str, Any] | None]:
     """
     What an alert is while someone is home: "instant", "update" or "fold" (with its yard run),
-    "digest", or "wait" — judged again next poll, its car may yet be named.
+    "digest", or "wait" — judged again next poll, its car may yet be named. A person on a camera
+    linked to the yard (see LINKED_CAMERAS) while the yard's run is going is the same person
+    walking on: an "update" on that run, not the summary.
     """
+    if item.get("camera") not in INSTANT_PERSON_CAMERAS and has_person(item):
+        run = yard.linked(item, now)
+        if run is not None:
+            return "update", run
     if item.get("camera") in INSTANT_PERSON_CAMERAS and has_person(item):
         folded = folded_into_car(item)
         if not folded and awaiting_car_name(item, now):
@@ -2203,6 +2372,8 @@ def tell_home(item: dict[str, Any], route: str, run: dict[str, Any] | None, zone
                 "zones": ",".join((item.get("data") or {}).get("zones") or []),
                 "start_time": str(run["first_start"]),
             }
+            if len(run.get("cameras") or []) > 1:
+                data["cameras"] = ",".join(run["cameras"])
             if route == "update":
                 data["silent"] = "1"
             data.update(offers(item))
@@ -2415,21 +2586,7 @@ def poll_forever() -> None:
                         continue
                 visit, sound = visits.judge(item, time.time())
                 title, body = visit.sentence(zones.get(item.get("camera", ""), []))
-                data = {
-                    "review_id": rid,
-                    "notif_id": visit.id,
-                    "camera": item.get("camera", ""),
-                    # This alert's own object and start, so the picture and clip show what just
-                    # happened (the clip is asked for once its preview window from `event_start` is over) ...
-                    "event_id": (item.get("data", {}).get("detections") or [""])[0],
-                    "event_start": str(item.get("start_time", "")),
-                    "zones": ",".join(visit.zones),
-                    # ... and the visit's start, so a tap opens it from the beginning.
-                    "start_time": str(visit.first_start),
-                }
-                if not sound:
-                    data["silent"] = "1"
-                data.update(offers(item))
+                data = visit_push_data(item, visit, sound)
                 if grouped_away:
                     data["away"] = "1"
                 result = broadcast(title, body, data, away=grouped_away, familiar=is_recognised_person(item) and not grouped_away)
@@ -5395,6 +5552,13 @@ def phantoms(request: Request, device: str | None = None) -> dict[str, Any]:
     """Every phantom spot, for the app to hide the same phantoms from its feed."""
     authenticate(request, device)
     return {"spots": phantom_spots(), "iou": PHANTOM_IOU}
+
+
+@app.get("/cameras/links")
+def camera_links(request: Request, device: str | None = None) -> dict[str, Any]:
+    """The linked cameras (LINKED_CAMERAS), for the app to group its feed's visits as the notifications are."""
+    authenticate(request, device)
+    return {"groups": LINKED_CAMERAS}
 
 
 @app.get("/vehicles")

@@ -51,6 +51,33 @@ class MomentDeepLinkTest {
     }
 
     @Test
+    fun aVisitAcrossCamerasCarriesItsCamerasAndOpensWhereItBegan() {
+        // What relay.py pushes for the door's alert of someone who came over the yard.
+        val data = mapOf(
+            "camera" to "amcrest_1",
+            "event_id" to "door-e",
+            "start_time" to "1790131100.5",
+            "cameras" to "hikvision_1,amcrest_1",
+        )
+        val visit = MomentDeepLink.from { data[it] }!!
+        assertEquals(listOf("hikvision_1", "amcrest_1"), visit.cameras)
+        assertEquals("amcrest_1", visit.cameraName, "the alert's own camera, which its picture and clip are from")
+        assertEquals("hikvision_1", visit.openCameraName, "a tap opens the first, at the visit's start")
+        assertEquals(visit, MomentDeepLink.fromUri(visit.toUri()))
+        assertEquals("hikvision_1,amcrest_1", visit.toMap()["cameras"])
+    }
+
+    @Test
+    fun aLinkWithoutCamerasReadsAsItAlwaysHas() {
+        assertFalse("cameras" in link.toMap(), "never written for one camera")
+        assertEquals(emptyList(), link.cameras)
+        assertEquals("amcrest_1", link.openCameraName)
+        assertFalse("cameras" in link.copy(cameras = listOf("amcrest_1")).toMap())
+        val one = mapOf("camera" to "amcrest_1", "start_time" to "1790131100.5", "cameras" to "amcrest_1, ,amcrest_1")
+        assertEquals(emptyList(), MomentDeepLink.from { one[it] }!!.cameras, "fewer than two is none")
+    }
+
+    @Test
     fun anOlderPushWithNoEventIdStillOpensTheMoment() {
         val data = mapOf("camera" to "hikvision_1", "event_id" to "", "start_time" to "1790131143.5")
         assertEquals(MomentDeepLink("", "hikvision_1", 1790131143.5), MomentDeepLink.from { data[it] })

@@ -5,6 +5,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.meticulouscreations.homesafe.navigation.LocalNavigationEpoch
+import com.meticulouscreations.homesafe.navigation.MomentDeepLink
 import com.meticulouscreations.homesafe.navigation.SavedNavigation
 import com.meticulouscreations.homesafe.navigation.TopLevelRoute
 
@@ -105,6 +106,12 @@ internal object ShellNavigationCodec {
         return pages.takeIf { it.firstOrNull() == root }
     }
 
+    /** A camera page's parts: "detail", camera, open-at, event, tag-car flag and, since visits across cameras, the cameras. */
+    private const val DETAIL_PARTS = 6
+
+    /** What a page saved by an older build has: the same, without the cameras (also the cameras' index). */
+    private const val DETAIL_PARTS_BEFORE_CAMERAS = DETAIL_PARTS - 1
+
     /**
      * Home's pages. A camera's page is saved without what its card was playing (the warm stream
      * and poster, which are the pooled players of a session that is not this one's to resume): it
@@ -120,6 +127,7 @@ internal object ShellNavigationCodec {
             route.openAtEpochSeconds?.toString().orEmpty(),
             route.openedEventId.orEmpty(),
             flag(route.tagCarOnOpen),
+            route.visitCameras.joinToString(","),
         )
 
         is NestCameraRoute -> listOf("nest", route.streamName)
@@ -140,7 +148,8 @@ internal object ShellNavigationCodec {
     fun decodeHomeRoute(parts: List<String>): Any? = when (parts.firstOrNull()) {
         "list" -> CameraListRoute.takeIf { parts.size == 1 }
 
-        "detail" -> if (parts.size != 5) {
+        // A page saved before visits across cameras has no cameras part.
+        "detail" -> if (parts.size != DETAIL_PARTS_BEFORE_CAMERAS && parts.size != DETAIL_PARTS) {
             null
         } else {
             val openAt = if (parts[2].isEmpty()) null else parts[2].toDoubleOrNull() ?: return null
@@ -152,6 +161,7 @@ internal object ShellNavigationCodec {
                 openAtEpochSeconds = openAt,
                 openedEventId = parts[3].ifEmpty { null },
                 tagCarOnOpen = tagCar,
+                visitCameras = MomentDeepLink.parseCameras(parts.getOrNull(DETAIL_PARTS_BEFORE_CAMERAS)),
             )
         }
 

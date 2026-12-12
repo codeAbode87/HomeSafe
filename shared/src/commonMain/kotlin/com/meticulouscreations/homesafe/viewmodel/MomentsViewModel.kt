@@ -3,9 +3,11 @@ package com.meticulouscreations.homesafe.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.meticulouscreations.homesafe.domain.model.CameraLinks
 import com.meticulouscreations.homesafe.domain.model.MomentCategory
 import com.meticulouscreations.homesafe.domain.model.MomentEvent
 import com.meticulouscreations.homesafe.domain.model.MomentPresentation
+import com.meticulouscreations.homesafe.domain.model.MomentVisit
 import com.meticulouscreations.homesafe.domain.model.VisitKind
 import com.meticulouscreations.homesafe.domain.model.cameraDisplayName
 import com.meticulouscreations.homesafe.domain.model.canMarkNotPerson
@@ -21,12 +23,14 @@ import com.meticulouscreations.homesafe.domain.usecase.GetMomentClipStreamUseCas
 import com.meticulouscreations.homesafe.domain.usecase.GetRecordingSnapshotUrlUseCase
 import com.meticulouscreations.homesafe.domain.usecase.LoadOlderMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.MarkNotAPersonUseCase
+import com.meticulouscreations.homesafe.domain.usecase.ObserveCameraLinksUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveCamerasUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveCurrentServerUrlUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsErrorUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsPagingUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObservePhantomSpotsUseCase
+import com.meticulouscreations.homesafe.domain.usecase.RefreshCameraLinksUseCase
 import com.meticulouscreations.homesafe.domain.usecase.RefreshMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.RefreshPhantomSpotsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ShowMomentsBeforeUseCase
@@ -93,6 +97,11 @@ data class MomentItem(
     val canTagCar: Boolean = false,
     /** [event] is a person nobody put a name to, and nothing else in the entry was named: it can be marked "Not a person". */
     val canMarkNotPerson: Boolean = false,
+    /**
+     * The cameras a person's visit was seen on, in the order they walked (Frigate's names), when
+     * more than one: the full-screen page offers the others at the same instant. Empty otherwise.
+     */
+    val cameras: List<String> = emptyList(),
 )
 
 /** One take inside a folded entry — its [event] is the clip that plays — as its row in the opened list reads. */
@@ -109,6 +118,8 @@ data class MomentClip(
     val canTagCar: Boolean = false,
     /** A person nobody put a name to, which can be marked "Not a person". */
     val canMarkNotPerson: Boolean = false,
+    /** "Front Door": which camera the clip is on, when its visit was seen on more than one; null otherwise. */
+    val cameraLabel: String? = null,
 )
 
 /**
@@ -167,6 +178,12 @@ data class MomentsUiState(
     val clipBuffering: Boolean = false,
 )
 
+/** The cameras of the entry [eventId] plays in, when it is a person's visit across linked cameras; empty otherwise. */
+internal fun MomentsUiState.visitCameras(eventId: String): List<String> =
+    groups.firstNotNullOfOrNull { group -> group.items.firstOrNull { item -> item.event.id == eventId || item.clips.any { it.event.id == eventId } } }
+        ?.cameras
+        .orEmpty()
+
 /** The download state of, at most, one card at a time — a card's icon reads this by matching [eventId]. */
 @Immutable
 data class DownloadUiState(
@@ -178,11 +195,54 @@ data class DownloadUiState(
 )
 
 /**
+ * A visit as its card: [thumbnailUrl] stands for it, and a folded one lists its clips, one per take.
+ * What the feed and the previews draw from.
+ */
+internal fun MomentVisit.toItem(day: LocalDate, thumbnailUrl: String?): MomentItem {
+    // A person who walked between linked cameras: each clip says which camera it is on.
+    val shownCameras = cameras.takeIf { kind == VisitKind.VISIT && it.size > 1 }.orEmpty()
+    val clips = if (kind == VisitKind.SINGLE) {
+        emptyList()
+    } else {
+        // One row per take: overlapping detections are the same footage, so listing
+        // each would play the same seconds several times over.
+        takes.map { take ->
+            val event = take.lead
+            val p = event.present(day)
+            MomentClip(
+                event,
+                p.timeLabel,
+                p.title,
+                p.durationLabel,
+                canTagCar = event.isGenericCar,
+                canMarkNotPerson = event.canMarkNotPerson,
+                cameraLabel = event.cameraDisplayName.takeIf { shownCameras.isNotEmpty() },
+            )
+        }
+    }
+    // A household car's routine is named by definition; a visit with a name in it reads as that name.
+    val canTagCar = kind != VisitKind.ROUTINE && !isFamiliar && lead.isGenericCar
+    // Likewise a visit with a known face in it is someone's, whatever else the detector saw.
+    val canMarkNotPerson = kind != VisitKind.ROUTINE && !isFamiliar && lead.canMarkNotPerson
+    return MomentItem(
+        lead,
+        present(day),
+        thumbnailUrl,
+        key = key,
+        kind = kind,
+        clips = clips,
+        canTagCar = canTagCar,
+        canMarkNotPerson = canMarkNotPerson,
+        cameras = shownCameras,
+    )
+}
+
+/**
  * The feed as a poll found it, with what its cards' times and days are read against: [day]
  * ("Today", "Yesterday") and the phone's [zone]. A new day or zone is a new feed to present, even
  * when no moment has changed.
  */
-private data class DatedFeed(val events: List<MomentEvent>, val day: LocalDate, val zone: TimeZone)
+private data class DatedFeed(val events: List<MomentEvent>, val day: LocalDate, val zone: TimeZone, val links: CameraLinks)
 
 @OptIn(ExperimentalTime::class)
 @Inject
@@ -204,6 +264,8 @@ class MomentsViewModel(
     private val getRecordingSnapshotUrlUseCase: GetRecordingSnapshotUrlUseCase,
     observePhantomSpotsUseCase: ObservePhantomSpotsUseCase,
     private val refreshPhantomSpotsUseCase: RefreshPhantomSpotsUseCase,
+    observeCameraLinksUseCase: ObserveCameraLinksUseCase,
+    private val refreshCameraLinksUseCase: RefreshCameraLinksUseCase,
     private val markNotAPersonUseCase: MarkNotAPersonUseCase,
     private val undoNotAPersonUseCase: UndoNotAPersonUseCase,
     private val clock: Clock,
@@ -238,8 +300,8 @@ class MomentsViewModel(
      * clears every re-detection of the same thing at the same spot.
      */
     private val visibleEvents: Flow<DatedFeed> =
-        combine(observeMomentsUseCase(), observePhantomSpotsUseCase()) { events, spots ->
-            DatedFeed(events.filterNot { it.isPhantom(spots) }, today(), TimeZone.currentSystemDefault())
+        combine(observeMomentsUseCase(), observePhantomSpotsUseCase(), observeCameraLinksUseCase()) { events, spots, links ->
+            DatedFeed(events.filterNot { it.isPhantom(spots) }, today(), TimeZone.currentSystemDefault(), links)
         }
             // The repository hands the feed back after every poll, changed or not. Only a change
             // (or midnight, or a new time zone, which move the days and times) is worth folding
@@ -281,9 +343,12 @@ class MomentsViewModel(
         viewModelScope.launch {
             filters.map { it.camera?.name }.distinctUntilChanged().drop(1).collect { collapse() }
         }
-        // The relay's phantom spots, again for each server (and each route to it) the feed is shown for.
+        // The relay's phantom spots and linked cameras, again for each server (and each route to it) the feed is shown for.
         viewModelScope.launch {
-            serverUrl.filterNotNull().distinctUntilChanged().collect { refreshPhantomSpotsUseCase() }
+            serverUrl.filterNotNull().distinctUntilChanged().collect {
+                refreshPhantomSpotsUseCase()
+                refreshCameraLinksUseCase()
+            }
         }
     }
 
@@ -309,8 +374,9 @@ class MomentsViewModel(
             // moment between a pick and the repository starting over.
             .filter { cameraName == null || it.cameraName == cameraName }
             // Folded after the filters, so a visit's gaps are judged between the detections on
-            // screen, and before "unfamiliar only", which judges the visit as a whole.
-            .groupIntoVisits()
+            // screen, and before "unfamiliar only", which judges the visit as a whole. Narrowed to
+            // one camera, a visit across linked cameras shows that camera's part.
+            .groupIntoVisits(polled.links)
             .filter { !filters.unfamiliarOnly || !it.isFamiliar }
             .map { visit ->
                 val lead = visit.lead
@@ -320,38 +386,7 @@ class MomentsViewModel(
                 // tracked object regardless (verified: has_snapshot=false yet thumbnail.jpg -> 200), so
                 // gating on it would hide thumbnails for every real detection on a server without snapshots.
                 val thumb = serverUrl?.let { getEventThumbnailUrlUseCase(it, lead.id) }
-                val clips = if (visit.kind == VisitKind.SINGLE) {
-                    emptyList()
-                } else {
-                    // One row per take: overlapping detections are the same footage, so listing
-                    // each would play the same seconds several times over.
-                    visit.takes.map { take ->
-                        val event = take.lead
-                        val p = event.present(day)
-                        MomentClip(
-                            event,
-                            p.timeLabel,
-                            p.title,
-                            p.durationLabel,
-                            canTagCar = event.isGenericCar,
-                            canMarkNotPerson = event.canMarkNotPerson,
-                        )
-                    }
-                }
-                // A household car's routine is named by definition; a visit with a name in it reads as that name.
-                val canTagCar = visit.kind != VisitKind.ROUTINE && !visit.isFamiliar && lead.isGenericCar
-                // Likewise a visit with a known face in it is someone's, whatever else the detector saw.
-                val canMarkNotPerson = visit.kind != VisitKind.ROUTINE && !visit.isFamiliar && lead.canMarkNotPerson
-                MomentItem(
-                    lead,
-                    visit.present(day),
-                    thumb,
-                    key = visit.key,
-                    kind = visit.kind,
-                    clips = clips,
-                    canTagCar = canTagCar,
-                    canMarkNotPerson = canMarkNotPerson,
-                )
+                visit.toItem(day, thumb)
             }
         // groupBy preserves encounter order, and the feed arrives newest-first, so "Today" leads.
         val groups = items
@@ -419,6 +454,7 @@ class MomentsViewModel(
                 coroutineScope {
                     launch { delay(MIN_REFRESH_MS) }
                     launch { refreshPhantomSpotsUseCase() }
+                    launch { refreshCameraLinksUseCase() }
                     refreshMomentsUseCase()
                 }
             } finally {
@@ -478,7 +514,7 @@ class MomentsViewModel(
 
     /**
      * The open clip played to its end. In a visit, the next of its takes with a clip opens and
-     * plays, so a visit plays straight through; a household car's routine doesn't (its sightings
+     * plays, so a visit plays straight through, from the yard's camera on to the door's; a household car's routine doesn't (its sightings
      * are hours apart, not one visit). Otherwise the clip stays on its last frame, paused, for a
      * tap ([toggleClipPaused]) to play it again from the start.
      */

@@ -31,6 +31,7 @@ class ShellNavigationSaverTest {
             CameraListRoute,
             CameraDetailRoute("Front Door", warmStreamUrl = null, warmPosterUrl = null),
             CameraDetailRoute("Back Yard", null, null, openAtEpochSeconds = 1_700_000_000.5, openedEventId = "1700000000.5-abc", tagCarOnOpen = true),
+            CameraDetailRoute("amcrest_1", null, null, openAtEpochSeconds = 1_700_000_000.5, visitCameras = listOf("hikvision_1", "amcrest_1")),
             NestCameraRoute("nest_porch", null, null, null),
             DetectionZonesRoute("Driveway"),
             CarTaggingRoute("Driveway"),
@@ -72,6 +73,21 @@ class ShellNavigationSaverTest {
         assertEquals(true, restored?.drawerOpen)
         assertEquals(true, restored?.sidebarHidden)
         assertNull(restored?.app)
+    }
+
+    @Test
+    fun aCamerasPageSavedBeforeVisitsAcrossCamerasStillComesBack() {
+        val older = listOf("detail", "Cam", "1700000000.5", "e", "0")
+        assertEquals(CameraDetailRoute("Cam", null, null, openAtEpochSeconds = 1_700_000_000.5, openedEventId = "e"), ShellNavigationCodec.decodeHomeRoute(older))
+    }
+
+    @Test
+    fun switchingToAVisitsOtherCameraKeepsTheVisitAndForgetsTheDetection() {
+        val door = CameraDetailRoute("amcrest_1", "http://s", "http://p", 1_700_000_000.0, openedEventId = "e", tagCarOnOpen = true, visitCameras = listOf("hikvision_1", "amcrest_1"))
+        assertEquals(
+            CameraDetailRoute("hikvision_1", null, null, openAtEpochSeconds = 1_700_000_012.0, visitCameras = listOf("hikvision_1", "amcrest_1")),
+            door.withCamera("hikvision_1", 1_700_000_012.0),
+        )
     }
 
     @Test
