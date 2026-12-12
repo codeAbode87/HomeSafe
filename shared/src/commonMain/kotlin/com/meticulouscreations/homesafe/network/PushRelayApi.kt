@@ -325,6 +325,18 @@ class PushRelayApi(private val httpClient: HttpClient) {
     }
 
     /**
+     * The cameras that see the same ground (`GET /cameras/links`), as groups of camera names: the
+     * feed folds a person walking from one to another into one visit, as the relay's notifications
+     * do. None from a relay that predates links (404).
+     */
+    suspend fun getCameraLinks(serverUrl: String): Result<List<List<String>>> = runCatching {
+        val response = httpClient.get(relayUrl(serverUrl, "/cameras/links"))
+        if (response.status == HttpStatusCode.NotFound) return@runCatching emptyList()
+        if (!response.status.isSuccess()) throw relayRefused(response.status)
+        response.body<RelayCameraLinks>().groups.map { group -> group.filter { it.isNotBlank() }.distinct() }.filter { it.size > 1 }
+    }
+
+    /**
      * The server's uptime record over the last [hours] (the relay's `/status/data`): what the box
      * could reach each minute, cut into spans for drawing. Works on whichever address [serverUrl]
      * is, the home network's or Tailscale's.
@@ -761,6 +773,10 @@ internal data class RelayPhantomSpot(
 ) {
     fun toDomain(): PhantomSpot? = DetectionBox.fromFractions(box)?.let { PhantomSpot(eventId, camera, it) }
 }
+
+/** The relay's linked cameras (`GET /cameras/links`). */
+@Serializable
+internal data class RelayCameraLinks(val groups: List<List<String>> = emptyList())
 
 @Serializable
 internal data class RelayPhantoms(val spots: List<RelayPhantomSpot> = emptyList())
