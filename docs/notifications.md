@@ -53,9 +53,7 @@ twenty times between 12:39 and 13:37 on the 28th without moving.
 - **Front Yard** is `INSTANT_PERSON_CAMERAS` (default `hikvision_1`). The first person sounds; any
   person on that camera before it has been empty of people for `YARD_QUIET_SECONDS` (600) lands on
   the same notification silently — "Person on the front lawn · 3 sightings". A review still in
-  progress keeps the yard busy. A person on a camera linked to the yard (see "One person, two
-  cameras" below) while the yard's run is going, or within 90 s of its last sighting, lands on the
-  same notification too, rather than in the summary: "Front Yard → Front Door".
+  progress keeps the yard busy.
 - **Priority.** A push that sounds goes to Android at high priority, which wakes a phone out of
   Doze there and then. One that is `silent=1` (a visit's follow-up, the summary, a door's repeat, a
   car that moved) goes at normal priority and may wait for the phone's next waking, since it alerts
@@ -89,48 +87,6 @@ twenty times between 12:39 and 13:37 on the 28th without moving.
   over 2026-09-26 to 29 as if nobody had been home, 970 pushes become 220 that sound — though most
   of those days' traffic was the household itself, which isn't there when everyone's away.
 - Quiet hours and "only strangers" still apply per phone to everything but away pushes.
-
-## One person, two cameras
-
-The Front Yard (`hikvision_1`) and the Front Door (`amcrest_1`) see the same walk up to the house.
-Someone crossing from one to the other used to be two visits, so two notifications, and the
-second one sounded: the door's camera had never seen them. Now cameras that see the same ground
-are **linked**, and a person who walks between them is one visit: one notification, and one
-moment in the feed holding both cameras' footage.
-
-- **`LINKED_CAMERAS`** (relay, docker-compose.yml): groups separated by commas, the cameras in a
-  group joined by `+`, as in `hikvision_1+amcrest_1`. Empty, nothing is linked and every camera's
-  visits are its own, as before.
-- **The rule.** A person joins a person visit on a linked camera when they turn up while it is
-  still going, or within `LINK_GAP_SECONDS` (90) of its latest sighting on any camera, unless both
-  have names and the names differ (Sarah on the yard, then Andrew at the door, are two people; no
-  name fits anyone). From then the visit spans both cameras, and a sighting on either continues it
-  by the ordinary visit gap, measured from its latest sighting: the walk back to the yard is the
-  same visit. Only people link: a car or a dog at the door is the door's own. When a person could
-  go two ways, the order is: the door's own open visit if someone is already in it; else an open
-  person visit on a linked camera; else the door's own open visit with whatever is in it; else a
-  new one. 90 s is an estimate of the walk; tune it from `notify_log` (a door review that should
-  have joined, and how long after the yard it began).
-- **What it says.** Walking on is no news by itself, so the push is quiet (`silent=1`) on the
-  visit's `notif_id`; something new still sounds on it, such as a stranger after a named person.
-  The title names the cameras in the order they were reached, "Front Yard → Front Door", and the
-  body where the person is now, with the count: "Person in the porch · Front Door · 2 alerts". A
-  visit on one camera reads as it always has.
-- **The push** keeps `camera`, `event_id` and `event_start` as this alert's own, so the picture and
-  clip are of what just happened, and `start_time` as the visit's start. It adds **`cameras`**,
-  comma-joined in order with the first where it began, only when the visit spans more than one. A
-  tap opens the first camera at `start_time`, and the camera's page offers the others as chips
-  ("Also seen on") that switch to the same instant. On an iPhone the notification stays in the
-  first camera's stack (`thread-id`).
-- **At home under `v2`**, a person on a camera linked to the yard while the yard's run is going (or
-  within `LINK_GAP_SECONDS` of its last sighting) updates the yard's notification quietly instead of
-  waiting for the summary. Door first and then the yard is still the door's summary line and the
-  yard's own notification.
-- **The feed** groups by the same rule (`MomentVisits.kt`, `CROSS_CAMERA_GAP_SECONDS`), from the
-  relay's `GET /cameras/links`, kept on the phone so a cold start groups the same way before the
-  relay answers. A relay from before links answers 404, which is no links. The card is placed by
-  its cameras, "Front Yard → Front Door", opens onto one clip per camera, each naming its camera,
-  and plays the yard and then the door. Narrowed to one camera, the feed shows that camera's part.
 
 ## Rolling out: `NOTIFY_POLICY`
 

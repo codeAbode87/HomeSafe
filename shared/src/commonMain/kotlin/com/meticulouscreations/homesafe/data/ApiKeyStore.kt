@@ -29,9 +29,6 @@ class ApiKeyStoreName(val name: String, val account: String) {
     companion object {
         val ASSISTANT = ApiKeyStoreName("assistant", "anthropic_api_key")
         val MAPS = ApiKeyStoreName("maps", "google_maps_api_key")
-
-        /** The relay's linked cameras ([CameraLinksRepositoryImpl]): plain preferences only, its secret slot unused. */
-        val CAMERAS = ApiKeyStoreName("cameras", "cameras_unused")
     }
 }
 
@@ -57,4 +54,3 @@ class InMemoryApiKeyStore(private var key: String? = null) : ApiKeyStore {
 /** The qualifiers the graph (`AppGraph`) provides each store under. */
 const val ASSISTANT_KEYS = "assistantKeys"
 const val MAPS_KEYS = "mapsKeys"
-const val CAMERA_LINKS_STORE = "cameraLinksStore"

@@ -61,3 +61,6 @@ nest-secrets.env
 # tools/car-model: the base mesh and skies it fetches, and its work files
 tools/car-model/.cache/
 __pycache__/
+
+# axiom's working files (golden store, witnesses, manifest), when it runs locally.
+.axiom/

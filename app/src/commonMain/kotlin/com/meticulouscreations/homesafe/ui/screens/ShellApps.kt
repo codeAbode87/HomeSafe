@@ -58,7 +58,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * Tailscale or the server isn't.
  */
 // Overlays, not a laid-out element: each piece fills its parent's layer itself.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
     val finance: FinanceViewModel = metroViewModel()
@@ -190,7 +190,7 @@ fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
  * apps were made to cover the whole screen, and would otherwise lay their pages out under it.
  */
 // Fills its host's view, like the overlay it stands in for.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun ShellAppTab(nav: ShellNavigation, app: InnerApp) {
     val financeLock: FinanceLockViewModel = metroViewModel()

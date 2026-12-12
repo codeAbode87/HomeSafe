@@ -117,6 +117,17 @@ hand) live in `:testing`, which only `commonTest` source sets depend on.
 | End-to-end on the real `MainActivity` | `./gradlew :androidApp:connectedDebugAndroidTest` |
 | iOS simulator (unit and screen UI), every module | `./gradlew iosSimulatorArm64Test` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
+| detekt, ktlint, compose-rules and lint's source-only checks | `greenlight check` (`greenlight fix` formats) |
+| Lint's checks that need types | `./gradlew :androidApp:lintDebug` |
+
+On a pull request CI runs the unit tests through [axiom](https://github.com/aglose/axiom), which
+runs only the tests whose code the change reaches. It works that out from a record of what every
+test ran, which each push to `main` writes while it runs the whole suite. A failed compile, no
+record yet, or a change to the build's own files (Gradle scripts, `gradle/`) runs every test.
+[greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks:
+`greenlight.toml` is its configuration, `config/greenlight/baseline.txt` holds the old findings,
+and `.editorconfig` is still ktlint's style. Install it with
+`curl -fsSL https://github.com/aglose/greenlight/releases/latest/download/install.sh | sh`.
 
 The end-to-end tests use the AndroidX Test Orchestrator with `clearPackageData`. Each test gets its own
 instrumentation and a wiped app, because sign-in history lives in Room and there's one app graph per process.

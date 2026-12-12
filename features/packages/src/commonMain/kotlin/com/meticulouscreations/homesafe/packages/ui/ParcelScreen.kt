@@ -1,4 +1,4 @@
-@file:Suppress("ktlint:compose:compositionlocal-allowlist")
+@file:Suppress("CompositionLocalAllowlist")
 
 package com.meticulouscreations.homesafe.packages.ui
 

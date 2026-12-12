@@ -56,12 +56,6 @@ tracing = "2.0.5"
 uiautomator = "2.4.1"
 profileinstaller = "1.4.1"
 composeStabilityAnalyzer = "0.15.0"
-ktlint = "1.8.0"
-ktlintGradle = "14.2.0"
-composeRules = "0.6.9"
-# detekt 2.0 is still an alpha, and the 1.23 line can't be used instead: it embeds the Kotlin 2.0
-# parser, which doesn't read what this code is written in. This one is built on Kotlin 2.4.
-detekt = "2.0.0-alpha.7"
 # Compose Preview Screenshot Testing's engine: renders :androidApp's @PreviewTest previews through
 # Layoutlib, as the AGP test suite in androidApp/build.gradle.kts.
 screenshot = "0.0.1-alpha17"
@@ -152,9 +146,6 @@ play-services-location = { module = "com.google.android.gms:play-services-locati
 
 screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }
 
-# Compose-specific ktlint rules (mrmans0n/compose-rules), loaded via the ktlintRuleset configuration.
-composeRules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "composeRules" }
-
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
@@ -172,5 +163,3 @@ androidTest = { id = "com.android.test", version.ref = "agp" }
 androidLint = { id = "com.android.lint", version.ref = "agp" }
 baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 composeStabilityAnalyzer = { id = "com.github.skydoves.compose.stability.analyzer", version.ref = "composeStabilityAnalyzer" }
-ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
-detekt = { id = "dev.detekt", version.ref = "detekt" }

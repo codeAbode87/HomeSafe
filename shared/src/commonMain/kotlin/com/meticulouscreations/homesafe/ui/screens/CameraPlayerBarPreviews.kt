@@ -1,5 +1,5 @@
 // Public on purpose: :androidApp's screenshot tests call this from another module (see HomePreviews.kt).
-@file:Suppress("ktlint:compose:preview-public-check")
+@file:Suppress("PreviewPublic")
 
 package com.meticulouscreations.homesafe.ui.screens
 

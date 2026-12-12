@@ -382,7 +382,7 @@ internal fun BudgetRoute(
  * and in the line it belongs in.
  */
 // Public for another module to place; it fills whatever it is given, so it takes no Modifier.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun BudgetScreen(
     state: BudgetUiState,

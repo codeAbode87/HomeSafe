@@ -1,0 +1,37 @@
+# greenlight (github.com/aglose/greenlight): detekt's rules, ktlint, compose-rules and Android
+# lint's source-only checks in one pass over the sources, with no Gradle, no compilation and one
+# baseline. It took the place of the Gradle detekt and ktlint plugins; the `greenlight` job in
+# .github/workflows/ci.yml runs it on every pull request, and the Android lint leg hands it the
+# lint checks that need types.
+#
+#   greenlight check                              fails on findings the baseline doesn't hold
+#   greenlight check --changed-since origin/main  only the files this branch changed
+#   greenlight fix                                formats as ktlint would (--dry-run: name the files)
+#   greenlight baseline                           writes config/greenlight/baseline.txt again
+
+exclude = ["**/build/**", "iosApp/**", "relay/**"]
+baseline = "config/greenlight/baseline.txt"
+
+[detekt]
+# detekt's defaults with config/detekt/detekt.yml on top, over every module's hand-written Kotlin.
+# compose.yml turns on compose-rules (which used to run inside ktlint), with its settings.
+config = ["config/detekt/detekt.yml", "config/greenlight/compose.yml"]
+build-upon-default-config = true
+config-version = "2.0.0-alpha.7"
+compose-rules-version = "0.6.9"
+include = ["*/src/**/*.kt", "features/*/src/**/*.kt"]
+# detekt never ran here with type resolution, so its rules that need types stay off.
+type-resolution = "off"
+
+[lint]
+# As `./gradlew :androidApp:lintDebug`: every module the app is built from (androidApp's lint { }
+# block, checkDependencies and lint-baseline.xml, is read from its build script), minus the checks
+# whose answer depends on the day (Dependabot's job).
+min-sdk = 33
+disable = ["GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleVersion"]
+
+[ktlint]
+# ktlint's standard rules, as .editorconfig says, in every module but these three (which never had
+# the ktlint plugin) and not the root's own build scripts.
+enabled = true
+exclude = ["androidApp/**", "baselineprofile/**", "fake-frigate/**", "build.gradle.kts", "settings.gradle.kts"]

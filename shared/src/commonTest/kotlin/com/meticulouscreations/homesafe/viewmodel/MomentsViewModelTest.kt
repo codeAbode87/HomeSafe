@@ -2,7 +2,6 @@ package com.meticulouscreations.homesafe.viewmodel
 
 import com.meticulouscreations.homesafe.domain.model.ActiveConnection
 import com.meticulouscreations.homesafe.domain.model.Camera
-import com.meticulouscreations.homesafe.domain.model.CameraLinks
 import com.meticulouscreations.homesafe.domain.model.ConnectionRecord
 import com.meticulouscreations.homesafe.domain.model.DetectionBox
 import com.meticulouscreations.homesafe.domain.model.MomentCategory
@@ -14,7 +13,6 @@ import com.meticulouscreations.homesafe.domain.model.SavedCredentials
 import com.meticulouscreations.homesafe.domain.model.VisitKind
 import com.meticulouscreations.homesafe.domain.platform.ClipDownloadProgress
 import com.meticulouscreations.homesafe.domain.platform.ClipDownloader
-import com.meticulouscreations.homesafe.domain.repository.CameraLinksRepository
 import com.meticulouscreations.homesafe.domain.repository.CameraRepository
 import com.meticulouscreations.homesafe.domain.repository.ConnectionRepository
 import com.meticulouscreations.homesafe.domain.repository.MediaUrlRepository
@@ -26,14 +24,12 @@ import com.meticulouscreations.homesafe.domain.usecase.GetMomentClipStreamUseCas
 import com.meticulouscreations.homesafe.domain.usecase.GetRecordingSnapshotUrlUseCase
 import com.meticulouscreations.homesafe.domain.usecase.LoadOlderMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.MarkNotAPersonUseCase
-import com.meticulouscreations.homesafe.domain.usecase.ObserveCameraLinksUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveCamerasUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveCurrentServerUrlUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsErrorUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsPagingUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObserveMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ObservePhantomSpotsUseCase
-import com.meticulouscreations.homesafe.domain.usecase.RefreshCameraLinksUseCase
 import com.meticulouscreations.homesafe.domain.usecase.RefreshMomentsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.RefreshPhantomSpotsUseCase
 import com.meticulouscreations.homesafe.domain.usecase.ShowMomentsBeforeUseCase
@@ -67,7 +63,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import kotlin.test.fail
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -169,16 +164,6 @@ class MomentsViewModelTest {
         }
     }
 
-    /** The relay's linked cameras: whatever [links] holds. */
-    private class FakeLinks : CameraLinksRepository {
-        override val links = MutableStateFlow(CameraLinks.NONE)
-        var refreshCalls = 0
-        override suspend fun refresh(): Result<Unit> {
-            refreshCalls++
-            return Result.success(Unit)
-        }
-    }
-
     private object NoDownloads : ClipDownloader {
         override suspend fun download(url: String, headers: Map<String, String>, fileName: String, onProgress: (ClipDownloadProgress) -> Unit): Result<Unit> = fail("unused")
     }
@@ -206,7 +191,6 @@ class MomentsViewModelTest {
         val moments = FakeMoments(events)
         val cameraRepo = FakeCameras(cameras)
         val phantoms = FakePhantoms()
-        val links = FakeLinks()
 
         /** What the phone's clock says. */
         var now: Instant = Instant.fromEpochSeconds(1_789_400_000)
@@ -228,8 +212,6 @@ class MomentsViewModelTest {
             refreshPhantomSpotsUseCase = RefreshPhantomSpotsUseCase(phantoms),
             markNotAPersonUseCase = MarkNotAPersonUseCase(phantoms),
             undoNotAPersonUseCase = UndoNotAPersonUseCase(phantoms),
-            observeCameraLinksUseCase = ObserveCameraLinksUseCase(links),
-            refreshCameraLinksUseCase = RefreshCameraLinksUseCase(links),
             feedDispatcher = dispatcher,
             clock = object : Clock {
                 override fun now(): Instant = this@Harness.now
@@ -526,61 +508,6 @@ class MomentsViewModelTest {
         val again = harness.viewModel.uiState.value.clipRequest
         assertEquals(true, again?.playWhenReady)
         assertEquals(0L, again?.seek?.positionMs, "a tap plays it again from the start")
-    }
-
-    /** Someone crossing the Front Yard to the Front Door, the two cameras linked. */
-    private val walkUp: List<MomentEvent> = run {
-        val t0 = 1_789_399_000.0
-        listOf(
-            MomentEvent("yard", "hikvision_1", "person", null, t0, t0 + 20, 0.9, hasClip = true, hasSnapshot = false, zones = listOf("front_lawn")),
-            MomentEvent("door", "amcrest_1", "person", null, t0 + 50, t0 + 80, 0.9, hasClip = true, hasSnapshot = false, zones = listOf("porch")),
-        )
-    }
-
-    private fun linkedHarness() = Harness(cameras = listOf(Camera("hikvision_1", true), Camera("amcrest_1", true)), events = walkUp).apply {
-        links.links.value = CameraLinks(listOf(listOf("hikvision_1", "amcrest_1")))
-    }
-
-    @Test
-    fun aPersonWalkingBetweenLinkedCamerasIsOneCardThatNamesEachClipsCamera() = runTest(dispatcher) {
-        val harness = linkedHarness()
-        val visit = state(harness.viewModel).groups.flatMap { it.items }.single()
-        assertEquals(1, harness.links.refreshCalls, "asked for once the server is known")
-        assertEquals(VisitKind.VISIT, visit.kind)
-        assertEquals(listOf("yard", "door"), visit.clips.map { it.event.id }, "the yard, then the door")
-        assertEquals(listOf("Front Yard", "Front Door"), visit.clips.map { it.cameraLabel })
-        assertEquals(listOf("hikvision_1", "amcrest_1"), visit.cameras)
-        assertEquals(listOf("hikvision_1", "amcrest_1"), state(harness.viewModel).visitCameras("door"), "what full screen hands on")
-    }
-
-    @Test
-    fun withoutLinksOrNarrowedToOneCameraItIsThatCamerasPart() = runTest(dispatcher) {
-        val unlinked = Harness(cameras = listOf(Camera("hikvision_1", true), Camera("amcrest_1", true)), events = walkUp)
-        val items = state(unlinked.viewModel).groups.flatMap { it.items }
-        assertEquals(listOf("door", "yard"), items.map { it.key }, "two cards, as before")
-        assertTrue(items.all { it.cameras.isEmpty() && it.clips.isEmpty() })
-
-        val harness = linkedHarness()
-        state(harness.viewModel)
-        harness.viewModel.selectCamera("amcrest_1")
-        advanceUntilIdle()
-        val door = harness.viewModel.uiState.value.groups.flatMap { it.items }.single()
-        assertEquals("door", door.key)
-        assertEquals(VisitKind.SINGLE, door.kind)
-        assertEquals(emptyList(), door.cameras)
-    }
-
-    @Test
-    fun aVisitAcrossCamerasPlaysOnFromTheYardToTheDoor() = runTest(dispatcher) {
-        val harness = linkedHarness()
-        val visit = state(harness.viewModel).groups.flatMap { it.items }.single()
-        harness.viewModel.toggleExpanded(visit.clips[0].event)
-        advanceUntilIdle()
-        harness.viewModel.onClipEnded()
-        advanceUntilIdle()
-        val state = harness.viewModel.uiState.value
-        assertEquals("door", state.expandedEventId)
-        assertEquals("http://frigate.test:8971/snapshot/amcrest_1/${walkUp[1].startEpochSeconds}", state.clipPosterUrl, "the door's own picture")
     }
 
     @Test

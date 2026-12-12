@@ -5,7 +5,6 @@ import com.meticulouscreations.homesafe.text.asUiText
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.common_dot_separator
 import homesafe.shared.generated.resources.common_list_separator
-import homesafe.shared.generated.resources.moments_cameras_separator
 import homesafe.shared.generated.resources.moments_clip_count
 import homesafe.shared.generated.resources.moments_label_car
 import homesafe.shared.generated.resources.moments_label_person
@@ -48,9 +47,6 @@ internal object MomentTexts {
 
     /** "Front Yard, Backyard" */
     fun cameras(vararg cameras: String): UiText = UiText.Joined(cameras.map { it.asUiText() }, UiText.of(Res.string.common_list_separator))
-
-    /** "Front Yard → Front Door": a person's visit across linked cameras. */
-    fun walked(vararg cameras: String): UiText = UiText.Joined(cameras.map { it.asUiText() }, UiText.of(Res.string.moments_cameras_separator))
 
     /** "5 clips" */
     fun clips(count: Int): UiText = UiText.plural(Res.plurals.moments_clip_count, count)

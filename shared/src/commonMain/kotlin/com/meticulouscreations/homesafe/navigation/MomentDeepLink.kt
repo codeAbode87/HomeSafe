@@ -13,8 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * One encoding everywhere, so the in-app alerts, the relay's pushes, iOS `userInfo` and the
  * `homesafe://moment?…` URI all agree: [KEY_EVENT_ID], [KEY_CAMERA] and [KEY_START_TIME], which
- * are also the names the relay already uses in a push's data (see `relay/relay.py`), and
- * [KEY_CAMERAS] for a person seen on two linked cameras.
+ * are also the names the relay already uses in a push's data (see `relay/relay.py`).
  */
 data class MomentDeepLink(
     val eventId: String,
@@ -26,25 +25,13 @@ data class MomentDeepLink(
      * link reads as it always has.
      */
     val tagCar: Boolean = false,
-    /**
-     * The cameras a person's visit was seen on, in the order they walked, when more than one
-     * ([KEY_CAMERAS], the relay's `cameras`): the yard and then the door. [cameraName] stays the
-     * alert's own camera, which its picture and clip come from; the link opens the first of these
-     * at [startEpochSeconds], the visit's start, and the page offers the others. Empty otherwise,
-     * and only ever written when there are two or more, so every other link reads as it always has.
-     */
-    val cameras: List<String> = emptyList(),
 ) {
-    /** The camera a tap opens: where the visit began, else the alert's own. */
-    val openCameraName: String get() = cameras.firstOrNull() ?: cameraName
-
     /** As string pairs, for Android intent extras, iOS `userInfo` and a push's data. */
     fun toMap(): Map<String, String> = buildMap {
         put(KEY_EVENT_ID, eventId)
         put(KEY_CAMERA, cameraName)
         put(KEY_START_TIME, startEpochSeconds.toString())
         if (tagCar) put(KEY_TAG_CAR, TAG_CAR_YES)
-        if (cameras.size > 1) put(KEY_CAMERAS, cameras.joinToString(","))
     }
 
     /** `homesafe://moment?event_id=…&camera=…&start_time=…`, which the Android manifest routes to the app. */
@@ -57,7 +44,6 @@ data class MomentDeepLink(
         const val KEY_CAMERA = "camera"
         const val KEY_START_TIME = "start_time"
         const val KEY_TAG_CAR = "tag_car"
-        const val KEY_CAMERAS = "cameras"
         private const val TAG_CAR_YES = "1"
 
         /**
@@ -73,13 +59,8 @@ data class MomentDeepLink(
                 cameraName = camera,
                 startEpochSeconds = start,
                 tagCar = values(KEY_TAG_CAR) == TAG_CAR_YES,
-                cameras = parseCameras(values(KEY_CAMERAS)),
             )
         }
-
-        /** "hikvision_1,amcrest_1" in order, once each; fewer than two is none. */
-        fun parseCameras(value: String?): List<String> =
-            value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().takeIf { it.size > 1 }.orEmpty()
 
         /** From a `homesafe://moment?…` URI; null for anything else. */
         fun fromUri(uri: String): MomentDeepLink? {

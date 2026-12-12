@@ -36,7 +36,8 @@ So, in this order:
    instead fix the code so it builds against the new version. That stops it from merging by
    itself, which is right: someone will review your change. Keep it to what the upgrade needs.
    Never do this to paper over a real regression: no deleting or loosening a test, no regenerating
-   `shared/stability/shared.stability` or `shared/config/ktlint/baseline.xml` to make a gate pass.
+   `shared/stability/shared.stability`, `config/greenlight/baseline.txt` or
+   `androidApp/lint-baseline.xml` to make a gate pass.
 4. If you can't tell what broke it, or can't fix it, give up and say what you found.
 
 CI runs in full on your change, and you get one more try if it is still red, so prefer the

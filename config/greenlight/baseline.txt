@@ -1,19 +1,10 @@
-# dittomark baseline v1
-androidApp/src/main/AndroidManifest.xml
-  DataExtractionRules 00000000
+# greenlight baseline v1
 androidApp/src/main/kotlin/com/meticulouscreations/homesafe/MainActivity.kt
   CyclomaticComplexMethod db912608
-  ObsoleteSdkInt 7959e1b5
   ReturnCount db912608
 androidApp/src/main/kotlin/com/meticulouscreations/homesafe/push/HomeSafeMessagingService.kt
   CyclomaticComplexMethod 10e60629
   MagicNumber 0086bb83
-androidApp/src/main/kotlin/com/meticulouscreations/homesafe/push/PushOrder.kt
-  UseKtx c7532be9
-androidApp/src/main/res/xml/network_security_config.xml
-  InsecureBaseConfiguration b2239f8a
-app/build.gradle.kts
-  UseTomlInstead 59ae06ba dfd1b1c8
 app/src/androidDeviceTest/kotlin/com/meticulouscreations/homesafe/integration/ClipJourneyTest.kt
   NestedBlockDepth 284c4caa
 app/src/commonMain/kotlin/com/meticulouscreations/homesafe/di/AppGraph.kt
@@ -55,8 +46,6 @@ app/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/AtlasAppUiTest.kt
   TooManyFunctions 80cb2d7c
 app/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/BudgetScreenUiTest.kt
   TooManyFunctions 59832d25
-app/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/FinanceDetailPillUiTest.kt
-  ReturnFromAwaitPointerEventScope 8778774b
 app/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/FitnessAppUiTest.kt
   LargeClass e3ac4877
   TooManyFunctions e3ac4877
@@ -171,7 +160,6 @@ features/car3d/src/androidMain/kotlin/com/meticulouscreations/homesafe/car3d/And
   TooManyFunctions 21abb546
 features/car3d/src/androidMain/kotlin/com/meticulouscreations/homesafe/car3d/CarSurface.android.kt
   MagicNumber 5ead15d2
-  ViewConstructor f53514d2
 features/car3d/src/commonMain/kotlin/com/meticulouscreations/homesafe/car3d/CarAssets.kt
   MatchingDeclarationName 526cebf2
 features/car3d/src/commonMain/kotlin/com/meticulouscreations/homesafe/car3d/CarFiles.kt
@@ -223,8 +211,6 @@ features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/chargin
   MagicNumber 1430cc53 21ab0eb4 43cc27c5
 features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/RatesScreen.kt
   MagicNumber 3f6590b1 71e1441f 7da787e6
-features/finance/src/androidMain/kotlin/com/meticulouscreations/homesafe/finance/data/FinanceTipLedger.android.kt
-  UseKtx 84c837f8
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/BankSyncViewModel.kt
   CyclomaticComplexMethod 96a5b428
   LoopWithTooManyJumpStatements e897a1aa
@@ -334,7 +320,6 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
   MagicNumber 078bb3ef 5f446dfb 7dafaae8 88df5ee5 8b1c78a5 8b8d2601 8bc3db73 8e793a35 9af05fe1 9c624e63 ad99b343 bfdeb005 c4cdf2e0 cd902f8c ce1a994d d254361b d4a961df d5178dcc dc1dbab6 f404aacf fd610fe9
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/LaymanWidgets.kt
   MagicNumber 06f94d3b 0ae05738 18592e2d 2341bafe 2437dd4f 2d4b3a15 2fb2be9a 3322bd3a 368ea45a 424a589d 460ee4bf 4b6696f9 4b8e9458 4c893c4f 5179f3de 564c7732 5b9c5c3a 5cea3b8b 66f64af5 67f2af58 69da2eb7 6b23aa38 7708659b 789f4d18 7a6017dd 7e24abff 813a3129 8dc9354d 8f12b0c6 91c0fbea a46923d1 a482c6ec a8b9ddeb b37c43a4 ba00a4fe bd030b49 c4afc026 c5ab258b c87b0e83 c97a20eb cba1a560 cf4e8a6f d551ef48 d5b9ede9 d8399d0e e013d24e e239a274 f415fde1 f514d389 f8c13344 fe91b05c
-  UseOfNonLambdaOffsetOverload c885a67b
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/MarketsScreen.kt
   MagicNumber c9641f10
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/MoneyCheckup.kt
@@ -368,7 +353,6 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/FinanceWidgets.kt
   MagicNumber 10524b90 12228627 274105b5 5e03a0e5 6632da5e 6cc811d0 6ccdd7c2 8c15ff96 8faacbb4 9e2d0cdd a9f172f2 b72fb9eb b9767c04 b998a5d1 bff679c4 c034d954 d6b2831d f2ff6861
   TooManyFunctions a279aeea
-  UseOfNonLambdaOffsetOverload 40e4c0ac
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/GroupedBarChart.kt
   MagicNumber 17880026 89bf7997 8faacbb4
   MatchingDeclarationName 1a2d0fdb
@@ -382,10 +366,8 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
 features/fitness/src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/HealthSource.android.kt
   SwallowedException 9cb0baa9 f6a13f81
   TooManyFunctions aa0332d9
-  UseKtx a82d1c24
 features/fitness/src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/RunLocation.android.kt
   MagicNumber 0b8b0ab2
-  ObsoleteSdkInt 0f194dce 97c14a6e c632149c
 features/fitness/src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/live/LiveWorkoutSurface.android.kt
   MagicNumber 7faba2a6 941df532
   TooGenericExceptionCaught c1d08cbb
@@ -739,7 +721,6 @@ features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarMap.kt
   MagicNumber 13c663fd 4f64c82e 6ac84c60 9022d09d a40ff276 d153b19f
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarScreen.kt
-  AutoboxingStateCreation 5792ade8
   MagicNumber 4db0af44 4f8387cb 52086f0e 5f546cf3 969cf611 b94f5f9f c1631542 c258b5a5 d1b4fe7a
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/shader/ShaderClock.kt
   MagicNumber 21ecc320 bfdbba91
@@ -770,27 +751,12 @@ features/weather/src/iosMain/kotlin/com/meticulouscreations/homesafe/weather/ski
   MagicNumber c6b03fd8
 features/weather/src/skiaMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarDecoder.skia.kt
   MagicNumber 0ae56f78 0e42c30e 44a926cd 9075babf 94d216c9 ac1b49dd da9e5f7c e37c1f84
-shared/build.gradle.kts
-  UseTomlInstead 12711062 2e3799b8
-shared/src/androidMain/AndroidManifest.xml
-  ForegroundServicePermission 1af47a9e
-  MissingClass 126c8c5f 44d0e243 9c037dd0 ec2e8057
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/Platform.android.kt
   MatchingDeclarationName ad2db85b
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/appicon/AppShortcuts.kt
-  ReportShortcutUsage dd980c32
-  UseCompatLoadingForDrawables 76a95878
-  UseKtx 15c5b57b 43695603 6bc452e5 8d43d091 bab6418c c102d167 c615f46c
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/AlertNotificationPoster.kt
   CyclomaticComplexMethod 002560ab
-  UseKtx 483d47ff
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/AlertNotifier.android.kt
-  UseKtx 3bb35aad
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ApiKeyStore.android.kt
   MagicNumber 2c252911
-  UseKtx 557a2b03 65dc5be3 af99e942
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/BiometricCredentialStore.android.kt
-  UseKtx 7662e1f6 b0b81406
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ClipDownloader.android.kt
   LoopWithTooManyJumpStatements e897a1aa
   SwallowedException 24eb0083 728e0613
@@ -801,18 +767,13 @@ shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/ClipToDownlo
   TooGenericExceptionCaught c001764e
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceBroadcastReceiver.kt
   MagicNumber 2a6e3a90
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GeofenceMonitor.android.kt
-  UseKtx 3bb35aad
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/GoogleHomeApp.android.kt
-  UseKtx 0cad2957 b1b0d7ec
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/NotAPersonReceiver.kt
   CyclomaticComplexMethod 6a5667d0
-shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/data/NotificationMuteStore.android.kt
-  UseKtx 7a8316c8
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/tile/DoorsTileService.kt
-  StartActivityAndCollapseDeprecated 6416e039
   SwallowedException 24eb0083
   TooGenericExceptionCaught 24eb0083
+shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/CameraStreamPlayer.android.kt
+  ParameterNaming 20407bea 31cb2c9e 6e7f45fa 845819db b910d11f
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/HomeSkeleton.android.kt
   MagicNumber 946c5d7c f670c90c
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.android.kt
@@ -820,17 +781,11 @@ shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/Liv
   TooManyFunctions c12ae509
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/LiveTransportStore.android.kt
   MatchingDeclarationName 8409e65a
-  UseKtx 8866b7bb
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/WebRtcPeer.android.kt
   MagicNumber 73ad2344
   TooManyFunctions aa7fc1e2
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/ui/components/WebRtcTextureRenderer.android.kt
   ComplexCondition 49b37a85
-  ViewConstructor 5243a1c5
-shared/src/androidMain/res/values-es/strings.xml
-  MissingQuantity 0f52920f 4f0afec1 e3c68098 f06a2eca
-shared/src/androidMain/res/values/strings.xml
-  MissingTranslation 0702262f 2aebfb77 316051fc 34efc303 40422eca 533f429e 67ce36c5 9780f5c1 b815c4af b8a38a58 cb046028 d350ff9d db900919 ec3e8661 ef1e4f14
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/assistant/AnthropicApi.kt
   CyclomaticComplexMethod a2fc4166
   LoopWithTooManyJumpStatements e897a1aa
@@ -950,6 +905,8 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/assistant/Assis
   StringShouldBeRawString 34dbd432
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/ApertureRefresh.kt
   MagicNumber 902bd0c0 b5016c6e cb29456d
+shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/CameraStreamPlayer.kt
+  ParameterNaming 1101e8b3 33541583 3abf469f 8f369102 b260e74c b4c86e00
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/ClipTrimmer.kt
   LoopWithTooManyJumpStatements e897a1aa
   MagicNumber 9aaae46b
@@ -985,11 +942,15 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/notification/No
   MagicNumber 131db00c 17240104 891378b5
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/preview/PreviewSupport.kt
   MayBeConstant 0b7d6722
-  UnusedContentLambdaTargetStateParameter 3ae8657f
+  ModifierMissing aec00216
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AlertRulesSection.kt
   MagicNumber 3497f187 96ce7b54 aaa08836
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt
   ComplexCondition 0257c59b
+  LambdaParameterInRestartableEffect 18dd98af 72a4a19c
+  ModifierMissing bfc04f10
+  ParameterNaming 72a4a19c
+  StateParam 38a15df0
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFramingScreen.kt
   CyclomaticComplexMethod ea2b02e4
   MagicNumber 02d7f4ec 23db9457 7a5f50e1 9ce08d5d bdecede6
@@ -1007,8 +968,14 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarWord
   MagicNumber 033e0267 3d257876 3f50f105 79b46cd4 a16788b4 dbede607 e5f69c16 e754b215 e7831565
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt
   MagicNumber 3ea78a13
+  ModifierMissing 840843df
+  ViewModelForwarding f91f3b9f
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClipEditorScreen.kt
   MagicNumber 0bd9ad43 10a410b3 19e8cc3a 34b162ba 3915a94b 4a11fa54 51815858 5b43c8da 5c75b906 601b4a64 63d170d6 6efc89de 6fb37bcb 767f0936 79c9e8ea 95eed4f2 a722d0fa aa861b0b c242c0b7 c574b16b cfb621e9 d42683e5 e7fe915b f0cbf06f f184027a fde60967
+shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt
+  LambdaParameterInRestartableEffect 1ba7eddf
+  ModifierMissing ed2bc164
+  ViewModelForwarding 61443a7e
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsFloorPlan.kt
   MagicNumber 503cfc55 513d5810 656ebf6e 79b58a7f cf0a21a1 fb59c6df
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsPairing.kt
@@ -1020,6 +987,8 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DrawerQ
   MagicNumber 1e418d85 6e371825
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FaceLibraryScreen.kt
   MagicNumber 1484cbb8
+  ModifierMissing c27637d4
+  ViewModelForwarding 9b2e23f0
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt
   MagicNumber 0ed2f660 5edc0712
   TooManyFunctions f4b33a27
@@ -1034,15 +1003,24 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NestCam
   MagicNumber 321ff2cb 48397c28 ac288b7a d60e0599
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt
   MagicNumber 217b666a 3939d920 b2cd5b94 e52b58cb e8b16358
+shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt
+  LambdaParameterInRestartableEffect d887006b
+  ModifierMissing b076c145
+  ParameterNaming d887006b
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerSettingsScreen.kt
   MagicNumber 93fb9567
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt
+  ComposableParamOrder bd766d38
   MagicNumber 049d9dda 2dc2462b 69535289 951121fd 9aaae46b cb0ad85a cde7fe09 f7642b38
-  ModifierParameter bd766d38
+  ModifierMissing 95e0d299
+shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt
+  ModifierMissing 623df80c
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt
   MagicNumber 0d99dc23 c863d094 cd4eaca9 f49cd13d
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellNavigationSaver.kt
   MagicNumber 68e94d68 775a4293 eab915ed
+shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/theme/Color.kt
+  CompositionLocalAllowlist 33bd0c44
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/vault/KeyVault.kt
   TooGenericExceptionCaught 24eb0083
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/AssistantViewModel.kt
@@ -1086,6 +1064,8 @@ shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/data/ClipDownload
   TooGenericExceptionCaught c001764e
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/desktop/DesktopNotifications.kt
   ReturnCount ac454801
+shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/ui/components/CameraStreamPlayer.desktop.kt
+  ParameterNaming 20407bea 31cb2c9e 6e7f45fa 845819db b910d11f
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/ui/components/DesktopVideoEngine.kt
   ComplexCondition aefc2a6b
   CyclomaticComplexMethod 71adfb03 fb5b32cf
@@ -1111,6 +1091,7 @@ shared/src/iosMain/kotlin/com/meticulouscreations/homesafe/network/TailnetProbe.
   MagicNumber 251dfaac bb2a831d
 shared/src/iosMain/kotlin/com/meticulouscreations/homesafe/ui/components/CameraStreamPlayer.ios.kt
   MagicNumber 5da93256 b840f970
+  ParameterNaming 20407bea 31cb2c9e 6e7f45fa 845819db b910d11f
 shared/src/iosMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePlayerPool.ios.kt
   ComplexCondition 4760442b f985a5f2
   CyclomaticComplexMethod 63d1983c
