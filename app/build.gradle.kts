@@ -17,7 +17,6 @@ plugins {
     alias(libs.plugins.metro)
     alias(libs.plugins.kotlinxSerialization)
     alias(libs.plugins.composeStabilityAnalyzer)
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -193,33 +192,6 @@ tasks.withType<AbstractTestTask>().configureEach {
 metro {
     @OptIn(dev.zacsweers.metro.gradle.ExperimentalMetroGradleApi::class)
     enableRuntimeTracing.set(providers.gradleProperty("homesafe.tracing").map(String::toBoolean).orElse(false))
-}
-
-ktlint {
-    version.set(libs.versions.ktlint)
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
-}
-
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    ktlintRuleset(libs.composeRules.ktlint)
 }
 
 composeStabilityAnalyzer {

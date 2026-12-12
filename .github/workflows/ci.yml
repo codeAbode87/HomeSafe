@@ -1,13 +1,22 @@
 name: CI
 
 # Shape of the pipeline: every Gradle task set that can run on its own gets its own runner
-# (the `gradle` matrix below), the device tests (on apksim), the startup gate (on an emulator) and
-# iOS run beside them, and ci-green fans everything back into the one required status check.
+# (the `gradle` matrix below), the unit tests run under axiom (`unit-tests`), the static checks
+# under greenlight (`greenlight`), the device tests (on apksim), the startup gate (on an emulator)
+# and iOS run beside them, and ci-green fans everything back into the one required status check.
 #
 # The app is Android and iOS: :shared (the core), the feature modules under features/ and :app
 # (the composition root). Task names without a project path (`testAndroidHostTest`,
-# `stabilityCheck`, `ktlintCheck`, `iosSimulatorArm64Test`) run in every module that has them.
-# `detekt` is the root project's alone, and reads every module's sources itself.
+# `stabilityCheck`, `iosSimulatorArm64Test`) run in every module that has them.
+#
+# Two tools of the same author do what Gradle tasks used to:
+# - greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
+#   compose-rules and Android lint's source-only checks in one pass over the sources, in under a
+#   second and with no Gradle. The Android lint leg keeps only the lint checks that need types or
+#   compiled code, and greenlight gates its report against the same baseline.
+# - axiom (github.com/aglose/axiom) records which code every unit test runs on each push to main,
+#   and on a pull request runs only the tests whose code changed. It fails closed: a failed
+#   compile, no record from main yet, or a change to the build's own files runs everything.
 
 # workflow_dispatch is how the "Dependency updates" workflow starts a run: on a Dependabot branch
 # after it has pushed a commit there, and on main after it has merged one. Both of those are done
@@ -39,23 +48,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Unit tests
-            # Every module's commonTest, on the Android host. --continue: one module's failures
-            # don't stop the others', so one run reports everything that is broken.
-            # :fake-frigate:test checks the fake server the journeys sign in to, so a broken fake
-            # fails on its own rather than as fifty journeys on the emulator.
-            # The Compose UI tests and the journeys run on the emulator (android-ui) and the iOS
-            # simulator (ios), the two runtimes that can host them.
-            tasks: :fake-frigate:test testAndroidHostTest --continue
-            artifact: unit-test-reports
-            reports: |
-              shared/build/reports/tests/**
-              shared/build/test-results/**
-              features/*/build/reports/tests/**
-              features/*/build/test-results/**
-              app/build/reports/tests/**
-              app/build/test-results/**
-              fake-frigate/build/reports/tests/**
           - name: Android build and stability gate
             # Both share every module's Android compilation, so they belong on one runner.
             # Each module with composables has its own stability baseline (<module>/stability).
@@ -72,30 +64,19 @@ jobs:
             # One report for the whole app: :androidApp's lint analyses every module it is built
             # from (checkDependencies, androidApp/build.gradle.kts). It compiles what the build
             # leg compiles, on a runner of its own, so that what lint costs can be read off this
-            # job's duration. New findings fail it; the old ones are in
-            # androidApp/lint-baseline.xml.
-            tasks: :androidApp:lintDebug
+            # job's duration.
+            #
+            # Only the checks greenlight can't make run here: those that need types or compiled
+            # code (UnsafeOptInUsageError, MissingPermission, ...). `greenlight rules
+            # --lint-handoff` writes the init script that turns the rest off (and lint's own
+            # abortOnError), and greenlight then gates lint's report against its baseline, so
+            # every finding meets one gate. Old findings are in androidApp/lint-baseline.xml,
+            # which lint applies and greenlight reads.
+            tasks: :androidApp:lintDebug -I "$RUNNER_TEMP/greenlight-lint.init.gradle"
+            greenlight-gate: androidApp/build/reports/lint-results-debug.xml
             artifact: lint-reports
             reports: |
               androidApp/build/reports/lint-results-debug.*
-          - name: Detekt
-            # One task over every module's hand-written Kotlin, without type resolution, so it
-            # compiles nothing (build.gradle.kts). New findings fail it; the old ones are in
-            # config/detekt/baseline.xml.
-            tasks: detekt
-            artifact: detekt-reports
-            reports: |
-              build/reports/detekt/**
-          - name: Kotlin style
-            # ktlint + compose-rules. Needs no compilation (its tasks are handed only the
-            # hand-written sources; see shared/build.gradle.kts), so it is the cheapest leg here
-            # and the one that fails fastest on a PR that skipped `./gradlew ktlintFormat`.
-            tasks: ktlintCheck
-            artifact: ktlint-reports
-            reports: |
-              shared/build/reports/ktlint/**
-              features/*/build/reports/ktlint/**
-              app/build/reports/ktlint/**
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -124,8 +105,25 @@ jobs:
           fi
 
 
+      # The lint leg: the release of greenlight the greenlight job runs, and the hand-off of the
+      # checks it makes itself, written before Gradle starts.
+      - if: ${{ matrix.greenlight-gate }}
+        uses: aglose/greenlight@v0.3.3
+        with:
+          args: ''
+      - name: Lint checks greenlight makes itself, turned off for Gradle's lint
+        if: ${{ matrix.greenlight-gate }}
+        run: greenlight rules --lint-handoff . --output "$RUNNER_TEMP/greenlight-lint.init.gradle"
+
       - name: ./gradlew ${{ matrix.tasks }}
         run: ./gradlew ${{ matrix.tasks }} --stacktrace
+
+      # --require-imports: a lint step that wrote no report fails here rather than passing quietly.
+      - name: Gate lint's report with greenlight
+        if: ${{ !cancelled() && matrix.greenlight-gate }}
+        env:
+          REPORT: ${{ matrix.greenlight-gate }}
+        run: greenlight check . --imported-only --require-imports --import-lint "$REPORT"
 
       - uses: actions/upload-artifact@v7
         # Kept when the stability gate fails after the APK was built: it still installs.
@@ -142,25 +140,176 @@ jobs:
           path: ${{ matrix.reports }}
           retention-days: 7
 
-  # dittomark (github.com/aglose/dittomark) runs detekt's rules and Android lint's file-local rules
-  # in one pass over the sources, with no Gradle and no compilation, against dittomark.toml and
-  # config/dittomark/baseline.txt. It runs in shadow while it is compared with the Detekt and
-  # Android lint legs above: it is not in ci-green's needs, so its result gates nothing yet. lint's
-  # checks that need types (UnsafeOptInUsageError, MissingPermission, ...) stay with the Android
-  # lint leg.
+  # greenlight: detekt's rules, ktlint, compose-rules and Android lint's source-only checks, in one
+  # pass over the sources against greenlight.toml and config/greenlight/baseline.txt. It took the
+  # place of the Detekt and Kotlin style legs (`./gradlew detekt`, `ktlintCheck`) and of most of
+  # lint, and needs no Gradle and no compilation: the check itself takes under a second.
   #
-  # The action downloads the pinned release (checksum-verified, cached), and reports new findings
-  # as annotations on the pull request. dittomark is public: it needs no token of HomeSafe's, so
-  # it runs on fork and Dependabot pull requests too.
-  dittomark:
-    name: dittomark (shadow)
+  # The action downloads the release it is pinned to (checksum-verified, cached; Dependabot moves
+  # the pin), and reports new findings as annotations on the pull request. greenlight is public: it
+  # needs no token of HomeSafe's, so it runs on fork and Dependabot pull requests too. To accept a
+  # finding on purpose, `greenlight baseline` rewrites the baseline; `greenlight fix` formats.
+  greenlight:
+    name: greenlight (detekt, ktlint, compose-rules, lint)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: aglose/dittomark@v0.1.1
+      - uses: aglose/greenlight@v0.3.3
+
+  # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
+  # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
+  # as fifty journeys on the emulator. The Compose UI tests and the journeys run on apksim
+  # (android-ui) and the iOS simulator (ios), the runtimes that can host them.
+  #
+  # axiom (github.com/aglose/axiom) runs them. Each step below runs for one of these plans:
+  # - capture (a push to main, or a run started on main): the whole suite under Gradle with
+  #   axiom's recorder, which writes down the code every test ran. The previous record is checked
+  #   against this run (`axiom verify`: no test it would have skipped may fail), and the new one is
+  #   packed into a ~4 MB golden store in the Actions cache, keyed by the commit.
+  # - select (a pull request): compile the tests, then run only those whose recorded code changed
+  #   between main's newest golden store and this tree. It fails closed: a failed compile is never
+  #   read as "nothing changed" (axiom's build-status stamp), and a test it can't place fails it.
+  # - full (no golden store yet, a change to the build's own files, or a Dependabot branch):
+  #   `./gradlew` runs every test, as before axiom. The golden store records the repository's own
+  #   classes and resources, not the libraries and plugins, so a change there must run everything.
+  #
+  # --continue: one module's failures don't stop the others', so one run reports everything that is
+  # broken.
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # What compiles every module's tests (no module's run: axiom runs them).
+      AXIOM_COMPILE: >-
+        :shared:compileAndroidHostTest :atlas:compileAndroidHostTest :car3d:compileAndroidHostTest
+        :charging:compileAndroidHostTest :finance:compileAndroidHostTest
+        :fitness:compileAndroidHostTest :packages:compileAndroidHostTest
+        :weather:compileAndroidHostTest :app:compileAndroidHostTest :fake-frigate:testClasses
+      # Named per module: the bare task would also export :desktopApp:test and
+      # :androidApp:testDebugUnitTest, and build every module's desktop jar for them.
+      AXIOM_EXPORT: >-
+        :shared:axiomExportClasspath :atlas:axiomExportClasspath :car3d:axiomExportClasspath
+        :charging:axiomExportClasspath :finance:axiomExportClasspath
+        :fitness:axiomExportClasspath :packages:axiomExportClasspath
+        :weather:axiomExportClasspath :app:axiomExportClasspath
+        :fake-frigate:axiomExportClasspath
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
-          version: v0.1.1
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - uses: aglose/axiom@v0.4.2
+        with:
+          mode: install
+
+      # main's newest golden store: the one of this pull request's base if it has one, else the
+      # newest saved. An older one is still sound: whatever changed since counts as changed.
+      - name: Restore main's golden store
+        id: golden
+        uses: actions/cache/restore@v6
+        with:
+          path: .axiom/golden.axb
+          key: axiom-golden-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-golden-main-
+
+      - name: Selected tests, or all of them?
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          GOLDEN_KEY: ${{ steps.golden.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          plan=select
+          if [ "$REF" = refs/heads/main ] && [ "$EVENT" != pull_request ]; then
+            plan=capture
+          elif [ "$EVENT" != pull_request ]; then
+            plan=full; echo "::notice::Not a pull request: every unit test runs."
+          elif [ -z "$GOLDEN_KEY" ]; then
+            plan=full; echo "::notice::No golden store from main yet: every unit test runs."
+          else
+            # The build's own files, compared with the commit the golden store was recorded on
+            # (not just this pull request's base: main may have moved since).
+            recorded="${GOLDEN_KEY#axiom-golden-main-}"
+            if ! git fetch --quiet --no-tags --depth=1 origin "$recorded"; then
+              plan=full; echo "::notice::Can't fetch $recorded, the commit main's golden store was recorded on: every unit test runs."
+            elif ! changed="$(git diff --name-only "$recorded" HEAD)"; then
+              plan=full; echo "::notice::Can't compare this tree with $recorded: every unit test runs."
+            # A here-string, not a pipe: grep -q stopping early would make git fail under pipefail.
+            elif grep -qE '(^|/)(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties)$|^gradle/|^(build-logic|buildSrc)/' <<< "$changed"; then
+              plan=full; echo "::notice::The build's files changed since $recorded: libraries and plugins aren't in axiom's record, so every unit test runs."
+            fi
+          fi
+          echo "Plan: $plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+      - name: Run the tests this change can reach
+        if: steps.plan.outputs.plan == 'select'
+        uses: aglose/axiom@v0.4.2
+        with:
+          mode: pr
+          target: android
+          compile-tasks: ${{ env.AXIOM_COMPILE }}
+          export-tasks: ${{ env.AXIOM_EXPORT }}
+          gradle-args: --stacktrace
+
+      - name: Run every test
+        if: steps.plan.outputs.plan == 'full'
+        run: ./gradlew :fake-frigate:test testAndroidHostTest --continue --stacktrace
+
+      - name: Run every test, recording what each one runs
+        id: capture
+        if: steps.plan.outputs.plan == 'capture'
+        run: |
+          ./gradlew -Daxiom.home="$AXIOM_HOME" -I "$(axiom path shadow-init)" \
+            -Daxiom.witness.dir="$PWD/.axiom/witness" \
+            :fake-frigate:test testAndroidHostTest --continue --stacktrace
+      # exit 2: a test the previous golden store would have skipped failed; 1: results are missing.
+      - name: Check the previous golden store skipped no failing test
+        if: ${{ !cancelled() && steps.plan.outputs.plan == 'capture' && steps.golden.outputs.cache-matched-key != '' }}
+        uses: aglose/axiom@v0.4.2
+        with:
+          mode: shadow
+          target: android
+          golden: .axiom/golden.axb
+          witness-dir: .axiom/witness
+      - name: Pack the new golden store
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        uses: aglose/axiom@v0.4.2
+        with:
+          mode: update-golden
+          target: android
+          golden: .axiom/golden.axb
+          witness-dir: .axiom/witness
+      - name: Save it for the pull requests
+        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        uses: actions/cache/save@v6
+        with:
+          path: .axiom/golden.axb
+          key: axiom-golden-main-${{ github.sha }}
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unit-test-reports
+          path: |
+            shared/build/reports/tests/**
+            shared/build/test-results/**
+            features/*/build/reports/tests/**
+            features/*/build/test-results/**
+            app/build/reports/tests/**
+            app/build/test-results/**
+            fake-frigate/build/reports/tests/**
+            .axiom/selected.txt
+            .axiom/phases.tsv
+            .axiom/*.metrics
+          retention-days: 7
 
   # The relay is deployed by hand, so this is the only place a new version of one of its packages
   # or of its base image is tried before it reaches the box: the image has to build, and relay.py
@@ -183,9 +332,10 @@ jobs:
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
   # merge, and then the emulators and iOS aren't run a second time on it: android-ui and the iOS
   # jobs are skipped, and startup-perf only keeps this commit's benchmark APK for the pull
-  # requests based on it. The quick jobs (gradle, relay) run either way, and keep the Gradle cache
-  # that every other branch reads up to date. Anything else (a pull request, a push no pull
-  # request made, a main that moved, an API that didn't answer) runs everything.
+  # requests based on it. The quick jobs (gradle, unit-tests, greenlight, relay) run either way:
+  # they keep the Gradle cache that every other branch reads up to date, and unit-tests records
+  # the golden store the pull requests select their tests with. Anything else (a pull request, a
+  # push no pull request made, a main that moved, an API that didn't answer) runs everything.
   #
   # It runs on every event, deciding in its step, rather than being skipped off main: a job that
   # needs a skipped job is skipped with it, and so is everything after that.
@@ -603,7 +753,7 @@ jobs:
     # branch protection, as long as they are listed here.
     if: always()
     # Not the ios job itself: ios-watch stands for it, and ios-hosted when the Mac couldn't finish.
-    needs: [already-tested, gradle, relay, android-ui, startup-perf, ios-runner, ios-watch, ios-hosted]
+    needs: [already-tested, gradle, unit-tests, greenlight, relay, android-ui, startup-perf, ios-runner, ios-watch, ios-hosted]
     runs-on: ubuntu-24.04
     # statuses: write is for recording the tree a pull request passed on (the last step).
     permissions:
@@ -673,11 +823,12 @@ jobs:
     # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
     # workflow_dispatch: a merge made by the Dependency updates workflow sets off no push run, so
     # it starts one on main instead, and that build ships like any other merge.
-    needs: [already-tested, gradle, relay, android-ui, startup-perf]
+    needs: [already-tested, gradle, unit-tests, greenlight, relay, android-ui, startup-perf]
     if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       && needs.already-tested.result == 'success' && needs.gradle.result == 'success'
+      && needs.unit-tests.result == 'success' && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
       && (needs.android-ui.result == 'success' || (needs.android-ui.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
     runs-on: ubuntu-24.04

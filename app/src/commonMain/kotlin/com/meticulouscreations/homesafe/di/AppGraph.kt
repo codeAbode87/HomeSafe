@@ -12,7 +12,6 @@ import com.meticulouscreations.homesafe.data.ApiKeyStoreName
 import com.meticulouscreations.homesafe.data.AtlasDao
 import com.meticulouscreations.homesafe.data.BackgroundDoors
 import com.meticulouscreations.homesafe.data.BiometricCredentialStore
-import com.meticulouscreations.homesafe.data.CAMERA_LINKS_STORE
 import com.meticulouscreations.homesafe.data.CameraDao
 import com.meticulouscreations.homesafe.data.CameraListDao
 import com.meticulouscreations.homesafe.data.ConnectionHistoryDao
@@ -322,12 +321,6 @@ interface AppGraph :
     @SingleIn(AppScope::class)
     @Provides
     fun provideMapsKeys(platformContext: PlatformContext): ApiKeyStore = createApiKeyStore(platformContext, ApiKeyStoreName.MAPS)
-
-    /** The relay's linked cameras, kept on the device for a cold start (see `CameraLinksRepositoryImpl`). */
-    @Named(CAMERA_LINKS_STORE)
-    @SingleIn(AppScope::class)
-    @Provides
-    fun provideCameraLinksStore(platformContext: PlatformContext): ApiKeyStore = createApiKeyStore(platformContext, ApiKeyStoreName.CAMERAS)
 
     @SingleIn(AppScope::class)
     @Provides

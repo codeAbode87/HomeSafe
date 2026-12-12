@@ -1,6 +1,6 @@
 // The explainer opener is the finance app's own local, as its palette is: every screen offers an
 // ⓘ and none of them should have to thread a callback through for it.
-@file:Suppress("ktlint:compose:compositionlocal-allowlist")
+@file:Suppress("CompositionLocalAllowlist")
 
 package com.meticulouscreations.homesafe.finance.ui
 

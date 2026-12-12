@@ -107,7 +107,7 @@ internal fun BudgetSettingsRoute(finance: PersonalFinance?, contentPadding: Padd
  * whose purchases always go to one person or in one line.
  */
 // Public for another module to place; it fills whatever it is given, so it takes no Modifier.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun BudgetSettingsScreen(
     state: BudgetUiState,

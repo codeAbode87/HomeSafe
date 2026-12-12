@@ -68,7 +68,7 @@ import kotlin.math.roundToInt
  * edge to edge, as Apple's own apps have, with nothing of the app's under the lights.
  */
 // A window of its own, not an element laid out in a parent, so there is nothing for a Modifier to do.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ApplicationScope.HomeSafeWindow(graph: AppGraph, state: WindowState, visible: Boolean, onCloseRequest: () -> Unit, onQuit: () -> Unit) {

@@ -88,7 +88,7 @@ object DesktopLiveWorkoutSurface : LiveWorkoutSurface {
  * that page; "hide" puts the island away until the next rest begins.
  */
 // A window of its own, not an element laid out in a parent, so there is nothing for a Modifier to do.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun ApplicationScope.WorkoutIsland(onOpen: () -> Unit) {
     val workout by LiveWorkouts.process.workout.collectAsState()

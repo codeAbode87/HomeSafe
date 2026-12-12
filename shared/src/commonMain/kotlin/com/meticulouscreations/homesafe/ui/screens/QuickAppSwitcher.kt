@@ -145,7 +145,7 @@ internal fun AppsNavButton(
  * animated drawer for glanceable cards.
  */
 // Overlay that fills the scaffold's layer itself.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 internal fun QuickAppSwitcher(
     open: Boolean,

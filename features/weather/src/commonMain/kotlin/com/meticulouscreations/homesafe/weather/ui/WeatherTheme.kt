@@ -1,6 +1,6 @@
 // The palette, type and units below are a theme's own locals, as MaterialTheme's are: every
 // weather screen reads them and none passes them.
-@file:Suppress("ktlint:compose:compositionlocal-allowlist")
+@file:Suppress("CompositionLocalAllowlist")
 
 package com.meticulouscreations.homesafe.weather.ui
 

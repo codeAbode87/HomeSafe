@@ -62,7 +62,7 @@ private val RETURN_OFFER = 10.minutes
  * it is used, another app is opened, or it has waited [RETURN_OFFER].
  */
 // An overlay, not a laid-out element: it fills the scaffold's layer itself.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 internal fun ReturnToAppChip(nav: ShellNavigation, tab: TopLevelRoute) {
     val app = nav.returnApp

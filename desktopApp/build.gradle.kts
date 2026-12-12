@@ -7,7 +7,6 @@ plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
-    alias(libs.plugins.ktlint)
 }
 
 // The machine the app is built for is the one it is built on: jpackage packages the JDK it runs
@@ -39,7 +38,6 @@ dependencies {
     // FFmpeg's and JavaCPP's native libraries for this OS (the Java halves come with :shared).
     runtimeOnly(variantOf(libs.ffmpeg) { classifier(bytedecoPlatform) })
     runtimeOnly(variantOf(libs.javacpp) { classifier(bytedecoPlatform) })
-    ktlintRuleset(libs.composeRules.ktlint)
 }
 
 // The Touch ID helper (macos/OwnerCheck.swift), built with the Xcode command-line tools into the
@@ -159,16 +157,5 @@ compose.desktop {
             // Reflection in Room, Ktor and Metro's generated code would each need rules; the size saved isn't worth it.
             isEnabled.set(false)
         }
-    }
-}
-
-ktlint {
-    version.set(libs.versions.ktlint)
-    // Not the Compose resource accessors generated under build/ (see shared/build.gradle.kts).
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
     }
 }

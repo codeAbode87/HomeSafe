@@ -1,8 +1,9 @@
-# detekt's rules for this repository: its defaults (build.gradle.kts sets buildUponDefaultConfig),
+# detekt's rules for this repository: its defaults (greenlight.toml sets build-upon-default-config),
 # with what is written here on top. Formatting is ktlint's job (.editorconfig), not detekt's.
 #
-# What the code already had when the gate arrived is in baseline.xml beside this file, so
-# `./gradlew detekt` fails on new findings only. `./gradlew detektBaseline` rewrites it.
+# greenlight runs these (greenlight.toml), with compose-rules from config/greenlight/compose.yml.
+# What the code already had is in config/greenlight/baseline.txt, so `greenlight check` fails on new
+# findings only; `greenlight baseline` rewrites it.
 
 complexity:
   # A composable is long because a screen is: its length is layout, not logic, and its branches

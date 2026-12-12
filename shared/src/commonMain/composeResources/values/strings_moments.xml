@@ -250,10 +250,4 @@
     <string name="clip_trimmer_zoom_out">Zoom out</string>
     <string name="clip_trimmer_scroll_earlier">Scroll earlier</string>
     <string name="clip_trimmer_scroll_later">Scroll later</string>
-    <!-- Between the cameras a person's visit was seen on, in the order they walked: "Front Yard → Front Door". The spaces are part of it. -->
-    <string name="moments_cameras_separator"> → </string>
-    <!-- Over the chips on a camera's page that switch to the other cameras the same visit was seen on, at the same instant. -->
-    <string name="moments_also_seen_on">Also seen on</string>
-    <!-- A chip's spoken label: %1$s is a camera's name. Switches the page to that camera at the instant on screen. -->
-    <string name="moments_also_seen_on_switch">Watch %1$s at the same moment</string>
 </resources>

@@ -201,10 +201,6 @@ import kotlin.math.roundToInt
  * the screen offers to tag it, and with [tagCarOnOpen] (a notification's "Tag car" button) opens
  * the picker straight away. If it's a person nobody named, the screen offers "Not a person".
  *
- * [visitCameras] are the cameras of the person's visit it was opened from, in order, when they
- * walked between linked cameras: chips under the player switch to the others at the instant on
- * screen, by [onSwitchCamera], which replaces this page rather than stacking another on it.
- *
  * [onClip] opens the clip editor around [anchorEpochSeconds] — the frame on screen, or "now" at
  * the live edge — with its splash landing at [originFraction] of the window (the scissors).
  *
@@ -235,8 +231,6 @@ fun CameraDetailScreen(
     openAtEpochSeconds: Double? = null,
     openedEventId: String? = null,
     tagCarOnOpen: Boolean = false,
-    visitCameras: List<String> = emptyList(),
-    onSwitchCamera: (cameraName: String, atEpochSeconds: Double) -> Unit = { _, _ -> },
 ) {
     val viewModel = cameraDetailViewModel(cameraName)
     // The timeline's history is kept fresh only while this page is started: not in the
@@ -522,14 +516,6 @@ fun CameraDetailScreen(
                     // First on the page, straight under the video it drives, and there whatever else
                     // the page has to say: the prompts and the cars in view below come and go, and
                     // would move it out from under a thumb each time they did.
-                    // Opened from a person's visit across linked cameras: the same instant on the others.
-                    // Known from the route, so it is there from the start and never moves the timeline.
-                    AlsoSeenOn(
-                        cameraName = cameraName,
-                        visitCameras = visitCameras,
-                        onSwitch = { camera -> onSwitchCamera(camera, viewModel.clipAnchorEpochSeconds()) },
-                    )
-
                     TimelineSection(cameraName = cameraName)
 
                     if (!besideVideo) activity()

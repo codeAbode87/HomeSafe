@@ -184,7 +184,7 @@ private const val APP_BACK_PEEK = 0.35f
  * draw (ShellApps in :app, which alone sees every feature), told whether to animate.
  */
 // Public for another module to place; it fills whatever it is given, so it takes no Modifier.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ShellDrawer(

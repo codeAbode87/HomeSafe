@@ -308,30 +308,6 @@ class MomentCardsUiTest {
     }
 
     @Test
-    fun aVisitAcrossCamerasNamesEachClipsCamera() {
-        val clips = listOf(
-            MomentClip(event("y", cameraName = "hikvision_1"), "5:00 PM".asUiText(), "Person on the front lawn".asUiText(), "0:20", cameraLabel = "Front Yard"),
-            MomentClip(event("d", startEpochSeconds = start + 50, cameraName = "amcrest_1"), "5:01 PM".asUiText(), "Person in the porch".asUiText(), "0:30", cameraLabel = "Front Door"),
-        )
-        val walk = MomentItem(
-            event = clips.first().event,
-            presentation = presentation(title = "Person in the porch", timeLabel = "5:00–5:01 PM", locationLabel = "Front Yard → Front Door", clipCountLabel = "2 clips"),
-            thumbnailUrl = null,
-            key = "y",
-            kind = VisitKind.VISIT,
-            clips = clips,
-            cameras = listOf("hikvision_1", "amcrest_1"),
-        )
-        runFeed(MomentsUiState(groups = today(walk))) {
-            onNodeWithText("5:00–5:01 PM · Front Yard → Front Door", substring = true).assertIsDisplayed()
-            onNodeWithText("2 clips").performClick()
-            mainClock.advanceTimeBy(1_000)
-            onNodeWithText("Front Yard", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithText("Front Door", useUnmergedTree = true).assertIsDisplayed()
-        }
-    }
-
-    @Test
     fun theClipCountClosesTheListItOpened() = runFeed(MomentsUiState(groups = today(visit))) {
         onNodeWithText("3 clips").performClick()
         mainClock.advanceTimeBy(1_000)

@@ -16,8 +16,6 @@ plugins {
     alias(libs.plugins.kotlinxSerialization)
     // Compile-time stability baseline + `stabilityCheck` CI gate (see composeStabilityAnalyzer below).
     alias(libs.plugins.composeStabilityAnalyzer)
-    // Kotlin formatting, plus the Compose rule set (see ktlint {} below).
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -188,47 +186,6 @@ tasks.withType<AbstractTestTask>().configureEach {
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-}
-
-ktlint {
-    // The plugin defaults to ktlint 1.5.0; pin it so everyone and CI agree on the rules.
-    version.set(libs.versions.ktlint)
-    // KMP source sets include the generated code that KSP (Room) and Compose Resources write
-    // under build/, which is ~3,300 violations of nobody's business — nothing here is
-    // hand-edited and none of it ships through review.
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    // The style itself lives in .editorconfig at the repo root.
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
-}
-
-// The plugin hands each of its tasks a source set's directories, and with them the tasks that
-// write the generated ones under build/: KSP for Room, the Compose resource accessors. KSP for a
-// test source set needs the main one compiled, so checking the style compiled every target
-// for files the filter above then throws away: minutes on CI for under a minute of linting. Give the tasks only the hand-written directories instead,
-// which no task has to produce. Inside sourceSets.all so it runs after the plugin's own callback
-// has registered the tasks, whenever the source set turns up.
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    // mrmans0n/compose-rules: Compose-specific lint that plain ktlint has no notion of —
-    // missing Modifier parameters, effects capturing lambda parameters, state autoboxing.
-    // Worth more here than a general-purpose static analyser, since most of this module is UI.
-    ktlintRuleset(libs.composeRules.ktlint)
 }
 
 // The app's strings and pictures stay here, and the feature modules use them through this
