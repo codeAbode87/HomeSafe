@@ -1834,6 +1834,210 @@ class VisitMovementTest(unittest.TestCase):
         self.assertEqual("Person and car in the driveway", self.visit(c).sentence(["driveway"])[1])
 
 
+class CrossCameraVisitsTest(unittest.TestCase):
+    """One person walking from the Front Yard to the Front Door is one visit and one notification."""
+
+    T = 1_790_360_000.0
+    YARD, DOOR, BACK = "hikvision_1", "amcrest_1", "hikvision_2"
+
+    def setUp(self):
+        self.cars, relay.HOUSEHOLD_CARS = relay.HOUSEHOLD_CARS, {"andrews_tesla": {}}
+        self.links, relay.LINKED_CAMERAS = relay.LINKED_CAMERAS, [[self.YARD, self.DOOR]]
+        self.visits = relay.Visits()
+
+    def tearDown(self):
+        relay.HOUSEHOLD_CARS = self.cars
+        relay.LINKED_CAMERAS = self.links
+
+    def judge(self, item, now=None):
+        visit, sound = self.visits.judge(item, now if now is not None else item["start_time"] + 5)
+        return visit.id, sound
+
+    def test_the_config_reads_groups_by_commas_and_cameras_by_plus(self):
+        self.assertEqual([["hikvision_1", "amcrest_1"], ["a", "b", "c"]], relay.parse_linked_cameras(" hikvision_1+amcrest_1 , a+b+c+a"))
+        self.assertEqual([], relay.parse_linked_cameras(""), "off by default")
+        self.assertEqual([], relay.parse_linked_cameras("hikvision_1,amcrest_1+"), "a camera on its own links nothing")
+
+    def test_a_person_walking_on_to_a_linked_camera_joins_the_visit_quietly(self):
+        self.assertEqual(("a", True), self.judge(review("a", self.T, ["person"], end=self.T + 30)))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertIs(visit, self.visits.by_camera[self.YARD], "filed under both")
+        self.assertEqual([self.YARD, self.DOOR], visit.cameras)
+
+    def test_unlinked_cameras_still_have_their_own_visits(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 60, ["person"], camera=self.BACK)))
+
+    def test_the_link_lasts_ninety_seconds_after_the_last_sighting(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 30 + relay.LINK_GAP_SECONDS + 1, ["person"], camera=self.DOOR)))
+
+    def test_someone_still_in_view_holds_the_link_open(self):
+        first = review("a", self.T, ["person"])
+        self.judge(first)
+        self.visits.observe([first], self.T + 400)  # still on the yard camera
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 420, ["person"], camera=self.DOOR)))
+
+    def test_different_names_are_different_people(self):
+        self.judge(review("a", self.T, ["person"], ["sarah"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["person"], ["andrew"], camera=self.DOOR)))
+
+    def test_the_same_name_or_no_name_joins(self):
+        self.judge(review("a", self.T, ["person"], ["sarah"], end=self.T + 30))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 40, ["person"], ["sarah"], camera=self.DOOR, end=self.T + 50)))
+        self.assertEqual(("a", True), self.judge(review("c", self.T + 60, ["person"], camera=self.DOOR)),
+                         "a stranger after Sarah is news, on the same notification")
+
+    def test_cars_and_animals_stay_on_their_camera(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["car"], camera=self.DOOR)))
+        self.assertEqual(("c", True), self.judge(review("c", self.T + 50, ["dog"], camera=self.BACK)))
+        relay.LINKED_CAMERAS = [[self.YARD, self.DOOR, self.BACK]]
+        self.assertEqual(("d", True), self.judge(review("d", self.T + 50, ["dog"], camera="hikvision_3")), "an unknown camera")
+        self.assertIsNot(self.visits.by_camera[self.YARD], self.visits.by_camera[self.DOOR])
+
+    def test_nothing_links_to_a_visit_without_a_person(self):
+        self.judge(review("a", self.T, ["car"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_a_person_on_the_door_stays_in_the_doors_own_visit_with_someone_in_it(self):
+        self.judge(review("d", self.T, ["person"], camera=self.DOOR, end=self.T + 20))
+        self.judge(review("a", self.T + 10, ["person"], end=self.T + 30))  # the yard's own: the door's visit is not the yard's
+        self.assertEqual(("d", False), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_a_person_on_the_door_beside_a_parcel_drop_joins_the_yards_person(self):
+        self.judge(review("d", self.T, ["package"], camera=self.DOOR, end=self.T + 20))
+        self.judge(review("a", self.T + 10, ["person"], end=self.T + 30))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_the_walk_back_continues_the_visit(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, end=self.T + 200))
+        # Back on the yard four minutes after the door: within the visit's ordinary gap, measured from the door.
+        self.assertEqual(("a", False), self.judge(review("c", self.T + 200 + 240, ["person"])))
+        visit = self.visits.by_camera[self.YARD]
+        self.assertEqual([self.YARD, self.DOOR], visit.cameras, "in the order it reached them")
+
+    def test_a_visit_on_two_cameras_says_both_and_where_they_are_now(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",)))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertEqual(("Front Yard → Front Door", "Person in the porch · Front Door · 2 alerts"), visit.sentence(["porch"]))
+        self.assertEqual(["porch"], visit.zones, "the door's zones, not the yard's")
+
+    def test_a_door_review_with_no_zone_never_borrows_the_yards(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=()))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertEqual([], visit.zones)
+        self.assertEqual(("Front Yard → Front Door", "Person · Front Door · 2 alerts"), visit.sentence([]))
+
+    def test_the_push_carries_this_alerts_footage_and_the_visits_cameras(self):
+        first = review("a", self.T, ["person"], end=self.T + 30)
+        visit, sound = self.visits.judge(first, self.T + 5)
+        self.assertNotIn("cameras", relay.visit_push_data(first, visit, sound), "one camera: as before")
+        door = review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))
+        visit, sound = self.visits.judge(door, self.T + 65)
+        data = relay.visit_push_data(door, visit, sound)
+        self.assertEqual({"review_id": "b", "notif_id": "a", "camera": self.DOOR, "event_id": "b-e", "event_start": str(self.T + 60),
+                          "zones": "porch", "start_time": str(self.T), "cameras": "hikvision_1,amcrest_1", "silent": "1",
+                          "person_unnamed": "1"}, data)
+
+    def test_a_follow_up_tells_the_visit_from_its_latest_camera(self):
+        self.judge(review("a", self.T, ["person", "car"], end=self.T + 30))
+        door = review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))
+        visit, _ = self.visits.judge(door, self.T + 65)
+        self.assertEqual(self.DOOR, visit.latest_camera)
+        pushes = []
+        followups = relay.Followups()
+        followups.track(visit, "stale", {"notif_id": "a", "cameras": "hikvision_1,amcrest_1"}, self.T + 65)
+        saved, relay.with_vehicle_memory = relay.with_vehicle_memory, lambda item: item
+        try:
+            followups.run([], {self.DOOR: ["porch"]}, self.T + 65 + relay.FOLLOWUP_EVERY_SECONDS,
+                          push=lambda t, b, d, familiar=False: pushes.append((t, b)) or {})
+        finally:
+            relay.with_vehicle_memory = saved
+        self.assertEqual([("Front Yard → Front Door", "Person in the porch · Front Door · 2 alerts")], pushes,
+                         "the car the yard saw is not at the door")
+
+    def test_a_visit_on_one_camera_reads_as_before(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("Front Yard", "Person in the driveway"), self.visits.by_camera[self.YARD].sentence(["driveway"]))
+
+
+class CrossCameraPushTest(_FakeFrigate):
+    """What a visit across cameras pushes, by the old rules and at home under v2."""
+
+    T = 1_790_360_000.0
+
+    def setUp(self):
+        super().setUp()
+        self._policy, self._links = relay.NOTIFY_POLICY, relay.LINKED_CAMERAS
+        relay.LINKED_CAMERAS = [["hikvision_1", "amcrest_1"]]
+        relay.HOUSEHOLD_CARS = {"andrews_tesla": {}}
+        self.yard = relay.YardWatch()
+        self.pushes = []
+
+    def tearDown(self):
+        relay.NOTIFY_POLICY, relay.LINKED_CAMERAS = self._policy, self._links
+        super().tearDown()
+
+    def push(self, title, body, data, **kwargs):
+        self.pushes.append((title, body, data))
+        return {"sent": 1}
+
+    def tell(self, item, zones):
+        relay.tell_home(item, *relay.home_route(item, self.yard, item["start_time"] + 5), zones, push=self.push)
+
+    def test_the_iphone_keeps_a_visit_in_the_stack_it_began_in(self):
+        aps = relay.push_message("tok", "Front Yard → Front Door", "Person", {"camera": "amcrest_1", "cameras": "hikvision_1,amcrest_1"})["message"]["apns"]["payload"]["aps"]
+        self.assertEqual("hikvision_1", aps["thread-id"])
+        aps = relay.push_message("tok", "Front Door", "Person", {"camera": "amcrest_1"})["message"]["apns"]["payload"]["aps"]
+        self.assertEqual("amcrest_1", aps["thread-id"])
+
+    def test_v2_at_home_a_person_walking_from_the_yard_to_the_door_updates_the_yards_notification(self):
+        relay.NOTIFY_POLICY = "v2"
+        zones = {"hikvision_1": ["front_lawn"], "amcrest_1": []}
+        self.tell(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)), zones)
+        self.tell(review("b", self.T + 60, ["person"], camera="amcrest_1", zones=("porch",)), zones)
+        self.assertEqual([("Front Yard", "Person on the front lawn"), ("Front Yard → Front Door", "Person in the porch · Front Door · 2 sightings")],
+                         [(t, b) for t, b, _ in self.pushes])
+        door = self.pushes[1][2]
+        self.assertEqual(("1", "a", "amcrest_1", "b-e", str(self.T), "hikvision_1,amcrest_1"),
+                         (door["silent"], door["notif_id"], door["camera"], door["event_id"], door["start_time"], door["cameras"]))
+        self.assertNotIn("cameras", self.pushes[0][2], "only once it spans two")
+        routes = dict(relay.with_db(lambda c: c.execute("SELECT key, route FROM notify_log").fetchall()))
+        self.assertEqual({"a": "instant", "b": "update"}, routes)
+
+    def test_v2_at_home_the_door_long_after_the_yard_waits_for_the_summary(self):
+        relay.NOTIFY_POLICY = "v2"
+        self.tell(review("a", self.T, ["person"], end=self.T + 30), {})
+        self.tell(review("b", self.T + 30 + relay.LINK_GAP_SECONDS + 1, ["person"], camera="amcrest_1", zones=()), {})
+        self.assertEqual(1, len(self.pushes))
+        self.assertEqual("digest", relay.with_db(lambda c: c.execute("SELECT route FROM notify_log WHERE key='b'").fetchone())[0])
+
+    def test_v2_at_home_someone_still_on_the_yard_keeps_the_door_on_its_notification(self):
+        relay.NOTIFY_POLICY = "v2"
+        first = review("a", self.T, ["person"])
+        self.tell(first, {})
+        self.yard.observe([first], self.T + 500)
+        self.assertEqual("update", relay.home_route(review("b", self.T + 520, ["person"], camera="amcrest_1"), self.yard, self.T + 525)[0])
+
+    def test_v2_at_home_a_car_on_the_door_or_another_name_is_not_the_yards_run(self):
+        self.tell(review("a", self.T, ["person"], ["sarah"], end=self.T + 30), {})
+        self.assertEqual("digest", relay.home_route(review("b", self.T + 40, ["car"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+        self.assertEqual("digest", relay.home_route(review("c", self.T + 40, ["person"], ["andrew"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+        self.assertEqual("digest", relay.home_route(review("d", self.T + 40, ["person"], camera="hikvision_2"), self.yard, self.T + 45)[0])
+
+    def test_the_links_answer_the_groups(self):
+        saved, relay.authenticate = relay.authenticate, lambda request, device=None: "andrew"
+        try:
+            self.assertEqual({"groups": [["hikvision_1", "amcrest_1"]]}, relay.camera_links(_Caller()))
+        finally:
+            relay.authenticate = saved
+
+
 class FollowupsTest(unittest.TestCase):
     """A car's notification is told again, quietly, once the memory knows more."""
 
