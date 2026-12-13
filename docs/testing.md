@@ -117,16 +117,21 @@ hand) live in `:testing`, which only `commonTest` source sets depend on.
 | End-to-end on the real `MainActivity` | `./gradlew :androidApp:connectedDebugAndroidTest` |
 | iOS simulator (unit and screen UI), every module | `./gradlew iosSimulatorArm64Test` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
-| detekt, ktlint, compose-rules and lint's source-only checks | `greenlight check` (`greenlight fix` formats) |
-| Lint's checks that need types | `./gradlew :androidApp:lintDebug` |
+| detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
+| Real Android lint (nightly on CI) | `./gradlew :androidApp:lintDebug` |
 
 On a pull request CI runs the unit tests through [axiom](https://github.com/aglose/axiom), which
 runs only the tests whose code the change reaches. It works that out from a record of what every
 test ran, which each push to `main` writes while it runs the whole suite. A failed compile, no
 record yet, or a change to the build's own files (Gradle scripts, `gradle/`) runs every test.
-[greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks:
-`greenlight.toml` is its configuration, `config/greenlight/baseline.txt` holds the old findings,
-and `.editorconfig` is still ktlint's style. Install it with
+[greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks,
+and Gradle's lint on pull requests: `greenlight.toml` is its configuration,
+`config/greenlight/baseline.txt` holds the old findings (lint's are still in
+`androidApp/lint-baseline.xml`), and `.editorconfig` is still ktlint's style. Without a model
+(`greenlight model`, `.greenlight/model`), `greenlight check` doesn't know the libraries' types and
+misses most of what lint's typed checks (opt-in APIs, permissions) find; CI always has one. Real lint runs every night on `main`
+([`android-lint-nightly.yml`](../.github/workflows/android-lint-nightly.yml)) and files an issue
+when it finds something greenlight let through. Install it with
 `curl -fsSL https://github.com/aglose/greenlight/releases/latest/download/install.sh | sh`.
 
 The end-to-end tests use the AndroidX Test Orchestrator with `clearPackageData`. Each test gets its own
