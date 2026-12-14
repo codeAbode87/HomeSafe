@@ -8,5 +8,5 @@ Pillow==13.0.0
 paho-mqtt==2.2.0
 httpx[http2]==0.29.0
 h2==4.4.1
-cryptography==50.0.2
+cryptography==51.0.1
 pychromecast==14.1.1
