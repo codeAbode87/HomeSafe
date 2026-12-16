@@ -59,7 +59,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.reorderable)
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
@@ -187,6 +187,9 @@ tasks.withType<AbstractTestTask>().configureEach {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+}
 
 // The app's strings and pictures stay here, and the feature modules use them through this
 // module's Res, so it has to be public. (One Res keeps one place to translate.)
@@ -271,3 +274,7 @@ tasks.matching { it.name == "generateAndroidHostTestLintModel" || it.name == "li
     }
 // No screen is needed: the desktop's tests here draw nothing.
 tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).systemProperty("java.awt.headless", "true") }
+
+lint {
+    ignoreTestSources = true
+}

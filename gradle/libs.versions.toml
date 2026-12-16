@@ -22,7 +22,7 @@ kotlinx-coroutines = "1.11.0"
 # Moves with composeMultiplatform, by hand: a material3 built for the next Compose brings that
 # whole Compose in with it, over the version pinned above (.github/dependabot.yml leaves it alone).
 material3 = "1.12.0-alpha03"
-material-icons-extended = "1.7.3"
+material-icons = "1.7.3"
 # Drag to reorder in lazy lists and grids (Calvin Liang), for the Home page's Arrange mode.
 reorderable = "3.1.0"
 metro = "1.6.0"
@@ -84,7 +84,7 @@ androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "a
 androidx-fragment = { module = "androidx.fragment:fragment-ktx", version.ref = "androidx-fragment" }
 compose-uiTooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.ref = "composeMultiplatform" }
 navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
-compose-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "material-icons-extended" }
+compose-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "material-icons" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }

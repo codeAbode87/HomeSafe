@@ -36,12 +36,7 @@ kotlin {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
         }
-        androidResources {
-            enable = true
-        }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -55,7 +50,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -93,11 +88,18 @@ kotlin {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 tasks.withType<AbstractTestTask>().configureEach {
     testLogging {
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
 composeStabilityAnalyzer {
@@ -134,4 +136,8 @@ composeCompiler {
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":shared:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

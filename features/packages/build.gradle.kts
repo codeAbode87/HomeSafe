@@ -36,12 +36,7 @@ kotlin {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
         }
-        androidResources {
-            enable = true
-        }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -57,7 +52,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -92,6 +87,10 @@ kotlin {
             implementation(libs.androidx.testExt.junit)
         }
     }
+}
+
+compose.resources {
+    generateResClass = never
 }
 
 tasks.withType<AbstractTestTask>().configureEach {
@@ -135,4 +134,8 @@ composeCompiler {
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":atlas:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

@@ -36,6 +36,7 @@ include(":app")
 include(":desktopApp")
 include(":baselineprofile")
 include(":fake-frigate")
+include(":icons")
 include(":shared")
 include(":testing")
 
