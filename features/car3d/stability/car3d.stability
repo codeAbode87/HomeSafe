@@ -5,12 +5,28 @@
 //   ./gradlew :car3d:stabilityDump
 
 @Composable
+public fun com.meticulouscreations.homesafe.car3d.CarChaseView(model: com.meticulouscreations.homesafe.car3d.CarModel, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - model: STABLE (class with no mutable properties)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 public fun com.meticulouscreations.homesafe.car3d.CarMapMarker(model: com.meticulouscreations.homesafe.car3d.CarModel, headingDegrees: kotlin.Float?, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - model: STABLE (class with no mutable properties)
     - headingDegrees: STABLE (class with no mutable properties)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.car3d.CarPicture(name: kotlin.String, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - name: STABLE (String is immutable)
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable

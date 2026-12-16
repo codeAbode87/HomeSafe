@@ -156,13 +156,25 @@ private fun CarsPreviewFrame(state: CarsUiState, units: WeatherUnits = WeatherUn
 @Composable
 private fun CarsMapPreview() = CarsPreviewFrame(CarsUiState(cars = listOf(curb, home, driving), streets = streets, loaded = true, nowEpochSeconds = NOW))
 
+@Preview(name = "Car driving", widthDp = 412, heightDp = 892)
+@Composable
+private fun CarDrivingPreview() = FrigateTheme { CarModelPage(driving, NOW, onClose = {}, Modifier.fillMaxSize()) }
+
+@Preview(name = "Car driving, wide", widthDp = 1200, heightDp = 760)
+@Composable
+private fun CarDrivingWidePreview() = FrigateTheme { CarModelPage(driving, NOW, onClose = {}, Modifier.fillMaxSize()) }
+
 @Preview(name = "Car in 3D", widthDp = 412, heightDp = 892)
 @Composable
-private fun CarModelPagePreview() = FrigateTheme { CarModelPage(curb, onClose = {}, Modifier.fillMaxSize()) }
+private fun CarStudioPreview() = FrigateTheme { CarModelPage(curb.copy(parked = null), NOW, onClose = {}, Modifier.fillMaxSize()) }
+
+@Preview(name = "Car at the curb", widthDp = 412, heightDp = 892)
+@Composable
+private fun CarModelPagePreview() = FrigateTheme { CarModelPage(curb, NOW, onClose = {}, Modifier.fillMaxSize()) }
 
 @Preview(name = "Car in 3D, wide", widthDp = 1200, heightDp = 760)
 @Composable
-private fun CarModelPageWidePreview() = FrigateTheme { CarModelPage(home, onClose = {}, Modifier.fillMaxSize()) }
+private fun CarModelPageWidePreview() = FrigateTheme { CarModelPage(home, NOW, onClose = {}, Modifier.fillMaxSize()) }
 
 @Preview(name = "Cars map, parking rules", widthDp = 412, heightDp = 892)
 @Composable

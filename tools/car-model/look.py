@@ -29,7 +29,8 @@ VIEWS = {
     "taillight": ((-1.8, 3.7, 1.25), (-0.5, 2.15, 1.02), 62, 1.4, "day"),
     "cabin": ((-2.1, -3.6, 1.45), (0.0, -0.6, 1.1), 50, 1.4, "day"),
 }
-LIGHT_FOR_PHOTO = {"red2": "day", "blue3": "afternoon", "red1": "day", "red3": "studio", "blue1": "afternoon"}
+LIGHT_FOR_PHOTO = {"red2": "day", "blue3": "afternoon", "red1": "day", "red3": "studio", "blue1": "afternoon",
+                   "app": "studio", "tesladisplay": "studio"}
 
 
 def photo_views():

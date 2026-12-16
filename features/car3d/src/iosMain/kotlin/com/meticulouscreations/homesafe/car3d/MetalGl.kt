@@ -291,7 +291,7 @@ internal class MetalGl(
             "uFlake" to 27,
             "uFlakeAmount" to 28,
             "uEmissive" to 29,
-            "uOcclusionPower" to 30,
+            "uVertexLight" to 30,
             "uTint" to 31,
             "uHalfSize" to 32,
             "uStrength" to 33,

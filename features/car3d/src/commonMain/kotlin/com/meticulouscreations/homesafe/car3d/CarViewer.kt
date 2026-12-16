@@ -11,9 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -68,7 +71,21 @@ fun CarViewer(model: CarModel, modifier: Modifier = Modifier, state: CarOrbitSta
             }
         }
         if (!drawing) {
-            CarPoster(model, Modifier.fillMaxSize())
+            CarPoster(
+                model,
+                Modifier.fillMaxSize().drawBehind {
+                    // Keep the tyres grounded on the first frame and on poster-only platforms.
+                    val span = minOf(size.width, size.height * 1.6f)
+                    val floor = center.copy(y = center.y + span * 0.15f)
+                    scale(1f, 0.26f, floor) {
+                        drawCircle(
+                            Brush.radialGradient(listOf(Color(0xFF737C8F), Color.Transparent), floor, span * 0.72f),
+                            span * 0.72f,
+                            floor,
+                        )
+                    }
+                },
+            )
         }
         // Over the platform's view rather than round it, so its touches come to Compose first everywhere.
         Box(

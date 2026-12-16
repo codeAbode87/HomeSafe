@@ -12,16 +12,6 @@ import struct
 
 import numpy as np
 
-ROOM = 0.03
-FILL = 0.9
-GLOW = 0.3
-ZENITH = 0.35
-SHOULDER = 6.0
-STRIP = 3.0
-AHEAD = 0.8
-FLOOR = 0.05
-WHITE = (1.0, 0.985, 0.96)
-
 
 def downsample(img, width):
     """Box-filtered to width x width/2."""
@@ -140,13 +130,8 @@ def smooth(edge0, edge1, x):
 
 
 def studio(width):
-    """
-    The car sits on a dark page, so it is lit as in a dark studio: neutral, or it would pick up a
-    colour nothing around it explains, and with every edge soft, as a hard line in the room comes
-    back from a panel as a zigzag. A clear coat returns about 4% of what it faces, so the lines it
-    draws come from small, very bright lights; the broad dim ones light the paint under it without
-    showing in it. Directions are in the viewer's frame (the room turns with them): they stand at
-    -Y, looking towards +Y.
+    """A warm key at camera left, cool skylights and a bank of strip lights at camera right.
+    In the viewer's frame the camera is on -Y. Soft edges survive the phones' smaller cubes.
     """
     height = width // 2
     theta = (np.arange(height) + 0.5) / height * np.pi
@@ -154,24 +139,62 @@ def studio(width):
     pp, tt = np.meshgrid(phi, theta)
     x, y, z = np.sin(tt) * np.sin(pp), np.sin(tt) * np.cos(pp), np.cos(tt)
     elevation = np.degrees(np.arcsin(np.clip(z, -1, 1)))
-    around = np.degrees(np.abs(np.arctan2(x, -y)))  # 0 behind the viewer, 180 ahead of them
-    behind = smooth(140, 60, around)
+    az = np.degrees(np.arctan2(x, -y))
+    warm = np.array([1.0, 0.948, 0.89])
+    cool = np.array([0.795, 0.875, 1.0])
 
-    room = ROOM + FILL * behind * smooth(0, 25, elevation) * smooth(85, 45, elevation)
-    # Dim straight up, so a window lying under it shows the cabin, not a white sheet.
-    room += ZENITH * smooth(50, 80, elevation)
-    # Past the car, a faint glow low down: what a roof shows at a grazing angle.
-    room += GLOW * smooth(70, 130, around) * smooth(0, 8, elevation) * smooth(30, 12, elevation)
-    # A long light behind the viewer: the stroke along a car's shoulder.
-    room += SHOULDER * behind * smooth(17, 25, elevation) * smooth(33, 30, elevation)
-    # Strips either side of the viewer: the upright highlights on a rounded corner.
-    room += STRIP * smooth(7, 3, np.abs(around - 74)) * smooth(4, 14, elevation) * smooth(64, 50, elevation)
-    # A big light past the car, which a bonnet, seen from in front, mirrors.
-    room += AHEAD * smooth(100, 150, around) * smooth(16, 34, elevation) * smooth(58, 54, elevation)
+    def panel(centre, half_width, bottom, top, feather):
+        # Distance wraps around the seam of the equirectangular map.
+        d = np.abs((az - centre + 180) % 360 - 180)
+        return (smooth(half_width + feather, half_width - feather, d)
+                * smooth(bottom - feather, bottom + feather, elevation)
+                * smooth(top + feather, top - feather, elevation))[..., None]
 
-    floor = FLOOR + FLOOR * smooth(-4, -60, elevation)
-    light = floor + (room - floor) * smooth(-3, 3, elevation)
-    return (light[..., None] * np.array(WHITE)).astype(np.float32)
+    # Dark ceiling flags keep the centre of the hood saturated. The narrow
+    # key behind the car glances along the bonnet and the roof rails.
+    room = (0.04 + .11 * smooth(12, 70, elevation))[..., None] * cool
+    room += .64 * panel(-21, 64, 14, 64, 18) * warm
+    room += .36 * panel(-96, 10, 11, 42, 15) * warm
+    room += .067 * panel(-126, 22, 7, 35, 12) * cool
+    # A low bounce card picks out the painted lip beneath the headlamps.
+    room += 3.44 * panel(-54, 18, 6, 31, 14)
+    room += 1.52 * panel(-74, 19, 29, 46, 14)
+    room += 1.12 * panel(-85, 9, 0, 20, 11) * cool
+    room += 1.75 * panel(-79, 15, 2, 5, 3) * (1 - smooth(0, 18, np.abs(az + 80)))[..., None]
+    # One neutral strip across the back wall. Its arch follows the ceiling
+    # return so the reflection rolls from the nose to the cowl.
+    strip = 13.25 - .014 * (az + 133) ** 2
+    room += 7.35 * panel(-134, 10, 0, 25, 15) * (1 - smooth(0, 4.5, np.abs(elevation - strip)))[..., None]
+    # A small angled panel brings out the return around the badge.
+    kicker = 26 - .027 * (az + 123) ** 2
+    room += 1.04 * panel(-105, 8, 14, 32, 14) * (1 - smooth(0, 10, np.abs(elevation - kicker)))[..., None]
+    room += .11 * panel(178, 46, 6, 58, 14) * cool
+    room += 4.7 * panel(34, 51, 71, 84, 7) * warm
+
+    # A long side softbox and a narrow bright end panel wrap from the front
+    # wheel arch across the beltline and break up over the rear quarter.
+    room += 3.85 * panel(-10, 23, -9, 34, 14) * warm
+    room += 3.75 * panel(37, 29, -10, 61, 9) * warm
+    room += 1.41 * panel(87, 39, 7, 52, 8) * cool
+    room += 1.0 * panel(73, 22, 16, 42, 9) * cool
+    room += 8.3 * panel(104, 4, 1, 29, 5) * cool
+    room += 0.54 * panel(135, 24, 22, 53, 11) * warm
+
+    floor = (0.032 + 0.064 * smooth(-22, -63, elevation))[..., None] * cool
+    floor += 1.28 * panel(97, 18, -41, -25, 6) * warm
+    floor += 1.2 * panel(22, 38, -34, -8, 7)
+    floor += 1.8 * panel(47, 24, -19, 3, 8) * cool
+    floor += 2.8 * panel(105, 4, -4, 1, 3) * cool
+    floor += 2.5 * panel(-11, 22, -22, 4, 8) * warm
+    floor += .68 * panel(-63, 22, -27, -15, 6) * warm
+    floor += .55 * panel(-88, 10, -16, 2, 9) * cool
+    floor += .27 * panel(-69, 33, -54, -22, 9) * warm
+    floor += 1.39 * panel(-85, 8, -21, 1, 15) * warm
+    floor += .75 * panel(-47, 16, -13, 3, 12) * cool
+    studio_light = floor + (room - floor) * smooth(-4, 2, elevation)[..., None]
+    # The end of the strip wraps down to the floor at the edge of the sweep.
+    studio_light += 1.70 * panel(-108, 13, -12, 7, 14)
+    return studio_light.astype(np.float32)
 
 
 def main():

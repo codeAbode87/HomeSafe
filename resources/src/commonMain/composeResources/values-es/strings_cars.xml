@@ -46,4 +46,7 @@
     <string name="household_cars_unlocked">Desbloqueado</string>
     <string name="household_cars_sentry">Centinela activado</string>
     <string name="household_cars_inside">Dentro: %1$s</string>
+    <string name="household_cars_view_3d">Ver %1$s en la calle o en 3D</string>
+    <string name="car_model_street">Calle</string>
+    <string name="car_model_studio">Estudio 3D</string>
 </resources>

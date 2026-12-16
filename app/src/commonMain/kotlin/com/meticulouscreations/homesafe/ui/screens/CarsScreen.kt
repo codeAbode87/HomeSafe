@@ -1,5 +1,8 @@
 package com.meticulouscreations.homesafe.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +30,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -47,8 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -57,6 +68,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,8 +108,9 @@ import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.car_model_blue_performance
-import homesafe.shared.generated.resources.car_model_credit
 import homesafe.shared.generated.resources.car_model_red_long_range
+import homesafe.shared.generated.resources.car_model_street
+import homesafe.shared.generated.resources.car_model_studio
 import homesafe.shared.generated.resources.common_back
 import homesafe.shared.generated.resources.household_cars_3d_description
 import homesafe.shared.generated.resources.household_cars_3d_hint
@@ -201,23 +215,26 @@ fun CarsContent(
     val pins = remember(carPins, curbs, rules) { if (rules) curbPins(curbs) + carPins else carPins }
     val lines = if (rules) curbLines(curbs, state.nowEpochSeconds, focus) else emptyList()
     val baseMap by tiles.baseMap.collectAsStateWithLifecycle()
-    // The car being looked at in 3D, over the whole page; only a key, like focus.
-    var inThreeD by rememberSaveable { mutableStateOf<String?>(null) }
+    // Only keep the id so an open driver view always sees the latest telemetry.
+    var viewedCarId by rememberSaveable { mutableStateOf<String?>(null) }
     Box(modifier.fillMaxSize()) {
-        // Hidden from screen readers while the 3D page is over it, so they can't reach its controls.
-        val behindThreeD = state.cars.any { it.id == inThreeD }
+        // Hidden from screen readers while the viewer is over it, so they can't reach its controls.
+        val behindViewer = state.cars.any { it.id == viewedCarId }
         Column(
             Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
-                .then(if (behindThreeD) Modifier.clearAndSetSemantics {} else Modifier),
+                .then(if (behindViewer) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
             CarsHeader(onBack = onBack, onRefresh = onRefresh)
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 if (pins.isNotEmpty()) {
                     val description = stringResource(Res.string.household_cars_map_description)
+                    val following = state.cars.firstOrNull { it.id == focus && it.drivingNow(state.nowEpochSeconds) }
                     PinMap(
                         pins = pins,
+                        // Re-centre only on a fresh fix of the car being followed. A parked pin can be panned away from.
+                        fit = following?.lastSeen?.let { listOf(it.latitude to it.longitude) }.orEmpty(),
                         tiles = tiles,
                         focus = focus?.takeIf { key -> pins.any { it.key == key } },
                         animated = animated,
@@ -226,7 +243,16 @@ fun CarsContent(
                     ) { pin ->
                         val car = state.cars.firstOrNull { it.id == pin.key }
                         if (car != null) {
-                            CarPin(car, selected = pin.key == focus, onClick = { focus = pin.key })
+                            val driving = car.drivingNow(state.nowEpochSeconds)
+                            CarPin(
+                                car = car,
+                                selected = pin.key == focus,
+                                driving = driving,
+                                compact = rules && focus != pin.key,
+                                animated = animated && !behindViewer,
+                                labelAbove = carPins.any { it.latitude < pin.latitude } && !driving,
+                                onClick = { focus = pin.key },
+                            )
                         } else {
                             curbs.firstOrNull { it.key == pin.key }?.let { CurbLabel(it, state.nowEpochSeconds, selected = pin.key == focus, onClick = { focus = pin.key }) }
                         }
@@ -289,14 +315,14 @@ fun CarsContent(
                         units = units,
                         selected = car.id == focus,
                         onClick = { focus = if (focus == car.id || car.latitude == null) null else car.id },
-                        onShowModel = { inThreeD = car.id },
+                        onShowModel = { viewedCarId = car.id },
                     )
                 }
                 if (rules) CurbSignsList(curbs, state.nowEpochSeconds, focus, onSelect = { key -> focus = if (focus == key) null else key })
             }
         }
-        state.cars.firstOrNull { it.id == inThreeD }?.let { car ->
-            CarModelPage(car, onClose = { inThreeD = null }, Modifier.fillMaxSize())
+        state.cars.firstOrNull { it.id == viewedCarId }?.let { car ->
+            CarModelPage(car, now = state.nowEpochSeconds, onClose = { viewedCarId = null }, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -323,58 +349,68 @@ private fun CarsHeader(onBack: () -> Unit, onRefresh: () -> Unit) {
     }
 }
 
-/**
- * A car on the map: the car itself on its spot, facing the way it faces, its name under it. One
- * with somewhere to be gone by stands on a ring in the accent colour, and a selected one on a filled one.
- */
+/** The model stays centred on the fix. Only a fresh drive gets headlights and direction cues. */
 @Composable
-private fun CarPin(car: HouseholdCar, selected: Boolean, onClick: () -> Unit) {
+private fun CarPin(car: HouseholdCar, selected: Boolean, driving: Boolean, compact: Boolean, animated: Boolean, labelAbove: Boolean, onClick: () -> Unit) {
     val due = car.parked?.moveByEpochSeconds != null
-    val ring = when {
-        selected -> MaterialTheme.colorScheme.primary
-        due -> MaterialTheme.colorScheme.primaryContainer
-        else -> null
-    }
     val model = remember(car.id, car.name) { carModelFor(car.id, car.name) }
-    // The badge's place is what's put on the spot; the car and its name reach outside its bounds.
-    Box(Modifier.size(PIN_SIZE)) {
-        if (ring != null) {
-            Box(Modifier.align(Alignment.Center).size(PIN_SIZE + 12.dp).clip(CircleShape).background(ring.copy(alpha = 0.45f)).border(2.dp, ring, CircleShape))
+    val heading = car.lastSeen?.headingDegrees
+    val angle = remember(car.id) { Animatable(heading ?: 0f) }
+    LaunchedEffect(heading, animated, driving) {
+        if (animated && driving && heading != null) {
+            val delta = ((heading - angle.value) % 360f + 540f) % 360f - 180f
+            angle.animateTo(angle.value + delta, tween(480))
+        } else {
+            angle.snapTo(heading ?: 0f)
         }
-        CarMapMarker(
-            model,
-            headingDegrees = car.lastSeen?.headingDegrees,
-            modifier = Modifier.align(Alignment.Center).wrapContentSize(unbounded = true).size(CAR_MARKER_SIZE),
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.household_cars_select), onClick = onClick)
-                // The name under it is drawn beside the badge, not in it: a screen reader hears it here.
-                .semantics {
-                    contentDescription = car.name
-                    this.selected = selected
-                },
-        )
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-            modifier = Modifier.align(Alignment.TopCenter).wrapContentSize(unbounded = true).offset(y = PIN_SIZE + 20.dp),
+    }
+    val accent = when {
+        due -> Color(0xFFFFBD78)
+        driving || selected -> Color(0xFF98E7FF)
+        else -> Color.White
+    }
+    val diameter = when {
+        compact -> 48.dp
+        selected -> 88.dp
+        else -> 72.dp
+    }
+    val labelShape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier.size(52.dp).handCursor()
+            .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.household_cars_select), onClick = onClick)
+            .semantics {
+                contentDescription = car.name
+                this.selected = selected
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val marker = Modifier.wrapContentSize(unbounded = true).size(diameter)
+        CarBeacon(heading?.let { angle.value }, driving, selected, due, marker)
+        CarMapMarker(model, headingDegrees = angle.value, modifier = marker)
+        if (compact) return@Box
+        Row(
+            Modifier.wrapContentSize(unbounded = true).offset(y = (diameter / 2 + 11.dp) * if (labelAbove) -1 else 1)
+                .dropShadow(labelShape, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.38f), offset = DpOffset(0.dp, 3.dp)))
+                .clip(labelShape).background(Color(0xEC121B29)).border(1.dp, accent.copy(alpha = if (selected || due || driving) 0.7f else 0.2f), labelShape)
+                .padding(horizontal = 7.dp, vertical = 3.dp).clearAndSetSemantics {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(car.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            if (driving || due) Icon(if (driving) Icons.Filled.Navigation else Icons.Filled.LocalParking, null, tint = accent, modifier = Modifier.size(13.dp))
+            Text(car.name, style = MaterialTheme.typography.labelMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 152.dp))
         }
     }
 }
 
-/** The whole page given over to one car in 3D, on a showroom floor. Back or the arrow leaves it. */
+/** The road and the turntable share the same telemetry and Back gesture. */
 @Composable
-internal fun CarModelPage(car: HouseholdCar, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun CarModelPage(car: HouseholdCar, now: Long, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val driving = car.drivingNow(now)
+    var street by rememberSaveable(car.id) { mutableStateOf(driving || car.parked != null) }
     val back = rememberPredictiveBack { onClose() }
     val model = remember(car.id, car.name) { carModelFor(car.id, car.name) }
     val description = stringResource(Res.string.household_cars_3d_description, car.name)
-    val uriHandler = LocalUriHandler.current
-    Box(
+    Column(
         modifier
             .graphicsLayer {
                 val scale = 1f - back.progress * 0.08f
@@ -382,42 +418,99 @@ internal fun CarModelPage(car: HouseholdCar, onClose: () -> Unit, modifier: Modi
                 scaleY = scale
                 alpha = 1f - back.progress * 0.25f
             }
-            .background(CarBackdrop)
+            // Keep taps in the gaps between controls from reaching the map or cards below.
+            .pointerInput(Unit) {}
+            .background(if (street) StreetGround else CarBackdrop)
             .testTag("cars_model_page"),
     ) {
-        CarViewer(
-            model,
-            Modifier.fillMaxSize().semantics { contentDescription = description }.testTag("cars_model_viewer"),
-        )
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WithTooltip(stringResource(Res.string.common_back)) {
-                IconButton(onClick = onClose, modifier = Modifier.handCursor().testTag("cars_model_back")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.common_back), tint = Color.White)
-                }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (street) {
+                CarStreet(model, driving, Modifier.fillMaxSize().testTag("cars_model_street"))
+            } else {
+                CarViewer(
+                    model,
+                    Modifier.fillMaxSize().semantics { contentDescription = description }.testTag("cars_model_viewer"),
+                )
             }
-            Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                Text(car.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text(stringResource(model.descriptionKey()), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f))
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WithTooltip(stringResource(Res.string.common_back)) {
+                    IconButton(onClick = onClose, modifier = Modifier.handCursor().testTag("cars_model_back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(Res.string.common_back), tint = Color.White)
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    Text(car.name, style = MaterialTheme.typography.titleLarge, color = Color.White)
+                    Text(stringResource(model.descriptionKey()), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.72f))
+                }
             }
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = bottomNavClearance()).padding(16.dp),
+            Modifier.fillMaxWidth().padding(bottom = bottomNavClearance()).padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(stringResource(Res.string.household_cars_3d_hint), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.72f), textAlign = TextAlign.Center)
-            // CC BY asks for the credit and a link back to where the mesh came from.
-            Text(
-                stringResource(Res.string.car_model_credit),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.5f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.handCursor().clickable { runCatching { uriHandler.openUri(CAR_MODEL_SOURCE) } },
-            )
+            if (street) {
+                val live = car.live
+                val spot = car.parked
+                val status = when {
+                    driving && live != null -> carTrip(live) ?: carWhereabouts(car)
+                    spot != null -> parkingPlace(spot.street, spot.side)
+                    car.lastSeen?.moving == true -> carSeen(car, now) ?: carWhereabouts(car)
+                    else -> carWhereabouts(car)
+                }
+                Text(status, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                live?.batteryPercent?.let { ChargeGauge(it) }
+            } else {
+                Text(stringResource(Res.string.household_cars_3d_hint), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center)
+            }
+            CameraSwitch(street, onSelect = { street = it })
         }
+    }
+}
+
+@Composable
+private fun CameraSwitch(street: Boolean, onSelect: (Boolean) -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier.padding(vertical = 6.dp)
+            .dropShadow(shape, Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.4f), offset = DpOffset(0.dp, 4.dp)))
+            .background(Color(0xFF172334), shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(3.dp),
+    ) {
+        for (road in listOf(true, false)) {
+            val active = street == road
+            val tint = if (active) Color(0xFF102033) else Color(0xFFCDDBED)
+            Row(
+                Modifier.clip(shape).background(if (active) Color(0xFFB2E9FF) else Color.Transparent)
+                    .handCursor().clickable(role = Role.Tab) { onSelect(road) }.semantics { selected = active }
+                    .heightIn(min = 44.dp).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(if (road) Icons.Filled.DirectionsCar else Icons.Filled.ViewInAr, null, tint = tint, modifier = Modifier.size(19.dp))
+                Text(stringResource(if (road) Res.string.car_model_street else Res.string.car_model_studio), style = MaterialTheme.typography.labelLarge, color = tint)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChargeGauge(percent: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Canvas(Modifier.size(104.dp, 8.dp)) {
+            val step = size.width / 16
+            val fill = Brush.horizontalGradient(listOf(Color(0xFF64DDB3), Color(0xFF99EAFF)))
+            repeat(16) { i ->
+                val origin = Offset(step * i, 0f)
+                val segment = Size(step * 0.74f, size.height)
+                drawRect(Color.White.copy(alpha = 0.23f), origin, segment)
+                val fraction = (percent * 0.16f - i).coerceIn(0f, 1f)
+                drawRect(fill, origin, Size(segment.width * fraction, segment.height))
+            }
+        }
+        Text(stringResource(Res.string.household_cars_battery, percent), style = MaterialTheme.typography.labelLarge, color = Color.White)
     }
 }
 
@@ -506,8 +599,8 @@ private fun CarCard(car: HouseholdCar, nowEpochSeconds: Long, units: WeatherUnit
             CarPoster(
                 model,
                 Modifier
-                    .padding(end = 8.dp)
-                    .size(width = 112.dp, height = 70.dp)
+                    .padding(end = 4.dp)
+                    .size(width = 120.dp, height = 76.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .handCursor()
                     .clickable(role = Role.Button, onClickLabel = seeIt, onClick = onShowModel)
@@ -531,10 +624,6 @@ private fun CarCard(car: HouseholdCar, nowEpochSeconds: Long, units: WeatherUnit
         }
     }
 }
-
-private val PIN_SIZE = 36.dp
-private val CAR_MARKER_SIZE = 72.dp
-private const val CAR_MODEL_SOURCE = "https://sketchfab.com/3d-models/2021-tesla-model-y-59e2ead369984b1a85c800ff6cf6789d"
 
 /** "72% · 215 mi", in the weather app's distance; null when the car hasn't said its battery. */
 @Composable

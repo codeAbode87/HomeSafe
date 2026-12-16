@@ -33,16 +33,18 @@ class CarRenderDump {
                 render(offscreen, scene, width, height, camera.first, File(out, "${model.name.lowercase()}_$name.png"))
             }
             val orbit = listOf(
+                "parked" to CarCamera(CarOrbitState.START_AZIMUTH, CarOrbitState.START_ELEVATION),
                 "orbit_front" to CarCamera(35f, 12f),
                 "orbit_side" to CarCamera(90f, 6f),
                 "orbit_rear" to CarCamera(150f, 14f),
                 "orbit_top" to CarCamera(60f, 55f),
-                "view_front" to CarCamera(1f, 27f, zoom = 2.6f),
+                "view_front" to CarCamera(0f, 3f, zoom = 1.4f),
+                "view_hood" to CarCamera(0f, 0f, eye = floatArrayOf(1.8f, -5.5f, 2.33f), target = floatArrayOf(0f, -1.79f, 0.79f), lensMillimetres = 55f),
                 "view_rear" to CarCamera(-155f, 6f, zoom = 1.7f),
                 "view_side" to CarCamera(-90f, 3f, zoom = 1.3f),
                 "view_side_far" to CarCamera(90f, 5f, zoom = 1.3f),
                 "view_quarter" to CarCamera(-38f, 11f, zoom = 1.5f),
-                "close_wheel" to CarCamera(0f, 0f, eye = floatArrayOf(-3.0f, -1.6f, 0.42f), target = floatArrayOf(-0.9f, -1.445f, 0.36f), lensMillimetres = 60f),
+                "close_wheel" to CarCamera(0f, 0f, eye = floatArrayOf(-3.0f, -1.6f, 0.42f), target = floatArrayOf(-0.9f, -1.5005f, 0.356f), lensMillimetres = 60f),
                 "close_head" to CarCamera(0f, 0f, eye = floatArrayOf(-2.0f, -3.7f, 1.1f), target = floatArrayOf(-0.62f, -1.9f, 0.82f), lensMillimetres = 62f),
                 "close_tail" to CarCamera(0f, 0f, eye = floatArrayOf(-1.8f, 3.7f, 1.25f), target = floatArrayOf(-0.5f, 2.15f, 1.02f), lensMillimetres = 62f),
             )
