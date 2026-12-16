@@ -60,6 +60,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared"))
+            api(project(":kit"))
             api(project(":finance"))
             api(project(":weather"))
             api(project(":fitness"))

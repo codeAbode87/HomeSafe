@@ -46,9 +46,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // :weather for the shader plumbing the drawer's apps draw through.
             implementation(project(":shared"))
-            implementation(project(":weather"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)

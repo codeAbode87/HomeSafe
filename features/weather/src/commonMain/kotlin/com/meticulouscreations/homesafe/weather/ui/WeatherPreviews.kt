@@ -229,15 +229,6 @@ object WeatherFixtures {
     )
 }
 
-/** A map with no tiles to give: what a preview draws its radar screen from. */
-object NoTiles : MapTileSource {
-    override val arrivals: StateFlow<Int> = MutableStateFlow(0)
-
-    override fun image(url: String): ImageBitmap? = null
-
-    override fun request(urls: Collection<String>, scope: CoroutineScope, keep: Boolean, radar: RadarColorTable?) = Unit
-}
-
 // A handful of whole screens, not every state: each is drawn by the sky's shaders, which the
 // preview renderers run on the CPU, a frame at a time. SkyPreviews.kt has the skies themselves, small.
 @Preview

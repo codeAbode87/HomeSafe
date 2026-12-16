@@ -127,7 +127,6 @@ val LocalWeatherTypography = staticCompositionLocalOf { WeatherTypography(FontFa
  * of a full-screen sky costs seconds, and the plain gradient that stands in says the same things
  * to a test.
  */
-val LocalWeatherShaders = staticCompositionLocalOf { true }
 
 /** The units the reader chose, for every number on the weather screens. */
 val LocalWeatherUnits = staticCompositionLocalOf { WeatherUnits() }

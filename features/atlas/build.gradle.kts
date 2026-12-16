@@ -46,11 +46,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // :weather for its map tiles, projection and night shader; :finance for the lock the
-            // atlas shares with the finance app.
             implementation(project(":shared"))
-            implementation(project(":weather"))
-            implementation(project(":finance"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
