@@ -11,9 +11,11 @@ name: CI
 #
 # Two tools of the same author do what Gradle tasks used to:
 # - greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
-#   compose-rules and Android lint's source-only checks in one pass over the sources, in under a
-#   second and with no Gradle. The Android lint leg keeps only the lint checks that need types or
-#   compiled code, and greenlight gates its report against the same baseline.
+#   compose-rules and Android lint's checks in one pass over the sources, with the libraries' types
+#   from a cached model, in seconds and with no compilation. Gradle's own lint
+#   (`:androidApp:lintDebug`, 10-13 minutes) no longer runs on pull requests: it runs every night
+#   on main as a cross-check (android-lint-nightly.yml), and lintVital still runs in the release
+#   build.
 # - axiom (github.com/aglose/axiom) records which code every unit test runs on each push to main,
 #   and on a pull request runs only the tests whose code changed. It fails closed: a failed
 #   compile, no record from main yet, or a change to the build's own files runs everything.
@@ -60,23 +62,6 @@ jobs:
               shared/build/reports/**
               features/*/build/reports/**
               app/build/reports/**
-          - name: Android lint
-            # One report for the whole app: :androidApp's lint analyses every module it is built
-            # from (checkDependencies, androidApp/build.gradle.kts). It compiles what the build
-            # leg compiles, on a runner of its own, so that what lint costs can be read off this
-            # job's duration.
-            #
-            # Only the checks greenlight can't make run here: those that need types or compiled
-            # code (UnsafeOptInUsageError, MissingPermission, ...). `greenlight rules
-            # --lint-handoff` writes the init script that turns the rest off (and lint's own
-            # abortOnError), and greenlight then gates lint's report against its baseline, so
-            # every finding meets one gate. Old findings are in androidApp/lint-baseline.xml,
-            # which lint applies and greenlight reads.
-            tasks: :androidApp:lintDebug -I "$RUNNER_TEMP/greenlight-lint.init.gradle"
-            greenlight-gate: androidApp/build/reports/lint-results-debug.xml
-            artifact: lint-reports
-            reports: |
-              androidApp/build/reports/lint-results-debug.*
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -104,26 +89,8 @@ jobs:
             echo "GOOGLE_SERVICES_JSON secret not set; building without Firebase."
           fi
 
-
-      # The lint leg: the release of greenlight the greenlight job runs, and the hand-off of the
-      # checks it makes itself, written before Gradle starts.
-      - if: ${{ matrix.greenlight-gate }}
-        uses: aglose/greenlight@v0.3.3
-        with:
-          args: ''
-      - name: Lint checks greenlight makes itself, turned off for Gradle's lint
-        if: ${{ matrix.greenlight-gate }}
-        run: greenlight rules --lint-handoff . --output "$RUNNER_TEMP/greenlight-lint.init.gradle"
-
       - name: ./gradlew ${{ matrix.tasks }}
         run: ./gradlew ${{ matrix.tasks }} --stacktrace
-
-      # --require-imports: a lint step that wrote no report fails here rather than passing quietly.
-      - name: Gate lint's report with greenlight
-        if: ${{ !cancelled() && matrix.greenlight-gate }}
-        env:
-          REPORT: ${{ matrix.greenlight-gate }}
-        run: greenlight check . --imported-only --require-imports --import-lint "$REPORT"
 
       - uses: actions/upload-artifact@v7
         # Kept when the stability gate fails after the APK was built: it still installs.
@@ -140,22 +107,37 @@ jobs:
           path: ${{ matrix.reports }}
           retention-days: 7
 
-  # greenlight: detekt's rules, ktlint, compose-rules and Android lint's source-only checks, in one
-  # pass over the sources against greenlight.toml and config/greenlight/baseline.txt. It took the
-  # place of the Detekt and Kotlin style legs (`./gradlew detekt`, `ktlintCheck`) and of most of
-  # lint, and needs no Gradle and no compilation: the check itself takes under a second.
+  # greenlight: detekt's rules, ktlint, compose-rules and Android lint's checks, in one pass over
+  # the sources against greenlight.toml and config/greenlight/baseline.txt (old lint findings it
+  # reads from androidApp/lint-baseline.xml). It took the place of the Detekt, Kotlin style and
+  # Android lint legs, and needs no compilation: the check itself takes about five seconds.
   #
-  # The action downloads the release it is pinned to (checksum-verified, cached; Dependabot moves
-  # the pin), and reports new findings as annotations on the pull request. greenlight is public: it
+  # `model: true` gives lint's checks that need types (UnsafeOptInUsageError, MissingPermission,
+  # ...) the libraries' types. The action keeps `.greenlight/model` and a bundle of the libraries it
+  # names (~360 MB) in the Actions cache, keyed on the build files (`greenlight model
+  # --print-key`). On a miss, which a change to the build files or a dependency bump causes, it
+  # makes them with the Gradle wrapper (configuration only, about a minute, plus downloading the
+  # dependencies), hence the JDK. The check then reads the libraries from the bundle alone with
+  # --require-model: a missing or incomplete model fails the job rather than checking without
+  # types.
+  #
+  # The action downloads the release it is pinned to (checksum-verified; Dependabot moves the
+  # pin), and reports new findings as annotations on the pull request. greenlight is public: it
   # needs no token of HomeSafe's, so it runs on fork and Dependabot pull requests too. To accept a
   # finding on purpose, `greenlight baseline` rewrites the baseline; `greenlight fix` formats.
   greenlight:
     name: greenlight (detekt, ktlint, compose-rules, lint)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: aglose/greenlight@v0.3.3
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: aglose/greenlight@v0.4.0
+        with:
+          model: true
 
   # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
   # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
