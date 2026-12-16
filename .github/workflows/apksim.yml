@@ -34,7 +34,7 @@ jobs:
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
-      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.69.0
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.92.1
     steps:
       - uses: actions/checkout@v7
       # Pulled beside the build, so it is ready when the APKs are.

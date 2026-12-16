@@ -38,6 +38,27 @@ class StartupInputsTest(unittest.TestCase):
         self.commit("README.md", "docs/build.md", "relay/relay.py")
         self.assertEqual("false", self.decision())
 
+    def test_apksim_and_other_test_suites_do_not_require_a_launch_comparison(self):
+        self.commit("app/src/integrationTest/kotlin/Journey.kt", "features/home/src/uiTest/Screen.kt",
+                    "androidApp/src/androidTest/AppTest.kt", "app/src/androidDeviceTest/ClipJourneyTest.kt",
+                    "core-data/src/commonTest/RepositoryTest.kt", "fake-frigate/src/test/ServerTest.kt",
+                    "shared/src/androidHostTest/GlyphTest.kt", "androidApp/src/journeysTest/login.md")
+        self.assertEqual("false", self.decision())
+
+    def test_non_android_sources(self):
+        self.commit("shared/src/iosMain/Bridge.kt", "iosApp/iosApp/App.swift",
+                    "features/home/src/desktopMain/Player.kt", "desktopApp/src/main/App.kt")
+        self.assertEqual("false", self.decision())
+
+    def test_production_changes_still_run_even_alongside_tests(self):
+        for i, path in enumerate(("app/src/commonMain/Test.kt", "shared/src/skiaMain/Shader.kt",
+                                  "app/src/androidMain/assets/src/commonTest/file", "fake-frigate/src/main/Server.kt",
+                                  "androidApp/build.gradle.kts", "scripts/ci/startup-perf.sh",
+                                  "features/home/src/unknown/File.kt", "app/src/commonTestFixtures/Inputs.kt")):
+            with self.subTest(path=path):
+                self.commit(path, f"app/src/commonTest/Test{i}.kt")
+                self.assertEqual("true", self.decision())
+
     def test_mixed_and_unusual_paths(self):
         self.commit("docs/readme.md", "core-data/src/file\nname.kt")
         self.assertEqual("true", self.decision())

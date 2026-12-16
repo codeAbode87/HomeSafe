@@ -34,7 +34,7 @@ GO2RTC_DIR=build/startup-perf
 # go2rtc a second to finish opening its ports.
 bench() {
   python3 scripts/bench-first-live-pixel.py --serial "$SERIAL" --package "$PACKAGE" \
-    --cameras 1 --timeout 30 --settle 1 --pause 0 --retries 2 \
+    --cameras 1 --timeout 30 --settle 0 --pause 0 --retries 2 \
     --go2rtc http://127.0.0.1:1984 --go2rtc-count-local --idle-extra 1 \
     --go2rtc-reset "scripts/ci/go2rtc-testsrc.sh $GO2RTC_DIR" "$@"
 }

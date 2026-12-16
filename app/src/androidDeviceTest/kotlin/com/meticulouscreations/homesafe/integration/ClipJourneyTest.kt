@@ -2,7 +2,6 @@ package com.meticulouscreations.homesafe.integration
 
 import android.content.ContentUris
 import android.media.MediaCodec
-import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -23,7 +22,7 @@ import com.meticulouscreations.homesafe.fakefrigate.FakeEvent
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
 import com.meticulouscreations.homesafe.fakefrigate.RecordedRequest
 import com.meticulouscreations.homesafe.ui.screens.CLIP_PLAYHEAD_TEST_TAG
-import org.junit.Assume.assumeTrue
+import org.junit.Assume.assumeFalse
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -42,8 +41,8 @@ import kotlin.time.Duration.Companion.seconds
  * Android puts it, and the desktop's downloader would save into the Downloads folder of whoever
  * runs the tests and open a Finder window on it.
  *
- * apksim can't decode video in a test run yet, so there each journey says so and is skipped
- * rather than failing (see [assumeVideoDecodes]). An emulator or a phone runs every one.
+ * apksim plays the videos and checks both download requests. Its MediaStore cannot publish
+ * Downloads, so only the two tests that read back a saved file require an Android device.
  */
 @OptIn(ExperimentalTestApi::class)
 class ClipJourneyTest {
@@ -53,7 +52,6 @@ class ClipJourneyTest {
 
     @Test
     fun theClipEditorPlaysTheRecordingAndThenTheLengthPickedInIt() {
-        assumeVideoDecodes()
         runAppJourney {
             openEditor()
 
@@ -72,20 +70,29 @@ class ClipJourneyTest {
     }
 
     @Test
+    fun theEditorRequestsTheSelectedTenSeconds() {
+        runAppJourney { requestEditorClip() }
+    }
+
+    private fun AppJourney.requestEditorClip(): Double {
+        openEditor()
+        press(hasContentDescription(TEN_SECONDS), "the 10s length chip")
+        press(SAVE and hasClickAction(), "the Save button")
+        val clip: (RecordedRequest) -> Boolean = { it.path.startsWith("/api/back_yard/start/") && it.path.endsWith("/clip.mp4") }
+        awaitRequest("the edited clip", clip)
+        val request = server.requests.first(clip)
+        val parts = request.path.split('/')
+        val start = parts[4].toDouble()
+        assertEquals(10.0, parts[6].toDouble() - start, 0.01, "the server was asked for the ten seconds selected: $request")
+        return start
+    }
+
+    @Test
     fun aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays() {
-        assumeVideoDecodes()
+        assumeFalse("apksim cannot publish files to MediaStore.Downloads", ON_APKSIM)
         runAppJourney {
-            openEditor()
-            // Ten seconds, from one of the length chips: a different clip from the one the editor proposed.
-            press(hasContentDescription(TEN_SECONDS), "the 10s length chip")
-            press(SAVE and hasClickAction(), "the Save button")
-
+            val start = requestEditorClip()
             awaitNode(hasContentDescription("Clip saved"), "the Save button, saying the clip is saved", SAVE_WAIT)
-            val request = server.requests.first { it.path.startsWith("/api/back_yard/start/") && it.path.endsWith("/clip.mp4") }
-            val parts = request.path.split('/')
-            val start = parts[4].toDouble()
-            assertEquals(10.0, parts[6].toDouble() - start, 0.01, "the server was asked for the ten seconds selected: $request")
-
             val saved = awaitDownload("homesafe_back_yard_${start.toLong()}_10s.mp4")
             try {
                 assertPlays(saved, seconds = 10)
@@ -97,7 +104,6 @@ class ClipJourneyTest {
 
     @Test
     fun aDetectionsClipPlaysToItsEndInMoments() {
-        assumeVideoDecodes()
         val visitor = shortVisit()
         runAppJourney(FakeFrigateState.household().apply { events += visitor }) {
             val moments = MomentsRobot(this)
@@ -120,21 +126,31 @@ class ClipJourneyTest {
     }
 
     @Test
-    fun aDetectionsClipDownloadsAsAVideoThatPlays() {
-        assumeVideoDecodes()
+    fun aDetectionRequestsItsClipAsOneFile() {
         val visitor = shortVisit()
         runAppJourney(FakeFrigateState.household().apply { events += visitor }) {
-            val moments = MomentsRobot(this)
-            signIn.signInAs()
-            moments.open()
-            moments.awaitMoment(VISITOR)
+            requestDetectionClip(visitor)
+        }
+    }
 
-            // The newest detection's card is the first, and so is its download button.
-            awaitNode(hasContentDescription("Download clip"), "the card's download button").performSemanticsAction(SemanticsActions.OnClick)
-            settle()
+    private fun AppJourney.requestDetectionClip(visitor: FakeEvent) {
+        val moments = MomentsRobot(this)
+        signIn.signInAs()
+        moments.open()
+        moments.awaitMoment(VISITOR)
+        // The newest detection's card is the first, and so is its download button.
+        awaitNode(hasContentDescription("Download clip"), "the card's download button").performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        awaitRequest("the detection's clip as one file") { it.path == "/api/events/${visitor.id}/clip.mp4" }
+    }
 
+    @Test
+    fun aDetectionsClipDownloadsAsAVideoThatPlays() {
+        assumeFalse("apksim cannot publish files to MediaStore.Downloads", ON_APKSIM)
+        val visitor = shortVisit()
+        runAppJourney(FakeFrigateState.household().apply { events += visitor }) {
+            requestDetectionClip(visitor)
             awaitNode(hasContentDescription("Downloaded"), "the download button's tick", SAVE_WAIT)
-            assertTrue(server.received { it.path == "/api/events/${visitor.id}/clip.mp4" }, "the clip was asked of the server as one file")
             val saved = awaitDownload("homesafe_back_yard_${visitor.startTime.toLong()}.mp4")
             try {
                 assertPlays(saved, seconds = 6)
@@ -158,18 +174,6 @@ class ClipJourneyTest {
         home.openCamera("back_yard", "Back Yard")
         camera.press(hasContentDescription("Clip a video from Back Yard"), "the scissors")
         awaitNode(SAVE and hasClickAction(), "the Save button, ready")
-    }
-
-    /**
-     * Skips the test where no H.264 decoder is listed and the runtime is apksim: its Linux image
-     * has none yet (on a Mac it decodes with VideoToolbox), and a player with nothing to decode
-     * the picture with can't play a clip. A phone or an emulator without one fails instead.
-     */
-    private fun assumeVideoDecodes() {
-        val decodes = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
-            !codec.isEncoder && codec.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }
-        }
-        assumeTrue("No H.264 decoder on this apksim host, so clips can't play here", decodes || !ON_APKSIM)
     }
 
     /**

@@ -90,18 +90,14 @@ fun turningDetectionOffIsSavedOnTheServer() = runAppJourney {
 
 ## Clips, end to end
 
-`ClipJourneyTest` (`app/src/androidDeviceTest`, Android only) takes a clip all the way: cut in the editor, saved,
-found in the phone's Downloads as an ordinary MP4 of the right length whose every frame decodes; and a detection's
-clip played to its end in Moments and downloaded. apksim can't run them yet, and each then skips itself with the
-reason: its test runs list no video decoder (the app run by hand on a Mac does decode, with VideoToolbox; the Linux
-image has no decoder at all). A save couldn't finish there either: apksim's media store (Robolectric's) refuses a
-file in Downloads.
+`ClipJourneyTest` exercises real H.264 video from the fake Frigate. On pull requests apksim plays the
+editor preview, checks a ten-second selection looping and plays a detection to the end in Moments.
+It also checks that the app requests the selected interval and the detection’s MP4 from the server.
 
-So they are checked on an emulator: by the **Clip journeys on an emulator** workflow
-([`clip-tests.yml`](../.github/workflows/clip-tests.yml)) on a pull request that touches clips, the player or the
-fake's video (and by hand from the Actions tab), and every night with the rest of the device tests. That workflow
-fails if a journey skips itself there. The nightly comparison lists a test that skipped itself on apksim under its
-own heading and doesn't count it as a difference.
+apksim 0.92.1 cannot publish the resulting files to Android’s Downloads collection. The two tests
+that read saved files back and decode every frame run in the [clip workflow](../.github/workflows/clip-tests.yml)
+on an API 34 emulator for relevant pull requests. The workflow fails if either test is missing or skipped.
+Nightly emulator runs still exercise all six journeys.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only test source sets depend on.
@@ -185,9 +181,12 @@ layouts, and the keyboard configuration changes under whichever test is running,
 
 ## Build performance settings
 
-The cold-launch job skips the benchmark APKs and emulator on pull requests that only change
-`docs/`, `relay/`, or the root README and agent instructions. Other changes keep all four interleaved
-measurements. A successful merge still builds the benchmark APK for later comparisons.
+The cold-launch job skips the benchmark build and emulator for pull requests limited to documentation,
+relay code, test sources and recognized iOS or desktop sources. The [input filter](../scripts/ci/startup-inputs.py)
+keeps the full measurement for build scripts, shared production code, mixed or unknown changes, and
+unreadable diffs. Device tests still run on apksim. A successful merge keeps a benchmark APK for
+later comparisons. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) needs Android
+process startup and real video frame timing, which apksim’s simulated test clock cannot provide.
 
 The following repository settings are optional. With none set, the Android jobs use
 `ubuntu-24.04` and the existing Gradle and GitHub Actions caches.

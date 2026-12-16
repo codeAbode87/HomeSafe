@@ -154,6 +154,12 @@ Server side — both applied 2026-09-27:
 
 ## Cold-launch regression gate (CI)
 
+Gradle builds the benchmark APK and fake server while CI prepares the emulator snapshot. Both
+steps finish before measurement. Each attempt force-stops the app once and uses the stream reset
+and idle check as part of the pause before launch. CI stops collecting logcat after the first
+camera frame and `pixel.first` have both arrived. Local runs can still collect later milestones
+with `--settle`.
+
 The `startup-perf` job in ci.yml (part of `ci-green`) builds the base branch's benchmarkRelease
 app and this branch's, signed in to the fake Frigate (`http://10.0.2.2:8971`, `admin`) with go2rtc
 serving ffmpeg test patterns under the fake's stream names (`scripts/ci/go2rtc-testsrc.sh`), and
