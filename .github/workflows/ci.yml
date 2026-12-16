@@ -338,7 +338,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -447,7 +447,7 @@ jobs:
           # already did (see already-tested); this commit's APK is still built and kept below.
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
-              echo "::notice::Only documentation or relay files changed. Skipping the benchmark build and emulator."
+              echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and emulator."
               echo "compare=false" >> "$GITHUB_OUTPUT"
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -475,6 +475,29 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      # ffmpeg draws the test patterns. It is a few dozen packages (20 to 70 seconds), so it
+      # installs beside the builds below instead of after them; "Start the fake Frigate" waits
+      # for it, and installs it itself if this didn't work.
+      #
+      # The Azure mirror sometimes stalls partway through a package and apt-get waits on it for
+      # good, holding dpkg's lock all the while. So downloads time out and are retried, the whole
+      # install gives up after ten minutes, and only what ffmpeg needs is fetched (its
+      # recommends are the VA and VDPAU drivers, which the test patterns don't use).
+      - name: Install ffmpeg in the background
+        if: steps.base.outputs.compare == 'true'
+        env:
+          APT_OPTIONS: -o Acquire::http::Timeout=30 -o Acquire::Retries=3
+        run: |
+          nohup sh -c "sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg; echo \$? > '$RUNNER_TEMP/ffmpeg-install.status'" \
+            > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
+
+      # Gradle and the AVD can prepare independently. Wait for both before collecting timings
+      # so neither compilation nor snapshot creation competes with a measured launch.
+      - name: Start the benchmark APK and fake Frigate build
+        if: steps.base.outputs.build == 'true'
+        env: *gradle-cache
+        run: scripts/ci/startup-build.sh start
+
       - name: Enable KVM
         if: steps.base.outputs.compare == 'true'
         run: |
@@ -495,7 +518,7 @@ jobs:
           key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
           lookup-only: true
 
-      # The same snapshot as the android-ui job.
+      # Reuse the same snapshot as the nightly emulator suites.
       - name: AVD snapshot cache
         if: steps.base.outputs.compare == 'true'
         id: avd-cache
@@ -517,47 +540,20 @@ jobs:
           disable-animations: false
           script: echo "Generated AVD snapshot for caching."
 
-      # ffmpeg draws the test patterns. It is a few dozen packages (20 to 70 seconds), so it
-      # installs beside the builds below instead of after them; "Start the fake Frigate" waits
-      # for it, and installs it itself if this didn't work.
-      #
-      # The Azure mirror sometimes stalls partway through a package and apt-get waits on it for
-      # good, holding dpkg's lock all the while. So downloads time out and are retried, the whole
-      # install gives up after ten minutes, and only what ffmpeg needs is fetched (its
-      # recommends are the VA and VDPAU drivers, which the test patterns don't use).
-      - name: Install ffmpeg in the background
-        if: steps.base.outputs.compare == 'true'
-        env:
-          APT_OPTIONS: -o Acquire::http::Timeout=30 -o Acquire::Retries=3
-        run: |
-          nohup sh -c "sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg; echo \$? > '$RUNNER_TEMP/ffmpeg-install.status'" \
-            > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
-
       # The base's APK is the same whichever run builds it, and the base of most runs is a commit
       # that main's own run has already built as its head ("Keep this commit's benchmark APK"
-      # below). The key takes this file's hash because the recipe for the APK is in it (the test
-      # login): a pull request that changes this file builds its base itself, as does any run
-      # whose base main never finished building.
+      # below). The key covers the build script including the test login. Workflow-only edits
+      # can reuse the same APK. A different recipe requires a fresh build of the base.
       - name: The base's benchmark APK, if main's run kept it
         if: steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.BASE_SHA }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: benchmark-apk-${{ env.BASE_SHA }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
-      # What the benchmarkRelease variant's Autofill button fills in (androidApp/build.gradle.kts):
-      # the fake Frigate's admin login, at the address the emulator reaches the runner by.
-      - name: Point the test login at the fake Frigate
+      - name: Finish the benchmark APK and fake Frigate build
         if: steps.base.outputs.build == 'true'
-        run: printf 'test.serverUrl=http://10.0.2.2:8971\ntest.username=admin\ntest.password=correct-horse\n' > local.credentials.properties
-
-      - name: Build this branch and the fake Frigate
-        env: *gradle-cache
-        if: steps.base.outputs.build == 'true'
-        run: |
-          ./gradlew :androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace
-          mkdir -p build/startup-perf
-          cp androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk build/startup-perf/head.apk
+        run: scripts/ci/startup-build.sh finish
 
       - name: Build the base branch
         env:
@@ -588,7 +584,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ github.sha }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: benchmark-apk-${{ github.sha }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Start the fake Frigate and go2rtc test patterns
         if: steps.base.outputs.compare == 'true'

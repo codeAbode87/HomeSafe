@@ -48,8 +48,8 @@ ones refuse `127.0.0.1` under it. The fake binds
 `127.0.0.1` and not `::1`, because the video player connects there for `localhost` and a clip
 won't play otherwise. The tests run
 Robolectric-style on API 36 with a simulated clock: keep the emulator for `startup-perf`, and use
-`scripts/preview` for preview-level checks. apksim plays a clip in the app and fetches one to save, but its media store
-refuses a file in Downloads and its test runs list no video decoder, so the clip journeys skip themselves there and run on CI's emulator
+`scripts/preview` for preview-level checks. Use apksim 0.92.1 or newer for clip playback and download request tests.
+The two tests that read saved files back from Android’s Downloads collection need the API 34 emulator
 ([docs/testing.md](docs/testing.md), "Clips, end to end"). CI gates pull requests on the same test APKs in
 apksim's Linux image; the emulators run them nightly, and any difference goes in an issue
 ([docs/testing.md](docs/testing.md)).

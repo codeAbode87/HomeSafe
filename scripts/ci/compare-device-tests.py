@@ -14,8 +14,7 @@ XML files). Pull requests are gated on apksim alone, so this is where a differen
   test can be one of these; a test apksim never found is a gap in what pull requests check).
 
 A test that skipped itself on apksim and ran on the emulator is listed too, but is no difference:
-the test says apksim can't run it yet (the clip journeys, which need a download that is fetched
-and a video decoder), and the emulator is where it is checked.
+the test needs an Android facility such as the Downloads collection and runs on the emulator.
 
 Prints a markdown report (also to the job summary) and exits 1 if it lists a difference.
 """

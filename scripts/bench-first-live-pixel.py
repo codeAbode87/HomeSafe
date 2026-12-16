@@ -144,8 +144,6 @@ def milestones(serial):
 
 
 def run_once(serial, package, cameras, timeout_s, settle_s, taps, launch_only=False):
-    adb(serial, "shell", "am", "force-stop", package)
-    time.sleep(1)
     adb(serial, "logcat", "-c")
     launch = adb(serial, "shell", "am", "start", "-W", "-n", f"{package}/com.meticulouscreations.homesafe.MainActivity")
     total = re.search(r"TotalTime: (\d+)", launch)
@@ -163,16 +161,21 @@ def run_once(serial, package, cameras, timeout_s, settle_s, taps, launch_only=Fa
     while True:
         marks = milestones(serial)
         drawn = sorted(k.split(" ", 1)[1] for k in marks if re.fullmatch(r"pixel [^ ]+", k))
-        if len(drawn) >= cameras:
+        # The per-camera line is logged just before pixel.first. CI stops collecting
+        # immediately, so wait for both even if a logcat read lands between them.
+        if len(drawn) >= cameras and (settle_s > 0 or "pixel.first" in marks):
             break
         if time.monotonic() >= deadline:
+            if len(drawn) >= cameras:
+                raise TimeoutError(f"camera frame logged but pixel.first missing after {timeout_s}s")
             # A run where a camera never drew is not a slow sample: recording it would drop that
             # camera's stages from the medians and bias them towards the runs that worked.
             raise TimeoutError(f"only {len(drawn)} of {cameras} cameras drew within {timeout_s}s ({', '.join(drawn) or 'none'})")
         time.sleep(0.25)
     # Later milestones (a WebRTC join finishing after HLS drew) are part of the story too.
-    time.sleep(settle_s)
-    marks = milestones(serial)
+    if settle_s:
+        time.sleep(settle_s)
+        marks = milestones(serial)
     marks["launch.totalTime"] = int(total.group(1)) if total else None
     return marks
 
@@ -345,8 +348,11 @@ def main():
     for i in range(args.runs):
         failed = 0
         while True:
+            # Stop once per attempt. The server reset and idle wait count toward the
+            # one-second pause after force-stop, before the timed launch.
+            adb(args.serial, "shell", "am", "force-stop", args.package)
+            stopped = time.monotonic()
             if args.go2rtc:
-                adb(args.serial, "shell", "am", "force-stop", args.package)
                 if args.go2rtc_reset:
                     # A new go2rtc has nobody joined and no producer running, which is what the
                     # wait below is for; after this it only confirms it. What the command prints
@@ -361,6 +367,9 @@ def main():
                 if waited > 0.5:
                     print(f"  (waited {waited:.0f}s for go2rtc to drop the last run's consumers)", flush=True)
                 time.sleep(args.idle_extra)
+            remaining = 1 - (time.monotonic() - stopped)
+            if remaining > 0:
+                time.sleep(remaining)
             try:
                 marks = run_once(args.serial, args.package, args.cameras, args.timeout, args.settle, taps, args.launch_only)
                 break
