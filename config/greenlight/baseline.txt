@@ -799,7 +799,7 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/assistant/HomeTool
   MagicNumber 903dc34e
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AlertMediaStages.kt
   MagicNumber 81f3253b
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AtlasEntities.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AtlasEntities.kt
   TooManyFunctions 7a079f0e efeac2fa
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/ClassifierRepositoryImpl.kt
   MagicNumber c7283446
@@ -809,9 +809,9 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/ConnectionRep
   ReturnCount de35798c
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/DetectionAlertService.kt
   MagicNumber 3e750354
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessEntities.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessEntities.kt
   TooManyFunctions 6db89d64 9295f049
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessRunEntities.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessRunEntities.kt
   TooManyFunctions 3a1214f0 9892ead0
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/InMemorySettingsDao.kt
   TooManyFunctions 65782438
@@ -822,11 +822,11 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/MomentsReposi
   TooManyFunctions 8a295f7a
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/PushedAlertMedia.kt
   MagicNumber 7ed98c9e
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsDao.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsDao.kt
   TooManyFunctions 096a5af8
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsEntity.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsEntity.kt
   MagicNumber 4ed24c45 6c939eca d0e535f4 f2a4e77b
-shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/WeatherEntities.kt
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/WeatherEntities.kt
   TooManyFunctions 11cc1d05 bcf25204
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/AlertPresets.kt
   MatchingDeclarationName 094a3c9a
@@ -1054,7 +1054,7 @@ shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/DesktopProcess.kt
   ReturnCount eda6e782
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/Platform.desktop.kt
   MatchingDeclarationName 13ed2ac8
-shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/PlatformContext.desktop.kt
+database/src/desktopMain/kotlin/com/meticulouscreations/homesafe/PlatformContext.desktop.kt
   MatchingDeclarationName 9f6c23d9
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/appicon/AppIconSwitcher.desktop.kt
   MatchingDeclarationName 1fdc5474

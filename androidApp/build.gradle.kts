@@ -620,7 +620,7 @@ tasks.register<PreviewServerPrepare>("previewServerPrepare") {
     outputs.upToDateWhen { false }
 
     val root = isolated.rootProject.projectDirectory
-    val modules = listOf(":icons", ":resources", ":shared", ":app") +
+    val modules = listOf(":database", ":icons", ":resources", ":shared", ":app") +
         root.dir("features").asFile.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.map { ":${it.name}" }
     modules.forEach { module ->
         dependsOn("$module:bundleAndroidMainClassesToRuntimeJar")
