@@ -119,7 +119,7 @@ internal val PriceRanges = listOf(
 )
 
 // Public for another module to place; it fills whatever it is given, so it takes no Modifier.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun MarketsScreen(
     state: FinanceUiState,

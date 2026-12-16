@@ -197,16 +197,18 @@ internal fun com.meticulouscreations.homesafe.fitness.ui.ExerciseScreen(state: c
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun com.meticulouscreations.homesafe.fitness.ui.FitnessApp(onClose: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, active: kotlin.Boolean): kotlin.Unit
+public fun com.meticulouscreations.homesafe.fitness.ui.FitnessApp(onClose: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, active: kotlin.Boolean, workoutAsked: kotlin.Boolean, onShowWorkout: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onClose: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
     - active: STABLE (primitive type)
+    - workoutAsked: STABLE (primitive type)
+    - onShowWorkout: STABLE (function type)
 
 @Composable
-public fun com.meticulouscreations.homesafe.fitness.ui.FitnessAppContent(state: com.meticulouscreations.homesafe.fitness.FitnessUiState, actions: com.meticulouscreations.homesafe.fitness.ui.FitnessActions, modifier: androidx.compose.ui.Modifier, active: kotlin.Boolean, initialTab: com.meticulouscreations.homesafe.fitness.ui.FitnessTab, initialPage: com.meticulouscreations.homesafe.fitness.ui.FitnessPage?, heart: com.meticulouscreations.homesafe.fitness.HeartUiState, health: com.meticulouscreations.homesafe.fitness.HealthUiState, recording: com.meticulouscreations.homesafe.fitness.domain.Recording?, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource): kotlin.Unit
+public fun com.meticulouscreations.homesafe.fitness.ui.FitnessAppContent(state: com.meticulouscreations.homesafe.fitness.FitnessUiState, actions: com.meticulouscreations.homesafe.fitness.ui.FitnessActions, modifier: androidx.compose.ui.Modifier, active: kotlin.Boolean, initialTab: com.meticulouscreations.homesafe.fitness.ui.FitnessTab, initialPage: com.meticulouscreations.homesafe.fitness.ui.FitnessPage?, heart: com.meticulouscreations.homesafe.fitness.HeartUiState, health: com.meticulouscreations.homesafe.fitness.HealthUiState, recording: com.meticulouscreations.homesafe.fitness.domain.Recording?, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, workoutAsked: kotlin.Boolean, onShowWorkout: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -220,6 +222,8 @@ public fun com.meticulouscreations.homesafe.fitness.ui.FitnessAppContent(state: 
     - health: STABLE (marked @Stable or @Immutable)
     - recording: STABLE (marked @Stable or @Immutable)
     - tiles: STABLE (marked @Stable or @Immutable)
+    - workoutAsked: STABLE (primitive type)
+    - onShowWorkout: STABLE (function type)
 
 @Composable
 internal fun com.meticulouscreations.homesafe.fitness.ui.FitnessCard(modifier: androidx.compose.ui.Modifier, title: kotlin.String?, padding: androidx.compose.ui.unit.Dp, content: @[Composable] @[ExtensionFunctionType] androidx.compose.runtime.internal.ComposableFunction1<androidx.compose.foundation.layout.ColumnScope, kotlin.Unit>): kotlin.Unit
@@ -385,6 +389,15 @@ internal fun com.meticulouscreations.homesafe.fitness.ui.HistoryScreen(state: co
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+private fun com.meticulouscreations.homesafe.fitness.ui.IconPill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: kotlin.String, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - icon: STABLE (marked @Stable or @Immutable)
+    - label: STABLE (String is immutable)
+    - onClick: STABLE (function type)
+
+@Composable
 internal fun com.meticulouscreations.homesafe.fitness.ui.ImportScreen(import: com.meticulouscreations.homesafe.fitness.ImportState, padding: androidx.compose.foundation.layout.PaddingValues, onText: kotlin.Function1<kotlin.String, kotlin.Unit>, onPart: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.BodyPart?, kotlin.Unit>, onConfirm: kotlin.Function0<kotlin.Unit>, onDone: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
@@ -396,6 +409,13 @@ internal fun com.meticulouscreations.homesafe.fitness.ui.ImportScreen(import: co
     - onConfirm: STABLE (function type)
     - onDone: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.fitness.ui.IslandStack(content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - content: STABLE (composable function type)
 
 @Composable
 internal fun com.meticulouscreations.homesafe.fitness.ui.KeepScreenOn(): kotlin.Unit
@@ -457,12 +477,37 @@ internal fun com.meticulouscreations.homesafe.fitness.ui.LiftsScreen(state: com.
     - onSendCopy: STABLE (function type)
 
 @Composable
+public fun com.meticulouscreations.homesafe.fitness.ui.LiveWorkoutIsland(workout: com.meticulouscreations.homesafe.fitness.live.LiveWorkout, expanded: kotlin.Boolean, onOpen: kotlin.Function0<kotlin.Unit>, onSkipRest: kotlin.Function0<kotlin.Unit>, onAdjustRest: kotlin.Function1<kotlin.Int, kotlin.Unit>, onHide: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, nowMillis: kotlin.Function0<kotlin.Long>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - workout: STABLE (marked @Stable or @Immutable)
+    - expanded: STABLE (primitive type)
+    - onOpen: STABLE (function type)
+    - onSkipRest: STABLE (function type)
+    - onAdjustRest: STABLE (function type)
+    - onHide: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+    - nowMillis: STABLE (function type)
+
+@Composable
 internal fun com.meticulouscreations.homesafe.fitness.ui.ManageButton(onManage: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onManage: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.fitness.ui.Mark(phase: com.meticulouscreations.homesafe.fitness.live.LivePhase, restLeft: kotlin.Float, accent: androidx.compose.ui.graphics.Color, accent2: androidx.compose.ui.graphics.Color, gold: androidx.compose.ui.graphics.Color): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - phase: STABLE (class with no mutable properties)
+    - restLeft: STABLE (primitive type)
+    - accent: STABLE (marked @Stable or @Immutable)
+    - accent2: STABLE (marked @Stable or @Immutable)
+    - gold: STABLE (marked @Stable or @Immutable)
 
 @Composable
 private fun com.meticulouscreations.homesafe.fitness.ui.MonthGrid(month: kotlin.Int, days: com.meticulouscreations.homesafe.fitness.ui.MonthDays, today: kotlin.Long, picked: kotlin.Long?, onPick: kotlin.Function1<kotlin.Long, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
@@ -551,6 +596,19 @@ internal fun com.meticulouscreations.homesafe.fitness.ui.PhasePill(phase: com.me
     - phase: STABLE (marked @Stable or @Immutable)
     - onClick: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.fitness.ui.Pill(text: kotlin.String, spoken: kotlin.String?, font: androidx.compose.ui.text.font.FontFamily, onClick: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector?, fill: androidx.compose.ui.graphics.Color): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - text: STABLE (String is immutable)
+    - spoken: STABLE (class with no mutable properties)
+    - font: STABLE (marked @Stable or @Immutable)
+    - onClick: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+    - icon: STABLE (marked @Stable or @Immutable)
+    - fill: STABLE (marked @Stable or @Immutable)
 
 @Composable
 private fun com.meticulouscreations.homesafe.fitness.ui.PlannedRow(item: com.meticulouscreations.homesafe.fitness.domain.ImportedExercise): kotlin.Unit
@@ -1235,6 +1293,15 @@ private fun com.meticulouscreations.homesafe.fitness.ui.rememberTicking(stillAt:
   restartable: false
   params:
     - stillAt: STABLE (primitive type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.fitness.ui.rememberWorkoutAwake(sets: kotlin.Int, rest: com.meticulouscreations.homesafe.fitness.RestTimer?, touchedAt: kotlin.Function0<kotlin.Long>): androidx.compose.runtime.State<kotlin.Boolean>
+  skippable: false
+  restartable: false
+  params:
+    - sets: STABLE (primitive type)
+    - rest: STABLE (marked @Stable or @Immutable)
+    - touchedAt: STABLE (function type)
 
 @Composable
 private fun com.meticulouscreations.homesafe.fitness.ui.runLine(run: com.meticulouscreations.homesafe.fitness.domain.Run): kotlin.String

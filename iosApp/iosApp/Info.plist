@@ -28,6 +28,9 @@
 	  remote-notification: the relay's "rain on the way" asks to wake the app, when iOS allows it, to
 	  give its banner the app's own picture (docs/weather.md). Nothing else from the relay asks.
 	-->
+	<!-- The workout in progress on the Lock Screen and in the Dynamic Island (WorkoutWidget). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
@@ -67,5 +70,61 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<!--
+	  homesafe:// links from outside the app (Shortcuts, Safari, Messages, another app): the same
+	  links the quick actions and the workout Live Activity use, handed to IosAppKt.onOpenUrl(url:)
+	  by iOSApp.swift's onOpenURL. They only open a page; anything behind a sign-in or the Finance
+	  lock still asks for it. Android takes the same scheme in AndroidManifest.xml.
+	-->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.meticulouscreations.homesafe</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>homesafe</string>
+			</array>
+		</dict>
+	</array>
+	<!--
+	  Home Screen Quick Actions (long-press the app icon): jump straight into Weather, Workout,
+	  Budget, or Doors. Handled by AppDelegate.swift via IosAppKt.onOpenUrl(url:).
+	-->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>homesafe://weather</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>ShortcutWeather</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>cloud.sun.fill</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>homesafe://fitness?page=workout</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>ShortcutWorkout</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>figure.strengthtraining.traditional</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>homesafe://finance?tab=budget</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>ShortcutBudget</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>chart.line.uptrend.xyaxis</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>homesafe://doors</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>ShortcutDoors</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>door.left.hand.open</string>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -8,10 +8,12 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
+    // the modules it depends on) would have nothing of this module's to read.
+    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeStabilityAnalyzer)
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -35,9 +37,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -51,7 +51,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -63,9 +63,6 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutinesTest)
             implementation(libs.compose.uiTest)
-        }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
         }
         getByName("desktopMain").dependencies {
             implementation(libs.lwjgl.core)
@@ -103,33 +100,6 @@ tasks.withType<AbstractTestTask>().configureEach {
     }
 }
 
-ktlint {
-    version.set(libs.versions.ktlint)
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
-}
-
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    ktlintRuleset(libs.composeRules.ktlint)
-}
-
 composeStabilityAnalyzer {
     stabilityValidation {
         enabled.set(true)
@@ -160,8 +130,16 @@ composeCompiler {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 // One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":charging:connectedAndroidDeviceTest")
+    mustRunAfter(":atlas:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

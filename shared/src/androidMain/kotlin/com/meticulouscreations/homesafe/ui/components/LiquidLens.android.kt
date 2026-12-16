@@ -9,7 +9,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
  * The lens as an AGSL [RuntimeShader] (API 33, this app's minSdk). Null where it can't be
  * compiled — Android Studio's preview renderer among them — and the timeline is drawn plain.
  */
-internal actual fun liquidLensShaderOrNull(): LiquidLensShader? =
+actual fun liquidLensShaderOrNull(): LiquidLensShader? =
     runCatching { AgslLiquidLensShader(RuntimeShader(LIQUID_LENS_SHADER)) }.getOrNull()
 
 private class AgslLiquidLensShader(private val shader: RuntimeShader) : LiquidLensShader {

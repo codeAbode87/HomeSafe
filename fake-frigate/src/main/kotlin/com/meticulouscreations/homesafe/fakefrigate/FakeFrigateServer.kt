@@ -51,12 +51,23 @@ data class RecordedRequest(
  *
  * Anything the app asks for that isn't modelled answers 404 and is listed in [unhandled], which is
  * the first place to look when a journey stalls. Images (snapshots, thumbnails, face and crop
- * files) are all one tiny PNG; live video (go2rtc, port 1984) and the push relay (port 8787) are
- * deliberately absent, so the app exercises its "unavailable" paths for those.
+ * files) are all one tiny PNG. Recorded video is real ([FakeVideo]): a camera's recordings and a
+ * detection's clip play as HLS (`/vod/…/index.m3u8`) and download as an MP4 (`…/clip.mp4`) of the
+ * length asked for, wherever [state] holds recordings for it. Live video (go2rtc, port 1984) is
+ * deliberately absent, and so is the push relay (port 8787) unless [start] is given a `relayPort`
+ * ([FakeRelayServer]), so the app exercises its "unavailable" paths for them.
  */
-class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household()) : AutoCloseable {
+class FakeFrigateServer(
+    val state: FakeFrigateState = FakeFrigateState.household(),
+    /** What the fake relay serves when [start] is given a `relayPort`; the relay is off otherwise. */
+    val relayState: FakeRelayState = FakeRelayState.household(),
+) : AutoCloseable {
 
     private var server: EmbeddedServer<*, *>? = null
+
+    /** The fake relay, once [start] has been given a `relayPort`; null while the relay is off. */
+    var relay: FakeRelayServer? = null
+        private set
 
     /** The port the server listens on; valid after [start]. */
     var port: Int = 0
@@ -82,8 +93,15 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
     /**
      * Starts listening on [host]:[port] (0 picks a free port) and returns this server. [advertiseHost]
      * is the host [baseUrl] names — an emulator reaches a server on its host machine at 10.0.2.2.
+     * With a [relayPort] (0 picks a free one, [FakeRelayServer.RELAY_PORT] is where the app looks) the
+     * fake relay starts too, on the same [host], and answers the session cookie this server issues.
      */
-    fun start(port: Int = 0, host: String = "127.0.0.1", advertiseHost: String = host.takeUnless { it == "0.0.0.0" } ?: "127.0.0.1"): FakeFrigateServer {
+    fun start(
+        port: Int = 0,
+        host: String = "127.0.0.1",
+        advertiseHost: String = host.takeUnless { it == "0.0.0.0" } ?: "127.0.0.1",
+        relayPort: Int? = null,
+    ): FakeFrigateServer {
         check(server == null) { "Already started" }
         val engine = embeddedServer(CIO, port = port, host = host) {
             routing {
@@ -96,10 +114,15 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
         server = engine
         this.port = runBlocking { engine.engine.resolvedConnectors().first().port }
         advertisedHost = advertiseHost
+        if (relayPort != null) {
+            relay = FakeRelayServer(relayState) { token -> token?.let { synchronized(sessions) { sessions[it] } } }.start(relayPort, host)
+        }
         return this
     }
 
     override fun close() {
+        relay?.close()
+        relay = null
         server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
         server = null
     }
@@ -154,6 +177,8 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
 
             is Reply.Image -> call.respondBytes(PIXEL_PNG, ContentType.Image.PNG, HttpStatusCode.OK)
 
+            is Reply.Bytes -> call.respondBytes(reply.bytes, reply.type, HttpStatusCode.OK)
+
             Reply.NotFound -> {
                 notFound += request
                 call.respondText("""{"message":"Not found"}""", ContentType.Application.Json, HttpStatusCode.NotFound)
@@ -180,6 +205,7 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
     private sealed interface Reply {
         data class Body(val body: JsonElement, val status: HttpStatusCode = HttpStatusCode.OK) : Reply
         data object Image : Reply
+        class Bytes(val bytes: ByteArray, val type: ContentType) : Reply
         data object NotFound : Reply
     }
 
@@ -221,12 +247,66 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
                 )
             }
 
+            get && segments[0] == "vod" -> vod(segments)
+
+            // GET /api/<camera>/start/<epoch>/end/<epoch>/clip.mp4: a stretch of a camera's recording as one file.
+            get && segments.size == 7 && segments[0] == "api" && segments[2] == "start" && segments[4] == "end" && segments[6] == "clip.mp4" ->
+                recordedSeconds(segments[1], segments[3], segments[5])?.let { Reply.Bytes(FakeVideo.clip(it), ContentType.Video.MP4) } ?: Reply.NotFound
+
+            // GET /api/events/<id>/clip.mp4: a detection's clip as one file.
+            get && segments.size == 4 && segments[0] == "api" && segments[1] == "events" && segments[3] == "clip.mp4" ->
+                clipSeconds(segments[2])?.let { Reply.Bytes(FakeVideo.clip(it), ContentType.Video.MP4) } ?: Reply.NotFound
+
             segments.getOrNull(1) == "faces" -> adminOnly(user) { faces(request, segments) }
 
             segments.getOrNull(1) == "classification" -> adminOnly(user) { classification(request, segments) }
 
             else -> Reply.NotFound
         }
+    }
+
+    /**
+     * `/vod/<camera>/start/<epoch>/end/<epoch>/<file>` and `/vod/event/<id>/<file>`: the HLS
+     * playlist of a stretch of recording or of a detection's clip, and the `init.mp4` and
+     * `seg-<n>.m4s` it names beside it.
+     */
+    private fun vod(segments: List<String>): Reply {
+        val seconds = when {
+            segments.size == 7 && segments[2] == "start" && segments[4] == "end" -> recordedSeconds(segments[1], segments[3], segments[5])
+            segments.size == 4 && segments[1] == "event" -> clipSeconds(segments[2])
+            else -> null
+        } ?: return Reply.NotFound
+        val file = segments.last()
+        val segment = FakeVideo.segmentIndex(file)
+        return when {
+            file == "index.m3u8" -> Reply.Bytes(FakeVideo.playlist(seconds).toByteArray(), HLS_PLAYLIST)
+            file == FakeVideo.INIT_NAME -> Reply.Bytes(FakeVideo.init, ContentType.Video.MP4)
+            segment != null && segment < FakeVideo.fragmentCount(seconds) -> Reply.Bytes(FakeVideo.fragment(segment), ContentType.Video.MP4)
+            else -> Reply.NotFound
+        }
+    }
+
+    /**
+     * How much of [start]..[end] [camera] recorded, or null when it's no span of time or nothing
+     * of it was recorded. Only what is on disk counts, as on Frigate: a gap between two segments
+     * isn't in the playlist or the clip, which is how the app maps a playback position to a time
+     * (`RecordingPlaylist`). To the millisecond, so a sum of doubles this size can't tip a whole
+     * span into one fragment more.
+     */
+    private fun recordedSeconds(camera: String, start: String, end: String): Double? {
+        val from = start.toDoubleOrNull() ?: return null
+        val to = end.toDoubleOrNull() ?: return null
+        val recorded = state.recordings
+            .filter { it.camera == camera }
+            .sumOf { (minOf(it.endTime, to) - maxOf(it.startTime, from)).coerceAtLeast(0.0) }
+        val seconds = Math.round(recorded * MILLIS) / MILLIS
+        return seconds.takeIf { it > 0.0 }
+    }
+
+    /** How long the clip of the detection [eventId] runs (one still going on gets [ONGOING_CLIP_SECONDS]), or null when it has none. */
+    private fun clipSeconds(eventId: String): Double? {
+        val event = state.events.firstOrNull { it.id == eventId }?.takeIf { it.hasClip } ?: return null
+        return event.endTime?.let { (it - event.startTime).coerceAtLeast(FakeVideo.FRAGMENT_SECONDS.toDouble()) } ?: ONGOING_CLIP_SECONDS
     }
 
     private fun adminOnly(user: FakeUser, block: () -> Reply): Reply =
@@ -388,8 +468,15 @@ class FakeFrigateServer(val state: FakeFrigateState = FakeFrigateState.household
 
         private const val POLL_MILLIS = 25L
 
+        private const val MILLIS = 1_000.0
+
+        private val HLS_PLAYLIST = ContentType.parse("application/vnd.apple.mpegurl")
+
+        /** The clip of a detection that hasn't ended yet: what has been recorded of it so far. */
+        private const val ONGOING_CLIP_SECONDS = 10.0
+
         /** A 1×1 PNG: every image the app loads, so Coil has something real to decode. */
-        private val PIXEL_PNG: ByteArray = Base64.getDecoder().decode(
+        internal val PIXEL_PNG: ByteArray = Base64.getDecoder().decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
         )
     }

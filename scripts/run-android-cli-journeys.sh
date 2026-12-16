@@ -10,13 +10,13 @@
 # Where the journeys run:
 # - apksim (https://github.com/aglose/apksim), when APKSIM is set: the command that starts an
 #   instance, such as `apksim` on a Mac or, on Linux, `docker run --rm --network host -v "$PWD:/work"
-#   ghcr.io/aglose/apksim:0.5.0`. Each journey gets an instance of its own, started with no app data
+#   ghcr.io/aglose/apksim:0.69.0`. Each journey gets an instance of its own, started with no app data
 #   and stopped after it, so APK must be the debug APK's path as that command sees it.
 # - Otherwise the device adb already has (one emulator or phone), with the debug APK installed.
 #
 # Needs: adb, the Android CLI (`android`), Claude Code (`claude`) signed in (or
 # CLAUDE_CODE_OAUTH_TOKEN set, as on CI), and the fake Frigate at FRIGATE_URL as the app sees it:
-# http://localhost:8971 on apksim (bound to ::1), http://10.0.2.2:8971 on an emulator. See
+# http://localhost:8971 on apksim (bound to 127.0.0.1), http://10.0.2.2:8971 on an emulator. See
 # docs/testing.md.
 set -uo pipefail
 

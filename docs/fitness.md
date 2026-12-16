@@ -162,6 +162,70 @@ workout), so one cut off part-way leaves the workout whole. There is no undo. A 
 [sent as a copy](#moving-the-log) beforehand comes back if that copy is brought in again, since
 a copy adds whatever the log hasn't got.
 
+## Outside the app
+
+A workout in progress goes on being shown once the app is put away: on the phone's Lock Screen and
+status bar, in the iPhone's Dynamic Island, and at the top of the Mac's screen. Each shows the same
+three phases the workout's own page does, and says the same words in the reader's language
+(`fitness/live/LiveWorkoutCopy.kt`, `strings_fitness_live.xml`):
+
+| Phase | Headline | Under it | The time |
+|---|---|---|---|
+| Between rests | "Chest day" | the exercise in hand and its last set, or before the first set what to start on | how long the workout has gone, counting up |
+| Resting | "Resting after Bench press" | what comes next, with today's target | the rest counting down, and a ring or bar draining |
+| Rest's up | "Rest's up" | the exercise to go back to | "Go" |
+
+Where a sensor is on, the heart rate rides along ("128 bpm · down 24" during a rest). While a rest
+counts there are three buttons, **−15**, **+15** and **Skip rest**, which act on the very rest the app
+shows: there is only one, the process's own (`LiveWorkouts`), so a rest skipped from the Lock Screen
+is skipped on the page too. A tap anywhere else opens the workout full screen
+(`homesafe://fitness?page=workout`, `FitnessDeepLink`), over whatever the app had up.
+
+- **Android**: an ongoing notification that Android 16 promotes to a Live Update: at the top of the
+  shade and the Lock Screen, and a chip in the status bar that counts the rest down (between rests,
+  the workout's time; once it is over, "Go"). While resting it is a progress bar in the workout's
+  colour. It is kept up by `WorkoutSessionService`, a foreground service of the `health` type, which
+  keeps the app running with the screen off, so the rest's end buzzes on time (the phone is held
+  awake for the rest's countdown only) and the heart-rate sensor stays linked through the workout.
+  Android starts that type only once the app may read heart rate (Health Connect, asked for with
+  the health store) and `connectedDevice` once a Bluetooth sensor may be linked; with neither, the
+  same notification is posted without the service, and lasts as long as Android keeps the app.
+  When a rest runs out with the app away, a second notification on its own channel ("Rest over")
+  buzzes once, with no sound, and goes after two minutes. With the app in front, the page says it.
+  `LiveWorkoutSurface.android.kt`; logcat `HomeSafeWorkout`.
+- **iPhone**: a Live Activity (`iosApp/WorkoutWidget`, an extension of its own) on the Lock Screen
+  and in the Dynamic Island: the badge and the time when small, the whole card with its buttons when
+  held open. The countdown, the stopwatch and the ring are drawn by the system from dates, so they
+  keep time with the app asleep; the activity is stale from the rest's end, which is when it is
+  drawn as over. An app asleep can't say when a rest is over, so a local notification is scheduled
+  for that moment and moved with the rest; it is the app's one notification with a sound, since an
+  iPhone only buzzes for those (with the ring switch off, it is the buzz alone), and it stays off
+  the screen while the workout's page is up. The buttons are App Intents run in the app
+  (`WorkoutRestIntents.swift`); started afresh just to run one, with no workout in hand, the app
+  changes the activity by itself.
+- **Mac**: an island under the menu bar, where a MacBook's camera notch is, shaped like the
+  iPhone's (`LiveWorkoutIsland`, drawn in `desktopApp/.../WorkoutIsland.kt`). It floats over every
+  app while HomeSafe's window is away (behind another, minimised or closed) and opens out under the
+  pointer into the rest's buttons, a way into the workout, and one to hide it until the next rest.
+  The menu-bar icon becomes the rest's ring while one counts, and its menu leads with the workout
+  and its buttons. A rest that runs out with the window away says so in Notification Center.
+
+The first time a workout starts, the app asks to notify (Android 13 and up, and the iPhone): that is
+how all of the above but the Mac's island is shown. Refused, the workout carries on without them.
+
+A workout left in progress when the app was stopped is followed again as soon as the app starts,
+not only once the fitness app is opened, so its notification and Live Activity come back on their
+own. One left open past eight hours is taken off them, as it is no longer the one in progress.
+On Android, where showing it keeps the app running, one nobody has touched for an hour (no set
+logged, no rest, the app not in front) is taken off sooner, and the heart sensor's link is let go
+with it: a workout forgotten in a pocket would otherwise hold the phone awake until those eight
+hours were up. It is still open, and its notification comes back when the app is opened. While it
+is up, a new heart reading alone redraws the notification at most every ten seconds.
+
+**Not yet tried on a real phone**: the Live Update and its service have been built and are tested
+through the shared code, and the Live Activity builds and draws in its previews, but neither has
+been run on a device. Android's promotion depends on the phone (Android 16, and the OEM's rules).
+
 ## Heart rate
 
 A workout can show the heart rate live, with the zone it is in, from a Bluetooth heart-rate
@@ -196,6 +260,11 @@ Service, and connects over that same link when one does. (Other linked devices, 
 key for one, are asked too: a lookup of services the phone already has on file, nothing more.)
 `adb logcat -s HomeSafeHeartRate` says which way the band was found: *Heard a heart-rate sensor*
 from a scan, *Already linked to a heart-rate sensor* from a link.
+
+A look lasts fifteen seconds. One that hears nothing is followed by a rest (five seconds, doubling
+to a minute) before the next, so a band that isn't there (left at home, flat) doesn't keep the
+radio scanning for as long as the sensor is wanted; one that comes back is found within about a
+minute.
 
 ### Zones
 
@@ -236,12 +305,17 @@ one the band marks as off the skin, or one outside 30–240 is shown as no readi
 
 ### When it stops
 
-**The heart rate is followed only while the fitness app is on screen.** There is no foreground
-service: when the phone is locked, the screen times out, or another app comes in front, the link
-is let go, and it is found again (a few seconds) on coming back. So that a workout isn't cut off
+**The heart rate is followed while the fitness app is on screen, and through a workout in progress
+where the app is kept running for it** (on Android, the workout's foreground service; see
+[Outside the app](#outside-the-app)). Otherwise, when the phone is locked, the screen times out, or
+another app comes in front, the link is let go, and it is found again (a few seconds) on coming
+back. So that a workout isn't cut off
 by the screen timing out between sets, the screen is kept on while a workout is open and the app
-is in front (`KeepScreenOn`: the view's flag on Android, the idle timer on iOS); it times out as
-usual everywhere else, and locking the phone still lets the link go. Zone alerts therefore only
+is in front (`KeepScreenOn`: the view's flag on Android, the idle timer on iOS), for as long as
+something is happening in it: through a rest counting, and for ten minutes after the last set,
+rest or touch of the app. After that it times out as it would anywhere, so a workout forgotten on a
+bench doesn't hold the screen on for hours. It times out as usual everywhere else, and locking the
+phone still lets the link go. Zone alerts therefore only
 happen with the app in front. Time in zone counts only time the sensor was really reporting: a
 gap of more than five seconds between readings adds nothing, so a workout done mostly with the
 screen off will show a short "recorded" time, not a wrong one.
@@ -456,8 +530,10 @@ allowed, and the runs page says so where it isn't. A run is then:
 - **With the screen off**: a foreground service of the location type keeps the app running,
   with an ongoing notification of the time (ticking by itself) and the distance. A tap on it
   brings the app back. Only the location "while using the app" is asked for: a foreground
-  service started from a tap may go on using it with the screen off. Nothing runs once the run
-  is finished.
+  service started from a tap may go on using it with the screen off. While the run stands paused
+  the GPS is asked for a rough position every fifteen seconds instead of a precise one each second
+  (the service stays up, as it couldn't be started again with the screen off), so the first
+  position or two after **Resume** may be rougher. Nothing runs once the run is finished.
 - **Measured** (`RunTracker`): fused location at its highest accuracy, about once a second. A
   position less sure than 30 m is passed over; a step under about half how sure the two
   positions are (never under 3 m) is the GPS wandering about someone standing still and waits
@@ -473,6 +549,32 @@ allowed, and the runs page says so where it isn't. A run is then:
   distance, moving time, splits and route are worked out again from those when the run is
   opened. Positions go nowhere else. A run the app was stopped in the middle of is finished where
   its positions stopped the next time the app starts; one that never got 50 m is thrown away.
+- **Ended, whether or not anyone ends it** (`RunEnds`): a run is kept as ending where the
+  running stopped, when it went on being recorded five minutes or more past that. So a run
+  finished from the kitchen half an hour later is the run it was, and its page says so: *Ended
+  for you where the running stopped*. A run nobody finishes at all ends itself once the phone has
+  gone nowhere for half an hour (or the run has stood paused that long), which also stops the GPS.
+  Where the running stopped is told half a minute at a time:
+  - by the **phone's positions**: ground covered at a jog or better (15:00 a mile; for a
+    recording with hardly any jogging in it, a walk, six tenths of its own usual speed), and no
+    faster than 7 m/s, which is a car. A stop of under five minutes is part of the run. Running after a longer stop counts
+    when there are two minutes of it. Slowing to a walk and stopping is the end of the run, for
+    two minutes at most: the walk home isn't;
+  - by the **heart**, once the band's readings are in Health Connect: ground covered at a
+    runner's speed with the heart down under three quarters of what it ran at (through the first
+    ten minutes of going) is a ride home, unless the band's own session says it was still the run;
+  - by the **band's session** of the same run: with no heart to tell by, ground covered more than
+    two minutes after the band stopped isn't the run. Where the phone had no position at all, the
+    band's session says whether it was still going, or the heart alone; with neither, nothing
+    says the running had stopped, and the run isn't cut there.
+
+  The recorder does this by the positions when the run is finished. The heart and the band's
+  session are held against it when Health Connect is next read (`HealthViewModel.settleRuns`),
+  again every quarter of an hour through the run's first day as the band syncs, and that is also
+  what puts right a run recorded before any of this. A run only ever gets shorter, and nothing
+  recorded is thrown away: the run is worked out from its events up to its end, and the rest stay
+  where they are, down to a last one saying when the recording was finished. Between devices the
+  earlier of two ends stands (`FitnessLogSyncImpl`). There is no putting a shortened run back from the app yet.
 - **One run for the process**: the run being recorded is held for the whole process
   (`LiveRun`), not by the app graph. Android builds the graph again with the Activity (left
   with Back and opened again mid-run, say) without stopping the old one, so the recorder on the
@@ -571,7 +673,8 @@ go this way: [it is a copy that is replaced whole](#on-another-device).
 
 **How it stays in step** (`FitnessLogSyncImpl`, and `fitness_sync` in `relay/relay.py`). While the
 log is on screen, a pass runs at once, two seconds after each change here, and every thirty
-seconds to hear of changes elsewhere; one more goes as it leaves the screen. A pass compares the
+seconds to hear of changes elsewhere (every two minutes while only the drawer's card is up); one
+more goes as it leaves the screen. A pass compares the
 log as it stands with what the server last had (`FitnessSyncDao`), sends the difference, and writes
 in what has changed elsewhere since the place it last got to. Nothing is recorded when a change is
 made, so nothing that changes the log can forget to, and a pass killed at any point just happens
@@ -792,7 +895,7 @@ blender -b --factory-startup --python-exit-code 1 -P "$tools/test_pose.py"
 blender -b --python-exit-code 1 -P "$tools/clip.py" -- lunge
 "$tools/frames.sh" "$out" lunge front 0 12 24
 "$tools/render.sh" "$out" lunge:front
-blender -b --python-exit-code 1 -P "$tools/pack.py" -- "$out" "$PWD/shared/src/commonMain/composeResources/files/movement"
+blender -b --python-exit-code 1 -P "$tools/pack.py" -- "$out" "$PWD/resources/src/commonMain/composeResources/files/movement"
 ```
 
 To update just the targets for an existing render, run `"$tools/render.sh" "$out" lunge:front:labels`
@@ -829,8 +932,11 @@ equipment or camera changed.
 - `fitness/FitnessBoard.kt`: `FitnessBoardBuilder` works every screen's state out of the whole
   log in one pass, the history's sessions included. The log is a few thousand rows at most, so it is simply rebuilt when it changes.
 - `fitness/FitnessViewModel.kt`: scoped to the activity and shared with the drawer's card. It
-  follows the log once the drawer or the app has been on screen, and holds the open workout's
-  rest timer, the record flash and the import draft. The heart rate is a second state beside
+  follows the log once the drawer or the app has been on screen (or from the start, with a workout
+  left in progress), and holds the record flash and the import draft. The rest timer is the
+  process's (`fitness/live/LiveWorkouts`), which the view model hands the workout to for the
+  [surfaces outside the app](#outside-the-app); `LiveWorkoutPresenter` passes it on to the
+  platform's `LiveWorkoutSurface`. The heart rate is a second state beside
   the first (`heart`), since it alone changes every second.
 - `fitness/ui`: the screens. `FitnessAppContent` is the whole app from one state, for previews
   (`scripts/render-ui-previews.sh` (Layoutlib; see docs/ui-previews.md)) and UI tests. `BodyUi.kt` is Today's
@@ -872,6 +978,12 @@ equipment or camera changed.
   `jvmTest/.../FitnessFigureMigrationTest` (schema 21 to 22 on a real SQLite file), and
   `jvmTest/.../MovementPicturesTest`, which reads every packed movement's files the way the app
   does, so that the renderer and the app can't drift apart unnoticed.
+- Outside the app: `live/LiveWorkoutTest` (what is in hand and what is next, the heart, the phases, and
+  every line's words), `live/LiveWorkoutsTest` (one rest for every surface, and the presenter:
+  shown, ended, a stale rest let go, a stale workout taken off), `navigation/FitnessDeepLinkTest`
+  in `:shared`, and in `FitnessHeartViewModelTest` the sensor kept linked with the app away where
+  the app is kept running. The platforms' own halves (the notification and its service, the Live
+  Activity, the Mac's window) have no test: the Live Activity and the island have previews.
 - `uiTest/.../FitnessAppUiTest`: the screens through their test tags.
 - `jvmTest/.../FitnessShadersCompileTest` and `androidDeviceTest/.../FitnessShadersTest`: every
   shader compiles, on Skia and on a device's AGSL compiler.

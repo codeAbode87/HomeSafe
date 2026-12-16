@@ -28,7 +28,16 @@ The integration journeys, the end-to-end tests and the Android CLI journeys all 
 - Events, recordings, stats and profile.
 - The face library and the custom classifiers.
 
-It deliberately has no live video (go2rtc) and no push relay, so the app runs its "unavailable" paths for those.
+- Recorded video, for real (`FakeVideo`): a camera's recordings and a detection's clip as HLS (`/vod/…/index.m3u8`)
+  and as a downloadable MP4 (`…/clip.mp4`), of the length asked for, wherever the state holds recordings. It is one
+  two-second H.264 test card repeated, so a player decodes it and a saved clip is as long as the one cut.
+
+It deliberately has no live video (go2rtc), so the app runs its "unavailable" path for that. The push relay is absent too
+unless asked for: `--relay` (with `--relay-port`, default 8787, on the same host) or `FakeFrigateServer.start(relayPort = …)`
+starts a `FakeRelayServer` beside it, answering the Frigate session cookie, with `FakeRelayState.household()`'s invented
+data: `/packages`, `/charging` (summary, pages, a charge's detail) and `/timeline` (an admin or a named account; 403 otherwise),
+read and a few writes echoed. Other relay routes answer 404 and land in `relay.unhandled`; the sheet, budget, bank, fitness and
+doors routes aren't modelled, so Finance says the relay is outdated.
 Every snapshot and thumbnail it serves is the same 1×1 image.
 
 Each test sets up its scene through `FakeFrigateState`:
@@ -79,6 +88,21 @@ fun turningDetectionOffIsSavedOnTheServer() = runAppJourney {
   test does the same with `CompositionLocalProvider(LocalCompactLandscape provides true)`. A real device rotating
   under the real Activity — which must not recreate it — is `AppE2eTest`'s.
 
+## Clips, end to end
+
+`ClipJourneyTest` (`app/src/androidDeviceTest`, Android only) takes a clip all the way: cut in the editor, saved,
+found in the phone's Downloads as an ordinary MP4 of the right length whose every frame decodes; and a detection's
+clip played to its end in Moments and downloaded. apksim can't run them yet, and each then skips itself with the
+reason: its test runs list no video decoder (the app run by hand on a Mac does decode, with VideoToolbox; the Linux
+image has no decoder at all). A save couldn't finish there either: apksim's media store (Robolectric's) refuses a
+file in Downloads.
+
+So they are checked on an emulator: by the **Clip journeys on an emulator** workflow
+([`clip-tests.yml`](../.github/workflows/clip-tests.yml)) on a pull request that touches clips, the player or the
+fake's video (and by hand from the Actions tab), and every night with the rest of the device tests. That workflow
+fails if a journey skips itself there. The nightly comparison lists a test that skipped itself on apksim under its
+own heading and doesn't count it as a difference.
+
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only `commonTest` source sets depend on.
 
@@ -93,6 +117,17 @@ hand) live in `:testing`, which only `commonTest` source sets depend on.
 | End-to-end on the real `MainActivity` | `./gradlew :androidApp:connectedDebugAndroidTest` |
 | iOS simulator (unit and screen UI), every module | `./gradlew iosSimulatorArm64Test` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
+| detekt, ktlint, compose-rules and lint's source-only checks | `greenlight check` (`greenlight fix` formats) |
+| Lint's checks that need types | `./gradlew :androidApp:lintDebug` |
+
+On a pull request CI runs the unit tests through [axiom](https://github.com/aglose/axiom), which
+runs only the tests whose code the change reaches. It works that out from a record of what every
+test ran, which each push to `main` writes while it runs the whole suite. A failed compile, no
+record yet, or a change to the build's own files (Gradle scripts, `gradle/`) runs every test.
+[greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks:
+`greenlight.toml` is its configuration, `config/greenlight/baseline.txt` holds the old findings,
+and `.editorconfig` is still ktlint's style. Install it with
+`curl -fsSL https://github.com/aglose/greenlight/releases/latest/download/install.sh | sh`.
 
 The end-to-end tests use the AndroidX Test Orchestrator with `clearPackageData`. Each test gets its own
 instrumentation and a wiped app, because sign-in history lives in Room and there's one app graph per process.
@@ -104,9 +139,13 @@ On pull requests and main, CI runs them on [apksim](https://github.com/aglose/ap
 ([`.github/workflows/apksim.yml`](../.github/workflows/apksim.yml), CI's `android-ui` job): Android's framework on the
 JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow). The same APKs, built with `assembleAndroidDeviceTest :androidApp:assembleDebug
 :androidApp:assembleDebugAndroidTest`, go to [`scripts/ci/apksim-device-tests.py`](../scripts/ci/apksim-device-tests.py),
-which runs each module's suite, the journeys package in one process, the rest of `:app` (`notPackage`), and the
-end-to-end tests one process per test. A test that fails is run once more on its own; if it passes then, the job
-passes and names it as flaky in a warning and the job summary. A new test needs listing nowhere.
+which runs each module's suite, the journeys package split over two processes (`--shards 2`), the rest of `:app`
+(`notPackage`), and the end-to-end tests in one process, three suites at a time, longest first (a container each; a
+4-CPU runner is full with three). A test that fails is run once more on its own; if it passes then, the job passes and
+names it as flaky in a warning and the job summary. A new test needs listing nowhere. On a push to main whose pull request
+already passed them on the same tree, CI skips the tests but still runs the build (`device-tests-cache`, apksim.yml's
+`build-only`). setup-gradle keys the Gradle cache by job and workflow, so a pull request's device tests restore only what
+this job saved on main under CI; with nothing saved there, they restored another job's entry and rebuilt most of the app.
 
 Every night the emulators run them too
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)), on two API 34
@@ -182,7 +221,7 @@ one, the Back that hides the keyboard quits the app). To run them on the Mac:
 1. Install the [Android CLI](https://developer.android.com/tools/agents/android-cli). The script installs the skill it needs.
 2. Install Claude Code and sign in (`claude`).
 3. Build the debug APK (`./gradlew :androidApp:assembleDebug`).
-4. Start the fake Frigate on `::1`: `./gradlew :fake-frigate:run --args="--port 8971 --host ::1 --advertise localhost"`.
+4. Start the fake Frigate: `./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"`.
 5. Run `APKSIM=apksim scripts/run-android-cli-journeys.sh` to run them all, or pass journey files to run a subset.
 
 The journeys type the emulator's address for the fake Frigate, `http://10.0.2.2:8971`; the script gives the agent a

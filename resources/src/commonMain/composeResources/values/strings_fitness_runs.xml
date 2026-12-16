@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The fitness app's runs, read from the device's health store (Health Connect on Android): the
+  door on Today, the page of every run with the weeks added up, and a run opened up into its
+  pace, heart rate, splits and route. See AGENTS.md, "Strings and localization".
+-->
+<resources>
+    <string name="fitness_run_title">Runs</string>
+    <!-- The top bar over one run -->
+    <string name="fitness_run_page_title">Run</string>
+
+    <!-- What a run is called, by when in the day it began -->
+    <string name="fitness_run_name_morning">Morning run</string>
+    <string name="fitness_run_name_midday">Lunch run</string>
+    <string name="fitness_run_name_afternoon">Afternoon run</string>
+    <string name="fitness_run_name_evening">Evening run</string>
+    <string name="fitness_run_name_night">Night run</string>
+    <string name="fitness_run_treadmill">Treadmill</string>
+
+    <!-- Measures. %1$s a number already written, like "3.10" or "9:12" -->
+    <string name="fitness_run_miles">%1$s mi</string>
+    <string name="fitness_run_pace">%1$s /mi</string>
+    <string name="fitness_run_feet">%1$s ft</string>
+    <string name="fitness_run_bpm">%1$d bpm</string>
+    <!-- Steps a minute -->
+    <string name="fitness_run_spm">%1$d spm</string>
+
+    <!-- The door on Today -->
+    <string name="fitness_run_open">Open your runs</string>
+    <!-- %1$s the week's miles, like "12.4 mi"; %2$d how many runs -->
+    <plurals name="fitness_run_week">
+        <item quantity="one">%1$s this week · %2$d run</item>
+        <item quantity="other">%1$s this week · %2$d runs</item>
+    </plurals>
+    <string name="fitness_run_week_none">Nothing this week yet</string>
+    <!-- The last run in a line: %1$s how long ago ("Yesterday"), %2$s how far, %3$s its pace -->
+    <string name="fitness_run_last">Last: %1$s · %2$s · %3$s</string>
+    <!-- The same for a run with no distance recorded: %1$s how long ago, %2$s how long it took -->
+    <string name="fitness_run_last_timed">Last: %1$s · %2$s</string>
+    <string name="fitness_run_none">No runs yet. Start one here, or record one with your band or in Google Health, and it appears here.</string>
+    <string name="fitness_run_not_shared">Exercise isn't shared with PercySafe, so there are no runs to show.</string>
+    <!-- The same where runs can be recorded in the app -->
+    <string name="fitness_run_not_shared_recording">Exercise isn't shared with PercySafe, so your band's runs aren't here: only the ones recorded on this phone.</string>
+
+    <!-- The runs page -->
+    <string name="fitness_run_this_week">This week</string>
+    <string name="fitness_run_stat_miles">Miles</string>
+    <string name="fitness_run_stat_runs">Runs</string>
+    <string name="fitness_run_stat_time">Time</string>
+    <string name="fitness_run_weeks_title">Miles a week</string>
+    <!-- Under the first bar of the weeks: %1$s the day that week began, like "8/17" -->
+    <string name="fitness_run_weeks_from">Week of %1$s</string>
+    <!-- For a screen reader: %1$d how many weeks are drawn, %2$s this week's miles -->
+    <string name="fitness_run_weeks_described">Miles a week over the last %1$d weeks. This week, %2$s.</string>
+    <string name="fitness_run_all">Every run</string>
+    <!-- A run in the list: %1$s how far, %2$s its pace, %3$s how long it took -->
+    <string name="fitness_run_row_stats">%1$s · %2$s · %3$s</string>
+    <!-- A session with no pace worth showing: %1$s how far, %2$s how long it took -->
+    <string name="fitness_run_row_timed">%1$s · %2$s</string>
+    <string name="fitness_run_badge_longest">Longest</string>
+    <string name="fitness_run_badge_fastest">Fastest pace</string>
+    <!-- For a screen reader, a run to open: %1$s its name, %2$s its day -->
+    <string name="fitness_run_open_run">Open %1$s, %2$s</string>
+    <!-- Sessions the band recorded as runs that the app doesn't count: their pace, steps or a workout logged at the time say they were something else -->
+    <string name="fitness_run_not_runs_title">Not counted as runs</string>
+    <string name="fitness_run_not_runs_note">Your band called these runs, but they look like something else, so they aren't in your miles.</string>
+    <!-- What a session left out looks to have been, in a word -->
+    <string name="fitness_run_reason_walk">Walk</string>
+    <string name="fitness_run_reason_workout">Workout</string>
+    <!-- On the page of a session left out, under its name -->
+    <string name="fitness_run_not_run_walk">Not counted as a run: it was walking pace the whole way.</string>
+    <string name="fitness_run_not_run_workout">Not counted as a run: it covered hardly any ground, or happened during a workout.</string>
+    <string name="fitness_run_source_phone">Runs come from your phone, which reads them from Health Connect or records them with its GPS.</string>
+    <string name="fitness_run_source">Runs come from your band or the Google Health app by way of Health Connect, or are recorded here with your phone's GPS.</string>
+
+    <!-- Recording a run in the app with the phone's GPS -->
+    <string name="fitness_run_start">Start a run</string>
+    <string name="fitness_run_location_refused">PercySafe needs your location to record a run. If it isn't asked for again, allow it for PercySafe in your phone's Settings.</string>
+    <string name="fitness_run_recording_title">Recording</string>
+    <string name="fitness_run_recording_banner">Recording a run</string>
+    <string name="fitness_run_recording_paused">Run paused</string>
+    <!-- For a screen reader: the card that opens the run being recorded -->
+    <string name="fitness_run_open_recording">Open the run being recorded</string>
+    <string name="fitness_run_signal_searching">Finding GPS…</string>
+    <string name="fitness_run_signal_lost">GPS lost. The distance waits until it's back.</string>
+    <string name="fitness_run_signal_good">Recording</string>
+    <string name="fitness_run_stat_pace_now">Pace now</string>
+    <string name="fitness_run_stat_pace_average">Avg pace</string>
+    <string name="fitness_run_pause">Pause</string>
+    <string name="fitness_run_resume">Resume</string>
+    <string name="fitness_run_finish">Finish run</string>
+    <string name="fitness_run_discard">Throw this run away</string>
+    <string name="fitness_run_discard_confirm">Tap again to throw it away</string>
+    <!-- Under a run recorded in the app -->
+    <string name="fitness_run_recorded">Recorded on this phone</string>
+    <string name="fitness_run_ended_for_you">Ended for you where the running stopped: it went on being recorded for %1$s after.</string>
+    <string name="fitness_run_delete">Delete run</string>
+    <string name="fitness_run_delete_confirm">Tap again to delete for good</string>
+
+    <!-- One run -->
+    <string name="fitness_run_stat_distance">Distance</string>
+    <string name="fitness_run_stat_pace">Pace</string>
+    <string name="fitness_run_stat_heart">Avg heart rate</string>
+    <string name="fitness_run_stat_peak">Max heart rate</string>
+    <string name="fitness_run_stat_calories">Calories</string>
+    <string name="fitness_run_stat_cadence">Cadence</string>
+    <string name="fitness_run_stat_climb">Climb</string>
+    <string name="fitness_run_stat_steps">Steps</string>
+    <string name="fitness_run_reading">Reading the run…</string>
+    <string name="fitness_run_heart">Heart rate</string>
+    <!-- For a screen reader: the lowest and highest the heart read in the run -->
+    <string name="fitness_run_heart_described">Heart rate through the run, between %1$d and %2$d beats a minute</string>
+    <string name="fitness_run_zones_unset">Set your max heart rate to see this run in zones.</string>
+    <string name="fitness_run_splits">Splits</string>
+    <string name="fitness_run_split_mile">Mile</string>
+    <string name="fitness_run_route">Route</string>
+    <string name="fitness_run_route_ask">Show the route</string>
+    <string name="fitness_run_route_described">The route of the run, drawn as a line from its start to its finish</string>
+</resources>

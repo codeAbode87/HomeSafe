@@ -5,16 +5,15 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
+    // the modules it depends on) would have nothing of this module's to read.
+    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.androidxRoom)
     alias(libs.plugins.kotlinxSerialization)
     // Compile-time stability baseline + `stabilityCheck` CI gate (see composeStabilityAnalyzer below).
     alias(libs.plugins.composeStabilityAnalyzer)
-    // Kotlin formatting, plus the Compose rule set (see ktlint {} below).
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -50,18 +49,13 @@ kotlin {
     }
 
     sourceSets {
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
-            implementation(libs.reorderable)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
-            implementation(libs.compose.components.resources)
+            api(project(":resources"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -70,7 +64,7 @@ kotlin {
             // the feature modules' view models are contributed to it.
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
+            api(project(":database"))
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -130,7 +124,7 @@ kotlin {
 
         // The Room schemas the migration tests rebuild old databases from, packed into the test APK
         // as Java resources (androidDeviceTest's data/ExportedSchemas.kt reads them).
-        getByName("androidDeviceTest").resources.srcDir("schemas")
+        getByName("androidDeviceTest").resources.srcDir(isolated.rootProject.projectDirectory.dir("database/schemas"))
 
         getByName("androidDeviceTest").dependencies {
             // Merges an androidx.activity.ComponentActivity entry into the test APK's manifest.
@@ -186,56 +180,13 @@ tasks.withType<AbstractTestTask>().configureEach {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
-
-ktlint {
-    // The plugin defaults to ktlint 1.5.0; pin it so everyone and CI agree on the rules.
-    version.set(libs.versions.ktlint)
-    // KMP source sets include the generated code that KSP (Room) and Compose Resources write
-    // under build/, which is ~3,300 violations of nobody's business — nothing here is
-    // hand-edited and none of it ships through review.
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    // The style itself lives in .editorconfig at the repo root.
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
-// The plugin hands each of its tasks a source set's directories, and with them the tasks that
-// write the generated ones under build/: KSP for Room, the Compose resource accessors. KSP for a
-// test source set needs the main one compiled, so checking the style compiled every target
-// for files the filter above then throws away: minutes on CI for under a minute of linting. Give the tasks only the hand-written directories instead,
-// which no task has to produce. Inside sourceSets.all so it runs after the plugin's own callback
-// has registered the tasks, whenever the source set turns up.
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    // mrmans0n/compose-rules: Compose-specific lint that plain ktlint has no notion of —
-    // missing Modifier parameters, effects capturing lambda parameters, state autoboxing.
-    // Worth more here than a general-purpose static analyser, since most of this module is UI.
-    ktlintRuleset(libs.composeRules.ktlint)
-}
-
-// The app's strings and pictures stay here, and the feature modules use them through this
-// module's Res, so it has to be public. (One Res keeps one place to translate.)
+// Compose resources live in :resources so their generated Res accessors stay cached across :shared edits.
 compose.resources {
-    publicResClass = true
-}
-
-room3 {
-    schemaDirectory("$projectDir/schemas")
+    generateResClass = never
 }
 
 composeStabilityAnalyzer {
@@ -290,24 +241,13 @@ composeCompiler {
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
 
-    add("kspAndroid", libs.room.compiler)
-    add("kspIosArm64", libs.room.compiler)
-    add("kspIosSimulatorArm64", libs.room.compiler)
-    add("kspDesktop", libs.room.compiler)
-
     // JavaCV's frame grabber alone: its POM brings OpenCV, Tesseract, JavaFX and a dozen others.
     add("desktopMainImplementation", libs.javacv.get().toString()) { (this as ExternalModuleDependency).isTransitive = false }
 }
 
-// Lint's model and analysis tasks for the Android host-test source set read KSP's generated
-// sources for that source set (build/generated/ksp/android/androidHostTest) but, in this
-// KMP + AGP 9 layout, nothing wires an edge to the task that writes them. Gradle only notices
-// when both ends are in the same graph, i.e. when the host tests and lint are requested in one
-// invocation, and then rejects it with "Property has implicit dependency". CI splits those
-// across jobs, so only a local all-in-one run hits it.
-tasks.matching { it.name == "generateAndroidHostTestLintModel" || it.name == "lintAnalyzeAndroidHostTest" }
-    .configureEach {
-        dependsOn("kspAndroidHostTest")
-    }
 // No screen is needed: the desktop's tests here draw nothing.
 tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).systemProperty("java.awt.headless", "true") }
+
+lint {
+    ignoreTestSources = true
+}

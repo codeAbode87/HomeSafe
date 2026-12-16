@@ -15,7 +15,7 @@ import coil3.request.ImageRequest
  * and once the detection has ended it is fetched afresh under the detection's own key, with the
  * early frame standing in until it arrives.
  */
-internal fun eventThumbnailRequest(context: PlatformContext, url: String, eventId: String, inProgress: Boolean): ImageRequest {
+fun eventThumbnailRequest(context: PlatformContext, url: String, eventId: String, inProgress: Boolean): ImageRequest {
     val endedKey = "event-thumb:$eventId"
     val openKey = "$endedKey:open"
     val builder = ImageRequest.Builder(context).data(url)

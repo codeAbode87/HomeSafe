@@ -317,10 +317,10 @@ class MomentsRepositoryImplTest {
     }
 
     private suspend fun TestScope.eventually(what: String, cond: suspend () -> Boolean) {
-        repeat(200) {
+        repeat(220) { attempt ->
             advanceUntilIdle()
             if (cond()) return
-            withContext(Dispatchers.Default) { delay(25) }
+            withContext(Dispatchers.Default) { delay(if (attempt < 20) 2 else 25) }
         }
         fail("Timed out waiting for $what")
     }

@@ -98,6 +98,8 @@
     <string name="notif_package_out_body">%1$s debería llegar hoy</string>
     <string name="notif_package_delivered_title">Entregado</string>
     <string name="notif_package_delivered_body">%1$s ya llegó</string>
+    <string name="notif_package_out_elsewhere">%1$s debería llegar hoy a %2$s</string>
+    <string name="notif_package_delivered_elsewhere">%1$s se entregó en %2$s</string>
     <string name="notif_package_delivered_confirmed">%1$s está en la puerta. La cámara lo vio llegar.</string>
     <string name="notif_package_delivered_seen">%1$s ya llegó. La cámara vio a alguien en la puerta.</string>
     <string name="notif_package_delivered_not_seen">%1$s figura como entregado, pero la cámara no vio a nadie.</string>
@@ -125,4 +127,19 @@
         <item quantity="other">%1$d paquetes deberían llegar hoy</item>
     </plurals>
     <string name="notif_package_morning_away">%1$s, y no hay nadie en casa</string>
+    <string name="notif_channel_workout_name">Entrenamiento en curso</string>
+    <string name="notif_channel_workout_description">Mientras hay un entrenamiento abierto: el descanso entre series, el tiempo y el pulso</string>
+    <string name="notif_channel_rest_over_name">Fin del descanso</string>
+    <string name="notif_channel_rest_over_description">Una vibración cuando se acaba el descanso entre series</string>
+    <string name="notif_workout_title">Entrenamiento en curso</string>
+    <string name="shortcut_doors">Puertas</string>
+    <string name="shortcut_radar">Radar</string>
+    <string name="shortcut_budget">Presupuesto</string>
+    <string name="shortcut_workout">Entrenamiento</string>
+    <string name="shortcut_weather">Clima</string>
+    <string name="shortcut_fitness">Fitness</string>
+    <string name="shortcut_finance">Finanzas</string>
+    <string name="shortcut_packages">Paquetes</string>
+    <string name="shortcut_atlas">Atlas</string>
+    <string name="shortcut_charging">Carga</string>
 </resources>

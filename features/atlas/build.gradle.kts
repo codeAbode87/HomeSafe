@@ -8,12 +8,14 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
+    // the modules it depends on) would have nothing of this module's to read.
+    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
     alias(libs.plugins.kotlinxSerialization)
     alias(libs.plugins.composeStabilityAnalyzer)
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -37,9 +39,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -49,15 +49,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // :weather for its map tiles, projection and night shader; :finance for the lock the
-            // atlas shares with the finance app.
             implementation(project(":shared"))
-            implementation(project(":weather"))
-            implementation(project(":finance"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -65,15 +62,11 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
-            implementation(libs.coil.compose)
-            implementation(libs.coil.network.ktor3)
         }
         commonTest.dependencies {
             implementation(project(":testing"))
@@ -81,9 +74,6 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
-        }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
         }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")
@@ -94,38 +84,15 @@ kotlin {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 tasks.withType<AbstractTestTask>().configureEach {
     testLogging {
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
-}
-
-ktlint {
-    version.set(libs.versions.ktlint)
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
-}
-
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    ktlintRuleset(libs.composeRules.ktlint)
 }
 
 composeStabilityAnalyzer {
@@ -162,4 +129,8 @@ composeCompiler {
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":fitness:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

@@ -58,7 +58,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * Tailscale or the server isn't.
  */
 // Overlays, not a laid-out element: each piece fills its parent's layer itself.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
     val finance: FinanceViewModel = metroViewModel()
@@ -118,6 +118,13 @@ fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
         open = nav.drawerOpen,
         pull = nav.drawerPull,
         onClose = { nav.drawerOpen = false },
+        quickStrip = { animated ->
+            DrawerQuickStrip(
+                onOpen = { app, origin -> nav.openApp(app, origin, tab) },
+                workoutActive = fitnessState.workout != null,
+                animated = animated,
+            )
+        },
     ) { animated ->
         WeatherDrawerCard(weatherState, animated = animated, onOpen = { origin -> nav.openApp(InnerApp.WEATHER, origin, tab) })
         Spacer(Modifier.height(12.dp))
@@ -145,11 +152,13 @@ fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
                     active = nav.appOpen,
                     requestedTab = nav.financeTab,
                     onShowRequestedTab = nav::onFinanceTabShown,
+                    onCameras = nav.hopToCameras,
+                    resume = nav.appResumes,
                 )
 
                 InnerApp.WEATHER -> WeatherApp(onClose = nav::closeApp, active = nav.appOpen, link = nav.weatherLink, onShowLink = nav::onWeatherLinkShown)
 
-                InnerApp.FITNESS -> FitnessApp(onClose = nav::closeApp, active = nav.appOpen)
+                InnerApp.FITNESS -> FitnessApp(onClose = nav::closeApp, active = nav.appOpen, workoutAsked = nav.fitnessWorkoutAsked, onShowWorkout = nav::onFitnessLinkShown)
 
                 InnerApp.ATLAS -> AtlasApp(onClose = nav::closeApp, active = nav.appOpen)
 
@@ -181,7 +190,7 @@ fun ShellApps(nav: ShellNavigation, tab: TopLevelRoute) {
  * apps were made to cover the whole screen, and would otherwise lay their pages out under it.
  */
 // Fills its host's view, like the overlay it stands in for.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun ShellAppTab(nav: ShellNavigation, app: InnerApp) {
     val financeLock: FinanceLockViewModel = metroViewModel()
@@ -234,7 +243,7 @@ private fun AppTabContent(nav: ShellNavigation, app: InnerApp, visible: Boolean)
                     nav.fitnessNotes = null
                 }
             }
-            FitnessApp(onClose = goHome, active = visible)
+            FitnessApp(onClose = goHome, active = visible, workoutAsked = nav.fitnessWorkoutAsked, onShowWorkout = nav::onFitnessLinkShown)
         }
 
         InnerApp.ATLAS -> {

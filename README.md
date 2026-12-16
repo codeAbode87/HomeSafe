@@ -170,6 +170,7 @@ door opens the Doors page, a Tesla the cars' map. A row with nothing in it isn't
 Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
 - Unit tests, every module: `./gradlew testAndroidHostTest` (on the Android host)
+- Style and static checks: `greenlight check` (detekt, ktlint, compose-rules, lint; see docs/testing.md)
 - iOS tests: `./gradlew iosSimulatorArm64Test` (unit and Compose UI)
 - On a device or emulator: `./gradlew connectedAndroidDeviceTest` (unit, Compose UI and, in `:app`,
   integration journeys) and `./gradlew :androidApp:connectedDebugAndroidTest` (end to end on the

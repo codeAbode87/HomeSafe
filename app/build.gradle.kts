@@ -9,12 +9,14 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
+    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
+    // the modules it depends on) would have nothing of this module's to read.
+    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
     alias(libs.plugins.kotlinxSerialization)
     alias(libs.plugins.composeStabilityAnalyzer)
-    alias(libs.plugins.ktlint)
 }
 
 kotlin {
@@ -50,9 +52,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -63,6 +63,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared"))
+            api(project(":kit"))
+            api(project(":home"))
             api(project(":finance"))
             api(project(":weather"))
             api(project(":fitness"))
@@ -73,7 +75,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -82,7 +84,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -98,7 +99,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
             // The Tracer the graph's binding spans are written with (see TracingBindings.android.kt).
             implementation(libs.androidx.tracing)
@@ -122,7 +122,7 @@ kotlin {
         getByName("desktopTest").kotlin.srcDir("src/integrationTest/kotlin")
         getByName("desktopTest").dependencies {
             implementation(project(":fake-frigate"))
-            // FFmpeg's natives, which the players load (and the fake has no video for, so they only try).
+            // FFmpeg's natives, which the players load to play the fake's recordings.
             runtimeOnly(libs.ffmpeg.get().toString() + ":" + bytedecoHostPlatform())
             runtimeOnly(libs.javacpp.get().toString() + ":" + bytedecoHostPlatform())
             implementation(libs.compose.uiTestJunit4)
@@ -192,33 +192,6 @@ metro {
     enableRuntimeTracing.set(providers.gradleProperty("homesafe.tracing").map(String::toBoolean).orElse(false))
 }
 
-ktlint {
-    version.set(libs.versions.ktlint)
-    filter {
-        exclude { entry -> entry.file.path.contains("/build/") }
-    }
-    reporters {
-        reporter(org.jlleitschuh.gradle.ktlint.reporter.ReporterType.PLAIN)
-    }
-}
-
-kotlin.sourceSets.all {
-    val sourceSet = this
-    val buildDir = layout.buildDirectory.get().asFile
-    val handWritten = provider { sourceSet.kotlin.srcDirs.filterNot { it.startsWith(buildDir) } }
-    listOf("Check", "Format").forEach { kind ->
-        tasks.named<org.jlleitschuh.gradle.ktlint.tasks.BaseKtLintCheckTask>(
-            "runKtlint${kind}Over${name.replaceFirstChar(Char::uppercase)}SourceSet",
-        ) {
-            setSource(handWritten)
-        }
-    }
-}
-
-dependencies {
-    ktlintRuleset(libs.composeRules.ktlint)
-}
-
 composeStabilityAnalyzer {
     stabilityValidation {
         enabled.set(true)
@@ -249,8 +222,16 @@ composeCompiler {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 // One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":charging:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest")
+    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest", ":home:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

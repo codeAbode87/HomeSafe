@@ -464,6 +464,9 @@ def db() -> sqlite3.Connection:
     )
     conn.execute("CREATE INDEX IF NOT EXISTS package_events_key ON package_events (key)")
     conn.execute("CREATE TABLE IF NOT EXISTS package_phones (device_id TEXT PRIMARY KEY, person TEXT NOT NULL)")
+    # Where a package is going, "TOWN, ST", as its emails say (see `package_destination`).
+    if "dest" not in {row[1] for row in conn.execute("PRAGMA table_info(packages)")}:
+        conn.execute("ALTER TABLE packages ADD COLUMN dest TEXT")
     # The Fitness app's training logs (see "fitness"): a row of a log as the app wrote it, `data` NULL once it is deleted.
     conn.execute(
         "CREATE TABLE IF NOT EXISTS fitness_rows (owner TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL, rev INTEGER NOT NULL, data TEXT, updated REAL NOT NULL, PRIMARY KEY (owner, kind, id))"
@@ -635,16 +638,23 @@ def push_message(token: str, title: str, body: str, data: dict[str, str], away: 
     A push that is one more alert in a visit already on the phone (see `Visits`) carries the
     visit's `notif_id` and `silent: "1"`: Android replaces that visit's notification without
     alerting again, and iOS collapses it onto the same banner (`apns-collapse-id`), passively.
+    On Android it also travels at normal priority (see below).
     """
     headers, aps = apns_parts(title, body, data, away)
-    android: dict[str, Any] = {"priority": "high"}
+    # High priority wakes a phone out of Doze there and then, which is what an alert is for and what
+    # costs its battery. A quiet push (a visit's follow-up, the summary, a door's repeat, a car that
+    # moved) changes a notification without alerting, so it can wait for the phone's next waking;
+    # never one sent with nobody home.
+    android: dict[str, Any] = {"priority": "normal" if data.get("silent") == "1" and not away else "high"}
     # News with a date on it (`push_until`): not worth delivering once that has passed.
     if data.get("push_until"):
         android["ttl"] = f"{max(0, int(float(data['push_until']) - time.time()))}s"
     return {
         "message": {
             "token": token,
-            "data": {**data, "title": title, "body": body},
+            # `sent_at`: quiet pushes travel at normal priority and may sit out a phone's Doze, so one can land after a
+            # newer, louder push for the same notification. The app keeps the newest by this and drops what is older.
+            "data": {**data, "title": title, "body": body, "sent_at": str(int(time.time() * 1000))},
             "android": android,
             "apns": {"headers": headers, "payload": {"aps": aps}},
         }
@@ -4892,6 +4902,7 @@ def startup() -> None:
     threading.Thread(target=ski_forever, name="ski-notices", daemon=True).start()
     if NEST_PRIMER:
         threading.Thread(target=nest_primer_forever, name="nest-primer", daemon=True).start()
+    threading.Thread(target=google_request_sync, name="google-sync", daemon=True).start()
     log.info("relay up: frigate=%s project=%s poll=%ss", FRIGATE, PROJECT, POLL_SECONDS)
 
 
@@ -5875,7 +5886,7 @@ SKI_MAX_RESORTS = 40
 SKI_SHOWN_RESORTS = 3
 SKI_CM_PER_INCH = 2.54
 # The same words the app asks with (WEATHER_USER_AGENT). A library's default is refused by some.
-SKI_USER_AGENT = "(HomeSafe, https://github.com/aglose/HomeSafe)"
+SKI_USER_AGENT = "(HomeSafe, https://github.com/codeAbode87/HomeSafe)"
 SKI_PACIFIC = "America/Los_Angeles"
 SKI_MOUNTAIN = "America/Denver"
 SKI_EASTERN = "America/New_York"
@@ -8360,7 +8371,11 @@ def google_cameras() -> dict[str, str]:
     return google_offered(GOOGLE_STREAMS, live_streams())
 
 
-def google_sync(request_id: str, cameras: dict[str, str]) -> dict[str, Any]:
+GOOGLE_ACTIVATE_SCENE = "action.devices.commands.ActivateScene"
+
+
+def google_sync(request_id: str, cameras: dict[str, str], scenes: dict[str, str] | None = None) -> dict[str, Any]:
+    """The cameras, and the voice questions as scenes (see "voice questions"), id to name."""
     return {"requestId": request_id, "payload": {"agentUserId": GOOGLE_AGENT_USER, "devices": [
         {
             "id": camera,
@@ -8372,22 +8387,87 @@ def google_sync(request_id: str, cameras: dict[str, str]) -> dict[str, Any]:
             "deviceInfo": {"manufacturer": "HomeSafe", "model": "Frigate camera"},
         }
         for camera in cameras
+    ] + [
+        {
+            "id": scene,
+            "type": "action.devices.types.SCENE",
+            "traits": ["action.devices.traits.Scene"],
+            "name": {"name": name},
+            "willReportState": False,
+            "attributes": {"sceneReversible": False},
+            "deviceInfo": {"manufacturer": "HomeSafe", "model": "Voice question"},
+        }
+        for scene, name in (scenes or {}).items()
     ]}}
 
 
-def google_query(request_id: str, payload: dict[str, Any], cameras: dict[str, str]) -> dict[str, Any]:
+# Google asks for SYNC only when an account is linked or someone says "sync my devices", and the
+# second didn't reach the relay once (2026-11-21), so a question added on the relay never showed in
+# Google Home. Home Graph's requestSync makes Google ask now. It has to come from a service account
+# of the integration's own project (GOOGLE_PROJECT_ID), and the relay's key is the Firebase
+# project's, so the relay borrows that account (GOOGLE_SYNC_ACCOUNT) through IAM: the relay's
+# account holds Service Account Token Creator on it, and no second key exists. docs/voice.md, Setup.
+GOOGLE_SYNC_ACCOUNT = os.environ.get("GOOGLE_SYNC_ACCOUNT", "")
+GOOGLE_SYNC_URL = "https://homegraph.googleapis.com/v1/devices:requestSync"
+GOOGLE_SYNCED_KEY = "google_synced_devices"
+_google_sync_lock = threading.Lock()
+
+
+def google_devices_digest(cameras: list[str], scenes: dict[str, str]) -> str:
+    """What Google Home is meant to list, as one value: it changes when a camera or a question does."""
+    return hashlib.sha256(json.dumps([sorted(cameras), sorted(scenes.items())]).encode()).hexdigest()
+
+
+def google_sync_session() -> AuthorizedSession:
+    from google.auth import impersonated_credentials
+
+    source = service_account.Credentials.from_service_account_file(KEY_FILE, scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    return AuthorizedSession(impersonated_credentials.Credentials(
+        source_credentials=source, target_principal=GOOGLE_SYNC_ACCOUNT,
+        target_scopes=["https://www.googleapis.com/auth/homegraph"], lifetime=600,
+    ))
+
+
+def google_request_sync(force: bool = False, session_for: Callable[[], Any] = google_sync_session) -> str:
+    """
+    Asks Google to SYNC again when what it should list has changed since the last time it was asked
+    (or always, with `force`); says what happened. Google's SYNC then reaches /google/fulfillment.
+    """
+    if not (GOOGLE_CLIENT_ID and GOOGLE_SYNC_ACCOUNT):
+        return "off"
+    with _google_sync_lock:
+        digest = google_devices_digest(list(GOOGLE_STREAMS), voice_scenes())
+        if not force and state_get(GOOGLE_SYNCED_KEY) == digest:
+            return "unchanged"
+        try:
+            r = session_for().post(GOOGLE_SYNC_URL, json={"agentUserId": GOOGLE_AGENT_USER, "async": True}, timeout=20)
+        except Exception as e:
+            log.warning("google sync: couldn't ask Google: %s", e)
+            return "failed"
+        if r.status_code != 200:
+            # 404: no Google account has linked HomeSafe yet; that link brings its own SYNC.
+            log.warning("google sync: Google said %s: %s", r.status_code, r.text[:300])
+            return "failed"
+        state_set(GOOGLE_SYNCED_KEY, digest)
+        log.info("google sync: asked Google to sync")
+        return "asked"
+
+
+def google_query(request_id: str, payload: dict[str, Any], cameras: dict[str, str], scenes: dict[str, str] | None = None) -> dict[str, Any]:
     ids = [d.get("id") for d in payload.get("devices") or []]
     return {"requestId": request_id, "payload": {"devices": {
-        i: {"online": True, "status": "SUCCESS"} if i in cameras else {"online": False, "status": "ERROR", "errorCode": "deviceNotFound"}
+        i: {"online": True, "status": "SUCCESS"} if i in cameras or i in (scenes or {}) else {"online": False, "status": "ERROR", "errorCode": "deviceNotFound"}
         for i in ids
     }}}
 
 
-def google_execute(request_id: str, payload: dict[str, Any], cameras: dict[str, str], issue: Callable[[str], str]) -> dict[str, Any]:
+def google_execute(request_id: str, payload: dict[str, Any], cameras: dict[str, str], issue: Callable[[str], str],
+                   scenes: dict[str, str] | None = None, ask: Callable[[str], None] | None = None) -> dict[str, Any]:
     """
     Answers "show the Front Door": for each camera asked for, a signaling address and a short-lived
     token to post the offer with (`issue(camera)` makes it). The token rides in the address too,
-    as in Google's sample, in case a display leaves the header off.
+    as in Google's sample, in case a display leaves the header off. A voice question's scene
+    activated is handed to `ask`, which answers it out loud later: Google wants this answered now.
     """
     results = []
     for command in payload.get("commands") or []:
@@ -8395,7 +8475,14 @@ def google_execute(request_id: str, payload: dict[str, Any], cameras: dict[str, 
             camera = device.get("id")
             for execution in command.get("execution") or []:
                 protocols = (execution.get("params") or {}).get("SupportedStreamProtocols") or ["webrtc"]
-                if execution.get("command") != GET_CAMERA_STREAM:
+                if camera in (scenes or {}):
+                    if execution.get("command") != GOOGLE_ACTIVATE_SCENE or (execution.get("params") or {}).get("deactivate"):
+                        results.append({"ids": [camera], "status": "ERROR", "errorCode": "functionNotSupported"})
+                    else:
+                        if ask:
+                            ask(camera)
+                        results.append({"ids": [camera], "status": "SUCCESS", "states": {"online": True}})
+                elif execution.get("command") != GET_CAMERA_STREAM:
                     results.append({"ids": [camera], "status": "ERROR", "errorCode": "functionNotSupported"})
                 elif camera not in cameras:
                     results.append({"ids": [camera], "status": "ERROR", "errorCode": "deviceNotFound"})
@@ -8562,7 +8649,10 @@ async def google_token(request: Request) -> Response:
 
 @app.post("/google/fulfillment")
 async def google_fulfillment(request: Request) -> Response:
-    """Google's smart-home intents: SYNC lists the cameras, QUERY says they're up, EXECUTE starts a stream."""
+    """
+    Google's smart-home intents: SYNC lists the cameras and the voice questions, QUERY says they're
+    up, EXECUTE starts a stream or answers a question out loud.
+    """
     from fastapi.concurrency import run_in_threadpool
 
     require_google()
@@ -8575,15 +8665,19 @@ async def google_fulfillment(request: Request) -> Response:
         intent, payload = item.get("intent"), item.get("payload") or {}
         if intent == "action.devices.SYNC":
             cameras = await run_in_threadpool(google_cameras)
-            log.info("google sync by %s: %s", user, cameras)
-            return json_response(google_sync(request_id, cameras))
+            scenes = await run_in_threadpool(voice_scenes)
+            log.info("google sync by %s: %s, questions %s", user, cameras, list(scenes))
+            return json_response(google_sync(request_id, cameras, scenes))
         if intent == "action.devices.QUERY":
             cameras = await run_in_threadpool(google_cameras)
-            return json_response(google_query(request_id, payload, cameras))
+            scenes = await run_in_threadpool(voice_scenes)
+            return json_response(google_query(request_id, payload, cameras, scenes))
         if intent == "action.devices.EXECUTE":
             cameras = await run_in_threadpool(google_cameras)
+            scenes = await run_in_threadpool(voice_scenes)
             answer = await run_in_threadpool(
-                google_execute, request_id, payload, cameras, lambda camera: google_issue("stream", camera, GOOGLE_STREAM_SECONDS)
+                google_execute, request_id, payload, cameras, lambda camera: google_issue("stream", camera, GOOGLE_STREAM_SECONDS),
+                scenes, lambda question: voice_say_later(question, user),
             )
             log.info("google execute by %s: %s", user, [c.get("ids") for c in answer["payload"]["commands"]])
             return json_response(answer)
@@ -12898,7 +12992,7 @@ PACKAGE_TRACKER_SECONDS = 1800.0
 PACKAGE_MAX_EMAILS = 300
 PACKAGE_FETCH_GAP = 0.25
 # Bump to read every email in the lookback again when they are read differently.
-PACKAGE_PARSER = 1
+PACKAGE_PARSER = 2
 PACKAGE_PARSER_KEY = "package_parser"
 PACKAGE_SYNCED_KEY = "package_synced"
 PACKAGE_FULL_KEY = "package_full_read"
@@ -12999,6 +13093,18 @@ _PACKAGE_DOMAINS = (("amazon.", "Amazon"), ("homedepot", "The Home Depot"), ("ti
                     ("mercari", "Mercari"), ("factor75", "Factor"), ("wayfair", "Wayfair"), ("lowes", "Lowe's"), ("ikea", "IKEA"), ("pokemon", "Pokémon Center"))
 _PACKAGE_CARRIER_DOMAINS = {"ups.com": "ups", "usps.com": "usps", "fedex.com": "fedex", "dhl.com": "dhl", "ontrac.com": "ontrac", "lasership.com": "lasership", "veho.com": "veho", "uniuni.com": "uniuni"}
 _PACKAGE_SHOP_IN_SUBJECT = re.compile(r"^[Yy]our ([A-Z][\w'&-]*(?: [A-Z][\w'&-]*){0,3}?) (?i:order|shipment|package|box|meals)\b")
+# Where a parcel is going: the town and state under a shop's label over the address ("SHIPPING TO",
+# "Delivered to:", "Ship to", "Delivery address"), or Amazon's "Sam - TOWN, CA" under its items. A
+# gift sent from here to somebody else's house names their town, and nothing that happens at this
+# door is its news (see `package_elsewhere`). On 2026-11-11, 400 of the household's shipping emails
+# named a town in about 7 of 10, and every one but a florist's to another state named home's.
+_PACKAGE_TO_LABEL = re.compile(r"^(ship(ping|ped)? to|deliver(ed|ing|y)? to|shipping address|delivery address|send(ing)? to)\b", re.IGNORECASE)
+_PACKAGE_TOWN = re.compile(r"(?:^|,\s*)([A-Za-z][A-Za-z .'-]{1,40}),\s*([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$")
+_PACKAGE_AMAZON_TO = re.compile(r"^.{1,40} - ([A-Z][A-Z .'-]{1,40}), ([A-Z]{2})$")
+_PACKAGE_STATES = frozenset("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR GU VI AS MP".split())
+# A town is home once this many packages have gone there and they are at least this share of those whose town is known.
+PACKAGE_HOME_MIN = 3
+PACKAGE_HOME_SHARE = 0.2
 _PACKAGE_AMAZON_ITEMS = re.compile(r"^(?:ordered|shipped|delivered|out for delivery|arriving)(?: \d{1,3} items?)?:?\s*(?:\d{1,3} items?:?)?\s*(.+)$", re.IGNORECASE)
 PACKAGE_TRACK_URLS = {
     "ups": "https://www.ups.com/track?tracknum={}", "usps": "https://tools.usps.com/go/TrackConfirmAction?tLabels={}", "fedex": "https://www.fedex.com/fedextrack/?trknbr={}",
@@ -13177,6 +13283,86 @@ def package_expected(lines: list[str], subject: str, sent: datetime) -> dict[str
     return None
 
 
+def package_destination(lines: list[str]) -> str | None:
+    """The town a parcel is going to, "LAKEVIEW, OR", from the lines of its email; None when it doesn't say."""
+    def town(line: str, pattern: re.Pattern[str]) -> str | None:
+        found = pattern.search(line) if len(line) < 120 else None
+        if not found or found.group(2) not in _PACKAGE_STATES:
+            return None
+        return f"{' '.join(found.group(1).upper().split())}, {found.group(2)}"
+    for i, line in enumerate(lines):
+        if len(line) < 60 and _PACKAGE_TO_LABEL.match(line):
+            # "Ship to Lakeview, OR 97630" on one line: the town is what follows the label.
+            for following in [_PACKAGE_TO_LABEL.sub("", line).lstrip(" :-"), *lines[i + 1:i + 6]]:
+                if found := town(following, _PACKAGE_TOWN):
+                    return found
+    return next((found for line in lines if (found := town(line, _PACKAGE_AMAZON_TO))), None)
+
+
+def package_place(dest: str) -> str:
+    """ "LAKEVIEW, OR" as it is written to a person: "Lakeview, OR"."""
+    town, _, state = dest.rpartition(", ")
+    return f"{' '.join(word.capitalize() for word in town.split())}, {state}"
+
+
+def package_homes() -> set[str]:
+    """
+    The towns that are home, learned from where the household's packages go: nothing is typed in,
+    and no address is kept anywhere but on the packages. Empty until enough have said.
+    """
+    counts = dict(with_db(lambda c: c.execute("SELECT dest, COUNT(*) FROM packages WHERE dest IS NOT NULL GROUP BY dest").fetchall()))
+    total = sum(counts.values())
+    return {dest for dest, n in counts.items() if n >= PACKAGE_HOME_MIN and n >= total * PACKAGE_HOME_SHARE}
+
+
+def package_elsewhere(package: dict[str, Any], homes: set[str] | None = None) -> bool:
+    """Going to somebody else's house: a town is named, and it isn't home. The door camera, the porch and the morning's list aren't about it."""
+    if not package.get("dest"):
+        return False
+    homes = package_homes() if homes is None else homes
+    return bool(homes) and package["dest"] not in homes
+
+
+def package_forget_camera(package_id: str) -> None:
+    """
+    What the door camera was taken to say of a package that turns out to have gone elsewhere: a visit
+    here was somebody else's. A delivery only the camera said happened goes too, back to what the
+    emails or a person last said of it.
+    """
+    package = package_row(package_id)
+    if package and package["verdict"] == "camera_only" and package["stage"] == "delivered":
+        said = with_db(lambda c: c.execute(
+            "SELECT kind, at FROM package_events WHERE package_id=? AND (key LIKE 'mail:%' OR key LIKE 'marked:%') AND kind IN ('ordered','shipped','out_for_delivery','delivered','marked_delivered') ORDER BY at DESC LIMIT 1",
+            (package_id,),
+        ).fetchone())
+        if not said:
+            package_update(package_id, stage="ordered", stage_at=package["created"], delivered_at=None)
+        elif said[0] not in ("delivered", "marked_delivered"):
+            package_update(package_id, stage=said[0], stage_at=said[1], delivered_at=None)
+    package_update(package_id, verdict=None, verdict_what=None, verdict_confidence=None, visit_event=None, visit_at=None, porch=None, porch_at=None, porch_by=None)
+    with_db(lambda c: (c.execute("DELETE FROM package_events WHERE package_id=? AND (key LIKE 'camera:%' OR key LIKE 'taken:%' OR key LIKE 'gone:%')", (package_id,)), c.commit()))
+    for name in ("before", "after", "missing_before", "missing_after"):
+        try:
+            os.remove(os.path.join(PACKAGE_FRAME_DIR, f"{package_id}_{name}.jpg"))
+        except OSError:
+            pass
+
+
+def package_reconcile_elsewhere(package_id: str | None = None) -> None:
+    """
+    Forgets what the door camera was taken to say of packages that turn out to be going elsewhere:
+    when a package's town is read, and again whenever home may have been learned since (a whole
+    mailbox read again names the towns before it knows which is home). What a person said stays.
+    """
+    homes = package_homes()
+    if not homes:
+        return
+    where = "dest IS NOT NULL AND verdict_by IS NULL AND (verdict IS NOT NULL OR porch IS NOT NULL)" + (" AND id=?" if package_id else "")
+    for package in package_rows(where, (package_id,) if package_id else ()):
+        if package_elsewhere(package, homes):
+            package_forget_camera(package["id"])
+
+
 def package_title(subject: str, domain: str, lines: list[str]) -> str | None:
     """What is in it, as the email has it: Amazon's categories, or the item an eBay subject quotes. Data, not copy."""
     subject = subject.strip()
@@ -13197,6 +13383,7 @@ def parse_package_email(sender: str, subject: str, text: str, sent_at: float, zo
     """
     What one email says about one package, or None when it isn't about a package at all: "stage",
     "tracking", "carrier", "order", "shop", "title", "expected", "signature", "left", "total".
+    "to" is the town it is going to, when the email names one (`package_destination`).
     It reads loosely, since every shop words these its own way: a subject that says something
     happened, from somebody who can vouch for it (a tracking number, an order number, a carrier, or
     "your order"), and not an advert that happens to say "delivered".
@@ -13240,7 +13427,7 @@ def parse_package_email(sender: str, subject: str, text: str, sent_at: float, zo
     return {
         "stage": stage, "tracking": tracking, "carrier": carrier, "order": order, "orders": orders, "shop": package_shop(sender, domain, subject),
         "title": package_title(subject, domain, lines), "expected": package_expected(lines, subject, sent) if stage != "delivered" else None,
-        "signature": bool(_PACKAGE_SIGNATURE.search(body)), "left": left, "total": total,
+        "signature": bool(_PACKAGE_SIGNATURE.search(body)), "left": left, "total": total, "to": package_destination(lines),
     }
 
 
@@ -13259,7 +13446,7 @@ def package_people() -> list[str]:
 
 _PACKAGE_COLUMNS = ("id", "owner", "source", "carrier", "tracking", "order_id", "shop", "title", "nickname", "stage", "stage_at", "expected_from", "expected_to", "window_start", "window_end",
                     "signature", "problem", "problem_at", "left_note", "total", "created", "updated", "delivered_at", "surprise", "pinned", "archived", "deleted", "notes", "return_by", "return_state",
-                    "refund_at", "porch", "porch_at", "porch_by", "verdict", "verdict_what", "verdict_confidence", "verdict_by", "visit_event", "visit_at", "tracker_on", "merged_into")
+                    "refund_at", "porch", "porch_at", "porch_by", "verdict", "verdict_what", "verdict_confidence", "verdict_by", "visit_event", "visit_at", "tracker_on", "merged_into", "dest")
 
 
 def package_row(package_id: str) -> dict[str, Any] | None:
@@ -13416,7 +13603,7 @@ def package_store(mailbox: str, message_id: str, parsed: dict[str, Any], sent_at
         return package_id
     fresh = now - sent_at < PACKAGE_FRESH_SECONDS
     fill: dict[str, Any] = {}
-    for column, field in (("tracking", "tracking"), ("carrier", "carrier"), ("order_id", "order"), ("shop", "shop"), ("title", "title"), ("total", "total"), ("left_note", "left")):
+    for column, field in (("tracking", "tracking"), ("carrier", "carrier"), ("order_id", "order"), ("shop", "shop"), ("title", "title"), ("total", "total"), ("left_note", "left"), ("dest", "to")):
         if parsed.get(field) is not None and not package[column]:
             fill[column] = parsed[field]
     # A carrier's own word for who carries it outranks what a shop's email guessed.
@@ -13434,6 +13621,10 @@ def package_store(mailbox: str, message_id: str, parsed: dict[str, Any], sent_at
         fill.update(expected_from=expected["from"], expected_to=expected["to"], window_start=expected.get("start"), window_end=expected.get("end"))
     if fill:
         package_update(package_id, **fill)
+        # Found to be going elsewhere after a visit here was taken for its delivery (an email read again, say): that was somebody else's.
+        if "dest" in fill:
+            package_reconcile_elsewhere(package_id)
+        package = package_row(package_id) or package
     stage = parsed["stage"]
     package_merge_same_box(package_id, parsed, sent_at)
     if placed and placed[1] == stage:
@@ -13567,6 +13758,7 @@ def package_sync(now: float | None = None, full: bool | None = None) -> None:
             except Exception as e:
                 log.warning("packages: couldn't read %s: %s", mailbox, e)
                 failed.append(mailbox)
+        package_reconcile_elsewhere()
         if whole:
             state_set(PACKAGE_FULL_KEY, now)
         state_set(PACKAGE_SYNCED_KEY, {"at": now, "emails": read, "failed": failed})
@@ -13768,6 +13960,9 @@ def package_judge(package_id: str, now: float) -> str | None:
     package = package_row(package_id)
     if package is None or package["verdict_by"] or not package["delivered_at"] or not package_camera_on():
         return package["verdict"] if package else None
+    # Delivered to somebody else's door: whoever came to this one wasn't bringing it.
+    if package_elsewhere(package):
+        return None
     # Left somewhere the door camera doesn't look: nothing to find, and no alarm in not finding it.
     if package["left_note"] and _PACKAGE_NOT_THE_DOOR.search(package["left_note"]):
         return None
@@ -13889,7 +14084,8 @@ def package_unexpected(visit: dict[str, Any], now: float, push: Callable[..., An
     if package_rows("delivered_at BETWEEN ? AND ? AND deleted=0 AND visit_event=?", (visit["start"] - 60, visit["end"] + PACKAGE_AFTER_EMAIL, visit["event"])):
         return None
     day = datetime.fromtimestamp(float(visit["end"]), household_zone() or timezone.utc).date().isoformat()
-    due = package_rows("stage!='delivered' AND deleted=0 AND archived=0 AND (stage='out_for_delivery' OR (expected_from<=? AND expected_to>=?))", (day, day))
+    homes = package_homes()
+    due = [p for p in package_rows("stage!='delivered' AND deleted=0 AND archived=0 AND (stage='out_for_delivery' OR (expected_from<=? AND expected_to>=?))", (day, day)) if not package_elsewhere(p, homes)]
     package_id = due[0]["id"] if len(due) == 1 else None
     if package_id is None:
         package_id = package_id_of("camera", visit["event"])
@@ -13909,9 +14105,10 @@ def package_unexpected(visit: dict[str, Any], now: float, push: Callable[..., An
 def package_merge_camera(now: float) -> None:
     """An email that says delivered, soon after a parcel with no email: they are one package, so the one the camera made goes, and the email's takes its pictures."""
     camera = package_rows("source='camera' AND deleted=0")
+    homes = package_homes() if camera else set()
     for parcel in camera:
         at = float(parcel["delivered_at"] or 0)
-        claimed = package_rows("source!='camera' AND deleted=0 AND delivered_at BETWEEN ? AND ?", (at, at + PACKAGE_CAMERA_MERGE))
+        claimed = [p for p in package_rows("source!='camera' AND deleted=0 AND delivered_at BETWEEN ? AND ?", (at, at + PACKAGE_CAMERA_MERGE)) if not package_elsewhere(p, homes)]
         if not claimed:
             continue
         package = min(claimed, key=lambda p: float(p["delivered_at"]))
@@ -14023,7 +14220,8 @@ def package_nags(now: float, push: Callable[..., Any] | None = None) -> None:
                     package_notify(package["id"], "rain", now, push=push, extra={"package_rain": str(chance)})
     if local.hour == PACKAGE_MORNING_HOUR and state_get("package_morning") != today:
         state_set("package_morning", today)
-        coming = [p for p in active if p["stage"] != "delivered" and (p["stage"] == "out_for_delivery" or (p["expected_from"] and p["expected_from"] <= today <= (p["expected_to"] or "")))]
+        homes = package_homes()
+        coming = [p for p in active if p["stage"] != "delivered" and not package_elsewhere(p, homes) and (p["stage"] == "out_for_delivery" or (p["expected_from"] and p["expected_from"] <= today <= (p["expected_to"] or "")))]
         if coming:
             package_morning(coming, now, push=push)
 
@@ -14051,6 +14249,11 @@ _PACKAGE_PUSH_ENGLISH = {
     "late": ("Did this one come?", "No word of {name} since it was due"),
     "return_closing": ("Return window closing", "{name} can be returned for 3 more days"),
 }
+# The same news of a package going to somebody else's house: it gets there, not here.
+_PACKAGE_PUSH_ELSEWHERE = {
+    "out_for_delivery": ("Out for delivery", "{name} should reach {place} today"),
+    "delivered": ("Delivered", "{name} was delivered in {place}"),
+}
 
 
 def package_label(package: dict[str, Any], masked: bool) -> str:
@@ -14068,11 +14271,15 @@ def package_notify(package_id: str, kind: str, now: float, push: Callable[..., A
     if not package_settings()["notify"].get(group, True):
         return None
     send = push or package_send
-    title, body = _PACKAGE_PUSH_ENGLISH[kind]
+    place = package_place(package["dest"]) if kind in _PACKAGE_PUSH_ELSEWHERE and package_elsewhere(package) else None
+    title, body = _PACKAGE_PUSH_ELSEWHERE[kind] if place else _PACKAGE_PUSH_ENGLISH[kind]
     full = package_label(package, False)
     masked = package_label(package, True)
     shared = {"package": package_id, "package_event": kind, "notif_id": f"package-{package_id}", "package_verdict": package["verdict"] or "", "package_carrier": package["carrier"] or "", **(extra or {})}
-    return send(package, (title, body.format(name=full)), (title, body.format(name=masked)), {**shared, "package_name": full}, {**shared, "package_name": "", "package_masked": "1"})
+    # Where a surprise is going would give it away, so only its owner's phone hears the town.
+    hidden_title, hidden_body = _PACKAGE_PUSH_ENGLISH[kind]
+    return send(package, (title, body.format(name=full, place=place)), (hidden_title, hidden_body.format(name=masked)),
+                {**shared, "package_name": full, **({"package_place": place} if place else {})}, {**shared, "package_name": "", "package_masked": "1"})
 
 
 def package_send(package: dict[str, Any], plain: tuple[str, str], masked: tuple[str, str], plain_data: dict[str, str], masked_data: dict[str, str]) -> dict[str, int]:
@@ -14234,8 +14441,11 @@ def package_frames_of(package_id: str) -> set[str]:
     return {name for name in ("before", "after", "missing_before", "missing_after") if os.path.exists(os.path.join(PACKAGE_FRAME_DIR, f"{package_id}_{name}.jpg"))}
 
 
-def package_json(package: dict[str, Any], viewer: str | None, today: str, timeline: list[tuple] | None = None) -> dict[str, Any]:
-    """A package as the app shows it. A surprise that isn't this viewer's says only that one is coming, and when."""
+def package_json(package: dict[str, Any], viewer: str | None, today: str, timeline: list[tuple] | None = None, homes: set[str] | None = None) -> dict[str, Any]:
+    """
+    A package as the app shows it. A surprise that isn't this viewer's says only that one is coming,
+    and when. "destination" is the town it is going to when that isn't home ("Lakeview, OR"), else null.
+    """
     may_see = package_may_see(package, viewer)
     shown = {
         "id": package["id"], "owner": package["owner"], "source": package["source"], "stage": package["stage"], "stage_at": package["stage_at"], "expected_from": package["expected_from"], "expected_to": package["expected_to"],
@@ -14251,7 +14461,7 @@ def package_json(package: dict[str, Any], viewer: str | None, today: str, timeli
         "tracking": package["tracking"], "order_id": package["order_id"], "shop": package["shop"], "title": package["title"], "nickname": package["nickname"], "left_note": package["left_note"], "total": package["total"],
         "notes": package["notes"], "return_by": package["return_by"], "return_state": package["return_state"] or "none", "refund_at": package["refund_at"], "verdict_what": package["verdict_what"],
         "verdict_confidence": package["verdict_confidence"], "visit_event": package["visit_event"], "visit_at": package["visit_at"], "url": package_track_url(package["carrier"], package["tracking"], package["order_id"]),
-        "frames": sorted(package_frames_of(package["id"])),
+        "frames": sorted(package_frames_of(package["id"])), "destination": package_place(package["dest"]) if package_elsewhere(package, homes) else None,
         "timeline": [{"at": at, "kind": kind, "detail": detail} for at, kind, detail in (timeline or [])],
     }
 
@@ -14265,10 +14475,11 @@ def packages_snapshot(viewer: str | None, now: float) -> dict[str, Any]:
     for package_id, at, kind, detail in events:
         timeline.setdefault(package_id, []).append((at, kind, detail))
     rows.sort(key=lambda p: (float(p["updated"] or 0)), reverse=True)
+    homes = package_homes()
     return {
         "viewer": viewer, "people": package_people(), "now": now, "today": today, "mail_on": amazon_on(), "synced": state_get(PACKAGE_SYNCED_KEY), "camera_on": package_camera_on(),
         "camera": CAMERA_NAMES.get(PACKAGE_CAMERA, PACKAGE_CAMERA), "camera_id": PACKAGE_CAMERA, "door_sensor": bool(package_door_ids()), "model_on": bool(OLLAMA), "tracker_on": bool(PACKAGE_17TRACK_KEY),
-        "away": away_since() is not None, "settings": package_settings(), "packages": [package_json(p, viewer, today, timeline.get(p["id"])) for p in rows],
+        "away": away_since() is not None, "settings": package_settings(), "packages": [package_json(p, viewer, today, timeline.get(p["id"]), homes) for p in rows],
     }
 
 
@@ -14395,7 +14606,8 @@ def patch_package(package_id: str, body: PackagePatch, request: Request, device:
     if body.return_state in PACKAGE_RETURN_STATES:
         fields["return_state"] = body.return_state
         package_log(package_id, now, f"return_{body.return_state}", key=f"return:{body.return_state}:{now:.0f}")
-    if body.porch in ("inside", "porch"):
+    elsewhere = package_elsewhere(package)
+    if body.porch in ("inside", "porch") and not elsewhere:
         fields.update(porch=body.porch, porch_at=now, porch_by=viewer or "someone")
         package_log(package_id, now, "taken_in" if body.porch == "inside" else "still_out", viewer, key=f"porch:{body.porch}:{now:.0f}")
     if body.camera == "yes":
@@ -14404,7 +14616,9 @@ def patch_package(package_id: str, body: PackagePatch, request: Request, device:
         fields.update(verdict="not_seen", verdict_by=viewer or "someone", porch=None)
     if body.stage == "delivered" and package["stage"] != "delivered":
         # Whoever says so has it, or knows where it is: not one for the porch watch.
-        package_update(package_id, stage="delivered", stage_at=now, delivered_at=now, updated=now, problem=None, problem_at=None, porch="inside", porch_at=now, porch_by=viewer or "someone")
+        # One that went to somebody else's house was never on this porch.
+        porch = {"porch": None, "porch_at": None, "porch_by": None} if elsewhere else {"porch": "inside", "porch_at": now, "porch_by": viewer or "someone"}
+        package_update(package_id, stage="delivered", stage_at=now, delivered_at=now, updated=now, problem=None, problem_at=None, **porch)
         package_log(package_id, now, "marked_delivered", viewer, key=f"marked:{now:.0f}")
     if fields:
         package_update(package_id, **fields)
@@ -19164,6 +19378,455 @@ def post_timeline_sync(request: Request, response: Response) -> dict[str, Any]:
         conn.close()
 
 
+# ---------------------------------------------------------------- voice questions
+# Questions asked out loud to a Nest speaker, answered from the household's own data
+# (docs/voice.md). Google gives a speaker no way to hand a question to anyone else's server, so
+# each question is a scene the Google Home link above lists ("Sarah's distance"), a voice
+# automation in the Google Home app activates it ("Hey Google, how far away is Sarah?"), and the
+# relay works out the answer and says it on VOICE_SPEAKER over Cast, in Gemini's voice.
+#
+# Off unless VOICE_SPEAKER is set (voice.env on the box): the Cast name of the speaker, or speaker
+# group, the answers are said on.
+VOICE_SPEAKER = os.environ.get("VOICE_SPEAKER", "").strip()
+# Who "Sarah" is: a person's name to the Tesla (by its TESLA_CARS name) whose distance answers
+# "how far away is Sarah". Left out, each car of TESLA_CARS named for its owner gives one
+# ("sarahs_car" -> Sarah).
+VOICE_PEOPLE: dict[str, str] = json.loads(os.environ.get("VOICE_PEOPLE") or "{}")
+# Whose training log "today's workout" reads, by Frigate login. Left out, the login that linked Google Home.
+VOICE_FITNESS_OWNER = os.environ.get("VOICE_FITNESS_OWNER", "").strip()
+# Gemini speaks the answers. A key of its own, made for this and restricted to the Generative
+# Language API: the household's keys in the vault are sealed against the relay. Without one, the
+# answers are spoken by Google Translate's voice.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+VOICE_TTS_MODEL = os.environ.get("VOICE_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+VOICE_TTS_VOICE = os.environ.get("VOICE_TTS_VOICE", "Kore")
+VOICE_LANGUAGE = os.environ.get("VOICE_LANGUAGE", "en")
+# The port the relay listens on (the Dockerfile's), where the speaker fetches what it says.
+RELAY_PORT = int(os.environ.get("RELAY_PORT", "8787"))
+# How long a spoken answer can be fetched for: the speaker fetches it at once, perhaps twice.
+VOICE_AUDIO_SECONDS = 300
+# The longest the relay stays connected to the speaker while an answer plays.
+VOICE_PLAY_SECONDS = 90
+# A car's whereabouts older than this are said with the time they're from.
+VOICE_FRESH_SECONDS = 900
+# The bank balances are said with how old they are once they're older than this.
+VOICE_BALANCE_STALE_SECONDS = 26 * 3600
+# A workout begun this long ago and never finished isn't "in progress" any more.
+VOICE_WORKOUT_OPEN_SECONDS = 4 * 3600
+VOICE_DEVICE_PREFIX = "voice."
+# The training log's workouts, as WorkoutFocus names them, and the three the week rotates through.
+VOICE_FOCUS_WORDS = {"CHEST": "chest", "BACK": "back", "LEGS": "legs", "SHOULDERS": "shoulders", "ARMS": "arms"}
+VOICE_MAIN_FOCUSES = ("CHEST", "BACK", "LEGS")
+_voice_audio: dict[str, tuple[float, bytes, str]] = {}
+_voice_lock = threading.Lock()
+
+
+class VoiceQuestion:
+    """
+    One question a speaker can be asked: the Google Home scene that asks it (`id`, `name`), and
+    `answer(user, now)`, the sentence to say, where `user` is the Frigate login that linked Google.
+    A new question is a function that answers it and a line in `voice_questions`.
+    """
+
+    def __init__(self, id: str, name: str, answer: Callable[[str, float], str]):
+        self.id, self.name, self.answer = id, name, answer
+
+
+def voice_on() -> bool:
+    return bool(VOICE_SPEAKER)
+
+
+def voice_people(people: dict[str, str], cars: dict[str, str]) -> dict[str, str]:
+    """
+    Each person to the car whose distance is theirs: `people` (VOICE_PEOPLE) where it names a car
+    Tesla knows, otherwise every car named for its owner ("Sarah's Car" -> "Sarah").
+    """
+    if people:
+        return {person: car for person, car in people.items() if car in cars}
+    found = {}
+    for car in cars:
+        name = display_name(car)
+        if "'s " in name:
+            found[name.split("'s ", 1)[0]] = car
+    return found
+
+
+def voice_questions() -> list[VoiceQuestion]:
+    """Every question there is data to answer, each a scene in Google Home."""
+    questions = [
+        VoiceQuestion(f"{VOICE_DEVICE_PREFIX}distance.{car}", f"{person}'s distance",
+                      lambda user, now, person=person, car=car: voice_distance(person, car, now))
+        for person, car in voice_people(VOICE_PEOPLE, TESLA_CARS).items()
+    ] if tesla_on() else []
+    if plaid_on():
+        questions.append(VoiceQuestion(f"{VOICE_DEVICE_PREFIX}savings", "Savings balance", lambda user, now: voice_savings(now)))
+    questions.append(VoiceQuestion(f"{VOICE_DEVICE_PREFIX}workout", "Today's workout", lambda user, now: voice_workout(VOICE_FITNESS_OWNER or user, now)))
+    return questions
+
+
+def voice_scenes() -> dict[str, str]:
+    """The questions as Google Home's scenes, id to name; none while voice is off."""
+    return {q.id: q.name for q in voice_questions()} if voice_on() else {}
+
+
+# -- the words
+
+def voice_miles(metres: float) -> str:
+    """A distance as it's said: "about half a mile", "about 12 miles"."""
+    miles = metres / 1609.344
+    if miles < 0.3:
+        return "less than a quarter of a mile"
+    if miles < 0.75:
+        return "about half a mile"
+    if miles < 1.5:
+        return "about a mile"
+    return f"about {round(miles):,} miles"
+
+
+def voice_minutes(minutes: float) -> str:
+    """ "a minute", "18 minutes", "an hour and 5 minutes", "2 hours"."""
+    total = max(1, round(minutes))
+    hours, rest = divmod(total, 60)
+    if not hours:
+        return "a minute" if rest == 1 else f"{rest} minutes"
+    said = "an hour" if hours == 1 else f"{hours} hours"
+    if rest:
+        said += " and a minute" if rest == 1 else f" and {rest} minutes"
+    return said
+
+
+def voice_days_ago(then: float, now: float, zone: ZoneInfo | None) -> str:
+    """ "earlier today", "yesterday", "5 days ago", by the household's calendar."""
+    tz = zone or timezone.utc
+    days = (datetime.fromtimestamp(now, tz).date() - datetime.fromtimestamp(then, tz).date()).days
+    return "earlier today" if days <= 0 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+def voice_dollars(amount: float) -> str:
+    return f"{'-' if amount < 0 else ''}${abs(round(amount)):,}"
+
+
+def voice_distance_text(person: str, last: dict[str, Any] | None, live: dict[str, Any] | None,
+                        home: dict[str, Any] | None, now: float, zone: ZoneInfo | None) -> str:
+    """
+    How far `person` is, said from where their car last was (`last`: the fix, and whether it was
+    moving) and what its stream says (`live`, see `tesla_live_status`): at home, driving and how
+    far, or parked and how far, with the time when the fix is old. Distance is straight from home.
+    """
+    if not home:
+        return f"I can't say how far away {person} is: the home address isn't set in HomeSafe."
+    if not last:
+        return f"I don't know where {person}'s car is right now."
+    d = haversine_metres((float(last["lat"]), float(last["lng"])), (float(home["lat"]), float(home["lng"])))
+    age = now - float(last["at"])
+    when = "" if age <= VOICE_FRESH_SECONDS else f", as of {clock_text(float(last['at']), zone)}"
+    if d <= float(home.get("radius_m") or 150) + TESLA_HOME_MARGIN_METRES:
+        return f"{person}'s car is at home{when}."
+    far = voice_miles(d)
+    streaming = bool(live and live.get("connected"))
+    if last.get("moving") and (streaming or age <= VOICE_FRESH_SECONDS):
+        minutes, destination = (live or {}).get("minutes_to_arrival"), ((live or {}).get("destination") or "").strip()
+        if streaming and minutes is not None and destination:
+            if destination.lower() == "home":
+                return f"{person} is driving, {far} away, and will be home in {voice_minutes(minutes)}."
+            return f"{person} is driving, {far} from home, and will get to {destination} in {voice_minutes(minutes)}."
+        return f"{person} is driving, {far} from home."
+    return f"{person}'s car is parked {far} from home{when}."
+
+
+def voice_savings_text(accounts: list[dict[str, Any]], now: float) -> str:
+    """
+    What's in savings: the total of every savings account, without naming them (eight of them
+    took too long to say). `accounts` are {"name", "balance", "updated"}; balances older than a
+    day are said as such.
+    """
+    held = [a for a in accounts if a.get("balance") is not None]
+    if not held:
+        return "I don't see a savings account among the linked banks."
+    text = f"There's {voice_dollars(sum(float(a['balance']) for a in held))} in savings."
+    oldest = min(float(a.get("updated") or 0) for a in held)
+    if oldest and now - oldest > VOICE_BALANCE_STALE_SECONDS:
+        days = max(1, int((now - oldest) // 86400))
+        text += f" The bank last reported {'a day' if days == 1 else f'{days} days'} ago."
+    return text
+
+
+def voice_workout_text(workouts: list[dict[str, Any]], now: float, zone: ZoneInfo | None) -> str:
+    """
+    Today's workout by the log's rotation, as the Fitness app's Today tab has it: whichever of
+    chest, back and legs has waited longest (never done, longest of all). One under way, or one
+    already done today, is said first.
+    """
+    tz = zone or timezone.utc
+    today = datetime.fromtimestamp(now, tz).date()
+    focus = lambda w: VOICE_FOCUS_WORDS.get(str(w.get("focus")), str(w.get("focus") or "").lower())
+    known = [w for w in workouts if w.get("focus") and w.get("start")]
+    open_now = [w for w in known if w.get("end") is None and 0 <= now - float(w["start"]) <= VOICE_WORKOUT_OPEN_SECONDS]
+    if open_now:
+        return f"You're in the middle of a {focus(max(open_now, key=lambda w: w['start']))} workout."
+    last = {}
+    for w in known:
+        last[w["focus"]] = max(float(w["start"]), last.get(w["focus"], 0.0))
+    due = min(VOICE_MAIN_FOCUSES, key=lambda f: last.get(f, float("-inf")))
+    word = VOICE_FOCUS_WORDS[due]
+    done_today = [w for w in known if datetime.fromtimestamp(float(w["start"]), tz).date() == today]
+    if done_today:
+        latest = focus(max(done_today, key=lambda w: w["start"]))
+        return f"You've already trained {latest} today. Next up is {word}."
+    if not known:
+        return f"There's nothing in your training log yet, so start with {word}."
+    if due not in last:
+        return f"Today is {word} day. You haven't logged a {word} workout yet."
+    return f"Today is {word} day. You last trained {word} {voice_days_ago(last[due], now, zone)}."
+
+
+# -- the data
+
+def voice_distance(person: str, car: str, now: float) -> str:
+    """Asks Tesla where `car` is (at most once a minute, never waking it), then says how far away `person` is."""
+    if not tesla_on():
+        return f"I can't see {person}'s car: Tesla isn't linked."
+    asked, where = tesla_ask(car, now, "voice")
+    status = next((c for c in parking_status(now)["cars"] if c["car"] == car), {})
+    last = status.get("last")
+    fresh: dict[str, Any] = {}
+    parking_seen(fresh, (asked, where))
+    if fresh.get("last") and float(fresh["last"]["at"]) > float((last or {}).get("at") or 0):
+        last = fresh["last"]
+    return voice_distance_text(person, last, tesla_live_status(car, now), state_get(HOME_KEY), now, household_zone())
+
+
+def voice_savings_accounts() -> list[dict[str, Any]]:
+    rows = with_db(lambda c: c.execute(
+        "SELECT a.name, a.official_name, a.mask, a.current, a.available, a.updated, i.institution FROM plaid_accounts a"
+        " LEFT JOIN plaid_items i ON i.item_id = a.item_id WHERE a.type = 'depository' AND a.subtype IN ('savings', 'money market')"
+        " ORDER BY a.current DESC"
+    ).fetchall())
+    accounts = []
+    for name, official, mask, current, available, updated, institution in rows:
+        said = name or official or "savings"
+        if institution and institution.lower() not in said.lower():
+            said = f"{institution} {said}"
+        accounts.append({"name": said, "balance": current if current is not None else available, "updated": updated})
+    return accounts
+
+
+def voice_savings(now: float) -> str:
+    return voice_savings_text(voice_savings_accounts(), now)
+
+
+def voice_workouts(owner: str) -> list[dict[str, Any]]:
+    rows = with_db(lambda c: c.execute(
+        "SELECT data FROM fitness_rows WHERE owner = ? AND kind = 'workout' AND data IS NOT NULL", (owner,)
+    ).fetchall())
+    workouts = []
+    for (data,) in rows:
+        try:
+            workouts.append(json.loads(data))
+        except ValueError:
+            continue
+    return workouts
+
+
+def voice_workout(owner: str, now: float) -> str:
+    return voice_workout_text(voice_workouts(owner), now, household_zone())
+
+
+def voice_answer(question_id: str, user: str, now: float | None = None) -> str | None:
+    """The sentence answering `question_id`, None for a question there isn't."""
+    question = next((q for q in voice_questions() if q.id == question_id), None)
+    if question is None:
+        return None
+    try:
+        return question.answer(user, time.time() if now is None else now)
+    except Exception:
+        log.exception("voice: answering %s failed", question_id)
+        return f"Sorry, I couldn't work out {question.name.lower()} just now."
+
+
+# -- saying it
+
+def voice_wav(pcm: bytes, rate: int) -> bytes:
+    """16-bit mono PCM as a WAV file, which a Cast speaker plays."""
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+def voice_pcm_rate(mime: str) -> int:
+    """The sample rate in Gemini's "audio/L16;codec=pcm;rate=24000"; 24 kHz when it doesn't say."""
+    match = re.search(r"rate=(\d+)", mime or "")
+    return int(match.group(1)) if match else 24000
+
+
+def voice_gemini_speech(text: str) -> tuple[bytes, str]:
+    import base64
+
+    r = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{VOICE_TTS_MODEL}:generateContent",
+        headers={"x-goog-api-key": GEMINI_API_KEY},
+        json={"contents": [{"parts": [{"text": text}]}], "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": VOICE_TTS_VOICE}}},
+        }},
+        timeout=30,
+    )
+    r.raise_for_status()
+    inline = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+    return voice_wav(base64.b64decode(inline["data"]), voice_pcm_rate(inline.get("mimeType", ""))), "audio/wav"
+
+
+def voice_chunks(text: str, limit: int = 190) -> list[str]:
+    """`text` in pieces of at most `limit` characters, broken between sentences, then words."""
+    chunks, current = [], ""
+    for word in text.split():
+        if current and len(current) + 1 + len(word) > limit:
+            chunks.append(current)
+            current = word
+        else:
+            current = f"{current} {word}" if current else word
+    return chunks + ([current] if current else [])
+
+
+def voice_translate_speech(text: str) -> tuple[bytes, str]:
+    """Google Translate's voice, which needs no key; it takes 200 characters at a time, and MP3s join end to end."""
+    audio = b""
+    for chunk in voice_chunks(text):
+        r = requests.get("https://translate.google.com/translate_tts",
+                         params={"ie": "UTF-8", "q": chunk, "tl": VOICE_LANGUAGE, "client": "tw-ob"},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        r.raise_for_status()
+        audio += r.content
+    return audio, "audio/mpeg"
+
+
+def voice_speech(text: str) -> tuple[bytes, str]:
+    if GEMINI_API_KEY:
+        try:
+            return voice_gemini_speech(text)
+        except Exception as e:
+            log.warning("voice: Gemini speech failed, using Translate's: %s", e)
+    return voice_translate_speech(text)
+
+
+def voice_hold(audio: bytes, mime: str, now: float | None = None) -> str:
+    """Keeps `audio` for the speaker to fetch at /voice/audio/<token> for VOICE_AUDIO_SECONDS."""
+    now = time.time() if now is None else now
+    token = secrets.token_urlsafe(24)
+    with _voice_lock:
+        for old in [t for t, (at, _, _) in _voice_audio.items() if now - at > VOICE_AUDIO_SECONDS]:
+            del _voice_audio[old]
+        _voice_audio[token] = (now, audio, mime)
+    return token
+
+
+def voice_held(token: str, now: float | None = None) -> tuple[bytes, str] | None:
+    now = time.time() if now is None else now
+    with _voice_lock:
+        held = _voice_audio.get(token)
+    if held is None or now - held[0] > VOICE_AUDIO_SECONDS:
+        return None
+    return held[1], held[2]
+
+
+def voice_local_address(towards: str) -> str:
+    """This box's address on the network `towards` is on (no packet is sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect((towards, 8009))
+        return s.getsockname()[0]
+
+
+def voice_cast(audio: bytes, mime: str, title: str) -> None:
+    """Plays `audio` on VOICE_SPEAKER. What it was playing stops."""
+    import pychromecast  # only the box has it; the tests never cast
+
+    casts, browser = pychromecast.get_listed_chromecasts(friendly_names=[VOICE_SPEAKER], discovery_timeout=10)
+    try:
+        if not casts:
+            raise RuntimeError(f"no Cast speaker called {VOICE_SPEAKER!r} on the network")
+        cast = casts[0]
+        cast.wait(timeout=10)
+        url = f"http://{voice_local_address(cast.cast_info.host)}:{RELAY_PORT}/voice/audio/{voice_hold(audio, mime)}"
+        cast.media_controller.play_media(url, mime, title=title, stream_type="BUFFERED")
+        cast.media_controller.block_until_active(timeout=15)
+        # The speaker's media app quits when its last sender leaves on purpose, cutting the answer off
+        # mid-word (2026-11-22), so stay until it has played.
+        deadline = time.time() + VOICE_PLAY_SECONDS
+        time.sleep(1)
+        while time.time() < deadline and cast.media_controller.status.player_state in ("PLAYING", "BUFFERING"):
+            time.sleep(0.5)
+    finally:
+        # Each cast keeps a socket thread that reconnects through the browser's zeroconf whenever the
+        # speaker drops it. Left running after stop_discovery, it found the zeroconf stopped and
+        # retried at once, forever: the relay at 100% CPU and its log flooded (2026-11-22).
+        for cast in casts:
+            try:
+                cast.disconnect(timeout=5)
+            except Exception:
+                log.warning("voice: couldn't close the connection to %r", VOICE_SPEAKER, exc_info=True)
+        browser.stop_discovery()
+
+
+def voice_say(question_id: str, user: str) -> None:
+    """Answers `question_id` out loud on VOICE_SPEAKER. Runs on its own thread: Google wants its EXECUTE answered at once."""
+    started = time.time()
+    text = voice_answer(question_id, user, started)
+    if text is None:
+        return
+    try:
+        audio, mime = voice_speech(text)
+        voice_cast(audio, mime, text)
+        # The answer itself isn't logged: some of them are bank balances.
+        log.info("voice: %s answered for %s on %r in %.1f s", question_id, user, VOICE_SPEAKER, time.time() - started)
+    except Exception:
+        log.exception("voice: saying %s on %r failed", question_id, VOICE_SPEAKER)
+
+
+def voice_say_later(question_id: str, user: str) -> None:
+    threading.Thread(target=voice_say, args=(question_id, user), name="voice", daemon=True).start()
+
+
+@app.get("/voice/audio/{token}")
+def voice_audio(token: str) -> Response:
+    """What a speaker was told to play: an answer, for a few minutes after it was asked."""
+    held = voice_held(token)
+    if held is None:
+        raise HTTPException(status_code=404, detail="No such answer")
+    return Response(content=held[0], media_type=held[1], headers={"Cache-Control": "no-store"})
+
+
+class VoiceAsk(BaseModel):
+    question: str
+    speak: bool = False
+
+
+@app.get("/voice/questions")
+def voice_question_list(request: Request) -> dict[str, Any]:
+    """The questions there are, for trying them from a signed-in phone or browser."""
+    require_frigate_session(request)
+    return {"speaker": VOICE_SPEAKER or None, "questions": [{"id": q.id, "name": q.name} for q in voice_questions()]}
+
+
+@app.post("/voice/ask")
+def voice_ask(body: VoiceAsk, request: Request) -> dict[str, Any]:
+    """Answers a question as the speaker would, as text, and says it on the speaker too with `speak`."""
+    user = require_frigate_session(request)
+    text = voice_answer(body.question, user)
+    if text is None:
+        raise HTTPException(status_code=404, detail="No such question")
+    if body.speak:
+        if not voice_on():
+            raise HTTPException(status_code=409, detail="VOICE_SPEAKER isn't set")
+        voice_say_later(body.question, user)
+    return {"question": body.question, "text": text}
+
+
 if __name__ == "__main__":
     # `python relay.py tesla-register` / `tesla-link` / `tesla-telemetry-config` / `tesla-telemetry-send` /
     # `tesla-telemetry-status` / `parking-check` / `timeline-import FILE` / `timeline-pull` / `timeline-refine` /
@@ -19220,6 +19883,20 @@ if __name__ == "__main__":
         print(json.dumps(charging_summary(time.time(), True), indent=2, default=str))
     elif command == "tesla-telemetry-status":
         print(json.dumps(tesla_telemetry_status(), indent=2, default=str))
+    elif command == "google-sync":
+        # Asks Google Home to list the cameras and questions again, changed or not.
+        print(google_request_sync(force=True))
+    elif command == "voice-ask":
+        # `python relay.py voice-ask` lists the questions; `voice-ask ID [USER] [--speak]` answers one,
+        # as text, and says it on VOICE_SPEAKER too with --speak.
+        args = [a for a in sys.argv[2:] if a != "--speak"]
+        if not args:
+            print(json.dumps({"speaker": VOICE_SPEAKER or None, "questions": {q.id: q.name for q in voice_questions()}}, indent=2))
+        else:
+            user = args[1] if len(args) > 1 else VOICE_FITNESS_OWNER
+            print(voice_answer(args[0], user) or f"No question {args[0]!r}.")
+            if "--speak" in sys.argv:
+                voice_say(args[0], user)
     elif command == "parking-check":
         # The streets PARKING_FILE names as the relay found them, and where each car is by them now
         # (asking Tesla, a call per car). Pushes nothing.
@@ -19235,4 +19912,4 @@ if __name__ == "__main__":
         print(json.dumps(report, indent=2, default=str))
     else:
         sys.exit("usage: python relay.py tesla-register | tesla-link | tesla-telemetry-config | tesla-telemetry-send | tesla-telemetry-status"
-                 " | parking-check | rain-soon-test | timeline-import FILE | timeline-pull | timeline-refine | timeline-reread")
+                 " | parking-check | voice-ask [ID [USER] [--speak]] | rain-soon-test | timeline-import FILE | timeline-pull | timeline-refine | timeline-reread")

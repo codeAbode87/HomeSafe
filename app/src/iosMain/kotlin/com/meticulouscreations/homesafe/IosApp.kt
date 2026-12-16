@@ -4,6 +4,24 @@ import com.meticulouscreations.homesafe.data.IosNotificationTaps
 import com.meticulouscreations.homesafe.data.IosPushToken
 import com.meticulouscreations.homesafe.di.AppGraph
 import com.meticulouscreations.homesafe.di.createAppGraph
+import com.meticulouscreations.homesafe.fitness.IosLiveActivities
+import com.meticulouscreations.homesafe.fitness.IosLiveWorkoutSurface
+import com.meticulouscreations.homesafe.fitness.live.LiveWorkoutPresenter
+import com.meticulouscreations.homesafe.fitness.live.LiveWorkouts
+import com.meticulouscreations.homesafe.navigation.AppDeepLink
+import com.meticulouscreations.homesafe.navigation.AppDeepLinks
+import com.meticulouscreations.homesafe.navigation.DoorDeepLink
+import com.meticulouscreations.homesafe.navigation.DoorDeepLinks
+import com.meticulouscreations.homesafe.navigation.FinanceDeepLink
+import com.meticulouscreations.homesafe.navigation.FinanceDeepLinks
+import com.meticulouscreations.homesafe.navigation.FitnessDeepLink
+import com.meticulouscreations.homesafe.navigation.FitnessDeepLinks
+import com.meticulouscreations.homesafe.navigation.MomentDeepLink
+import com.meticulouscreations.homesafe.navigation.MomentDeepLinks
+import com.meticulouscreations.homesafe.navigation.PackageDeepLink
+import com.meticulouscreations.homesafe.navigation.PackageDeepLinks
+import com.meticulouscreations.homesafe.navigation.WeatherDeepLink
+import com.meticulouscreations.homesafe.navigation.WeatherDeepLinks
 import com.meticulouscreations.homesafe.ui.components.IosWebRtc
 import com.meticulouscreations.homesafe.ui.components.IosWebRtcPeerFactory
 import com.meticulouscreations.homesafe.weather.data.IosWeatherRefresh
@@ -41,6 +59,76 @@ fun startIosApp() {
 fun startIosApp(webRtc: IosWebRtcPeerFactory?) {
     IosWebRtc.peerFactory = webRtc
     startIosApp()
+}
+
+/**
+ * [startIosApp] with the WebRTC engine and the workout's Live Activity ([IosLiveActivities],
+ * `WorkoutLiveActivities.swift`), both of which live on the Swift side.
+ */
+@Suppress("unused")
+fun startIosApp(webRtc: IosWebRtcPeerFactory?, liveActivities: IosLiveActivities?) {
+    if (liveActivities != null) {
+        LiveWorkoutPresenter.install(IosLiveWorkoutSurface(liveActivities))
+        FitnessDeepLinks.workoutOnScreen = { LiveWorkouts.process.workout.value?.onScreen == true }
+    }
+    startIosApp(webRtc)
+}
+
+/**
+ * A button on the workout's Live Activity, run in the app (`WorkoutRestIntents.swift`): [action]
+ * `skip` skips the rest, `adjust` lengthens it by [seconds] (shortens, below zero). The rest is
+ * the process's own, so the app's page and the activity follow it. False when this process has
+ * no workout to act on (iOS started the app afresh for the button): Swift then changes the
+ * activity by itself.
+ */
+@Suppress("unused")
+fun onWorkoutRestAction(action: String, seconds: Int): Boolean {
+    val hub = LiveWorkouts.process
+    if (hub.workout.value == null) return false
+    when (action) {
+        "skip" -> hub.skipRest()
+        "adjust" -> hub.adjustRest(seconds)
+        else -> return false
+    }
+    return true
+}
+
+/**
+ * A link the app was opened with (SwiftUI's `onOpenURL`, or a Home Screen Quick Action from
+ * `AppDelegate.swift`): handles any `homesafe://` link for the apps or doors/moments. True when
+ * it was one of the app's.
+ */
+@Suppress("unused")
+fun onOpenUrl(url: String): Boolean {
+    WeatherDeepLink.fromUri(url)?.let {
+        WeatherDeepLinks.open(it)
+        return true
+    }
+    FitnessDeepLink.fromUri(url)?.let {
+        FitnessDeepLinks.open(it)
+        return true
+    }
+    FinanceDeepLink.fromUri(url)?.let {
+        FinanceDeepLinks.open(it)
+        return true
+    }
+    PackageDeepLink.fromUri(url)?.let {
+        PackageDeepLinks.open(it)
+        return true
+    }
+    DoorDeepLink.fromUri(url)?.let {
+        DoorDeepLinks.open(it)
+        return true
+    }
+    AppDeepLink.fromUri(url)?.let {
+        AppDeepLinks.open(it)
+        return true
+    }
+    MomentDeepLink.fromUri(url)?.let {
+        MomentDeepLinks.open(it)
+        return true
+    }
+    return false
 }
 
 /**

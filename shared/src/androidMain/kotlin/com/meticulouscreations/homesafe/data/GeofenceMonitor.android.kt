@@ -9,17 +9,18 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.CancellationSignal
 import android.util.Log
-import androidx.activity.ComponentActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingClient
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import com.meticulouscreations.homesafe.ActivityAccess
 import com.meticulouscreations.homesafe.PlatformContext
 import com.meticulouscreations.homesafe.domain.model.HomeLocation
 import com.meticulouscreations.homesafe.domain.platform.GeoPoint
@@ -54,7 +55,7 @@ private const val PREF_ASKED = "asked_for_location"
  */
 private class AndroidGeofenceMonitor(
     private val context: Context,
-    private val activity: ComponentActivity?,
+    private val activities: ActivityAccess?,
 ) : GeofenceMonitor {
 
     override val isSupported = true
@@ -68,14 +69,14 @@ private class AndroidGeofenceMonitor(
     private var resumed: CompletableDeferred<Unit>? = null
 
     init {
-        activity?.lifecycle?.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    _access.value = currentAccess()
-                    resumed?.complete(Unit)
-                }
-            },
-        )
+        val onResume = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                _access.value = currentAccess()
+                resumed?.complete(Unit)
+            }
+        }
+        // Each Activity that comes up (the graph outlives the one it was made in).
+        activities?.whenAttached { it.lifecycle.addObserver(onResume) }
     }
 
     private fun granted(permission: String) =
@@ -95,7 +96,7 @@ private class AndroidGeofenceMonitor(
         // Permission may have changed behind our back (system settings, `pm grant` on a test
         // device) without a resume to tell us; never ask for what's already granted.
         val before = currentAccess().also { _access.value = it }
-        val activity = activity ?: return
+        val activity = activities?.current ?: return
         val permissions = when (before) {
             LocationAccess.ALWAYS, LocationAccess.UNAVAILABLE -> return
 
@@ -132,11 +133,33 @@ private class AndroidGeofenceMonitor(
         }
     }
 
-    private suspend fun fusedLocation(): GeoPoint? = withTimeoutOrNull(FIX_TIMEOUT_MS) {
+    /**
+     * Wi-Fi and cell towers rather than GPS, and a position another app was given in the last
+     * [APPROXIMATE_MAX_AGE_MS] answers without a fix at all. Without Play Services, the last
+     * position any provider knew, however old: taking a new one there would mean GPS.
+     */
+    override suspend fun approximateLocation(): GeoPoint? {
+        val access = currentAccess().also { _access.value = it }
+        if (access == LocationAccess.NOT_ASKED || access == LocationAccess.DENIED) return null
+        val request = CurrentLocationRequest.Builder()
+            .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+            .setMaxUpdateAgeMillis(APPROXIMATE_MAX_AGE_MS)
+            .setDurationMillis(FIX_TIMEOUT_MS)
+            .build()
+        return try {
+            fusedLocation(request) ?: lastKnownLocation()
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private suspend fun fusedLocation(
+        request: CurrentLocationRequest = CurrentLocationRequest.Builder().setPriority(Priority.PRIORITY_HIGH_ACCURACY).build(),
+    ): GeoPoint? = withTimeoutOrNull(FIX_TIMEOUT_MS) {
         val fused = LocationServices.getFusedLocationProviderClient(context)
         suspendCancellableCoroutine { continuation ->
             val cancel = CancellationTokenSource()
-            fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancel.token)
+            fused.getCurrentLocation(request, cancel.token)
                 .addOnSuccessListener { location -> continuation.resume(location?.toGeoPoint()) }
                 .addOnFailureListener { continuation.resume(null) }
                 .addOnCanceledListener { continuation.resume(null) }
@@ -209,6 +232,9 @@ private class AndroidGeofenceMonitor(
         const val PROMPT_TIMEOUT_MS = 120_000L
         const val POLL_MS = 500L
         const val FIX_TIMEOUT_MS = 15_000L
+
+        /** How old a position may be and still answer [approximateLocation]: a forecast doesn't change in ten minutes' travel. */
+        const val APPROXIMATE_MAX_AGE_MS = 10 * 60_000L
     }
 }
 
@@ -224,5 +250,5 @@ internal fun geofencePendingIntent(context: Context): PendingIntent =
 actual fun createGeofenceMonitor(platformContext: PlatformContext, onTransition: suspend (exited: Boolean) -> Unit): GeofenceMonitor =
     AndroidGeofenceMonitor(
         context = platformContext.context.applicationContext,
-        activity = platformContext.context as? ComponentActivity,
+        activities = platformContext.activities,
     )

@@ -321,7 +321,7 @@ object FinanceFixtures {
 }
 
 // Public for another module to place; it fills whatever it is given, so it takes no Modifier.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @Composable
 fun FinanceStage(content: @Composable () -> Unit) {
     FrigateTheme {
@@ -461,7 +461,7 @@ private fun FinanceWalletSheetChartsPagePreview() {
     FinanceStage { WalletTopicScreen(WalletTopic.SHEET_CHARTS, focus = null, FinanceFixtures.state, previewPadding) }
 }
 
-@Preview(widthDp = 412, heightDp = 3100)
+@Preview(widthDp = 412, heightDp = 3000)
 @Composable
 private fun FinanceSheetChartsPreview() {
     FinanceStage {

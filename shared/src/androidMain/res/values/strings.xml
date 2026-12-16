@@ -116,10 +116,17 @@
         <item quantity="other">%1$d open</item>
     </plurals>
     <string name="tile_doors_unreachable">Can\'t reach the server</string>
-    <!-- The shortcuts a long press on the launcher icon offers. -->
+    <!-- The shortcuts a long press on the launcher icon offers, and the ones the user can pin to the home screen. -->
     <string name="shortcut_doors">Doors</string>
     <string name="shortcut_radar">Radar</string>
     <string name="shortcut_budget">Budget</string>
+    <string name="shortcut_workout">Workout</string>
+    <string name="shortcut_weather">Weather</string>
+    <string name="shortcut_fitness">Fitness</string>
+    <string name="shortcut_finance">Finance</string>
+    <string name="shortcut_packages">Packages</string>
+    <string name="shortcut_atlas">Atlas</string>
+    <string name="shortcut_charging">Charging</string>
     <string name="notif_channel_packages_name">Packages</string>
     <string name="notif_channel_packages_description">A parcel on its way, delivered, or left out too long</string>
     <string name="notif_group_packages">Packages</string>
@@ -132,6 +139,8 @@
     <string name="notif_package_out_body">%1$s should arrive today</string>
     <string name="notif_package_delivered_title">Delivered</string>
     <string name="notif_package_delivered_body">%1$s has arrived</string>
+    <string name="notif_package_out_elsewhere">%1$s should reach %2$s today</string>
+    <string name="notif_package_delivered_elsewhere">%1$s was delivered in %2$s</string>
     <string name="notif_package_delivered_confirmed">%1$s is at the door. The camera saw it land.</string>
     <string name="notif_package_delivered_seen">%1$s has arrived. The camera saw someone at the door.</string>
     <string name="notif_package_delivered_not_seen">%1$s is marked delivered, but the door camera saw nobody.</string>
@@ -159,4 +168,10 @@
         <item quantity="other">%1$d packages should come today</item>
     </plurals>
     <string name="notif_package_morning_away">%1$s, and nobody\'s home</string>
+    <!-- The fitness app's workout in progress, outside the app (LiveWorkoutSurface.android.kt) -->
+    <string name="notif_channel_workout_name">Workout in progress</string>
+    <string name="notif_channel_workout_description">While a workout is open: the rest between sets, the time, and the heart rate</string>
+    <string name="notif_channel_rest_over_name">Rest over</string>
+    <string name="notif_channel_rest_over_description">A buzz when the rest between sets has run out</string>
+    <string name="notif_workout_title">Workout in progress</string>
 </resources>

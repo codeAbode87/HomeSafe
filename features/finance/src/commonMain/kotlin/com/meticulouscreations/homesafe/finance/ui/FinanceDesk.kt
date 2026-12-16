@@ -1,5 +1,5 @@
 // The desk's locals are the finance theme's own, as its palette is: every block reads them and none passes them.
-@file:Suppress("ktlint:compose:compositionlocal-allowlist")
+@file:Suppress("CompositionLocalAllowlist")
 
 package com.meticulouscreations.homesafe.finance.ui
 

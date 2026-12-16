@@ -1,0 +1,18 @@
+# compose-rules (mrmans0n/compose-rules), run by greenlight as detekt's "Compose" rule set
+# (greenlight.toml). They used to run inside ktlint, configured from .editorconfig's compose_* keys;
+# these are the same settings. Suppress one with its detekt id: @Suppress("ModifierMissing").
+Compose:
+  active: true
+  # CompositionLocals that cross modules (the shell in :shared and what :app provides it, and the
+  # assistant every app's bottom bar opens); the rule only looks at public ones, and these became
+  # public when the feature modules were split out. The desktop's: the sidebar (LocalSidebar,
+  # LocalShellSidebarWidth, LocalSidebarApp, LocalAppSections) and the shortcut hints the desktop
+  # app and Android's keyboard provide (LocalShortcutKey); see docs/desktop.md.
+  CompositionLocalAllowlist:
+    active: true
+    allowedCompositionLocals: ['LocalAssistant', 'LocalCarsPage', 'LocalCompactLandscape', 'LocalNativeTabBar', 'LocalShellApps', 'LocalTwoPanes', 'LocalPaneWidth', 'LocalOpenSettingsPage', 'LocalBalanceEditor', 'LocalSidebar', 'LocalShellSidebarWidth', 'LocalSidebarApp', 'LocalAppSections', 'LocalShortcutKey', 'LocalPictureInPicture', 'LocalPictureInPictureAllowed', 'LocalNavigationEpoch']
+  # Off: it would have screens take their view model as a defaulted parameter, the opposite of this
+  # project's convention (screens resolve their own from the graph; see CameraDetailScreen and
+  # AppGraph's KDoc), and ktlint's autofix for it changed four screens' signatures on its first run.
+  ViewModelInjection:
+    active: false

@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -67,7 +68,7 @@ import kotlin.math.roundToInt
  * edge to edge, as Apple's own apps have, with nothing of the app's under the lights.
  */
 // A window of its own, not an element laid out in a parent, so there is nothing for a Modifier to do.
-@Suppress("ktlint:compose:modifier-missing-check")
+@Suppress("ModifierMissing")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ApplicationScope.HomeSafeWindow(graph: AppGraph, state: WindowState, visible: Boolean, onCloseRequest: () -> Unit, onQuit: () -> Unit) {
@@ -114,6 +115,9 @@ fun ApplicationScope.HomeSafeWindow(graph: AppGraph, state: WindowState, visible
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
             }
         }
+        // The workout's island floats over other apps only while this window is away.
+        val focused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(focused, visible, state.isMinimized) { DesktopLiveWorkoutSurface.windowFocused.value = focused && visible && !state.isMinimized }
         HomeSafeMenuBar(
             windowState = state,
             zoom = zoom,

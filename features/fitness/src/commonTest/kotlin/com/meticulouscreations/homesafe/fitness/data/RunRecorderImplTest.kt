@@ -6,14 +6,17 @@ import com.meticulouscreations.homesafe.fitness.domain.GpsSignal
 import com.meticulouscreations.homesafe.fitness.domain.RecorderProblem
 import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RunEvent
+import com.meticulouscreations.homesafe.fitness.domain.RunEventKind
 import com.meticulouscreations.homesafe.fitness.domain.RunLocation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -50,7 +53,13 @@ class RunRecorderImplTest {
             return allowed
         }
 
-        override fun fixes(): Flow<GpsFix> = positions.receiveAsFlow().onStart { following = true }.onCompletion { following = false }
+        /** What the recorder last said of the run standing paused, while it follows the GPS. */
+        var paused: Boolean? = null
+
+        override fun fixes(paused: Flow<Boolean>): Flow<GpsFix> = channelFlow {
+            launch { paused.collect { this@FakeLocation.paused = it } }
+            positions.receiveAsFlow().collect { send(it) }
+        }.onStart { following = true }.onCompletion { following = false }
 
         override fun notify(recording: Recording) {
             notified += recording
@@ -88,6 +97,44 @@ class RunRecorderImplTest {
     }
 
     @Test
+    fun aRunNobodyEndedEndsItselfWhereTheRunningStopped() = runRecorderTest { h ->
+        h.recorder.start()
+        runCurrent()
+        run(h, 600)
+        // Home, and the phone put down still recording: the GPS goes on saying where it is.
+        repeat(31 * 60) {
+            advanceTimeBy(1_000)
+            h.at(1_800.0)
+            runCurrent()
+        }
+        assertNull(h.recorder.recording.value)
+        assertFalse(h.location.following)
+        val kept = h.runs.runs.first().single()
+        assertEquals(1_800.0, kept.meters, 5.0)
+        assertEquals(600_000.0, kept.movingMillis.toDouble(), 15_000.0)
+        assertEquals(START + 600_000.0, kept.endEpochMillis.toDouble(), 15_000.0)
+        // What came after is still written down.
+        assertTrue(h.runs.events(kept.id).last().epochMillis > kept.endEpochMillis + 29 * 60_000)
+    }
+
+    @Test
+    fun aRunFinishedLongAfterItWasOverIsKeptAsTheRunItWas() = runRecorderTest { h ->
+        h.recorder.start()
+        runCurrent()
+        run(h, 600)
+        repeat(10 * 60) {
+            advanceTimeBy(1_000)
+            h.at(1_800.0)
+            runCurrent()
+        }
+        h.recorder.finish()
+        runCurrent()
+        val kept = h.runs.runs.first().single()
+        assertEquals(600_000.0, kept.movingMillis.toDouble(), 15_000.0)
+        assertEquals(1_800.0, kept.meters, 5.0)
+    }
+
+    @Test
     fun aRunIsRecordedAndKept() = runRecorderTest { h ->
         h.recorder.start()
         runCurrent()
@@ -107,8 +154,10 @@ class RunRecorderImplTest {
         val kept = h.runs.runs.first().single()
         assertEquals(300.0, kept.meters, 1.0)
         assertEquals(100_000, kept.movingMillis)
-        // Every position was written down, to work the run out again from.
-        assertEquals(101, h.runs.events(kept.id).size)
+        // Every position was written down, to work the run out again from, and then when it was finished.
+        val events = h.runs.events(kept.id)
+        assertEquals(101, events.count { it.kind == RunEventKind.FIX })
+        assertEquals(RunEvent(RunEventKind.FINISH, kept.endEpochMillis), events.last())
     }
 
     @Test
@@ -129,6 +178,21 @@ class RunRecorderImplTest {
         val kept = h.runs.runs.first().single()
         assertEquals(120_000, kept.movingMillis, "moving time")
         assertEquals(360.0, kept.meters, 2.0)
+    }
+
+    @Test
+    fun theGpsIsToldWhileTheRunStandsPaused() = runRecorderTest { h ->
+        h.recorder.start()
+        runCurrent()
+        run(h, 10)
+        assertEquals(false, h.location.paused)
+        h.recorder.pause()
+        runCurrent()
+        assertEquals(true, h.location.paused, "the GPS can take it easy meanwhile")
+        h.recorder.resume()
+        runCurrent()
+        assertEquals(false, h.location.paused)
+        assertTrue(h.location.following, "the same GPS session throughout: it isn't started again")
     }
 
     @Test

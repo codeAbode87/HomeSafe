@@ -178,6 +178,17 @@ android {
         }
     }
     signingConfigs {
+        // One debug key for everyone, committed on purpose: it is no secret (password "android",
+        // like AGP's own), and it signs only the .debug package. Without it every machine and CI
+        // runner signs with its own ~/.android/debug.keystore, so CI's debug APK (and Greenroom's
+        // builds of it) can't install over one built here without an uninstall. Named .ks so tools
+        // that hold back *.keystore/*.jks as secrets still send it along.
+        getByName("debug") {
+            storeFile = file("debug-signing.ks")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         // All four or none: a half-configured signing config fails deep inside the packaging task
         // with a much worse message than the debug-key warning below.
         if (keystoreProperties.keys.containsAll(listOf("storeFile", "storePassword", "keyAlias", "keyPassword"))) {
@@ -246,6 +257,26 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Android lint, as one report for the whole app: `./gradlew :androidApp:lintDebug`.
+    lint {
+        // Without this, lint here reads this module's eleven files and nothing else. With it, the
+        // one task analyses every module the app is built from (:app, :shared, the features).
+        checkDependencies = true
+        // Skip test sources: test code doesn't ship, greenlight already checks it for detekt/ktlint/
+        // compose-rules, and analyzing host/device test source sets nearly doubled lintDebug time.
+        ignoreTestSources = true
+        // Skip lintVitalRelease during release bundling: CI already runs lintDebug (which includes
+        // every vital check) before publish-internal, and lintVital added 5+ minutes to bundleRelease.
+        checkReleaseBuilds = false
+        // What the code already had when the gate arrived; lint fails on new findings only.
+        // `./gradlew :androidApp:updateLintBaseline` writes it again.
+        baseline = file("lint-baseline.xml")
+        // "A newer version of X is available": Dependabot's job (.github/dependabot.yml), and a
+        // check whose answer changes with the day it is asked, so it can't sit in a baseline.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleVersion")
+        sarifReport = true
     }
 }
 
@@ -589,12 +620,12 @@ tasks.register<PreviewServerPrepare>("previewServerPrepare") {
     outputs.upToDateWhen { false }
 
     val root = isolated.rootProject.projectDirectory
-    val modules = listOf(":shared", ":app") +
+    val modules = listOf(":database", ":icons", ":kit", ":resources", ":shared", ":app") +
         root.dir("features").asFile.listFiles().orEmpty().filter { it.isDirectory }.sortedBy { it.name }.map { ":${it.name}" }
     modules.forEach { module ->
-        dependsOn("$module:bundleAndroidMainClassesToRuntimeJar", "$module:generateAndroidMainRFile")
+        dependsOn("$module:bundleAndroidMainClassesToRuntimeJar")
     }
-    dependsOn(generatePreviewTests, "compileDebugKotlin", "packageDebugForScreenshotTest")
+    dependsOn(":shared:generateAndroidMainRFile", generatePreviewTests, "compileDebugKotlin", "packageDebugForScreenshotTest")
 }
 
 // Layoutlib gives each render step 10 s (layoutlib.thread.timeout, in ms) and fails the preview

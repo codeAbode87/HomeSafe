@@ -154,7 +154,7 @@ class RigTest(unittest.TestCase):
 
 class PackedTargetsTest(unittest.TestCase):
     def test_every_callout_points_to_its_roles_highlight(self):
-        root = Path(__file__).resolve().parents[2] / "shared/src/commonMain/composeResources/files/movement"
+        root = Path(__file__).resolve().parents[2] / "resources/src/commonMain/composeResources/files/movement"
         paths = sorted(root.glob("*/anchors.json"))
         self.assertTrue(paths, root)
         for path in paths:

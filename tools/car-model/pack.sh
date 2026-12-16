@@ -12,7 +12,7 @@ WORK=${1:-$HERE/.cache/work}
 WORK=${WORK:A}
 CACHE=$HERE/.cache
 PYTHON=${PYTHON:-python3}
-PHONES=shared/src/commonMain/composeResources/files/car
+PHONES=resources/src/commonMain/composeResources/files/car
 MAC=features/car3d/src/desktopMain/resources/car
 mkdir -p "$WORK/pack" "$CACHE/base/textures" "$PHONES" "$MAC"
 

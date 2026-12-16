@@ -1,5 +1,5 @@
 """
-Packs rendered lifts into what the app ships, under shared/src/commonMain/composeResources/files/movement/<lift>/:
+Packs rendered lifts into what the app ships, under resources/src/commonMain/composeResources/files/movement/<lift>/:
 
     blender --background --python tools/movement-render/pack.py -- <rendered lifts directory> <composeResources/files/movement>
 

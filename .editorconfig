@@ -1,7 +1,7 @@
-# ktlint's configuration lives here, and this file is the whole of it.
-#
-# Android Studio reads .editorconfig too, so these settings change what Cmd-Alt-L does as well
-# as what CI enforces. That is the point: the formatter and the gate should agree.
+# ktlint's configuration lives here, and this file is the whole of it: greenlight's ktlint rules
+# (greenlight.toml, `greenlight check` and `greenlight fix`) read it, and so does Android Studio,
+# so these settings change what Cmd-Alt-L does as well as what CI enforces. That is the point: the
+# formatter and the gate should agree. compose-rules' settings are in config/greenlight/compose.yml.
 root = true
 
 [*.{kt,kts}]
@@ -21,13 +21,6 @@ max_line_length = off
 # @Composable functions are PascalCase by convention, which is correct and not a naming error.
 ktlint_function_naming_ignore_when_annotated_with = Composable
 
-# CompositionLocals that cross modules (the shell in :shared and what :app provides it, and the
-# assistant every app's bottom bar opens); the rule only looks at public ones, and these became
-# public when the feature modules were split out. The desktop's: the sidebar (LocalSidebar,
-# LocalShellSidebarWidth, LocalSidebarApp, LocalAppSections) and the shortcut hints the desktop app
-# and Android's keyboard provide (LocalShortcutKey); see docs/desktop.md.
-compose_allowed_composition_locals = LocalAssistant,LocalCarsPage,LocalCompactLandscape,LocalNativeTabBar,LocalShellApps,LocalTwoPanes,LocalPaneWidth,LocalOpenSettingsPage,LocalBalanceEditor,LocalSidebar,LocalShellSidebarWidth,LocalSidebarApp,LocalAppSections,LocalShortcutKey,LocalPictureInPicture,LocalPictureInPictureAllowed
-
 # This codebase deliberately puts `=` expression bodies on the following line (see
 # ConnectionRepositoryImpl.kt). The rule wants them inline.
 ktlint_standard_function-signature = disabled
@@ -44,14 +37,6 @@ ktlint_standard_no-multi-spaces = disabled
 # A few files open with a top-level KDoc used as a section header rather than attached to a
 # declaration.
 ktlint_standard_kdoc = disabled
-
-# OFF because its autofix rewrites code, not formatting: it lifts `val vm = metroViewModel()`
-# out of a composable's body and into a defaulted parameter, which changes the function's
-# signature, its skippability, and what callers can pass. It did exactly that to four screens
-# on the first run. It is also the opposite of this project's convention — screens resolve
-# their own view model from the graph (see CameraDetailScreen and AppGraph's KDoc) rather than
-# receiving one — so the rule would be wrong here even if it only reported.
-ktlint_compose_vm-injection-check = disabled
 
 [*.{yml,yaml,json,toml}]
 indent_style = space

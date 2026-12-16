@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -15,7 +16,14 @@ import kotlin.math.sqrt
 data class GpsFix(val epochMillis: Long, val latitude: Double, val longitude: Double, val accuracyMeters: Double)
 
 /** What happened while a run was recorded. */
-enum class RunEventKind { FIX, PAUSE, RESUME }
+enum class RunEventKind {
+    FIX,
+    PAUSE,
+    RESUME,
+
+    /** The recording was ended here: by the runner, or by itself. Says how long it went on, whatever the GPS was doing by then. */
+    FINISH,
+}
 
 /**
  * One thing that happened while a run was recorded, in order: a position, or the runner pausing
@@ -138,6 +146,9 @@ class RunTracker(private val startEpochMillis: Long) {
 
     val route: List<RoutePoint> get() = routePoints
 
+    /** How far the last steps counted went, those that ended after [sinceMillis]: no further back than [PACE_WINDOW_MILLIS] twice over. */
+    fun metersSince(sinceMillis: Long): Double = recent.sumOf { (at, step) -> if (at > sinceMillis) step else 0.0 }
+
     /** The stretches of distance so far, at least [SPAN_MILLIS] each but the last. */
     val distance: List<DistanceSpan> get() = spans + listOfNotNull(pendingSpan())
 
@@ -180,6 +191,8 @@ class RunTracker(private val startEpochMillis: Long) {
             }
 
             RunEventKind.FIX -> event.fix?.let(::take)
+
+            RunEventKind.FINISH -> Unit
         }
     }
 
@@ -329,8 +342,10 @@ interface RunLocation {
     /**
      * Positions for as long as this is collected, about one a second. Meanwhile the app keeps
      * running when the screen goes off, with an ongoing notification saying what [notify] last said.
+     * While [paused] says so, they may come seldom and rough: the run isn't moving on, and only the
+     * signal and a forgotten run's ending need any.
      */
-    fun fixes(): Flow<GpsFix>
+    fun fixes(paused: Flow<Boolean> = flowOf(false)): Flow<GpsFix>
 
     /** What the ongoing notification says while [fixes] is collected. */
     fun notify(recording: Recording)
@@ -344,7 +359,7 @@ object UnsupportedRunLocation : RunLocation {
 
     override suspend fun requestPermission() = false
 
-    override fun fixes(): Flow<GpsFix> = emptyFlow()
+    override fun fixes(paused: Flow<Boolean>): Flow<GpsFix> = emptyFlow()
 
     override fun notify(recording: Recording) = Unit
 }
@@ -358,7 +373,8 @@ enum class RecorderProblem {
 /**
  * Records a run with the phone's GPS: one at a time, kept as it goes, so a run the app was
  * stopped in the middle of is still there (ended where its positions stopped) the next time it
- * is opened.
+ * is opened. A run left recording ends itself once the phone has gone nowhere for half an hour,
+ * and any run is kept as ending where the running did ([RunEnds]).
  */
 interface RunRecorder {
     val isSupported: Boolean
@@ -393,6 +409,12 @@ interface RecordedRuns {
     suspend fun append(id: String, events: List<RunEvent>)
 
     suspend fun finish(run: RecordedRun)
+
+    /**
+     * Ends a finished run earlier, as [run] has it: it was left recording after it was over ([RunEnds]).
+     * What was recorded after its end is kept. Nothing when the run has gone since.
+     */
+    suspend fun shorten(run: RecordedRun)
 
     suspend fun events(id: String): List<RunEvent>
 

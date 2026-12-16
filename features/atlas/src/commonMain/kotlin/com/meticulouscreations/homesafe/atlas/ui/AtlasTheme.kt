@@ -1,6 +1,6 @@
 // The palette, type and shader switch below are a theme's own locals, as MaterialTheme's are:
 // every atlas screen reads them and none passes them.
-@file:Suppress("ktlint:compose:compositionlocal-allowlist")
+@file:Suppress("CompositionLocalAllowlist")
 
 package com.meticulouscreations.homesafe.atlas.ui
 

@@ -42,7 +42,8 @@ What is worth a change:
 - Keep each fix to what it needs. Don't refactor, rename or reformat around it, and don't widen
   the pull request.
 - Never make something pass by weakening it: no deleting, skipping or loosening a test, and no
-  regenerating `shared/stability/shared.stability` or `shared/config/ktlint/baseline.xml`.
+  regenerating `shared/stability/shared.stability`, `config/greenlight/baseline.txt` or
+  `androidApp/lint-baseline.xml`.
 - A change you are not sure compiles is worse than no change. Read the types and imports you use.
 
 Don't edit anything under `.github/` or `.claude/`, the Gradle wrapper (`gradle/wrapper/`,

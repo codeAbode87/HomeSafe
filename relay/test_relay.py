@@ -486,6 +486,18 @@ class PushMessageTest(unittest.TestCase):
         self.assertNotIn("sound", aps)
         self.assertEqual("passive", aps["interruption-level"])
         self.assertEqual("r0", message["apns"]["headers"]["apns-collapse-id"])
+        self.assertEqual("normal", message["android"]["priority"], "it alerts nobody, so it doesn't wake the phone out of Doze")
+
+    def test_every_push_says_when_it_was_sent_so_the_app_can_drop_one_that_lands_out_of_order(self):
+        before = int(time.time() * 1000)
+        first = relay.push_message("tok", "Kia has moved", "", {"notif_id": "parking-kia", "silent": "1"})["message"]["data"]
+        second = relay.push_message("tok", "Move Kia now", "", {"notif_id": "parking-kia"})["message"]["data"]
+        self.assertGreaterEqual(int(first["sent_at"]), before)
+        self.assertGreaterEqual(int(second["sent_at"]), int(first["sent_at"]))
+
+    def test_a_quiet_push_with_nobody_home_still_wakes_the_phone(self):
+        message = relay.push_message("tok", "Front Yard", "Person · 2 alerts", {**self.DATA, "notif_id": "r0", "silent": "1", "away": "1"}, away=True)["message"]
+        self.assertEqual("high", message["android"]["priority"])
 
     def test_a_push_outside_a_visit_collapses_by_its_own_review(self):
         message = relay.push_message("tok", "Front Yard", "Person in the driveway", self.DATA)["message"]
@@ -8698,6 +8710,23 @@ class PackageEmailTest(unittest.TestCase):
         self.assertEqual("refund", self.parse("Amazon <x@amazon.com>", "Your refund for Vitamins", "Order # 113-0000000-0000001\nRefund total $12.00")["stage"])
         self.assertIsNone(self.parse("Amazon <x@amazon.com>", "How refunds work"))
 
+    def test_a_shop_s_label_over_the_address_names_the_town_it_is_going_to(self):
+        florist = "Your order has shipped!\nSHIPPING TO\nPat Example\n12 ELM ST, LAKEVIEW, OR 97630\nBouq in the Package:\n1 Main St | Some Town | CA 90000"
+        self.assertEqual("LAKEVIEW, OR", self.parse("Florist <hello@florist.example>", "Your order has shipped!", florist + "\nOrder # FC0000000-1")["to"])
+        self.assertEqual("LAKEVIEW, OR", relay.package_destination(["Delivered to: Pat Example", "Lakeview, OR 97630-1234"]))
+        self.assertEqual("LAKEVIEW, OR", relay.package_destination(["Ship to Lakeview, OR 97630", "Thanks for your order"]))
+        self.assertEqual("LAKEVIEW, OR", relay.package_destination(["Shipping to: Lakeview, OR"]))
+
+    def test_amazon_s_line_under_the_items_names_the_town(self):
+        self.assertEqual("TOWN, CA", self.parse("Amazon <order-update@amazon.com>", "Delivered 2 items: Hardware, Vitamins", self.AMAZON_DELIVERED)["to"])
+
+    def test_a_shop_s_own_address_at_the_foot_isn_t_where_it_is_going(self):
+        self.assertIsNone(relay.package_destination(["Your order has shipped!", "1 Main St | Some Town | CA 90000", "Unsubscribe"]))
+        self.assertIsNone(relay.package_destination(["Ship to", "Pat Example", "Order, ZZ"]))
+
+    def test_a_town_is_written_to_a_person_as_a_person_would(self):
+        self.assertEqual("Mount Holly, NJ", relay.package_place("MOUNT HOLLY, NJ"))
+
     def test_a_weekday_means_the_next_one(self):
         sent = relay.datetime(2026, 10, 29, 12, tzinfo=relay.timezone.utc)  # A Thursday.
         self.assertEqual({"from": "2026-11-03", "to": "2026-11-03"}, relay.package_expected(["Arriving Tuesday"], "", sent))
@@ -8896,6 +8925,93 @@ class PackagesTest(_ScratchDb):
         relay.package_send = lambda package, plain, masked, plain_data, masked_data: (seen.append(plain_data["package_verdict"]), {"sent": 1})[1]
         self.mail("delivered", self.NOW, order="1", shop="Amazon", carrier="amazon")
         self.assertEqual(["confirmed"], seen)
+
+    def at_home(self):
+        """Enough packages to the household's town for it to be home."""
+        for n in range(relay.PACKAGE_HOME_MIN):
+            self.mail("delivered", self.NOW - 30 * 86400 - n, order=f"h{n}", shop="Amazon", to="TOWN, CA", now=self.NOW - 30 * 86400)
+
+    def test_a_gift_delivered_at_somebody_else_s_house_isn_t_looked_for_at_this_door(self):
+        self.at_home()
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        pushed = []
+        relay.package_send = lambda package, plain, masked, plain_data, masked_data: (pushed.append((plain[1], plain_data.get("package_place"), masked[1], masked_data.get("package_place"))), {"sent": 1})[1]
+        package = relay.package_row(self.mail("delivered", self.NOW, order="FC1", shop="Florist", title="Flowers", to="LAKEVIEW, OR"))
+        self.assertEqual((None, None, None), (package["verdict"], package["porch"], package["visit_event"]))
+        self.assertEqual([("Flowers was delivered in Lakeview, OR", "Lakeview, OR", "A surprise has arrived", None)], pushed)
+        shown = relay.package_json(package, "sam", "2026-10-29")
+        self.assertEqual("Lakeview, OR", shown["destination"])
+        relay.package_update(package["id"], surprise=1)
+        self.assertNotIn("destination", relay.package_json(relay.package_row(package["id"]), "alex", "2026-10-29"))
+
+    def test_home_s_own_town_is_at_this_door(self):
+        self.at_home()
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        package = relay.package_row(self.mail("delivered", self.NOW, order="1", shop="Amazon", carrier="amazon", to="TOWN, CA"))
+        self.assertEqual(("confirmed", None), (package["verdict"], relay.package_json(package, "sam", "2026-10-29")["destination"]))
+
+    def test_before_home_is_known_no_town_is_elsewhere(self):
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        package = relay.package_row(self.mail("delivered", self.NOW, order="FC1", shop="Florist", to="LAKEVIEW, OR"))
+        self.assertEqual("confirmed", package["verdict"])
+
+    def test_a_visit_taken_for_a_gift_s_delivery_is_forgotten_once_its_town_is_read(self):
+        self.at_home()
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        package = self.mail("delivered", self.NOW, order="FC1", shop="Florist", message="gift")
+        self.assertEqual("confirmed", relay.package_row(package)["verdict"])
+        self.assertTrue(os.path.exists(os.path.join(relay.PACKAGE_FRAME_DIR, f"{package}_after.jpg")))
+        # The emails are read again by a parser that finds the town.
+        self.mail("delivered", self.NOW, order="FC1", shop="Florist", message="gift", to="LAKEVIEW, OR")
+        row = relay.package_row(package)
+        self.assertEqual((None, None, None, "LAKEVIEW, OR"), (row["verdict"], row["porch"], row["visit_event"], row["dest"]))
+        self.assertFalse(os.path.exists(os.path.join(relay.PACKAGE_FRAME_DIR, f"{package}_after.jpg")))
+        self.assertNotIn("camera_confirmed", [kind for _, kind, _ in relay.with_db(lambda c: c.execute("SELECT at, kind, detail FROM package_events WHERE package_id=?", (package,)).fetchall())])
+
+    def test_a_gift_read_before_home_was_known_is_forgotten_by_the_door_once_it_is(self):
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        package = self.mail("delivered", self.NOW, order="FC1", shop="Florist", to="LAKEVIEW, OR")
+        self.assertEqual("confirmed", relay.package_row(package)["verdict"])
+        self.at_home()
+        relay.package_reconcile_elsewhere()
+        row = relay.package_row(package)
+        self.assertEqual((None, None, None), (row["verdict"], row["porch"], row["visit_event"]))
+
+    def test_what_a_person_said_of_a_gift_stays_once_its_town_is_known(self):
+        self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.PARCEL])
+        package = self.mail("delivered", self.NOW, order="FC1", shop="Florist", to="LAKEVIEW, OR")
+        relay.package_update(package, verdict="not_seen", verdict_by="sam")
+        self.at_home()
+        relay.package_reconcile_elsewhere()
+        self.assertEqual(("not_seen", "sam"), (relay.package_row(package)["verdict"], relay.package_row(package)["verdict_by"]))
+
+    def test_a_delivery_only_the_camera_said_happened_is_undone_when_the_parcel_was_going_elsewhere(self):
+        self.at_home()
+        package = self.mail("out_for_delivery", self.NOW - 3600, order="FC1", shop="Florist", message="ofd", now=self.NOW + 86400)
+        self.visit(appeared=True, look=True, confidence=0.95, what="box", event="v4")
+        row = relay.package_row(package)
+        self.assertEqual(("delivered", "camera_only"), (row["stage"], row["verdict"]))
+        # The same email, read again by a parser that finds the town.
+        self.mail("out_for_delivery", self.NOW - 3600, order="FC1", shop="Florist", message="ofd", to="LAKEVIEW, OR", now=self.NOW + 86400)
+        row = relay.package_row(package)
+        self.assertEqual(("out_for_delivery", None, None, None), (row["stage"], row["delivered_at"], row["verdict"], row["porch"]))
+
+    def test_saying_a_gift_got_there_puts_nothing_on_this_porch(self):
+        self.at_home()
+        package = self.mail("shipped", self.NOW - 3600, order="FC1", shop="Florist", to="LAKEVIEW, OR")
+        saved, relay.require_frigate_session = relay.require_frigate_session, lambda request: "sam"
+        self.addCleanup(setattr, relay, "require_frigate_session", saved)
+        relay.patch_package(package, types.SimpleNamespace(nickname=None, notes=None, owner=None, surprise=None, pinned=None, archived=None, return_by=None, return_state=None, porch=None, camera=None, stage="delivered"), object(), None)
+        row = relay.package_row(package)
+        self.assertEqual(("delivered", None, None), (row["stage"], row["porch"], row["porch_by"]))
+        relay.patch_package(package, types.SimpleNamespace(nickname=None, notes=None, owner=None, surprise=None, pinned=None, archived=None, return_by=None, return_state=None, porch="porch", camera=None, stage=None), object(), None)
+        self.assertIsNone(relay.package_row(package)["porch"])
+
+    def test_a_parcel_with_no_email_isn_t_given_to_a_gift_due_elsewhere_today(self):
+        self.at_home()
+        self.mail("out_for_delivery", self.NOW - 3600, order="FC1", shop="Florist", to="LAKEVIEW, OR", now=self.NOW + 86400)
+        self.visit(appeared=True, look=True, confidence=0.95, what="box", event="v4")
+        self.assertEqual(["camera"], [p["source"] for p in relay.package_rows("verdict='camera_only'")])
 
     def test_a_visit_the_model_saw_nothing_in_is_still_someone_at_the_door(self):
         self.camera(self.event(self.NOW - 90, self.NOW - 75), answers=[self.NOTHING])
@@ -12704,3 +12820,248 @@ class SkiTickTest(_ScratchDb):
         """The fields a wish has: public facts about a resort, and the phone's own switches."""
         self.assertEqual({"slug", "name", "lat", "lng", "summit_m", "state", "as_of", "opens", "closes"}, set(relay.SkiResortWish.__annotations__))
         self.assertEqual({"snow", "fresh", "chains", "imperial", "trip_day", "resorts"}, set(relay.SkiWishes.__annotations__))
+
+
+# A made-up home for the voice tests, and a mile north of it.
+VOICE_HOME = {"lat": 37.0, "lng": -122.0, "radius_m": 150}
+MILE_LAT = 1609.344 / 111_195
+
+
+class VoiceWordsTest(unittest.TestCase):
+    """How the speakers' answers are worded (relay.py, "voice questions")."""
+
+    NOW = 1_800_014_400.0  # noon UTC, 4 AM in Los Angeles
+    UTC = None
+
+    def fix(self, miles, age=60, moving=False):
+        return {"lat": VOICE_HOME["lat"] + miles * MILE_LAT, "lng": VOICE_HOME["lng"], "at": self.NOW - age, "moving": moving}
+
+    def distance(self, last, live=None, home=VOICE_HOME):
+        return relay.voice_distance_text("Sarah", last, live, home, self.NOW, None)
+
+    def test_miles_and_minutes_as_theyre_said(self):
+        self.assertEqual("less than a quarter of a mile", relay.voice_miles(200))
+        self.assertEqual("about half a mile", relay.voice_miles(800))
+        self.assertEqual("about a mile", relay.voice_miles(1700))
+        self.assertEqual("about 12 miles", relay.voice_miles(12.3 * 1609.344))
+        self.assertEqual("about 1,203 miles", relay.voice_miles(1203 * 1609.344))
+        self.assertEqual("a minute", relay.voice_minutes(0.4))
+        self.assertEqual("18 minutes", relay.voice_minutes(18.2))
+        self.assertEqual("an hour", relay.voice_minutes(60))
+        self.assertEqual("an hour and 5 minutes", relay.voice_minutes(65))
+        self.assertEqual("2 hours and a minute", relay.voice_minutes(121))
+
+    def test_at_home(self):
+        self.assertEqual("Sarah's car is at home.", self.distance(self.fix(0.05)))
+
+    def test_parked_away(self):
+        self.assertEqual("Sarah's car is parked about 12 miles from home.", self.distance(self.fix(12)))
+
+    def test_an_old_fix_says_when_it_is_from(self):
+        self.assertEqual("Sarah's car is parked about 12 miles from home, as of 10:00 AM UTC.", self.distance(self.fix(12, age=7200)))
+        self.assertEqual("Sarah's car is parked about 12 miles from home, as of 10:00 AM UTC.",
+                         self.distance(self.fix(12, age=7200, moving=True)), "a car that was moving two hours ago has stopped somewhere")
+
+    def test_driving(self):
+        self.assertEqual("Sarah is driving, about 8 miles from home.", self.distance(self.fix(8, moving=True)))
+        live = {"connected": True, "minutes_to_arrival": 17.6, "destination": "Home"}
+        self.assertEqual("Sarah is driving, about 8 miles away, and will be home in 18 minutes.", self.distance(self.fix(8, moving=True), live))
+        live = {"connected": True, "minutes_to_arrival": 65, "destination": "Costco Wholesale"}
+        self.assertEqual("Sarah is driving, about 8 miles from home, and will get to Costco Wholesale in an hour and 5 minutes.",
+                         self.distance(self.fix(8, moving=True), live))
+        live["connected"] = False
+        self.assertEqual("Sarah is driving, about 8 miles from home.", self.distance(self.fix(8, moving=True), live), "a route only from a live stream")
+
+    def test_what_it_cant_say(self):
+        self.assertEqual("I don't know where Sarah's car is right now.", self.distance(None))
+        self.assertIn("home address isn't set", self.distance(self.fix(3), home=None))
+
+    def test_savings(self):
+        ally = {"name": "Ally Savings", "balance": 12345.67, "updated": self.NOW - 3600}
+        marcus = {"name": "Marcus Online Savings", "balance": 2654.4, "updated": self.NOW - 3600}
+        self.assertEqual("There's $12,346 in savings.", relay.voice_savings_text([ally], self.NOW))
+        self.assertEqual("There's $15,000 in savings.", relay.voice_savings_text([ally, marcus], self.NOW), "the total, not each account")
+        old = dict(marcus, updated=self.NOW - 3 * 86400)
+        self.assertTrue(relay.voice_savings_text([ally, old], self.NOW).endswith(" The bank last reported 3 days ago."))
+        self.assertEqual("I don't see a savings account among the linked banks.", relay.voice_savings_text([], self.NOW))
+        self.assertEqual("I don't see a savings account among the linked banks.", relay.voice_savings_text([dict(ally, balance=None)], self.NOW))
+
+    def workout(self, focus, days_ago, hours=1, done=True):
+        start = self.NOW - days_ago * 86400 - hours * 3600
+        return {"focus": focus, "start": start, "end": start + 3600 if done else None}
+
+    def test_the_workout_is_whichever_main_day_waited_longest(self):
+        log = [self.workout("CHEST", 2), self.workout("BACK", 5), self.workout("LEGS", 3), self.workout("ARMS", 9)]
+        self.assertEqual("Today is back day. You last trained back 5 days ago.", relay.voice_workout_text(log, self.NOW, None))
+        log.append(self.workout("BACK", 1))
+        self.assertEqual("Today is legs day. You last trained legs 3 days ago.", relay.voice_workout_text(log, self.NOW, None))
+
+    def test_a_main_day_never_done_comes_first(self):
+        log = [self.workout("CHEST", 2), self.workout("BACK", 5)]
+        self.assertEqual("Today is legs day. You haven't logged a legs workout yet.", relay.voice_workout_text(log, self.NOW, None))
+        self.assertEqual("There's nothing in your training log yet, so start with chest.", relay.voice_workout_text([], self.NOW, None))
+
+    def test_done_today_or_under_way(self):
+        log = [self.workout("CHEST", 0), self.workout("BACK", 5), self.workout("LEGS", 3)]
+        self.assertEqual("You've already trained chest today. Next up is back.", relay.voice_workout_text(log, self.NOW, None))
+        log.append(self.workout("BACK", 0, hours=0.5, done=False))
+        self.assertEqual("You're in the middle of a back workout.", relay.voice_workout_text(log, self.NOW, None))
+        stale = [self.workout("BACK", 1, done=False), self.workout("CHEST", 2), self.workout("LEGS", 3)]
+        self.assertEqual("Today is legs day. You last trained legs 3 days ago.", relay.voice_workout_text(stale, self.NOW, None),
+                         "one begun yesterday and never finished isn't under way")
+
+    def test_days_ago_by_the_calendar(self):
+        from zoneinfo import ZoneInfo
+
+        la = ZoneInfo("America/Los_Angeles")
+        self.assertEqual("earlier today", relay.voice_days_ago(self.NOW - 3600, self.NOW, la))
+        self.assertEqual("yesterday", relay.voice_days_ago(self.NOW - 86400, self.NOW, la))
+        self.assertEqual("4 days ago", relay.voice_days_ago(self.NOW - 4 * 86400, self.NOW, la))
+
+    def test_whose_distance_each_car_is(self):
+        cars = {"sarahs_car": "VIN1", "andrews_tesla": "VIN2", "spare": "VIN3"}
+        self.assertEqual({"Sarah": "sarahs_car", "Andrew": "andrews_tesla"}, relay.voice_people({}, cars))
+        self.assertEqual({"Mom": "sarahs_car"}, relay.voice_people({"Mom": "sarahs_car", "Ghost": "nope"}, cars))
+
+
+class VoiceGoogleTest(unittest.TestCase):
+    """The questions reach Google Home as scenes on the camera link."""
+
+    SCENES = {"voice.workout": "Today's workout"}
+
+    def test_sync_lists_the_questions_as_scenes(self):
+        devices = relay.google_sync("r1", GoogleHomeTest.CAMERAS, self.SCENES)["payload"]["devices"]
+        self.assertEqual(["amcrest_1", "hikvision_1", "voice.workout"], [d["id"] for d in devices])
+        scene = devices[-1]
+        self.assertEqual("action.devices.types.SCENE", scene["type"])
+        self.assertEqual(["action.devices.traits.Scene"], scene["traits"])
+        self.assertEqual("Today's workout", scene["name"]["name"])
+        self.assertFalse(scene["attributes"]["sceneReversible"])
+        self.assertEqual(2, len(relay.google_sync("r1", GoogleHomeTest.CAMERAS)["payload"]["devices"]), "none while voice is off")
+
+    def test_query(self):
+        states = relay.google_query("r1", {"devices": [{"id": "voice.workout"}, {"id": "voice.gone"}]}, {}, self.SCENES)["payload"]["devices"]
+        self.assertTrue(states["voice.workout"]["online"])
+        self.assertEqual("deviceNotFound", states["voice.gone"]["errorCode"])
+
+    def execute(self, command, params=None):
+        asked = []
+        payload = {"commands": [{"devices": [{"id": "voice.workout"}], "execution": [{"command": command, "params": params or {}}]}]}
+        result = relay.google_execute("r1", payload, GoogleHomeTest.CAMERAS, lambda cam: "t", self.SCENES, asked.append)
+        return result["payload"]["commands"][0], asked
+
+    def test_activating_a_scene_asks_the_question(self):
+        result, asked = self.execute(relay.GOOGLE_ACTIVATE_SCENE, {"deactivate": False})
+        self.assertEqual("SUCCESS", result["status"])
+        self.assertEqual(["voice.workout"], asked)
+
+    def test_nothing_else_does(self):
+        for command, params in ((relay.GOOGLE_ACTIVATE_SCENE, {"deactivate": True}), (relay.GET_CAMERA_STREAM, {})):
+            result, asked = self.execute(command, params)
+            self.assertEqual("functionNotSupported", result["errorCode"])
+            self.assertEqual([], asked)
+
+
+class GoogleRequestSyncTest(_ScratchDb):
+    """The relay asks Google Home to sync when what it lists changes, and only then."""
+
+    NAMES = _ScratchDb.NAMES + ("GOOGLE_CLIENT_ID", "GOOGLE_SYNC_ACCOUNT", "GOOGLE_STREAMS", "voice_scenes")
+
+    class Session:
+        def __init__(self, status=200):
+            self.status, self.posts = status, []
+
+        def __call__(self):
+            return self
+
+        def post(self, url, json=None, timeout=None):
+            self.posts.append((url, json))
+            return type("R", (), {"status_code": self.status, "text": "{}"})()
+
+    def setUp(self):
+        super().setUp()
+        relay.GOOGLE_CLIENT_ID, relay.GOOGLE_SYNC_ACCOUNT = "client", "sync@percysafe.iam.gserviceaccount.com"
+        relay.GOOGLE_STREAMS = {"amcrest_1": "amcrest_1_google"}
+        self.scenes = {"voice.workout": "Today's workout"}
+        relay.voice_scenes = lambda: self.scenes
+
+    def test_asks_once_until_something_changes(self):
+        google = self.Session()
+        self.assertEqual("asked", relay.google_request_sync(session_for=google))
+        self.assertEqual([(relay.GOOGLE_SYNC_URL, {"agentUserId": "homesafe", "async": True})], google.posts)
+        self.assertEqual("unchanged", relay.google_request_sync(session_for=google))
+        self.scenes = {**self.scenes, "voice.savings": "Savings balance"}
+        self.assertEqual("asked", relay.google_request_sync(session_for=google))
+        self.assertEqual("asked", relay.google_request_sync(force=True, session_for=google))
+        self.assertEqual(3, len(google.posts))
+
+    def test_a_refusal_is_asked_again_next_time(self):
+        self.assertEqual("failed", relay.google_request_sync(session_for=self.Session(404)))
+        self.assertEqual("asked", relay.google_request_sync(session_for=self.Session()))
+
+    def test_off_without_the_account(self):
+        relay.GOOGLE_SYNC_ACCOUNT = ""
+        google = self.Session()
+        self.assertEqual("off", relay.google_request_sync(session_for=google))
+        self.assertEqual([], google.posts)
+
+    def test_digest_ignores_order(self):
+        self.assertEqual(relay.google_devices_digest(["b", "a"], {"x": "X", "y": "Y"}), relay.google_devices_digest(["a", "b"], {"y": "Y", "x": "X"}))
+        self.assertNotEqual(relay.google_devices_digest(["a"], {"x": "X"}), relay.google_devices_digest(["a"], {"x": "Renamed"}))
+
+
+class VoiceSpeechTest(unittest.TestCase):
+    def test_pcm_becomes_a_wav(self):
+        import io as _io
+        import wave
+
+        wav = relay.voice_wav(b"\x00\x01" * 2400, relay.voice_pcm_rate("audio/L16;codec=pcm;rate=24000"))
+        with wave.open(_io.BytesIO(wav)) as w:
+            self.assertEqual((1, 2, 24000, 2400), (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()))
+        self.assertEqual(24000, relay.voice_pcm_rate("audio/L16"))
+        self.assertEqual(16000, relay.voice_pcm_rate("audio/L16;rate=16000"))
+
+    def test_translate_gets_short_pieces(self):
+        text = "There's $15,000 in savings: " + ", ".join(f"${n},000 in Account number {n}" for n in range(1, 15)) + "."
+        chunks = relay.voice_chunks(text)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(c) <= 190 for c in chunks))
+        self.assertEqual(text, " ".join(chunks))
+
+    def test_an_answer_can_be_fetched_for_a_few_minutes(self):
+        token = relay.voice_hold(b"mp3", "audio/mpeg", now=1000.0)
+        self.assertEqual((b"mp3", "audio/mpeg"), relay.voice_held(token, now=1000.0 + relay.VOICE_AUDIO_SECONDS))
+        self.assertIsNone(relay.voice_held(token, now=1001.0 + relay.VOICE_AUDIO_SECONDS))
+        self.assertIsNone(relay.voice_held("guess"))
+
+
+class VoiceDataTest(_ScratchDb):
+    """The questions read the relay's own tables."""
+
+    def test_savings_accounts(self):
+        c = relay.CONN
+        c.execute("INSERT INTO plaid_items (item_id, institution) VALUES ('i1', 'Ally Bank')")
+        rows = [("a1", "i1", "Savings", "depository", "savings", 1200.0, 1100.0),
+                ("a2", "i1", "Ally Bank Money Market", "depository", "money market", None, 500.0),
+                ("a3", "i1", "Checking", "depository", "checking", 9999.0, 9999.0),
+                ("a4", "i1", "Card", "credit", "credit card", 300.0, None)]
+        for account_id, item, name, kind, subtype, current, available in rows:
+            c.execute("INSERT INTO plaid_accounts (account_id, item_id, name, type, subtype, current, available, updated) VALUES (?,?,?,?,?,?,?,?)",
+                      (account_id, item, name, kind, subtype, current, available, 1.0))
+        c.commit()
+        accounts = relay.voice_savings_accounts()
+        self.assertEqual({"Ally Bank Savings": 1200.0, "Ally Bank Money Market": 500.0}, {a["name"]: a["balance"] for a in accounts})
+
+    def test_workouts_are_the_owners_own(self):
+        c = relay.CONN
+        rows = [("andrew", "workout", "1", json.dumps({"focus": "CHEST", "start": 10, "end": 20})),
+                ("andrew", "workout", "2", None),
+                ("andrew", "set", "3", json.dumps({"weight": 100})),
+                ("sarah", "workout", "4", json.dumps({"focus": "LEGS", "start": 30, "end": None}))]
+        for owner, kind, row_id, data in rows:
+            c.execute("INSERT INTO fitness_rows VALUES (?,?,?,?,?,?)", (owner, kind, row_id, 1, data, 1.0))
+        c.commit()
+        self.assertEqual([{"focus": "CHEST", "start": 10, "end": 20}], relay.voice_workouts("andrew"))
+
+    def test_an_unknown_question_has_no_answer(self):
+        self.assertIsNone(relay.voice_answer("voice.nope", "andrew"))

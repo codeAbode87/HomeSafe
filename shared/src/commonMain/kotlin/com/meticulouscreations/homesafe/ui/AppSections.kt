@@ -36,13 +36,13 @@ class AppSectionsHost {
 
     private var onSelect: (Int) -> Unit = {}
 
-    internal fun publish(sections: List<AppSection>, selected: Int, onSelect: (Int) -> Unit) {
+    fun publish(sections: List<AppSection>, selected: Int, onSelect: (Int) -> Unit) {
         if (this.sections != sections) this.sections = sections
         this.selected = selected
         this.onSelect = onSelect
     }
 
-    internal fun clear() {
+    fun clear() {
         sections = emptyList()
         selected = -1
         onSelect = {}

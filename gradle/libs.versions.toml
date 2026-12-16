@@ -1,7 +1,7 @@
 [versions]
 # 9.5 is still an alpha: it's what runs Compose Preview Screenshot Testing as an AGP test suite
 # (androidApp/build.gradle.kts), which replaced the deprecated standalone screenshot plugin.
-agp = "9.6.0-alpha01"
+agp = "9.6.0-alpha08"
 android-compileSdk = "37"
 android-minSdk = "33"
 android-targetSdk = "37"
@@ -22,19 +22,19 @@ kotlinx-coroutines = "1.11.0"
 # Moves with composeMultiplatform, by hand: a material3 built for the next Compose brings that
 # whole Compose in with it, over the version pinned above (.github/dependabot.yml leaves it alone).
 material3 = "1.12.0-alpha03"
-material-icons-extended = "1.7.3"
+material-icons = "1.7.3"
 # Drag to reorder in lazy lists and grids (Calvin Liang), for the Home page's Arrange mode.
 reorderable = "3.1.0"
-metro = "1.5.0"
+metro = "1.6.0"
 navigation3 = "1.2.0"
 # Back as a gesture to animate with (NavigationBackHandler); the same dispatcher Navigation 3 feeds.
 navigationevent = "1.1.0"
-ksp = "2.3.12"
+ksp = "2.3.14"
 room = "3.0.3"
 sqlite = "2.7.0"
-ktor = "3.6.0"
+ktor = "3.6.2"
 cryptography = "0.6.0"
-kotlinx-serialization = "1.12.0"
+kotlinx-serialization = "1.13.0"
 kotlinx-datetime = "0.8.0"
 media3 = "1.11.0"
 # libwebrtc for Android, Stream's build of the upstream org.webrtc API (live view over WebRTC).
@@ -49,23 +49,20 @@ lwjgl = "3.4.3"
 jna = "5.19.1"
 ffmpeg = "8.1.2-1.5.14"
 
-benchmark = "1.6.0-alpha01"
+benchmark = "1.6.0-alpha03"
 # In-process tracing (Tracing 2.0): Metro's binding spans and the app's own sections, written to a Perfetto
 # file by the app (see HomeSafeApplication). Android only: androidx.tracing has no iOS target.
 tracing = "2.0.5"
-uiautomator = "2.4.0"
+uiautomator = "2.4.1"
 profileinstaller = "1.4.1"
 composeStabilityAnalyzer = "0.15.0"
-ktlint = "1.8.0"
-ktlintGradle = "14.2.0"
-composeRules = "0.6.8"
 # Compose Preview Screenshot Testing's engine: renders :androidApp's @PreviewTest previews through
 # Layoutlib, as the AGP test suite in androidApp/build.gradle.kts.
-screenshot = "0.0.1-alpha16"
+screenshot = "0.0.1-alpha17"
 
-googleServices = "4.5.0"
+googleServices = "4.6.0"
 playServicesLocation = "21.4.0"
-firebaseBom = "35.1.0"
+firebaseBom = "35.2.0"
 # The push path's picture and clip outlive the messaging service's callback; see HomeSafeMessagingService.
 androidx-work = "2.12.0"
 # Health Connect, where Google Health puts what a Fitbit band records (HealthSource.android.kt).
@@ -87,7 +84,7 @@ androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "a
 androidx-fragment = { module = "androidx.fragment:fragment-ktx", version.ref = "androidx-fragment" }
 compose-uiTooling = { module = "org.jetbrains.compose.ui:ui-tooling", version.ref = "composeMultiplatform" }
 navigationevent-compose = { module = "org.jetbrains.androidx.navigationevent:navigationevent-compose", version.ref = "navigationevent" }
-compose-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "material-icons-extended" }
+compose-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version.ref = "material-icons" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 navigation3-ui = { module = "org.jetbrains.androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 androidx-lifecycle-viewmodelCompose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
@@ -149,9 +146,6 @@ play-services-location = { module = "com.google.android.gms:play-services-locati
 
 screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }
 
-# Compose-specific ktlint rules (mrmans0n/compose-rules), loaded via the ktlintRuleset configuration.
-composeRules-ktlint = { module = "io.nlopez.compose.rules:ktlint", version.ref = "composeRules" }
-
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
@@ -165,6 +159,7 @@ androidxRoom = { id = "androidx.room3", version.ref = "room" }
 kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 googleServices = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 androidTest = { id = "com.android.test", version.ref = "agp" }
+# Android lint for a Kotlin Multiplatform library module, which has none without it.
+androidLint = { id = "com.android.lint", version.ref = "agp" }
 baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 composeStabilityAnalyzer = { id = "com.github.skydoves.compose.stability.analyzer", version.ref = "composeStabilityAnalyzer" }
-ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
