@@ -185,14 +185,14 @@ jobs:
       AXIOM_COMPILE: >-
         :shared:compileAndroidHostTest :atlas:compileAndroidHostTest :car3d:compileAndroidHostTest
         :charging:compileAndroidHostTest :finance:compileAndroidHostTest
-        :fitness:compileAndroidHostTest :packages:compileAndroidHostTest
+        :fitness:compileAndroidHostTest :home:compileAndroidHostTest :packages:compileAndroidHostTest
         :weather:compileAndroidHostTest :app:compileAndroidHostTest :fake-frigate:testClasses
       # Named per module: the bare task would also export :desktopApp:test and
       # :androidApp:testDebugUnitTest, and build every module's desktop jar for them.
       AXIOM_EXPORT: >-
         :shared:axiomExportClasspath :atlas:axiomExportClasspath :car3d:axiomExportClasspath
         :charging:axiomExportClasspath :finance:axiomExportClasspath
-        :fitness:axiomExportClasspath :packages:axiomExportClasspath
+        :fitness:axiomExportClasspath :home:axiomExportClasspath :packages:axiomExportClasspath
         :weather:axiomExportClasspath :app:axiomExportClasspath
         :fake-frigate:axiomExportClasspath
     steps:

@@ -307,12 +307,13 @@ private fun AttemptCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val guess = attempt.guessedCategory?.takeIf { it != FaceLibrary.UNKNOWN_GUESS }
+                val guessedScore = attempt.guessedScore
                 Text(
                     text = when {
                         guess == null -> stringResource(Res.string.faces_not_recognised)
 
-                        attempt.guessedScore != null ->
-                            stringResource(Res.string.faces_thinks_score, subLabelDisplayName(guess), (attempt.guessedScore * 100).toInt())
+                        guessedScore != null ->
+                            stringResource(Res.string.faces_thinks_score, subLabelDisplayName(guess), (guessedScore * 100).toInt())
 
                         else -> stringResource(Res.string.faces_thinks, subLabelDisplayName(guess))
                     },

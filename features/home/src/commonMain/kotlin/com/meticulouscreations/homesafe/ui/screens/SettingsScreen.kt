@@ -777,8 +777,9 @@ private fun PresenceDeviceList(state: SettingsUiState, onRemove: (String) -> Uni
  */
 @Composable
 private fun PresenceDeviceRow(device: PresenceDevice, nowEpochSeconds: Double, removing: Boolean, onRemove: () -> Unit) {
+    val updatedAt = device.updatedEpochSeconds
     val status = when {
-        device.away && device.updatedEpochSeconds != null -> UiText.of(Res.string.presence_status_away_since, formatClockTime(device.updatedEpochSeconds))
+        device.away && updatedAt != null -> UiText.of(Res.string.presence_status_away_since, formatClockTime(updatedAt))
         device.away -> UiText.of(Res.string.presence_status_away)
         device.pendingAway -> UiText.of(Res.string.presence_status_leaving)
         else -> UiText.of(Res.string.presence_status_home)

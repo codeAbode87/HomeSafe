@@ -32,7 +32,7 @@ import kotlin.math.sqrt
  * Drawn by [LIQUID_LENS_SHADER] over the timeline's own layer (see [liquidLens]).
  */
 @Stable
-internal class LiquidLensState(private val shader: LiquidLensShader?, initialPosition: Float) {
+class LiquidLensState(private val shader: LiquidLensShader?, initialPosition: Float) {
     /** Where the playhead is, as a fraction of the way across the timeline: what the lens magnifies about. */
     var playhead by mutableFloatStateOf(initialPosition)
 
@@ -112,7 +112,7 @@ internal fun lensCenterX(sprungX: Float, playheadX: Float, halfWidth: Float, ins
 }
 
 /** Draws [lens] over everything this layer draws, the card's background included. */
-internal fun Modifier.liquidLens(lens: LiquidLensState): Modifier = graphicsLayer {
+fun Modifier.liquidLens(lens: LiquidLensState): Modifier = graphicsLayer {
     renderEffect = lens.renderEffect(size.width, size.height, density)
 }
 
@@ -121,7 +121,7 @@ internal fun Modifier.liquidLens(lens: LiquidLensState): Modifier = graphicsLaye
  * a layer's content: an AGSL `RuntimeShader` on Android, and the same source as a Skia runtime
  * effect everywhere else (AGSL is Android's name for Skia's shading language, so one source serves).
  */
-internal interface LiquidLensShader {
+interface LiquidLensShader {
     fun setUniform(name: String, value: Float)
 
     fun setUniform(name: String, x: Float, y: Float)
@@ -130,7 +130,7 @@ internal interface LiquidLensShader {
 }
 
 /** The platform's [LiquidLensShader], or null where runtime shaders aren't available (previews, tests off-device). */
-internal expect fun liquidLensShaderOrNull(): LiquidLensShader?
+expect fun liquidLensShaderOrNull(): LiquidLensShader?
 
 private fun lerp(from: Float, to: Float, fraction: Float): Float = from + (to - from) * fraction
 

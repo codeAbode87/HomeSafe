@@ -38,7 +38,7 @@ MAX_RERUNS = 10
 # Suites running at the same time; see the module doc.
 SUITES_AT_ONCE = int(os.environ.get("APKSIM_SUITES_AT_ONCE", "3"))
 # Started first, in this order (the longest); the rest follow in the order they are listed.
-LONGEST = ["journeys", "shared", "app", "e2e"]
+LONGEST = ["journeys", "home", "shared", "app", "e2e"]
 
 
 def main():

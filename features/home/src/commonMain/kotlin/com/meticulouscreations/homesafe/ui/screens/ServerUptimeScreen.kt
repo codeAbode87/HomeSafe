@@ -437,10 +437,13 @@ internal fun checkFigures(check: UptimeCheck): UiText {
 }
 
 /** "On the tailnet", "Last seen Oct 3, 10:25 PM", or "Not seen". */
-internal fun deviceFigures(device: UptimeDevice, timeZone: TimeZone): UiText = when {
-    device.isOnline == true -> UiText.of(Res.string.uptime_device_online)
-    device.lastSeenEpochSeconds != null -> UiText.of(Res.string.uptime_device_last_seen, uptimeMoment(device.lastSeenEpochSeconds, timeZone))
-    else -> UiText.of(Res.string.uptime_device_never_seen)
+internal fun deviceFigures(device: UptimeDevice, timeZone: TimeZone): UiText {
+    val lastSeen = device.lastSeenEpochSeconds
+    return when {
+        device.isOnline == true -> UiText.of(Res.string.uptime_device_online)
+        lastSeen != null -> UiText.of(Res.string.uptime_device_last_seen, uptimeMoment(lastSeen, timeZone))
+        else -> UiText.of(Res.string.uptime_device_never_seen)
+    }
 }
 
 /** What the tapped span says: "Internet · Oct 4, 10:15 AM · Down". */

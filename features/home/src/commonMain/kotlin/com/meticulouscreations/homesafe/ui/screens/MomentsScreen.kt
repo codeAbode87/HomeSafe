@@ -1047,7 +1047,8 @@ private fun MomentCard(
                         modifier = Modifier.size(32.dp).background(extraColors.glassFill, CircleShape).padding(4.dp),
                     )
                 }
-                if (p.durationLabel != null) {
+                val durationLabel = p.durationLabel
+                if (durationLabel != null) {
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -1063,7 +1064,7 @@ private fun MomentCard(
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.width(12.dp).aspectRatio(1f),
                         )
-                        Text(text = p.durationLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(text = durationLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
                     }
                 } else if (event.isInProgress) {
                     Row(

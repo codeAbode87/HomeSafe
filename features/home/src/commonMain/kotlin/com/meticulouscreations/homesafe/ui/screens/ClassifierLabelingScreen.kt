@@ -442,12 +442,13 @@ internal fun CropCard(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val guess = crop.guessedCategory
+                val guessedScore = crop.guessedScore
                 Text(
                     text = when {
                         guess == null || guess == ClassifierDataset.UNKNOWN_GUESS -> stringResource(Res.string.labeling_model_no_guess)
 
-                        crop.guessedScore != null ->
-                            stringResource(Res.string.labeling_model_thinks_score, categoryDisplayName(guess), (crop.guessedScore * 100).toInt())
+                        guessedScore != null ->
+                            stringResource(Res.string.labeling_model_thinks_score, categoryDisplayName(guess), (guessedScore * 100).toInt())
 
                         else -> stringResource(Res.string.labeling_model_thinks, categoryDisplayName(guess))
                     },

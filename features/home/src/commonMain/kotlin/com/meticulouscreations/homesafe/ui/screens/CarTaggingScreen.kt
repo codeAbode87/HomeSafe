@@ -312,11 +312,12 @@ private fun TagPanel(uiState: CarTaggingUiState, onTag: (String) -> Unit, onCanc
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = stringResource(Res.string.cars_whose_car), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                val subLabel = car?.subLabel
                 Text(
                     text = when {
                         car == null -> stringResource(Res.string.cars_selected_untracked)
-                        car.subLabel.isNullOrBlank() -> stringResource(Res.string.cars_selected_unnamed)
-                        else -> stringResource(Res.string.cars_selected_named, subLabelDisplayName(car.subLabel))
+                        subLabel.isNullOrBlank() -> stringResource(Res.string.cars_selected_unnamed)
+                        else -> stringResource(Res.string.cars_selected_named, subLabelDisplayName(subLabel))
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

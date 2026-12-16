@@ -99,7 +99,7 @@ class PinchZoomState(private val maxScale: Float = DEFAULT_MAX_SCALE) {
      * is zoomed), so the pan stops where the picture ends in what is shown, and a crop the content
      * rests on keeps its place. Re-clamps as the sizes above do.
      */
-    internal var window: IntSize? = null
+    var window: IntSize? = null
         set(value) {
             if (value == field) return
             val resting = !isZoomed
@@ -210,7 +210,7 @@ class PinchZoomState(private val maxScale: Float = DEFAULT_MAX_SCALE) {
     }
 
     /** Whether the viewport and the content have both been laid out, so a gesture lands where it should. */
-    internal val isLaidOut: Boolean get() = viewportSize != IntSize.Zero && contentSize != IntSize.Zero
+    val isLaidOut: Boolean get() = viewportSize != IntSize.Zero && contentSize != IntSize.Zero
 
     /** To [targetScale] and the offset [targetOffset] gives, asked again each frame. */
     private suspend fun animateTo(targetScale: Float, targetOffset: () -> Offset) {
@@ -389,7 +389,7 @@ enum class TapEdge { Left, Right }
  * Left and right as they are on the glass, whichever way the language reads: back in time is to
  * the left on every player.
  */
-internal fun tapEdgeAt(x: Float, width: Int): TapEdge? = when {
+fun tapEdgeAt(x: Float, width: Int): TapEdge? = when {
     width <= 0 -> null
     x < width * TAP_EDGE_FRACTION -> TapEdge.Left
     x > width * (1 - TAP_EDGE_FRACTION) -> TapEdge.Right
@@ -404,7 +404,7 @@ private const val TAP_EDGE_FRACTION = 1f / 3f
  * so nothing behind scrolls along. [requireUnconsumed] leaves alone the moves something nearer
  * has already taken. [onReleased] runs when the fingers lift, held or not.
  */
-internal suspend fun PointerInputScope.detectHeldDrag(
+suspend fun PointerInputScope.detectHeldDrag(
     isHeld: () -> Boolean,
     requireUnconsumed: Boolean = true,
     onDrag: (Offset) -> Unit,

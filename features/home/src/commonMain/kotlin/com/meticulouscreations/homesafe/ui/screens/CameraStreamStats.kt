@@ -87,8 +87,10 @@ internal fun streamStatsRows(stats: LiveStreamStats): List<StreamStatsRow> = bui
         LiveTransport.FMP4 -> Res.string.camera_stats_connection_fmp4
     }
     add(StreamStatsRow(Res.string.camera_stats_connection, UiText.of(connection)))
+    val width = stats.width
+    val height = stats.height
     val video = listOfNotNull(
-        if (stats.width != null && stats.height != null) UiText.of(Res.string.camera_stats_resolution, stats.width, stats.height) else null,
+        if (width != null && height != null) UiText.of(Res.string.camera_stats_resolution, width, height) else null,
         stats.framesPerSecond?.let { UiText.of(Res.string.camera_stats_frame_rate, it) },
         stats.codec?.let { codecDisplayName(it).asUiText() },
     )

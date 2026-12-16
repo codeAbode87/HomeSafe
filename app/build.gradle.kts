@@ -49,6 +49,9 @@ kotlin {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
         }
+        androidResources {
+            enable = true
+        }
         withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
@@ -61,6 +64,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":shared"))
             api(project(":kit"))
+            api(project(":home"))
             api(project(":finance"))
             api(project(":weather"))
             api(project(":fitness"))
@@ -227,7 +231,7 @@ compose.resources {
 // One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest")
+    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest", ":home:connectedAndroidDeviceTest")
 }
 
 lint {

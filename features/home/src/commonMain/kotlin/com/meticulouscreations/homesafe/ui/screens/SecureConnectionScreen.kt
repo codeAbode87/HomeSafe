@@ -117,18 +117,6 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Test-only login values for the "Autofill test credentials" button, supplied by the debug
- * build from a gitignored local properties file (never present in a release build — see
- * androidApp/build.gradle.kts). Lets a developer fill the login form on an emulator without
- * ever typing or displaying the real values anywhere else.
- */
-data class DebugAutofillCredentials(
-    val serverUrl: String,
-    val username: String,
-    val password: String,
-)
-
-/**
  * Handles on the sign-in form for tests: Compose UI tests find the fields by these, and on Android
  * (where MainActivity sets `testTagsAsResourceId`) UiAutomator and Android CLI journeys see them
  * as resource ids. The URL field may start filled in (the last server), so its placeholder text can't find it.

@@ -21,8 +21,9 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun carWhereabouts(car: HouseholdCar): String {
     val seen = car.lastSeen
+    val parked = car.parked
     return when {
-        car.parked != null -> car.parked.street
+        parked != null -> parked.street
         seen == null -> stringResource(Res.string.household_cars_where_unknown)
         seen.moving && !car.asleep -> stringResource(Res.string.household_cars_where_driving)
         seen.home == true -> stringResource(Res.string.household_cars_where_home)
