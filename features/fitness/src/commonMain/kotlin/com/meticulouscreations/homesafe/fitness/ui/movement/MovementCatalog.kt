@@ -39,6 +39,7 @@ internal object MovementCatalog {
         MovementKind.LAT_PULLDOWN -> Movement.LAT_PULLDOWN
 
         // Stand-ins: legs. Hips and knees bending under a load, from the side; from the front where it is the thigh alone.
+        MovementKind.LUNGE,
         MovementKind.LEG_PRESS,
         MovementKind.HIP_HINGE,
         MovementKind.LEG_CURL,

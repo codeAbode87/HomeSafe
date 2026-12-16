@@ -124,7 +124,7 @@ internal fun Movement.work(): Map<HeadId, Float> = when (this) {
         HeadId.TERES_MINOR to STABILIZER,
     )
 
-    Movement.SQUAT, Movement.SQUAT_FRONT -> mapOf(
+    Movement.SQUAT, Movement.SQUAT_FRONT, Movement.LUNGE -> mapOf(
         HeadId.VASTUS_LATERALIS to PRIME_MOVER,
         HeadId.VASTUS_MEDIALIS to PRIME_MOVER,
         HeadId.GLUTEUS_MAXIMUS to PRIME_MOVER,
