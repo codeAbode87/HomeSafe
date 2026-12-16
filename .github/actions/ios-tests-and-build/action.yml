@@ -6,6 +6,20 @@ description: >-
 runs:
   using: composite
   steps:
+    # On the self-hosted Mac, actions/checkout runs with clean: false so module build/ directories
+    # (including kotlin-native-ic-cache and compiled test/framework binaries) survive across runs.
+    # Clean every untracked file outside module build/ dirs, and remove any build/ left behind by
+    # a module that doesn't exist on the checked-out commit.
+    - name: Clean workspace (keeping build caches)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        git clean -ffdx -e '*/build/' -e '*/*/build/'
+        for b in */build */*/build; do
+          [ -d "$b" ] || continue
+          [ -f "$(dirname "$b")/build.gradle.kts" ] || rm -rf "$b"
+        done
+
     # The Mac has its own JDK and a persistent ~/.konan; only the hosted runner needs these.
     - uses: actions/setup-java@v6
       if: runner.environment == 'github-hosted'
@@ -47,12 +61,15 @@ runs:
           exit 1
         fi
 
-    # Each module links its own iOS test binary, in the Gradle daemon's own heap. On the Mac's
-    # twelve cores they all linked at once and ran a 4 GB heap out of memory, so at most two
-    # link at a time, in a heap of 6 GB (the Mac has 24).
+    # Each module links its own iOS test binary in the Gradle daemon's heap. Use the same default
+    # JVM heap as gradle.properties (4 GB) so this step and xcodebuild's embedAndSignAppleFrameworkForXcode
+    # share one warm Gradle daemon without restarting it. Cap parallel workers to 4 on the 24 GB
+    # self-hosted Mac (2 on the smaller GitHub-hosted runner) to stay well within heap limits.
     - name: iOS simulator unit tests
       shell: bash
-      run: ./gradlew iosSimulatorArm64Test --continue --stacktrace --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx6144M -Dfile.encoding=UTF-8"
+      env:
+        WORKERS: ${{ runner.environment == 'self-hosted' && '4' || '2' }}
+      run: ./gradlew iosSimulatorArm64Test --continue --stacktrace --max-workers="$WORKERS"
 
     - name: Build iOS app
       shell: bash

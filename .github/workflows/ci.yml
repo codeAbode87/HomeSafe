@@ -455,6 +455,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Keep main's AVD snapshot cache from expiring after 7 days when already-tested skips
+      # comparing on main; otherwise every PR misses and spends ~90s recreating the AVD.
+      - name: Touch AVD snapshot cache on main
+        if: steps.base.outputs.compare != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
+          lookup-only: true
+
       # The same snapshot as the android-ui job.
       - name: AVD snapshot cache
         if: steps.base.outputs.compare == 'true'
@@ -698,6 +710,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Keep module build/ dirs (including kotlin-native-ic-cache) across runs on the
+          # self-hosted Mac; ios-tests-and-build cleans everything else and prunes removed modules.
+          clean: ${{ needs.ios-runner.outputs.on-mac != 'true' }}
       - uses: ./.github/actions/ios-tests-and-build
 
   # Watches the ios job from a hosted runner and says how it went (scripts/ci/watch-ios-job.sh):
