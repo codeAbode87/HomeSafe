@@ -8,8 +8,10 @@ runs:
   steps:
     # On the self-hosted Mac, actions/checkout runs with clean: false so module build/ directories
     # (including kotlin-native-ic-cache and compiled test/framework binaries) survive across runs.
-    # Clean every untracked file outside module build/ dirs, and remove any build/ left behind by
-    # a module that doesn't exist on the checked-out commit.
+    # Clean every untracked file outside module build/ dirs, remove any build/ left behind by a
+    # module that doesn't exist on the checked-out commit, and clear kotlin-native-ic-cache when
+    # the module layout or version catalog changes (Kotlin/Native IC can fail when files move
+    # between modules across branches).
     - name: Clean workspace (keeping build caches)
       if: runner.environment == 'self-hosted'
       shell: bash
@@ -19,6 +21,14 @@ runs:
           [ -d "$b" ] || continue
           [ -f "$(dirname "$b")/build.gradle.kts" ] || rm -rf "$b"
         done
+        layout_sha=$(cat settings.gradle.kts gradle/libs.versions.toml | shasum -a 256 | awk '{print $1}')
+        stamp="app/build/.kn-ic-layout-sha"
+        if [ -f "$stamp" ] && [ "$(cat "$stamp")" != "$layout_sha" ]; then
+          echo "Module layout or version catalog changed; clearing kotlin-native-ic-cache."
+          rm -rf */build/kotlin-native-ic-cache */*/build/kotlin-native-ic-cache
+        fi
+        mkdir -p app/build
+        printf '%s\n' "$layout_sha" > "$stamp"
 
     # The Mac has its own JDK and a persistent ~/.konan; only the hosted runner needs these.
     - uses: actions/setup-java@v6
