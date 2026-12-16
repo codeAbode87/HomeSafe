@@ -86,8 +86,8 @@ not done.
 ### Where strings go
 
 - **Shared code (`shared/`, and the feature modules under `features/` and `:app`, which use
-  `:shared`'s resources)**: Compose Multiplatform resources in
-  `shared/src/commonMain/composeResources/values/`. `strings.xml` holds the app-wide words
+  `:resources`'s generated `homesafe.shared.generated.resources.Res`)**: Compose Multiplatform resources in
+  `resources/src/commonMain/composeResources/values/`. `strings.xml` holds the app-wide words
   (`common_cancel`, `common_retry`, …); each area has its own file beside it
   (`strings_moments.xml`, `strings_settings.xml`, `strings_finance_explainers.xml`, …). Every
   `values*/*.xml` file is merged, so **keys must be unique across all files**: prefix them with

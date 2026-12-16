@@ -9,7 +9,7 @@
 #   greenlight fix                                formats as ktlint would (--dry-run: name the files)
 #   greenlight baseline                           writes config/greenlight/baseline.txt again
 
-exclude = ["**/build/**", "icons/**", "iosApp/**", "relay/**"]
+exclude = ["**/build/**", "icons/**", "resources/**", "iosApp/**", "relay/**"]
 baseline = "config/greenlight/baseline.txt"
 
 [detekt]

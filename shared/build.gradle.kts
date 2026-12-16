@@ -62,7 +62,7 @@ kotlin {
             implementation(project(":icons"))
             implementation(libs.reorderable)
             implementation(libs.compose.ui)
-            implementation(libs.compose.components.resources)
+            api(project(":resources"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -191,10 +191,9 @@ tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
     (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
-// The app's strings and pictures stay here, and the feature modules use them through this
-// module's Res, so it has to be public. (One Res keeps one place to translate.)
+// Compose resources live in :resources so their generated Res accessors stay cached across :shared edits.
 compose.resources {
-    publicResClass = true
+    generateResClass = never
 }
 
 room3 {
