@@ -178,7 +178,7 @@ private fun RenderedFigure(sheets: MovementSheets, tints: Pair<Color, Color>, ru
             // The frame is square, and is given all the height: the names go over its edges, where a lifter leaves room.
             val side = min(size.width, size.height)
             val at = Rect(Offset((size.width - side) / 2f, (size.height - side) / 2f), Size(side, side))
-            val callouts = setOut(referenceAnchors(sheets.anchors), sheets.named, texts, at, size.height, 5.dp.toPx())
+            val callouts = setOut(referenceAnchors(sheets.anchors), sheets.named, at, size.height, 5.dp.toPx()) { texts.getValue(it).size.height }
             val floor = Brush.radialGradient(listOf(tints.first.copy(alpha = 0.2f), Color.Transparent), Offset(size.width / 2f, at.top + side * FLOOR_AT), side * 0.46f)
             onDrawBehind {
                 val along = place.value
@@ -308,7 +308,7 @@ private class MuscleLights {
 }
 
 /** A name's place beside the rendered figure: which head, which of the body's two sides its line goes to, which side of the picture it is set on, and how far down. */
-private class Callout(val head: HeadId, val right: Boolean, val left: Boolean, val role: Float, var y: Float)
+internal class Callout(val head: HeadId, val right: Boolean, val left: Boolean, val role: Float, var y: Float)
 
 /** Keep the names fixed even when the middle frame hides one or both sides of a muscle. */
 internal fun referenceAnchors(frames: List<List<FrameAnchor>>): List<FrameAnchor> =
@@ -320,16 +320,20 @@ internal fun List<FrameAnchor>.visibleAnchor(head: HeadId, right: Boolean): Fram
 
 /** Never slide the dot through a pad or across the torso when its visible patch changes. */
 internal inline fun blendAnchors(first: FrameAnchor?, second: FrameAnchor?, blend: Float, draw: (x: Float, y: Float, alpha: Float) -> Unit) {
-    if (first != null && second != null && first.right == second.right &&
-        abs(first.x - second.x) < MAX_ANCHOR_STEP && abs(first.y - second.y) < MAX_ANCHOR_STEP
-    ) {
+    if (first != null && second != null && first.near(second)) {
         draw(lerp(first.x, second.x, blend), lerp(first.y, second.y, blend), 1f)
     } else {
         // Only mark the dominant image while the two poses cross-fade.
-        if (first != null && blend < 0.5f) draw(first.x, first.y, 1f - 2f * blend)
-        if (second != null && blend > 0.5f) draw(second.x, second.y, 2f * blend - 1f)
+        if (first != null && blend < HALF_FRAME) draw(first.x, first.y, 1f - 2f * blend)
+        if (second != null && blend > HALF_FRAME) draw(second.x, second.y, 2f * blend - 1f)
     }
 }
+
+internal fun FrameAnchor.near(other: FrameAnchor): Boolean =
+    right == other.right && abs(x - other.x) < MAX_ANCHOR_STEP && abs(y - other.y) < MAX_ANCHOR_STEP
+
+private const val HALF_FRAME = 0.5f
+private const val LEADER_OPACITY = 0.7f
 
 // About twice the dot's diameter in a 300dp figure.
 private const val MAX_ANCHOR_STEP = 0.025f
@@ -341,7 +345,7 @@ private const val MAX_ANCHOR_STEP = 0.025f
  * about, each to the head on its own side; seen from the side, a name goes to the side its head
  * is nearer.
  */
-private fun setOut(reference: List<FrameAnchor>, named: Set<HeadId>, texts: Map<HeadId, TextLayoutResult>, at: Rect, height: Float, gap: Float): List<Callout> {
+internal fun setOut(reference: List<FrameAnchor>, named: Set<HeadId>, at: Rect, height: Float, gap: Float, textHeight: (HeadId) -> Int): List<Callout> {
     val found = named.mapNotNull { head -> reference.filter { it.head == head }.takeIf { it.isNotEmpty() } }.sortedBy { anchors -> anchors.minOf { it.y } }
     if (found.isEmpty()) return emptyList()
     val mirrored = found.count { anchors -> anchors.size > 1 && abs(anchors[0].x - anchors[1].x) > MIRRORED_APART } * 2 >= found.size
@@ -358,7 +362,7 @@ private fun setOut(reference: List<FrameAnchor>, named: Set<HeadId>, texts: Map<
     for (left in listOf(true, false)) {
         val column = callouts.filter { it.left == left }.sortedBy { it.y }
         if (column.isEmpty()) continue
-        val row = column.maxOf { texts[it.head]?.size?.height ?: 0 } + gap
+        val row = column.maxOf { textHeight(it.head) } + gap
         // Keep the names from running into one another, then from running off the bottom.
         for (i in column.indices) column[i].y = max(column[i].y, if (i == 0) row / 2 else column[i - 1].y + row)
         for (i in column.indices.reversed()) column[i].y = min(column[i].y, if (i == column.lastIndex) height - row / 2 else column[i + 1].y - row)
@@ -369,6 +373,7 @@ private fun setOut(reference: List<FrameAnchor>, named: Set<HeadId>, texts: Map<
 /** The names, each with a line in its role's colour to where its head is now: [blend] of the way from where [anchors] has it to where [next] does. */
 private fun DrawScope.named(anchors: List<FrameAnchor>, next: List<FrameAnchor>, blend: Float, callouts: List<Callout>, texts: Map<HeadId, TextLayoutResult>, at: Rect, colors: FitnessPalette) {
     val inset = 6.dp.toPx()
+    val lines = ArrayList<MuscleLeader>(callouts.size)
     for (callout in callouts) {
         val text = texts[callout.head] ?: continue
         val color = roleColor(callout.role)
@@ -379,16 +384,12 @@ private fun DrawScope.named(anchors: List<FrameAnchor>, next: List<FrameAnchor>,
         blendAnchors(first, second, blend) { u, v, alpha ->
             val target = Offset(at.left + u * at.width, at.top + v * at.height)
             val from = Offset(if (callout.left) x + text.size.width + 3.dp.toPx() else x - 3.dp.toPx(), callout.y)
-            val knee = Offset(from.x + (if (callout.left) 1f else -1f) * 6.dp.toPx(), callout.y)
-            val line = color.copy(alpha = 0.7f * alpha)
-            drawLine(line, from, knee, 1.dp.toPx())
-            drawLine(line, knee, target, 1.dp.toPx())
-            drawCircle(STAGE, 2.6.dp.toPx(), target, alpha = alpha)
-            drawCircle(color, 1.8.dp.toPx(), target, alpha = alpha)
+            lines.add(MuscleLeader(from, target, color, alpha))
         }
-        val covered = (if (blend < 0.5f) first else second) == null
+        val covered = (if (blend < HALF_FRAME) first else second) == null
         drawText(text, color = if (covered) colors.text.copy(alpha = 0.65f) else colors.text, topLeft = Offset(x, top))
     }
+    drawLeaders(lines, STAGE, LEADER_OPACITY)
 }
 
 /** The dark ground every figure stands on: the one the rendered badges were made on, so a badge has no edge. */
