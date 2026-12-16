@@ -19,6 +19,7 @@
     <string name="fitness_figure_nearest">Figura más parecida: %1$s</string>
 
     <string name="fitness_movement_squat">Sentadilla</string>
+    <string name="fitness_movement_lunge">Zancada</string>
     <string name="fitness_movement_leg_press">Prensa de piernas</string>
     <string name="fitness_movement_leg_extension">Extensión de piernas</string>
     <string name="fitness_movement_leg_curl">Curl femoral</string>

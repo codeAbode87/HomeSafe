@@ -48,6 +48,14 @@ class MovementClassifierTest {
     }
 
     @Test
+    fun lungesAndSplitSquatsUseTheSplitStance() {
+        for (name in listOf("Dumbbell lunges", "Reverse lunge", "Split-squat", "Bulgarian split squat")) {
+            assertEquals(MovementMatch(MovementKind.LUNGE, named = true), matchOf(name), name)
+        }
+        assertEquals(MovementKind.SQUAT, movementOf("Goblet squat"))
+    }
+
+    @Test
     fun theHipsHingeAbductAndAdduct() {
         assertEquals(MovementKind.HIP_HINGE, movementOf("Romanian deadlift"))
         assertEquals(MovementKind.HIP_ABDUCTION, movementOf("Abductor machine"))

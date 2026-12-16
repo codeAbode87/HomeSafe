@@ -12,12 +12,14 @@ import com.meticulouscreations.homesafe.fitness.domain.MovementKind
 import homesafe.shared.generated.resources.Res
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.decodeToImageBitmap
+import org.jetbrains.compose.resources.stringResource
 import kotlin.concurrent.Volatile
 
 // The true-3D figure's pictures: a rep of each movement rendered ahead of time from a modelled
@@ -193,12 +195,17 @@ private object Sheets : Kept<MovementSheets> {
 
 @Composable
 private fun <T> rememberLoaded(kind: MovementKind, kept: Kept<T>): Loaded<T> {
-    // A preview has one thread and a handful of frames: there, the pictures are read where they are asked for.
-    val still = LocalInspectionMode.current
+    // Layoutlib captures the first frame before LaunchedEffect can deliver the sheets.
+    if (LocalInspectionMode.current) {
+        // A composable resource lookup installs the preview context needed by Res.readBytes.
+        stringResource(kind.label)
+        return remember(kind, kept) { runBlocking { kept.read(kind) } }
+    }
+
     val state = remember(kind, kept) { mutableStateOf(kept.held(kind) ?: Loaded.Loading) }
-    LaunchedEffect(kind, kept, still) {
+    LaunchedEffect(kind, kept) {
         if (state.value != Loaded.Loading) return@LaunchedEffect
-        state.value = if (still) kept.read(kind) else withContext(Dispatchers.Default) { kept.read(kind) }
+        state.value = withContext(Dispatchers.Default) { kept.read(kind) }
     }
     return state.value
 }

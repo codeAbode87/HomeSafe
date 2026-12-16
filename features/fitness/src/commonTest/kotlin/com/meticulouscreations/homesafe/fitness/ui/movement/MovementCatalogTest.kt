@@ -31,6 +31,28 @@ class MovementCatalogTest {
     }
 
     @Test
+    fun theLungePivotsOnTheRearToesAndKeepsTheFrontFootFlat() {
+        val movement = MovementCatalog.rig(MovementKind.LUNGE)
+        assertEquals(Movement.LUNGE, movement)
+        fun Figure.foot(group: Group) = bones.single { it.group == group && it.kind == BoneKind.FOOT }
+
+        val start = movement.figure(0f)
+        val front = start.foot(Group.LEG)
+        val rear = start.foot(Group.FAR_LEG)
+        assertTrue(rear.b.x < front.a.x)
+        for (frame in 1 until SHEET_FRAMES) {
+            val figure = movement.figure(frame.toFloat() / (SHEET_FRAMES - 1))
+            val planted = figure.foot(Group.LEG)
+            val pivot = figure.foot(Group.FAR_LEG)
+            assertTrue((planted.a - front.a).getDistance() < 1e-5f)
+            assertTrue((planted.b - front.b).getDistance() < 1e-5f)
+            assertEquals(rear.b, pivot.b)
+            assertEquals((rear.b - rear.a).getDistance(), (pivot.b - pivot.a).getDistance(), 1e-5f)
+            assertTrue(pivot.a.y > rear.a.y)
+        }
+    }
+
+    @Test
     fun theStoneFigureIsTheRigsMarbleAndEverythingElseItDrawsIsTheForgedStudy() {
         assertEquals(MovementStyle.MARBLE, MovementCatalog.rigStyle(FigureStyle.STONE))
         assertEquals(MovementStyle.FORGE, MovementCatalog.rigStyle(FigureStyle.FORGED))
@@ -71,6 +93,34 @@ class MovementCatalogTest {
         )
 
         assertEquals(listOf(HeadId.SOLEUS), frames.single().map { it.head })
+    }
+
+    @Test
+    fun aMuscleHiddenAtMidRepKeepsItsLabelAndUsesOnlyVisibleTargets() {
+        val left = FrameAnchor(HeadId.GRACILIS, false, PRIME_MOVER, 0.6f, 0.5f)
+        val right = FrameAnchor(HeadId.GRACILIS, true, PRIME_MOVER, 0.4f, 0.5f)
+        val frames = listOf(listOf(left), emptyList(), listOf(right))
+        assertEquals(listOf(left, right), referenceAnchors(frames))
+        assertEquals(right, frames.last().visibleAnchor(left.head, left.right))
+        assertEquals(null, frames[1].visibleAnchor(left.head, left.right))
+        assertEquals(null, frames.last().visibleAnchor(HeadId.SOLEUS, right.right))
+    }
+
+    @Test
+    fun connectorsFadeAtOcclusionsAndNeverSweepAcrossTheBody() {
+        val left = FrameAnchor(HeadId.GRACILIS, false, PRIME_MOVER, 0.6f, 0.5f)
+        val right = FrameAnchor(HeadId.GRACILIS, true, PRIME_MOVER, 0.4f, 0.5f)
+        fun targets(first: FrameAnchor?, second: FrameAnchor?, blend: Float = 0.5f) = buildList {
+            blendAnchors(first, second, blend) { x, _, alpha -> add(x to alpha) }
+        }
+
+        assertEquals(emptyList(), targets(null, null))
+        assertEquals(listOf(0.6f to 0.5f), targets(left, null, 0.25f))
+        assertEquals(listOf(0.4f to 0.5f), targets(null, right, 0.75f))
+        assertEquals(emptyList(), targets(left, right))
+        assertEquals(listOf(0.4f to 0.5f), targets(left, right, 0.75f))
+        assertEquals(emptyList(), targets(left, null, 0.75f))
+        assertEquals(listOf(0.6f to 1f), targets(left, left))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.fitness.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.meticulouscreations.homesafe.fitness.CopyImport
@@ -30,6 +31,7 @@ import com.meticulouscreations.homesafe.fitness.domain.LogCopies
 import com.meticulouscreations.homesafe.fitness.domain.LogCopy
 import com.meticulouscreations.homesafe.fitness.domain.LogCopyText
 import com.meticulouscreations.homesafe.fitness.domain.LoggedSet
+import com.meticulouscreations.homesafe.fitness.domain.MovementKind
 import com.meticulouscreations.homesafe.fitness.domain.NotesImport
 import com.meticulouscreations.homesafe.fitness.domain.NotesParser
 import com.meticulouscreations.homesafe.fitness.domain.Phase
@@ -40,6 +42,7 @@ import com.meticulouscreations.homesafe.fitness.domain.RecordScope
 import com.meticulouscreations.homesafe.fitness.domain.SensorSighting
 import com.meticulouscreations.homesafe.fitness.domain.Workout
 import com.meticulouscreations.homesafe.fitness.domain.WorkoutFocus
+import com.meticulouscreations.homesafe.fitness.ui.movement.ExerciseFigure
 import com.meticulouscreations.homesafe.ui.theme.FrigateTheme
 import kotlin.math.sin
 
@@ -361,6 +364,43 @@ private fun FitnessWorkoutPreview() {
 @Composable
 private fun FitnessWorkoutBackDayPreview() {
     FrigateTheme { FitnessAppContent(FitnessFixtures.state(working = true, resting = false, backDay = true), FitnessActions(), initialPage = FitnessPage.Workout) }
+}
+
+@Preview(name = "Lunge figures", widthDp = 412, heightDp = 900)
+@Composable
+private fun FitnessLungeFiguresPreview() {
+    FrigateTheme {
+        Column {
+            for (style in FigureStyle.entries) {
+                ExerciseFigure(MovementKind.LUNGE, style, FitnessTheme.colors.focus(WorkoutFocus.LEGS), running = false)
+            }
+        }
+    }
+}
+
+@Preview(name = "Dumbbell raises", widthDp = 412, heightDp = 600)
+@Composable
+private fun FitnessDumbbellRaisesPreview() {
+    FrigateTheme {
+        Column {
+            val tints = FitnessTheme.colors.focus(WorkoutFocus.SHOULDERS)
+            ExerciseFigure(MovementKind.LATERAL_RAISE, FigureStyle.TRUE_3D, tints, running = false)
+            ExerciseFigure(MovementKind.FRONT_RAISE, FigureStyle.TRUE_3D, tints, running = false)
+        }
+    }
+}
+
+@Preview(name = "Muscle targets", widthDp = 412, heightDp = 900)
+@Composable
+private fun FitnessMuscleTargetsPreview() {
+    FrigateTheme {
+        Column {
+            val legs = FitnessTheme.colors.focus(WorkoutFocus.LEGS)
+            ExerciseFigure(MovementKind.HIP_ADDUCTION, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.LEG_CURL, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.BICEPS_CURL, FigureStyle.TRUE_3D, FitnessTheme.colors.focus(WorkoutFocus.ARMS), running = false)
+        }
+    }
 }
 
 // The figure that performs each exercise, each of the three ways it can be drawn: a still on every row, and on the open

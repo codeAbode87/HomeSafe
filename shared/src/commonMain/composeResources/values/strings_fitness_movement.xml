@@ -25,6 +25,7 @@
 
     <!-- The movements a figure can perform, as nouns -->
     <string name="fitness_movement_squat">Squat</string>
+    <string name="fitness_movement_lunge">Lunge</string>
     <string name="fitness_movement_leg_press">Leg press</string>
     <string name="fitness_movement_leg_extension">Leg extension</string>
     <string name="fitness_movement_leg_curl">Leg curl</string>

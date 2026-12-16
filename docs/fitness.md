@@ -691,12 +691,12 @@ muscle by muscle, the numbers in the logger rolling to their new value.
 
 ## The figure on an exercise
 
-Every exercise is one of twenty-three movements (`MovementKind`; `MovementClassifier` reads which
-from its name, shelf and muscle, so a hack squat, a goblet squat and a lunge are all a squat to
-look at). A figure performs it: a still of the hard end of the rep on the exercise's row in a
-workout, with today's set count on its corner, and the rep itself, over and over, on the open
-card and at the top of the exercise's own page, with the muscles that do the lift and the ones
-that help it named.
+Every exercise uses one of twenty-four movements. `MovementClassifier` reads the `MovementKind`
+from its name, shelf and muscle. Hack and goblet squats share the squat figure. Lunges and
+split squats use a stationary dumbbell lunge with the front leg highlighted.
+Each workout row shows a still of the hard end of the rep, with today's set count on its
+corner. The open card and the exercise page loop the rep and name the muscles that do the
+lift and the ones that help it.
 
 There are three figures to choose between, under **Settings → Exercise figures** or with the
 chips under the figure on an exercise's page (the same choice, kept in the same place):
@@ -722,7 +722,20 @@ skeleton and skins it, and without the file the renderer falls back to a MakeHum
 forty-nine muscle heads are laid on its skin by the body's own landmarks
 (`tools/movement-render/muscles.py`), so the same map follows either body.
 
-**Every exercise has a figure.** All twenty-three movements have their frames packed
+On the sculpt, `shoulder_weights` follows the connected skin up from the elbows to separate
+each arm from the nearby ribs. The collarbone carries the upper chest. A corrective shape on
+each side lifts the underarm fold and rounds the deltoid as the upper arm swings away from
+rest. The correction follows the bone relative to its parent, so new poses get it automatically
+and leaning the torso or twisting the arm in place doesn't trigger it. Contact checks and
+muscle labels sample the same deformed surface as the render.
+
+For each frame, the renderer traces the camera's view of each muscle against the posed body
+and equipment. It picks a visible point within the muscle highlight, favouring points that
+stay visible in nearby frames. The name stays in place throughout the rep. If a limb or pad
+covers the target, the line can point to the same muscle on the other working side. If both
+are hidden, the line and dot fade out and the name dims until the muscle comes back into view.
+
+**Every exercise has a figure.** All twenty-four movements have their frames packed
 (`MovementPicturesTest` holds the folder to that); one whose frames can't be read all the same
 is drawn as the forged study instead. The rig performs a kind with its movement of the
 same name (`Movement`); a kind it has none for is performed by the nearest it has
@@ -734,7 +747,7 @@ before the rig has learnt it is never left without a figure).
 An exercise added in the app (by name, or from notes) needs nothing done for it: `MovementClassifier`
 reads its movement from its name, and a name that says no more than its shelf gets that shelf's
 plainest movement (anything filed under legs that isn't recognised is a squat). So it always has
-a figure, though for an exercise unlike any of the twenty-three it is the nearest one, doing
+a figure, though for an exercise unlike any of the twenty-four it is the nearest one, doing
 something else. Where that is so the screens say it: when nothing in the name says which movement
 it is (`MovementMatch.named` is false, the movement having come from the shelf or the muscle
 alone), a line under the large figure reads "Nearest figure: Squat" (`NearestFigureNote`). That
@@ -749,15 +762,43 @@ A movement of its own is four things, and the tests name whichever is still miss
    `Movement` (`MovementRig.kt`: the pose at each end of the rep, and what it is done on) and
    which heads work in it (`MovementAnatomy.kt`). `MovementCatalogTest` fails until it is there.
 3. **The frames**, for True 3D, which are rendered on a Mac with Blender and the model:
-   - in `tools/movement-render/lifts.py`, how the body is held through the rep, written with what
-     the others use (`stand`, `sit`, `hold_bar`, `hang`, `rest_hands`; `until_clear` keeps what is
-     held out of the body), and its line in `LIFTS` with its equipment and camera;
-   - in `muscles.py`, which heads work in it (`WORK`); and its name in `all.sh`;
-   - `clip.py -- <lift>` to see that nothing is sunk into the body, `frames.sh` to look at a few
-     frames, then `all.sh <directory>` to render and `pack.py` to bring the frames into
-     `composeResources/files/movement/<kind>/`. `MovementPicturesTest` fails until they are there.
+   - In `tools/movement-render/lifts.py`, register the pose function, equipment builder and
+     cameras in `LIFTS`. The batch renderer discovers every view here. The first camera is the
+     one `pack.py` ships.
+   - Reuse `stand`, `sit`, `hold_bar`, `hang` and `rest_hands` for common poses. For a split
+     stance, `pose.plant` solves one leg at a time. Give it the ball of the foot in rig space,
+     the direction the knee bends and the heel angle in degrees. See `lunge` for a fixed
+     front foot and a rear heel that rises without sliding the toes. On the side-view rig,
+     specify `Movement.rearToe` and each pose's `rearHeel` for the same pivot.
+   - For a raise, `dumbbell_raise` takes the plane in degrees (0 sideways, 90 forward), top
+     angle from hanging, trunk lean at both ends and reach as a fraction of arm length.
+     `raise_arm` poses one side independently. `until_clear` checks the weights against the
+     posed skin, the same surface the label anchors follow.
+   - In `muscles.py`, add the muscle roles to `WORK`. Set `WORKING_SIDE` for a unilateral lift
+     so the overlay and callouts follow the same side. Leave it out for both sides.
 4. Nothing to write for the names: the heads are already named, unless the movement works one
    that none before it did.
+
+From the repository root, check the rig, inspect a few frames and pack just the movement
+being worked on. The rig tests run with the skeleton alone. With the Blender Studio mesh
+installed they also check rib movement and independent shoulder deformation on the sculpt.
+Rendering needs the mesh described in `sculpted.py` or the MakeHuman add-on.
+`MovementPicturesTest` checks the packed files.
+
+```bash
+tools=tools/movement-render
+out="$PWD/build/lift-review"
+blender -b --factory-startup --python-exit-code 1 -P "$tools/test_pose.py"
+blender -b --python-exit-code 1 -P "$tools/clip.py" -- lunge
+"$tools/frames.sh" "$out" lunge front 0 12 24
+"$tools/render.sh" "$out" lunge:front
+blender -b --python-exit-code 1 -P "$tools/pack.py" -- "$out" "$PWD/shared/src/commonMain/composeResources/files/movement"
+```
+
+To update just the targets for an existing render, run `"$tools/render.sh" "$out" lunge:front:labels`
+and repeat the packing step. Use the original render directory with its crop (`cut.json`) and
+`muscle.webp` before packing adds the glow. Render the frames again if the pose, model,
+equipment or camera changed.
 
 ## How it's built
 

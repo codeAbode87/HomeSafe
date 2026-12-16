@@ -112,7 +112,8 @@ def fingers():
 
 def cache_path():
     """Where the built figure is kept, so that every render needn't build it again: a new one whenever this file or the model changes."""
-    key = hashlib.sha1(open(os.path.abspath(__file__), "rb").read() + str(os.path.getmtime(MODEL)).encode()).hexdigest()[:12]
+    with open(__file__, "rb") as source:
+        key = hashlib.sha1(source.read() + str(os.path.getmtime(MODEL)).encode()).hexdigest()[:12]
     return os.path.join(HERE, ".cache", "figure-" + key + ".blend")
 
 
@@ -258,6 +259,89 @@ def skeleton():
     return rig
 
 
+def ramp(value, start, end):
+    t = np.clip((value - start) / (end - start), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def shoulder_weights(weights, names, fine, edges, degree):
+    """Separate the ribs from the arms where the two surfaces almost touch in the rest pose."""
+    x, _, z = fine.T
+    width = np.abs(x)
+    # Follow the skin from each elbow up to just below the armpit. A distance to the
+    # bone alone catches the side of the rib cage, especially behind the arm.
+    below = (z < 1.21) & (z > 0.80)
+    a, b = edges[below[edges].all(axis=1)].T
+    arm = below & (width > 0.25)
+    while True:
+        reached = b[arm[a] & ~arm[b]]
+        if not len(reached):
+            break
+        arm[reached] = True
+
+    # Continue up over the shoulder cap. Diffuse the boundary along the surface
+    # so the axillary fold opens gradually and the upper arm can turn freely.
+    arm |= (z >= 1.21) & (width > 0.19)
+    influence = smoothed(arm.astype(float), edges, degree, 100)
+    influence[influence < 1e-5] = 0.0
+    for sign, side in ((1, "l"), (-1, "r")):
+        upper = weights[:, names.index("upperarm_" + side)]
+        collar = weights[:, names.index("clavicle_" + side)]
+        chest = weights[:, names.index("spine_03")]
+        # Fade from the original elbow weights into the shoulder. Transfer any
+        # excess to the thoracic spine without changing the lower spine weights.
+        blend = ramp(z, 1.115, 1.18) * ramp(sign * x, 0.04, 0.10)
+        amount = upper + collar + chest
+        target = influence * amount
+        clavicle = (amount - target) * ramp(z, 1.195, 1.39) * ramp(sign * x, 0.015, 0.15)
+        new_upper = upper * influence * (1.0 - blend) + target * blend
+        new_collar = collar * (1.0 - blend) + clavicle * blend
+        chest[:] = np.maximum(0.0, amount - new_upper - new_collar)
+        upper[:] = new_upper
+        collar[:] = new_collar
+
+
+def shoulder_shapes(body, rig, weights, names):
+    """Lift the axillary fold and round the contracting deltoid independently on each side."""
+    rest = positions(body.data)
+    x, y, local_z = rest.T
+    z = local_z + RIG_Z
+    body.shape_key_add(name="Basis")
+    for sign, side in ((1, "l"), (-1, "r")):
+        # The fold is the seam shared by the upper arm and trunk. Pure rotation
+        # sweeps it in a wide arc, leaving a web of skin suspended under the arm.
+        upper = weights[:, names.index("upperarm_" + side)]
+        fold = 4 * upper * (1 - upper) * ramp(z, 1.10, 1.19) * ramp(z, 1.36, 1.24)
+        cap = ramp(sign * x, 0.145, 0.22) * np.exp(-((z - 1.326) / 0.062) ** 2)
+        raised = rest.copy()
+        raised[:, 2] += 0.064 * fold
+        raised[:, 0] += sign * 0.010 * cap
+        raised[:, 1] += (y - 0.005) * 0.11 * cap
+        key = body.shape_key_add(name="Raise." + side)
+        key.data.foreach_set("co", raised.ravel())
+
+        # Local Y runs down the humerus. Its projection on its rest axis gives
+        # the cosine of the swing, independent of arm roll and torso orientation.
+        driver = key.driver_add("value").driver
+        along = driver.variables.new()
+        along.name = "along"
+        along.type = "SINGLE_PROP"
+        along.targets[0].id = rig
+        along.targets[0].data_path = 'pose.bones["upperarm_' + side + '"].matrix_basis[1][1]'
+        driver.expression = "1 - max(0, (along - 0.4) / 0.6)**2"
+
+    # Relax compression at the crease after skinning, retaining the sculpt's relief.
+    area = ramp(np.abs(x), 0.105, 0.17) * ramp(z, 1.12, 1.21) * ramp(z, 1.435, 1.37)
+    region = body.vertex_groups.new(name="Shoulders")
+    for index in np.flatnonzero(area > 0.001):
+        region.add([int(index)], float(area[index]), "REPLACE")
+    relax = body.modifiers.new("Relax shoulders", "CORRECTIVE_SMOOTH")
+    relax.vertex_group = region.name
+    relax.smooth_type = "LENGTH_WEIGHTED"
+    relax.iterations = 12
+    relax.factor = 0.65
+
+
 def skin(body, low, rig):
     """Binds the cage to the bones by Blender's automatic weights, carries the weights to the detailed mesh, and hangs that on the armature."""
     with bpy.context.temp_override(object=rig, active_object=rig, selected_objects=[low, rig], selected_editable_objects=[low, rig]):
@@ -284,6 +368,7 @@ def skin(body, low, rig):
     carried = smoothed(carried, both, degree, 3)
     carried[carried < 0.01] = 0.0
     carried /= np.maximum(carried.sum(axis=1, keepdims=True), 1e-9)
+    shoulder_weights(carried, names, fine, both, degree)
     carried, names = twist_weights(carried, names, fine)
     for bone in rig.data.bones:
         bone.use_deform = True
@@ -299,3 +384,5 @@ def skin(body, low, rig):
     body.location = (0.0, 0.0, 0.0)
     deform = body.modifiers.new("Armature", "ARMATURE")
     deform.object = rig
+    deform.use_deform_preserve_volume = True
+    shoulder_shapes(body, rig, carried, names)

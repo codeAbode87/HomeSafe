@@ -217,6 +217,7 @@ internal class Pose(
     val sole: Float = 0f,
     val curl: Float = 0f,
     val shrug: Float = 0f,
+    val rearHeel: Float = 0f,
 )
 
 /**
@@ -235,6 +236,8 @@ internal enum class Movement(
     val bounds: Rect,
     val feet: Feet = Feet.ROOM,
     val load: Load = Load.HAND,
+    // In a split stance the far leg has its own fixed contact. Its heel pivots around it.
+    val rearToe: Offset? = null,
 ) {
     INCLINE_PRESS(
         view = View.SIDE,
@@ -264,6 +267,17 @@ internal enum class Movement(
         elbow = 1f,
         knee = 1f,
         bounds = Rect(-0.52f, -0.03f, 0.52f, 1.01f),
+    ),
+
+    LUNGE(
+        view = View.SIDE,
+        start = Pose(Offset(0f, 0.48f), lean = 4f, hand = Offset(0f, 0.31f), foot = Offset(0.198f, 0.045f), rearHeel = 28f),
+        end = Pose(Offset(0.034f, 0.285f), lean = 14f, hand = Offset(0f, 0.31f), foot = Offset(0.198f, 0.045f), rearHeel = 58f),
+        hands = Hands.SWING,
+        elbow = -1f,
+        knee = 1f,
+        bounds = Rect(-0.45f, -0.03f, 0.49f, 0.97f),
+        rearToe = Offset(-0.19f, 0.02f),
     ),
 
     /** The same squat from the front, the knees coming toward the viewer: where the quadriceps show. */
@@ -510,8 +524,9 @@ internal enum class Movement(
             lerp(start.sole, end.sole, t),
             lerp(start.curl, end.curl, t),
             lerp(start.shrug, end.shrug, t),
+            lerp(start.rearHeel, end.rearHeel, t),
         )
-        val body = if (view == View.SIDE) sideBody(pose, hands, feet, elbow, knee) else frontBody(pose, hands, elbow, knee)
+        val body = if (view == View.SIDE) sideBody(pose, hands, feet, elbow, knee, rearToe) else frontBody(pose, hands, elbow, knee)
         val at = when (load) {
             Load.HAND -> body.hands.first()
             Load.FOOT -> body.ankles.first()
@@ -675,7 +690,7 @@ private fun limbs(trunk: Frame, arm: List<Frame>, leg: List<Frame>): Limbs = Lim
 private const val FAR_STEP = 0.04f
 private const val FAR_TURN = 3f
 
-private fun sideBody(pose: Pose, hands: Hands, feet: Feet, elbowBend: Float, kneeBend: Float): Body {
+private fun sideBody(pose: Pose, hands: Hands, feet: Feet, elbowBend: Float, kneeBend: Float, rearToe: Offset? = null): Body {
     val lean = radians(pose.lean)
     val up = Offset(sin(lean), cos(lean))
     val front = Offset(up.y, -up.x)
@@ -685,7 +700,11 @@ private fun sideBody(pose: Pose, hands: Hands, feet: Feet, elbowBend: Float, kne
     val head = trunk.at(HEAD_AT / TRUNK_LENGTH, 0.012f)
     val (elbow, hand) = reach(pose, hands, shoulder, trunk.axisAt(1f).unit(), trunk.acrossAt(1f), elbowBend, 1f)
 
-    fun leg(far: Boolean): Pair<Offset, Offset> = if (feet == Feet.JOINTS) {
+    val footLine = Offset(0.085f, -0.022f)
+    fun leg(far: Boolean): Pair<Offset, Offset> = if (far && rearToe != null) {
+        val ankle = rearToe - footLine.spun(-radians(pose.rearHeel))
+        fold(pose.pelvis, ankle, THIGH * pose.thigh, SHIN, kneeBend)
+    } else if (feet == Feet.JOINTS) {
         val thigh = radians(pose.foot.x + if (far) FAR_TURN else 0f)
         val knee = pose.pelvis + hanging(thigh) * (THIGH * pose.thigh)
         knee to knee + hanging(thigh - radians(pose.foot.y)) * SHIN
@@ -697,11 +716,11 @@ private fun sideBody(pose: Pose, hands: Hands, feet: Feet, elbowBend: Float, kne
 
     fun toe(knee: Offset, ankle: Offset): Offset {
         val shin = if (feet == Feet.JOINTS) (ankle - knee).let { atan2(it.x, -it.y) } else 0f
-        return ankle + Offset(0.085f, -0.022f).spun(shin + radians(pose.sole))
+        return ankle + footLine.spun(shin + radians(pose.sole))
     }
 
     val bones = buildList {
-        leg(pose.pelvis, farKnee, farAnkle, toe(farKnee, farAnkle), Group.FAR_LEG)
+        leg(pose.pelvis, farKnee, farAnkle, rearToe ?: toe(farKnee, farAnkle), Group.FAR_LEG)
         add(Bone(pose.pelvis, trunk.at(CHEST_TOP / TRUNK_LENGTH, 0f), 0.066f, 0.072f, Group.BODY, BoneKind.TRUNK))
         add(Bone(trunk.at(1f + 0.02f / TRUNK_LENGTH, 0f), head, 0.03f, 0.028f, Group.BODY, BoneKind.NECK))
         add(Bone(head, head, HEAD_R, HEAD_R, Group.BODY, BoneKind.HEAD))
@@ -959,6 +978,8 @@ private fun props(movement: Movement, pose: Pose, body: Body): List<Prop> = buil
             add(Prop(PropKind.GRIP, hands.first(), 0.012f))
             roller(toward = -1f)
         }
+
+        Movement.LUNGE -> dumbbells(along = Offset(1f, 0f))
 
         Movement.CALF_RAISE -> {
             // The step the balls of the feet are on, its top edge picked out.
