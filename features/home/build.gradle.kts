@@ -59,7 +59,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.ktor.client.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             implementation(libs.coil.compose)
@@ -73,7 +72,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
         }
         getByName("iosSimulatorArm64Test").kotlin.srcDir("src/uiTest/kotlin")

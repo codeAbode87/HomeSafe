@@ -62,15 +62,11 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
-            implementation(libs.coil.compose)
-            implementation(libs.coil.network.ktor3)
         }
         commonTest.dependencies {
             implementation(project(":testing"))
@@ -80,7 +76,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.fragment)

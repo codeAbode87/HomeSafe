@@ -84,7 +84,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -100,7 +99,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
             // The Tracer the graph's binding spans are written with (see TracingBindings.android.kt).
             implementation(libs.androidx.tracing)

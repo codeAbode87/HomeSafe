@@ -49,16 +49,11 @@ kotlin {
     }
 
     sourceSets {
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
             implementation(project(":icons"))
-            implementation(libs.reorderable)
             implementation(libs.compose.ui)
             api(project(":resources"))
             implementation(libs.compose.uiToolingPreview)

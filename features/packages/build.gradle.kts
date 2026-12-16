@@ -62,8 +62,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -78,9 +76,6 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
-        }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
         }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")

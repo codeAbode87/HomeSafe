@@ -64,9 +64,6 @@ kotlin {
             implementation(libs.kotlinx.coroutinesTest)
             implementation(libs.compose.uiTest)
         }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
-        }
         getByName("desktopMain").dependencies {
             implementation(libs.lwjgl.core)
             implementation(libs.lwjgl.opengl)

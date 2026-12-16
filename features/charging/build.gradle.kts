@@ -66,9 +66,6 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
         }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
-        }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")
         }
