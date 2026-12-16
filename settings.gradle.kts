@@ -9,7 +9,15 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
-        mavenCentral()
+        // Hosted runners share Maven Central's rate limit. Prefer Google's Central mirror
+        // on Linux CI, with Central still available for releases the mirror doesn't have yet.
+        if (providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
+        mavenCentral {
+            // Foojay is on the plugin portal. A 429 here would prevent Gradle reaching it.
+            content { excludeGroupAndSubgroups("org.gradle.toolchains") }
+        }
         gradlePluginPortal()
     }
 }
@@ -22,6 +30,10 @@ dependencyResolutionManagement {
                 includeGroupAndSubgroups("com.android")
                 includeGroupAndSubgroups("com.google")
             }
+        }
+        // Match pluginManagement for project dependencies.
+        if (providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+            maven("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
     }

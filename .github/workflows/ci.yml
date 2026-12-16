@@ -119,7 +119,10 @@ jobs:
 
       # The endpoint is optional. Only Gradle on main receives the writer password.
       - name: ./gradlew ${{ matrix.tasks }}
-        env: &gradle-cache
+        env: &android-gradle
+          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
+          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
+          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
           HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
@@ -259,7 +262,7 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
       - name: Run the tests this change can reach
-        env: *gradle-cache
+        env: *android-gradle
         if: steps.plan.outputs.plan == 'select'
         uses: aglose/axiom@v0.4.2
         with:
@@ -270,12 +273,12 @@ jobs:
           gradle-args: --stacktrace
 
       - name: Run every test
-        env: *gradle-cache
+        env: *android-gradle
         if: steps.plan.outputs.plan == 'full'
         run: ./gradlew :fake-frigate:test testAndroidHostTest --continue --stacktrace
 
       - name: Run every test, recording what each one runs
-        env: *gradle-cache
+        env: *android-gradle
         id: capture
         if: steps.plan.outputs.plan == 'capture'
         run: |
@@ -495,7 +498,7 @@ jobs:
       # so neither compilation nor snapshot creation competes with a measured launch.
       - name: Start the benchmark APK and fake Frigate build
         if: steps.base.outputs.build == 'true'
-        env: *gradle-cache
+        env: *android-gradle
         run: scripts/ci/startup-build.sh start
 
       - name: Enable KVM
