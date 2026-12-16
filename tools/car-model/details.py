@@ -3,14 +3,11 @@ import math
 import os
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 # Macs have it; another machine gets Blender's own font, near enough at this size.
 FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
-DRL_BEHIND, DRL_ABOVE, DRL_HEIGHT = 0.012, 0.016, 0.0042
-PROJECTOR = (0.615, 0.815)
-PROJECTOR_RADIUS = 0.024
 
 
 def flat_text(text, height, stretch=1.0, tracking=1.0, extrude=0.0):
@@ -146,81 +143,28 @@ def sensors(surface, spots, direction, material):
         new_part("sensor_ring", verts, faces, material)
 
 
-def head_lamps(lenses, drl, lens_material, ring_material):
-    """What the base's lamps lack: the daytime light's thin line along the lens's lower edge, and a projector."""
-    for side in (1, -1):
-        points = []
-        for obj in lenses:
-            names = [slot.material.name for slot in obj.material_slots]
-            for poly in obj.data.polygons:
-                if names[poly.material_index] == "head_lens":
-                    points.extend(obj.data.vertices[i].co.copy() for i in poly.vertices)
-        points = [Vector((p.x * side, p.y, p.z)) for p in points if p.x * side > 0]
-        line = []
-        steps = 28
-        for i in range(steps + 1):
-            x = 0.535 + (0.815 - 0.535) * i / steps
-            near = [p for p in points if abs(p.x - x) < 0.018]
-            lowest = min(near, key=lambda p: p.z)
-            line.append(Vector((x, lowest.y + DRL_BEHIND, lowest.z + DRL_ABOVE)))
-        for _ in range(8):
-            line = [line[0]] + [(line[i - 1] + line[i] * 2 + line[i + 1]) / 4 for i in range(1, steps)] + [line[-1]]
+def rear_plate(frame, enamel, hardware):
+    """A blank US plate, tilted to follow the tailgate, with a bevelled carrier and four fixings."""
+    def point(x, z, depth):
+        return (x, 2.309 - 0.15 * z + depth, 0.866 + z)
+
+    def panel(name, w, h, depth, material):
         verts, faces = [], []
-        for i, point in enumerate(line):
-            taper = min(1.0, min(i, steps - i) / 3 + 0.25)
-            verts.append((point.x * side, point.y, point.z - DRL_HEIGHT * taper / 2))
-            verts.append((point.x * side, point.y, point.z + DRL_HEIGHT * taper / 2))
-        faces = [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(steps)]
-        new_part("drl", verts, faces, drl)
-        # The projector, towards the middle of the car, behind the lens.
-        here = min(points, key=lambda p: (p.x - PROJECTOR[0]) ** 2 + (p.z - PROJECTOR[1]) ** 2)
-        centre = Vector((PROJECTOR[0] * side, here.y + 0.052, PROJECTOR[1]))
-        lens_verts, lens_faces = dome(centre, PROJECTOR_RADIUS)
-        new_part("projector", lens_verts, lens_faces, lens_material).data.shade_smooth()
-        ring_verts, ring_faces = ring(centre + Vector((0, 0.006, 0)), PROJECTOR_RADIUS * 0.96, PROJECTOR_RADIUS * 1.32)
-        new_part("projector_ring", ring_verts, ring_faces, ring_material)
+        for d, inset in ((-0.026, 0.003), (depth - 0.002, 0), (depth, 0.002)):
+            for corner, (x, z) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+                for i in range(5):
+                    angle = (corner * 4 + i) * math.pi / 8
+                    verts.append(point(x * (w - 0.01 - inset) + 0.01 * math.cos(angle),
+                                       z * (h - 0.01 - inset) + 0.01 * math.sin(angle), d))
+        for i in range(40):
+            j = i + 1 if i % 20 < 19 else i - 19
+            faces.append((i, j, j + 20, i + 20))
+        faces.append(tuple(reversed(range(40, 60))))
+        new_part(name, verts, faces, material)
 
-
-def dome(centre, radius, rows=6, segments=24):
-    """A cap of a sphere, bulging forward (-Y)."""
-    verts = [(centre.x, centre.y - radius * 0.55, centre.z)]
-    for row in range(1, rows + 1):
-        angle = row / rows * math.radians(76)
-        for i in range(segments):
-            around = 2 * math.pi * i / segments
-            r = math.sin(angle) * radius
-            verts.append((centre.x + r * math.cos(around), centre.y - radius * 0.55 * math.cos(angle), centre.z + r * math.sin(around)))
-    faces = [(0, 1 + i, 1 + (i + 1) % segments) for i in range(segments)]
-    for row in range(rows - 1):
-        for i in range(segments):
-            a, b = 1 + row * segments + i, 1 + row * segments + (i + 1) % segments
-            faces.append((a, a + segments, b + segments, b))
-    return verts, faces
-
-
-def ring(centre, inner, outer, segments=24):
-    verts, faces = [], []
-    for i in range(segments):
-        around = 2 * math.pi * i / segments
-        for radius in (inner, outer):
-            verts.append((centre.x + radius * math.cos(around), centre.y, centre.z + radius * math.sin(around)))
-    for i in range(segments):
-        a, b = 2 * i, 2 * ((i + 1) % segments)
-        faces.append((a, b, b + 1, a + 1))
-    return verts, faces
-
-
-def photo_ray(camera, pixel, width):
-    """Where a pixel of a reference photograph looks, from its fitted camera (cameras.json)."""
-    eye = Vector(camera["position"])
-    target = Vector(camera["target"])
-    forward = (target - eye).normalized()
-    right = forward.cross(Vector((0, 0, 1))).normalized()
-    up = right.cross(forward)
-    roll = camera["roll"]
-    # fit_camera.rotation() turns right and up the other way round the line of sight.
-    turned = Matrix.Rotation(-roll, 3, forward)
-    right, up = turned @ right, turned @ up
-    focal = camera["lens"] / 36.0 * width
-    height = width / camera["aspect"]
-    return eye, (forward * focal + right * (pixel[0] - width / 2) + up * (height / 2 - pixel[1])).normalized()
+    panel("plate_frame", 0.165, 0.089, 0.004, frame)
+    panel("plate", 0.1524, 0.0762, 0.007, enamel)
+    for x in (-0.089, 0.089):
+        for z in (-0.06, 0.06):
+            verts = [point(x + 0.005 * math.cos(a * math.pi / 6), z + 0.005 * math.sin(a * math.pi / 6), 0.009) for a in range(12)]
+            new_part("fastener", verts, [tuple(reversed(range(12)))], hardware)

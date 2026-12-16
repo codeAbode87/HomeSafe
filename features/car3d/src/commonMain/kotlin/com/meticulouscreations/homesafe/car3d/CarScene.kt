@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** Where the viewer stands: angles round the car and how far back, as a fraction of the framing distance. */
@@ -57,13 +58,14 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
     private val flake = gl.location(surfaceProgram.id, "uFlake")
     private val flakeAmount = gl.location(surfaceProgram.id, "uFlakeAmount")
     private val emissive = gl.location(surfaceProgram.id, "uEmissive")
-    private val occlusionPower = gl.location(surfaceProgram.id, "uOcclusionPower")
+    private val vertexLight = gl.location(surfaceProgram.id, "uVertexLight")
     private val tint = gl.location(glassProgram.id, "uTint")
     private val side = gl.location(glassProgram.id, "uSide")
     private val shadowViewProjection = gl.location(shadowProgram, "uViewProjection")
     private val shadowHalfSize = gl.location(shadowProgram, "uHalfSize")
     private val shadowTexture = gl.location(shadowProgram, "uShadow")
     private val shadowStrength = gl.location(shadowProgram, "uStrength")
+    private val shadowTurn = gl.location(shadowProgram, "uSkyTurn")
     private val shadowFloor = gl.location(shadowProgram, "uFloor")
 
     private fun meshes(file: CarMeshFile) = file.parts.map { part ->
@@ -71,6 +73,14 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
     }
 
     private val body = meshes(assets.body)
+    private val panels = body.filter { draw ->
+        draw.name !in GLASS_TINTS && when (draw.name) {
+            "spoiler" -> look.spoiler
+            "badge_underline" -> look.badgeUnderline
+            "sensor_ring" -> look.sensors
+            else -> true
+        }
+    }
     private val frontWheel = meshes(assets.frontWheel)
     private val rearWheel = if (assets.rearWheel === assets.frontWheel) frontWheel else meshes(assets.rearWheel)
     private val cube = gl.cube(assets.environment.size, assets.environment.levels, assets.environment.data, assets.environment.pixelsOffset)
@@ -78,38 +88,43 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
     private val quad = gl.mesh(QUAD, 0, QUAD.size - 12, QUAD.size - 12, 12, 2)
     private val harmonics = harmonicsFor(assets.environment)
 
-    fun draw(width: Int, height: Int, camera: CarCamera, exposure: Float = DEFAULT_EXPOSURE, showroomFloor: Boolean = false) {
+    fun draw(width: Int, height: Int, camera: CarCamera, exposure: Float = DEFAULT_EXPOSURE, showroomFloor: Boolean = false, runningLights: Boolean = false) {
         gl.viewport(width, height)
         gl.clear()
-        val eye = camera.eye ?: orbitEye(camera, width, height)
-        val target = camera.target ?: floatArrayOf(0f, 0f, ORBIT_CENTRE_Z)
-        val fovY = camera.lensMillimetres?.let { fovYFor(it, width, height) } ?: ORBIT_FOV
-        val viewProjection = multiply(perspective(fovY, width.toFloat() / height, 0.1f, 80f), lookAt(eye, target, camera.rollRadians))
+        val azimuth = camera.azimuthDegrees * PI.toFloat() / 180f
+        val elevation = camera.elevationDegrees * PI.toFloat() / 180f
+        val overhead = sin(elevation) * sin(elevation)
+        val target = camera.target ?: orbitTarget(azimuth, overhead)
+        // Match a short telephoto lens at street level and flatten the perspective
+        // when looking down on the map. Resizing changes the crop, never the pose.
+        val radius = 9.7f + 14f * overhead
+        val eye = camera.eye ?: orbitEye(azimuth, elevation, radius / camera.zoom, target)
+        val fovY = camera.lensMillimetres?.let { fovYFor(it, width, height) } ?: run {
+            val halfSpan = max((2.65f + 0.14f * overhead) * height / width, 1.14f + 1.84f * sin(elevation))
+            2f * kotlin.math.atan(halfSpan / radius) * 180f / PI.toFloat()
+        }
+        // Keep the depth range tight so millimetre trim stays distinct.
+        val distance = sqrt(dot(eye, eye))
+        val projection = perspective(fovY, width.toFloat() / height, max(0.1f, distance - 6f), distance + 6f)
+        val viewProjection = multiply(projection, lookAt(eye, target, camera.rollRadians))
 
         gl.opaque()
-        prepare(surfaceProgram, viewProjection, eye, exposure)
         val bodyModel = translation(0f, 0f, look.rideHeight)
-        gl.uniformMatrix(surfaceProgram.model, bodyModel)
-        gl.uniform(surfaceProgram.unit, assets.body.unit)
-        val shown = body.filter { draw ->
-            draw.name !in GLASS_TINTS && (look.spoiler || draw.name != "spoiler") && (look.badgeUnderline || draw.name != "badge_underline")
+        // A virtual camera below z=0 reflects the lower body in the polished floor.
+        // Keep the original depth test so the near wheels hide the far wheels.
+        val horizontal = sqrt(eye[0] * eye[0] + eye[1] * eye[1])
+        if (showroomFloor && eye[2] < horizontal * MAX_REFLECTION_SLOPE) {
+            val reflected = viewProjection.copyOf()
+            for (i in 8..11) reflected[i] = -reflected[i]
+            drawSolid(reflected, floatArrayOf(eye[0], eye[1], -eye[2]), exposure, bodyModel)
         }
-        shown.forEach { draw ->
-            applySurface(look.surface(draw.name))
-            gl.draw(draw.mesh)
-        }
-        gl.uniform(surfaceProgram.unit, assets.frontWheel.unit)
-        for (wheel in WHEELS) {
-            gl.uniformMatrix(surfaceProgram.model, wheelModel(wheel))
-            (if (wheel.rear) rearWheel else frontWheel).forEach { draw ->
-                applySurface(look.surface(draw.name))
-                gl.draw(draw.mesh)
-            }
-        }
+        drawSolid(viewProjection, eye, exposure, bodyModel, runningLights)
 
         gl.blended(depthWrites = false)
         gl.use(shadowProgram)
         gl.uniformMatrix(shadowViewProjection, viewProjection)
+        val turn = kotlin.math.atan2(eye[0], -eye[1])
+        gl.uniform2(shadowTurn, cos(turn), sin(turn))
         gl.uniform(shadowHalfSize, SHADOW_HALF_SIZE)
         gl.uniform(shadowStrength, SHADOW_STRENGTH)
         gl.uniform(shadowFloor, if (showroomFloor) 1f else 0f)
@@ -131,6 +146,33 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         gl.blended(depthWrites = true)
         gl.uniform(side, FACES_SEEN_FROM_OUTSIDE)
         drawGlass(if (eye[1] < 0f) WINDOWS else WINDOWS.asReversed())
+    }
+
+    private fun drawSolid(viewProjection: FloatArray, eye: FloatArray, exposure: Float, bodyModel: FloatArray, runningLights: Boolean = false) {
+        prepare(surfaceProgram, viewProjection, eye, exposure)
+        gl.uniformMatrix(surfaceProgram.model, bodyModel)
+        gl.uniform(surfaceProgram.unit, assets.body.unit)
+        val reflected = eye[2] < 0f
+        panels.forEach { draw ->
+            if (reflected && draw.name !in FLOOR_PANELS) return@forEach
+            applySurface(look.surface(draw.name, runningLights))
+            gl.draw(draw.mesh)
+        }
+        gl.uniform(surfaceProgram.unit, assets.frontWheel.unit)
+        for (wheel in WHEELS) {
+            val transform = wheelModel(wheel)
+            gl.uniformMatrix(surfaceProgram.model, transform)
+            (if (wheel.rear) rearWheel else frontWheel).forEach { draw ->
+                if (reflected && draw.name != "rubber" && draw.name != "rim") return@forEach
+                // Only the moving parts turn with the wheel. The caliper stays on
+                // the trailing side of the front axle and leading side of the rear.
+                val fixedBrake = wheel.turnedRound && draw.name == "caliper"
+                if (fixedBrake) gl.uniformMatrix(surfaceProgram.model, wheelModel(wheel, fixedBrake = true))
+                applySurface(look.surface(draw.name))
+                gl.draw(draw.mesh)
+                if (fixedBrake) gl.uniformMatrix(surfaceProgram.model, transform)
+            }
+        }
     }
 
     private fun drawGlass(names: List<String>) {
@@ -173,29 +215,34 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         gl.uniform(flake, surface.flake.r, surface.flake.g, surface.flake.b)
         gl.uniform(flakeAmount, surface.flakeAmount)
         gl.uniform(emissive, surface.emissive.r, surface.emissive.g, surface.emissive.b)
-        gl.uniform(occlusionPower, surface.occlusionPower)
+        gl.uniform2(vertexLight, surface.occlusionPower, if (surface.vertexEmission) 1f else 0f)
     }
 
-    private fun wheelModel(wheel: Wheel): FloatArray {
-        val m = translation(wheel.x, wheel.y, WHEEL_RADIUS)
+    private fun wheelModel(wheel: Wheel, fixedBrake: Boolean = false): FloatArray {
+        val halfTrack = (if (wheel.rear) look.rearTrack else look.frontTrack) / 2
+        val m = translation(
+            if (wheel.turnedRound) -halfTrack else halfTrack,
+            if (wheel.rear) REAR_AXLE else FRONT_AXLE,
+            if (wheel.rear) look.rearRadius else CarLook.FRONT_RADIUS,
+        )
         if (wheel.turnedRound) {
-            // The same wheel on both sides: half a turn about the vertical and the axle, not a mirror.
+            // A half turn around Z keeps the cap upright and the blade sweep intact.
             m[0] = -1f
-            m[10] = -1f
+            m[if (fixedBrake) Z_SCALE else Y_SCALE] = -1f
         }
         return m
     }
 
-    private data class Wheel(val x: Float, val y: Float, val rear: Boolean, val turnedRound: Boolean)
+    private data class Wheel(val rear: Boolean, val turnedRound: Boolean)
 
     private companion object {
-        const val TRACK = 1.636f
-        const val FRONT_AXLE = -1.468f
-        const val REAR_AXLE = 1.422f
-        const val WHEEL_RADIUS = 0.356f
+        const val MAX_REFLECTION_SLOPE = 0.72f
+        const val ORBIT_TARGET_HEIGHT = 0.70f
+        const val Y_SCALE = 5
+        const val Z_SCALE = 10
+        const val FRONT_AXLE = -1.5005f
+        const val REAR_AXLE = 1.3895f
         const val DEFAULT_EXPOSURE = 1f
-        const val ORBIT_FOV = 24f
-        const val ORBIT_CENTRE_Z = 0.62f
         const val SHADOW_HALF_SIZE = 4f
         const val SHADOW_STRENGTH = 0.96f
         const val BOTH_FACES = 0f
@@ -203,14 +250,16 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         const val FACES_SEEN_FROM_OUTSIDE = 1f
 
         val WHEELS = listOf(
-            Wheel(TRACK / 2, FRONT_AXLE, rear = false, turnedRound = false),
-            Wheel(TRACK / 2, REAR_AXLE, rear = true, turnedRound = false),
-            Wheel(-TRACK / 2, FRONT_AXLE, rear = false, turnedRound = true),
-            Wheel(-TRACK / 2, REAR_AXLE, rear = true, turnedRound = true),
+            Wheel(rear = false, turnedRound = false),
+            Wheel(rear = true, turnedRound = false),
+            Wheel(rear = false, turnedRound = true),
+            Wheel(rear = true, turnedRound = true),
         )
 
+        val FLOOR_PANELS = setOf("paint", "valance", "plastic", "tail_red", "lamp_housing")
+
         /** Inner lenses before the outer: each shows through the next. */
-        val LENSES = listOf("tail_lens", "tail_outer_lens", "fog_lens", "head_lens")
+        val LENSES = listOf("tail_outer_lens", "head_lens")
         val WINDOWS = listOf("windshield", "front_door_glass", "rear_door_glass", "rear_side_glass", "rear_glass")
 
         /** A quad in the shadow shader's corners: two shorts per corner in the mesh's layout, then its indices. */
@@ -230,19 +279,18 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         /** The file's coefficients are radiance about Z up; the shader's constants turn them into irradiance. */
         fun harmonicsFor(environment: CarEnvironmentFile): FloatArray = environment.harmonics
 
-        fun orbitEye(camera: CarCamera, width: Int, height: Int): FloatArray {
-            // Far enough back to fit the car's length in whichever way the view is narrower.
-            val aspect = width.toFloat() / height
-            val halfHeight = tan(ORBIT_FOV * PI.toFloat() / 360f)
-            val fit = max(2.75f / (halfHeight * aspect), 1.5f / halfHeight)
-            val distance = fit / camera.zoom
-            val azimuth = camera.azimuthDegrees * PI.toFloat() / 180f
-            val elevation = camera.elevationDegrees * PI.toFloat() / 180f
+        fun orbitTarget(azimuth: Float, overhead: Float): FloatArray {
+            // Offset the foreshortened end of the car at three-quarter angles.
+            val shift = -0.18f * sin(2f * azimuth) * (1f - overhead)
+            return floatArrayOf(shift * cos(azimuth), shift * sin(azimuth), ORBIT_TARGET_HEIGHT)
+        }
+
+        fun orbitEye(azimuth: Float, elevation: Float, distance: Float, target: FloatArray): FloatArray {
             // Azimuth 0 looks at the car's front from ahead of it (it faces -Y).
             return floatArrayOf(
-                distance * cos(elevation) * sin(azimuth),
-                -distance * cos(elevation) * cos(azimuth),
-                ORBIT_CENTRE_Z + distance * sin(elevation),
+                target[0] + distance * cos(elevation) * sin(azimuth),
+                target[1] - distance * cos(elevation) * cos(azimuth),
+                target[2] + distance * sin(elevation),
             )
         }
 

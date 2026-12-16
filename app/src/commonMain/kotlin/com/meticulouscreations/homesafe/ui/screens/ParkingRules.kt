@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -186,7 +187,24 @@ private fun alongLine(line: List<ParkingStreet.Point>, fraction: Double, leftMet
 @Composable
 internal fun CurbLabel(signs: CurbSigns, nowEpochSeconds: Long, selected: Boolean, onClick: () -> Unit) {
     val next = soonest(signs.curb, nowEpochSeconds)
-    Box(Modifier.wrapContentSize(unbounded = true)) {
+    // Anchor the sign beside its curb. Leave the centre of the street clear for the cars.
+    val side = signs.curb.side
+    Box(
+        Modifier.wrapContentSize(unbounded = true).layout { measurable, constraints ->
+            val label = measurable.measure(constraints)
+            val dx = when (side) {
+                ParkingAlert.Side.EAST -> label.width / 3
+                ParkingAlert.Side.WEST, ParkingAlert.Side.NORTH -> -label.width / 3
+                else -> 0
+            }
+            val dy = when (side) {
+                ParkingAlert.Side.NORTH, ParkingAlert.Side.WEST -> -label.height / 2 - 6.dp.roundToPx()
+                ParkingAlert.Side.SOUTH -> label.height / 2 + 6.dp.roundToPx()
+                else -> 0
+            }
+            layout(label.width, label.height) { label.place(dx, dy) }
+        },
+    ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),

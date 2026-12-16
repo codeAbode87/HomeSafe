@@ -1,6 +1,6 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-// Subset of Material Icons Extended actually used by HomeSafe (166 icons vs 11,105 in the full
+// Subset of Material Icons Extended actually used by HomeSafe (168 icons vs 11,105 in the full
 // artifact), keeping the same androidx.compose.material.icons.* extension properties so call sites
 // stay unchanged while dropping 34 MB of Android AAR / 301 MB of iOS native cache from every build.
 plugins {
