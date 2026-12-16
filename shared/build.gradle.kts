@@ -11,8 +11,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.androidxRoom)
     alias(libs.plugins.kotlinxSerialization)
     // Compile-time stability baseline + `stabilityCheck` CI gate (see composeStabilityAnalyzer below).
     alias(libs.plugins.composeStabilityAnalyzer)
@@ -51,18 +49,13 @@ kotlin {
     }
 
     sourceSets {
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
-            implementation(libs.reorderable)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
-            implementation(libs.compose.components.resources)
+            api(project(":resources"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -71,7 +64,7 @@ kotlin {
             // the feature modules' view models are contributed to it.
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
+            api(project(":database"))
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -131,7 +124,7 @@ kotlin {
 
         // The Room schemas the migration tests rebuild old databases from, packed into the test APK
         // as Java resources (androidDeviceTest's data/ExportedSchemas.kt reads them).
-        getByName("androidDeviceTest").resources.srcDir("schemas")
+        getByName("androidDeviceTest").resources.srcDir(isolated.rootProject.projectDirectory.dir("database/schemas"))
 
         getByName("androidDeviceTest").dependencies {
             // Merges an androidx.activity.ComponentActivity entry into the test APK's manifest.
@@ -187,15 +180,13 @@ tasks.withType<AbstractTestTask>().configureEach {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
-
-// The app's strings and pictures stay here, and the feature modules use them through this
-// module's Res, so it has to be public. (One Res keeps one place to translate.)
-compose.resources {
-    publicResClass = true
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
-room3 {
-    schemaDirectory("$projectDir/schemas")
+// Compose resources live in :resources so their generated Res accessors stay cached across :shared edits.
+compose.resources {
+    generateResClass = never
 }
 
 composeStabilityAnalyzer {
@@ -250,24 +241,13 @@ composeCompiler {
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
 
-    add("kspAndroid", libs.room.compiler)
-    add("kspIosArm64", libs.room.compiler)
-    add("kspIosSimulatorArm64", libs.room.compiler)
-    add("kspDesktop", libs.room.compiler)
-
     // JavaCV's frame grabber alone: its POM brings OpenCV, Tesseract, JavaFX and a dozen others.
     add("desktopMainImplementation", libs.javacv.get().toString()) { (this as ExternalModuleDependency).isTransitive = false }
 }
 
-// Lint's model and analysis tasks for the Android host-test source set read KSP's generated
-// sources for that source set (build/generated/ksp/android/androidHostTest) but, in this
-// KMP + AGP 9 layout, nothing wires an edge to the task that writes them. Gradle only notices
-// when both ends are in the same graph, i.e. when the host tests and lint are requested in one
-// invocation, and then rejects it with "Property has implicit dependency". CI splits those
-// across jobs, so only a local all-in-one run hits it.
-tasks.matching { it.name == "generateAndroidHostTestLintModel" || it.name == "lintAnalyzeAndroidHostTest" }
-    .configureEach {
-        dependsOn("kspAndroidHostTest")
-    }
 // No screen is needed: the desktop's tests here draw nothing.
 tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).systemProperty("java.awt.headless", "true") }
+
+lint {
+    ignoreTestSources = true
+}

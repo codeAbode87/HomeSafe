@@ -24,7 +24,7 @@ import kotlin.test.assertTrue
 class MovementPicturesTest {
 
     // Gradle runs the host tests from this module's directory; the pictures are packed with :shared's resources.
-    private val root = File("../../shared/src/commonMain/composeResources/files/movement")
+    private val root = File("../../resources/src/commonMain/composeResources/files/movement")
     private val folders = root.listFiles { file -> file.isDirectory }.orEmpty().sortedBy { it.name }
 
     @Test

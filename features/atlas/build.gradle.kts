@@ -39,9 +39,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -51,15 +49,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // :weather for its map tiles, projection and night shader; :finance for the lock the
-            // atlas shares with the finance app.
             implementation(project(":shared"))
-            implementation(project(":weather"))
-            implementation(project(":finance"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -67,15 +62,11 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
-            implementation(libs.coil.compose)
-            implementation(libs.coil.network.ktor3)
         }
         commonTest.dependencies {
             implementation(project(":testing"))
@@ -84,9 +75,6 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
         }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
-        }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")
         }
@@ -94,6 +82,10 @@ kotlin {
             implementation(libs.androidx.testExt.junit)
         }
     }
+}
+
+compose.resources {
+    generateResClass = never
 }
 
 tasks.withType<AbstractTestTask>().configureEach {
@@ -137,4 +129,8 @@ composeCompiler {
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":fitness:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
 }

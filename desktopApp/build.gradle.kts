@@ -30,7 +30,7 @@ dependencies {
     implementation("org.jetbrains.compose.desktop:desktop-jvm-$skikoTarget:${libs.versions.composeMultiplatform.get()}")
     implementation(libs.compose.components.resources)
     implementation(libs.compose.material3)
-    implementation(libs.compose.icons.extended)
+    implementation(project(":icons"))
     implementation(libs.navigationevent.compose)
     implementation(libs.androidx.lifecycle.runtimeCompose)
     implementation(libs.kotlinx.coroutinesSwing)

@@ -823,24 +823,6 @@ public fun com.meticulouscreations.homesafe.finance.ui.FinanceStage(content: @[C
     - content: STABLE (composable function type)
 
 @Composable
-public fun com.meticulouscreations.homesafe.finance.ui.FinanceTheme.chart(): com.meticulouscreations.homesafe.finance.domain.ChartStyle
-  skippable: false
-  restartable: false
-  params:
-
-@Composable
-public fun com.meticulouscreations.homesafe.finance.ui.FinanceTheme.colors(): com.meticulouscreations.homesafe.finance.ui.FinancePalette
-  skippable: false
-  restartable: false
-  params:
-
-@Composable
-public fun com.meticulouscreations.homesafe.finance.ui.FinanceTheme.type(): com.meticulouscreations.homesafe.finance.ui.FinanceTypography
-  skippable: false
-  restartable: false
-  params:
-
-@Composable
 private fun com.meticulouscreations.homesafe.finance.ui.FinanceTopBar(title: kotlin.String, isDetail: kotlin.Boolean, refreshing: kotlin.Boolean, offline: kotlin.Boolean, onBack: kotlin.Function0<kotlin.Unit>, onRefresh: kotlin.Function0<kotlin.Unit>, onGlossary: kotlin.Function0<kotlin.Unit>, onChartSettings: kotlin.Function0<kotlin.Unit>, closable: kotlin.Boolean, desk: kotlin.Boolean, inset: androidx.compose.ui.unit.Dp): kotlin.Unit
   skippable: true
   restartable: true
@@ -2268,16 +2250,6 @@ internal fun com.meticulouscreations.homesafe.finance.ui.color(): androidx.compo
   params:
 
 @Composable
-internal fun com.meticulouscreations.homesafe.finance.ui.components.AuroraBackground(tint: androidx.compose.ui.graphics.Color, modifier: androidx.compose.ui.Modifier, secondary: androidx.compose.ui.graphics.Color, intensity: kotlin.Float): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - tint: STABLE (marked @Stable or @Immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - secondary: STABLE (marked @Stable or @Immutable)
-    - intensity: STABLE (primitive type)
-
-@Composable
 public fun com.meticulouscreations.homesafe.finance.ui.components.BarChart(bars: kotlin.collections.List<com.meticulouscreations.homesafe.finance.ui.components.Bar>, modifier: androidx.compose.ui.Modifier, selected: kotlin.Int?, onSelect: kotlin.Function1<kotlin.Int, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -2286,16 +2258,6 @@ public fun com.meticulouscreations.homesafe.finance.ui.components.BarChart(bars:
     - modifier: STABLE (marked @Stable or @Immutable)
     - selected: STABLE (class with no mutable properties)
     - onSelect: STABLE (function type)
-
-@Composable
-internal fun com.meticulouscreations.homesafe.finance.ui.components.BudgetTank(level: kotlin.Float, heat: kotlin.Float, modifier: androidx.compose.ui.Modifier, corner: androidx.compose.ui.unit.Dp): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - level: STABLE (primitive type)
-    - heat: STABLE (primitive type)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - corner: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun com.meticulouscreations.homesafe.finance.ui.components.CascadeIn(index: kotlin.Int, modifier: androidx.compose.ui.Modifier, content: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
@@ -2357,35 +2319,6 @@ public fun com.meticulouscreations.homesafe.finance.ui.components.GroupedBarChar
     - onSelect: STABLE (function type)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.finance.ui.components.HeatMeter(level: kotlin.Float, heat: kotlin.Float, modifier: androidx.compose.ui.Modifier, height: androidx.compose.ui.unit.Dp): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - level: STABLE (primitive type)
-    - heat: STABLE (primitive type)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - height: STABLE (marked @Stable or @Immutable)
-
-@Composable
-public fun com.meticulouscreations.homesafe.finance.ui.components.LineChart(lines: kotlin.collections.List<com.meticulouscreations.homesafe.finance.ui.components.ChartLine>, modifier: androidx.compose.ui.Modifier, baseline: kotlin.Double?, zones: kotlin.collections.List<com.meticulouscreations.homesafe.finance.ui.components.ChartZone>, rules: kotlin.collections.List<com.meticulouscreations.homesafe.finance.ui.components.ChartRule>, timeAxis: kotlin.Boolean, extent: kotlin.Float, live: kotlin.Boolean, axis: com.meticulouscreations.homesafe.finance.ui.components.ChartAxis?, fitZones: kotlin.Boolean, periods: kotlin.collections.List<com.meticulouscreations.homesafe.finance.ui.components.ChartPeriod>, contentDescription: kotlin.String, onScrub: kotlin.Function1<kotlin.Int?, kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - lines: RUNTIME (requires runtime check)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - baseline: STABLE (class with no mutable properties)
-    - zones: RUNTIME (requires runtime check)
-    - rules: RUNTIME (requires runtime check)
-    - timeAxis: STABLE (primitive type)
-    - extent: STABLE (primitive type)
-    - live: STABLE (primitive type)
-    - axis: STABLE (marked @Stable or @Immutable)
-    - fitZones: STABLE (primitive type)
-    - periods: RUNTIME (requires runtime check)
-    - contentDescription: STABLE (String is immutable)
-    - onScrub: STABLE (function type)
-
-@Composable
 public fun com.meticulouscreations.homesafe.finance.ui.components.Meter(fraction: kotlin.Float, color: androidx.compose.ui.graphics.Color, modifier: androidx.compose.ui.Modifier, height: androidx.compose.ui.unit.Dp, delayMillis: kotlin.Int): kotlin.Unit
   skippable: true
   restartable: true
@@ -2437,35 +2370,11 @@ public fun com.meticulouscreations.homesafe.finance.ui.components.Sparkline(seri
     - baseline: STABLE (class with no mutable properties)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.finance.ui.components.StressRing(level: kotlin.Float, modifier: androidx.compose.ui.Modifier): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - level: STABLE (primitive type)
-    - modifier: STABLE (marked @Stable or @Immutable)
-
-@Composable
 public fun com.meticulouscreations.homesafe.finance.ui.components.rememberEntrance(settled: kotlin.Float): androidx.compose.animation.core.Animatable<kotlin.Float, androidx.compose.animation.core.AnimationVector1D>
   skippable: false
   restartable: false
   params:
     - settled: STABLE (primitive type)
-
-@Composable
-private fun com.meticulouscreations.homesafe.finance.ui.components.rememberRisingLevel(target: kotlin.Float, millis: kotlin.Int): androidx.compose.runtime.State<kotlin.Float>
-  skippable: false
-  restartable: false
-  params:
-    - target: STABLE (primitive type)
-    - millis: STABLE (primitive type)
-
-@Composable
-internal fun com.meticulouscreations.homesafe.finance.ui.components.rememberShaderClock(running: kotlin.Boolean, frameSeconds: kotlin.Float): androidx.compose.runtime.State<kotlin.Float>
-  skippable: false
-  restartable: false
-  params:
-    - running: STABLE (primitive type)
-    - frameSeconds: STABLE (primitive type)
 
 @Composable
 internal fun com.meticulouscreations.homesafe.finance.ui.deskPanelBand(band: com.meticulouscreations.homesafe.finance.ui.PanelBand): androidx.compose.ui.Modifier

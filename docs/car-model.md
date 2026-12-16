@@ -32,7 +32,7 @@ tools/car-model/pack.sh
 ```
 
 That needs Blender and a Python with `numpy` and `pillow` (`PYTHON=…` names one). It writes
-`shared/src/commonMain/composeResources/files/car/` (the phones' meshes, lighting, posters and map frames)
+`resources/src/commonMain/composeResources/files/car/` (the phones' meshes, lighting, posters and map frames)
 and `features/car3d/src/desktopMain/resources/car/` (the Mac's), about 4 MB and 12 MB.
 
 | Step | File | What it does |

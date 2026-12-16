@@ -239,10 +239,10 @@ class ConnectionRepositoryImplTest {
     private suspend fun TestScope.eventually(what: String, condition: suspend () -> Boolean) {
         // 15s of real time. A loaded CI runner is far slower than a dev machine at getting the
         // mock engine's thread scheduled, and 5s timed out there while always passing locally.
-        repeat(600) {
+        repeat(620) { attempt ->
             advanceUntilIdle()
             if (condition()) return
-            withContext(Dispatchers.Default) { delay(25) }
+            withContext(Dispatchers.Default) { delay(if (attempt < 20) 2 else 25) }
         }
         fail("Timed out waiting for $what")
     }

@@ -19,7 +19,7 @@ import homesafe.shared.generated.resources.moments_title_on_zone
  * card reads right: they compare [UiText]s, not English, so each expectation names its resource
  * and arguments the long way here rather than in every assertion.
  */
-internal object MomentTexts {
+object MomentTexts {
     val person: UiText = UiText.of(Res.string.moments_label_person)
     val car: UiText = UiText.of(Res.string.moments_label_car)
 

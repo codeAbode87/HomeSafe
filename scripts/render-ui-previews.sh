@@ -58,7 +58,7 @@ gradle.projectsEvaluated {
     app?.tasks?.names?.findAll { it =~ /(?i)screenshot|testsuite/ }?.each { println "TASK $it" }
 }
 GRADLE
-if ! ./gradlew -q help --init-script "$since.gradle" --no-configuration-cache > "$tasks_out" 2>&1; then
+if ! ./gradlew -q help --init-script "$since.gradle" --no-configuration-cache -Dorg.gradle.isolated-projects=false > "$tasks_out" 2>&1; then
   echo "Couldn't list :androidApp's tasks:"
   tail -n 30 "$tasks_out"
 fi

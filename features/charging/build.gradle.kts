@@ -36,17 +36,7 @@ kotlin {
         compilerOptions {
             jvmTarget = JvmTarget.JVM_11
         }
-        androidResources {
-            enable = true
-        }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
-        withDeviceTestBuilder {
-            sourceSetTreeName = "test"
-        }.configure {
-            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        }
+        withHostTest {}
     }
 
     sourceSets {
@@ -55,7 +45,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -76,16 +66,14 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
         }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
-        }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")
         }
-        getByName("androidDeviceTest").dependencies {
-            implementation(libs.androidx.testExt.junit)
-        }
     }
+}
+
+compose.resources {
+    generateResClass = never
 }
 
 tasks.withType<AbstractTestTask>().configureEach {
@@ -125,8 +113,6 @@ composeCompiler {
     }
 }
 
-// One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
-// modules' device tests queue up behind each other rather than run side by side.
-tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest")
+lint {
+    ignoreTestSources = true
 }
