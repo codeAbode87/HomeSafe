@@ -735,6 +735,12 @@ stay visible in nearby frames. The name stays in place throughout the rep. If a 
 covers the target, the line can point to the same muscle on the other working side. If both
 are hidden, the line and dot fade out and the name dims until the muscle comes back into view.
 
+All three figures route their lines together on each draw. A line can bend around another
+muscle's dot when the targets change order. The labels stay in their rows. If two targets
+coincide and the lines cannot be separated, the figure keeps both names and draws a single
+connector to the shared point. `MuscleLeaderTest` checks the packed reps and transitions at
+several figure and label widths.
+
 **Every exercise has a figure.** All twenty-four movements have their frames packed
 (`MovementPicturesTest` holds the folder to that); one whose frames can't be read all the same
 is drawn as the forged study instead. The rig performs a kind with its movement of the

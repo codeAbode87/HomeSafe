@@ -403,6 +403,19 @@ private fun FitnessMuscleTargetsPreview() {
     }
 }
 
+@Preview(name = "Muscle label lines", widthDp = 360, heightDp = 900)
+@Composable
+private fun FitnessMuscleLeadersPreview() {
+    FrigateTheme {
+        Column {
+            val back = FitnessTheme.colors.focus(WorkoutFocus.BACK)
+            ExerciseFigure(MovementKind.LAT_PULLDOWN, FigureStyle.TRUE_3D, back, running = false)
+            ExerciseFigure(MovementKind.PULL_UP, FigureStyle.TRUE_3D, back, running = false)
+            ExerciseFigure(MovementKind.SEATED_ROW, FigureStyle.TRUE_3D, back, running = false)
+        }
+    }
+}
+
 // The figure that performs each exercise, each of the three ways it can be drawn: a still on every row, and on the open
 // card the movement itself with its muscles named.
 @Preview(widthDp = 412, heightDp = 1500)
