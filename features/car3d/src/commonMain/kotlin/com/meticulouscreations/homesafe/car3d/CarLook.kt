@@ -123,6 +123,7 @@ internal val GLASS_TINTS: Map<String, Rgb> = mapOf(
 )
 
 /** Everything but the paint, which is each car's own. Names are the materials in tools/car-model/build.py. */
+@Suppress("MagicNumber") // Each row specifies the optical properties of one material.
 internal fun CarLook.surface(part: String, runningLights: Boolean = false): Surface = when (part) {
     "paint" -> paint
     "rim" -> rim

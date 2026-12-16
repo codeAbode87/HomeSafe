@@ -113,7 +113,7 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         // A virtual camera below z=0 reflects the lower body in the polished floor.
         // Keep the original depth test so the near wheels hide the far wheels.
         val horizontal = sqrt(eye[0] * eye[0] + eye[1] * eye[1])
-        if (showroomFloor && eye[2] < horizontal * 0.72f) {
+        if (showroomFloor && eye[2] < horizontal * MAX_REFLECTION_SLOPE) {
             val reflected = viewProjection.copyOf()
             for (i in 8..11) reflected[i] = -reflected[i]
             drawSolid(reflected, floatArrayOf(eye[0], eye[1], -eye[2]), exposure, bodyModel)
@@ -228,7 +228,7 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         if (wheel.turnedRound) {
             // A half turn around Z keeps the cap upright and the blade sweep intact.
             m[0] = -1f
-            m[if (fixedBrake) 10 else 5] = -1f
+            m[if (fixedBrake) Z_SCALE else Y_SCALE] = -1f
         }
         return m
     }
@@ -236,6 +236,10 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
     private data class Wheel(val rear: Boolean, val turnedRound: Boolean)
 
     private companion object {
+        const val MAX_REFLECTION_SLOPE = 0.72f
+        const val ORBIT_TARGET_HEIGHT = 0.70f
+        const val Y_SCALE = 5
+        const val Z_SCALE = 10
         const val FRONT_AXLE = -1.5005f
         const val REAR_AXLE = 1.3895f
         const val DEFAULT_EXPOSURE = 1f
@@ -278,7 +282,7 @@ internal class CarScene(private val gl: Gl, private val look: CarLook, private v
         fun orbitTarget(azimuth: Float, overhead: Float): FloatArray {
             // Offset the foreshortened end of the car at three-quarter angles.
             val shift = -0.18f * sin(2f * azimuth) * (1f - overhead)
-            return floatArrayOf(shift * cos(azimuth), shift * sin(azimuth), 0.70f)
+            return floatArrayOf(shift * cos(azimuth), shift * sin(azimuth), ORBIT_TARGET_HEIGHT)
         }
 
         fun orbitEye(azimuth: Float, elevation: Float, distance: Float, target: FloatArray): FloatArray {

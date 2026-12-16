@@ -349,6 +349,12 @@ private fun CarsHeader(onBack: () -> Unit, onRefresh: () -> Unit) {
     }
 }
 
+private const val HEADING_TWEEN_MS = 480
+private const val CHARGE_SEGMENTS = 16
+private val CarLabelBackground = Color(0xEC121B29)
+private val CameraSwitchBackground = Color(0xFF172334)
+private val SelectedCameraBackground = Color(0xFFB2E9FF)
+
 /** The model stays centred on the fix. Only a fresh drive gets headlights and direction cues. */
 @Composable
 private fun CarPin(car: HouseholdCar, selected: Boolean, driving: Boolean, compact: Boolean, animated: Boolean, labelAbove: Boolean, onClick: () -> Unit) {
@@ -359,7 +365,7 @@ private fun CarPin(car: HouseholdCar, selected: Boolean, driving: Boolean, compa
     LaunchedEffect(heading, animated, driving) {
         if (animated && driving && heading != null) {
             val delta = ((heading - angle.value) % 360f + 540f) % 360f - 180f
-            angle.animateTo(angle.value + delta, tween(480))
+            angle.animateTo(angle.value + delta, tween(HEADING_TWEEN_MS))
         } else {
             angle.snapTo(heading ?: 0f)
         }
@@ -391,7 +397,7 @@ private fun CarPin(car: HouseholdCar, selected: Boolean, driving: Boolean, compa
         Row(
             Modifier.wrapContentSize(unbounded = true).offset(y = (diameter / 2 + 11.dp) * if (labelAbove) -1 else 1)
                 .dropShadow(labelShape, Shadow(radius = 6.dp, color = Color.Black.copy(alpha = 0.38f), offset = DpOffset(0.dp, 3.dp)))
-                .clip(labelShape).background(Color(0xEC121B29)).border(1.dp, accent.copy(alpha = if (selected || due || driving) 0.7f else 0.2f), labelShape)
+                .clip(labelShape).background(CarLabelBackground).border(1.dp, accent.copy(alpha = if (selected || due || driving) 0.7f else 0.2f), labelShape)
                 .padding(horizontal = 7.dp, vertical = 3.dp).clearAndSetSemantics {},
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -477,13 +483,13 @@ private fun CameraSwitch(street: Boolean, onSelect: (Boolean) -> Unit) {
     Row(
         Modifier.padding(vertical = 6.dp)
             .dropShadow(shape, Shadow(radius = 12.dp, color = Color.Black.copy(alpha = 0.4f), offset = DpOffset(0.dp, 4.dp)))
-            .background(Color(0xFF172334), shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(3.dp),
+            .background(CameraSwitchBackground, shape).border(1.dp, Color.White.copy(alpha = 0.16f), shape).padding(3.dp),
     ) {
         for (road in listOf(true, false)) {
             val active = street == road
             val tint = if (active) Color(0xFF102033) else Color(0xFFCDDBED)
             Row(
-                Modifier.clip(shape).background(if (active) Color(0xFFB2E9FF) else Color.Transparent)
+                Modifier.clip(shape).background(if (active) SelectedCameraBackground else Color.Transparent)
                     .handCursor().clickable(role = Role.Tab) { onSelect(road) }.semantics { selected = active }
                     .heightIn(min = 44.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -500,13 +506,13 @@ private fun CameraSwitch(street: Boolean, onSelect: (Boolean) -> Unit) {
 private fun ChargeGauge(percent: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Canvas(Modifier.size(104.dp, 8.dp)) {
-            val step = size.width / 16
+            val step = size.width / CHARGE_SEGMENTS
             val fill = Brush.horizontalGradient(listOf(Color(0xFF64DDB3), Color(0xFF99EAFF)))
-            repeat(16) { i ->
+            repeat(CHARGE_SEGMENTS) { i ->
                 val origin = Offset(step * i, 0f)
                 val segment = Size(step * 0.74f, size.height)
                 drawRect(Color.White.copy(alpha = 0.23f), origin, segment)
-                val fraction = (percent * 0.16f - i).coerceIn(0f, 1f)
+                val fraction = (percent * CHARGE_SEGMENTS / 100f - i).coerceIn(0f, 1f)
                 drawRect(fill, origin, Size(segment.width * fraction, segment.height))
             }
         }

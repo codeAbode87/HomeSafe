@@ -77,10 +77,11 @@ fun CarViewer(model: CarModel, modifier: Modifier = Modifier, state: CarOrbitSta
                     // Keep the tyres grounded on the first frame and on poster-only platforms.
                     val span = minOf(size.width, size.height * 1.6f)
                     val floor = center.copy(y = center.y + span * 0.15f)
-                    scale(1f, 0.26f, floor) {
+                    val radius = span * POSTER_LIGHT_RADIUS
+                    scale(1f, POSTER_LIGHT_ASPECT, floor) {
                         drawCircle(
-                            Brush.radialGradient(listOf(Color(0xFF737C8F), Color.Transparent), floor, span * 0.72f),
-                            span * 0.72f,
+                            Brush.radialGradient(listOf(PosterLight, Color.Transparent), floor, radius),
+                            radius,
                             floor,
                         )
                     }
@@ -99,6 +100,10 @@ fun CarViewer(model: CarModel, modifier: Modifier = Modifier, state: CarOrbitSta
         )
     }
 }
+
+private const val POSTER_LIGHT_RADIUS = 0.72f
+private const val POSTER_LIGHT_ASPECT = 0.26f
+private val PosterLight = Color(0xFF737C8F)
 
 /** What the viewer's page is drawn on, the dark of a showroom past its pool of light. */
 internal const val CAR_BACKDROP_RED = 0.055f

@@ -1,3 +1,6 @@
+// The skyline, road and markers are drawn in proportional coordinates.
+@file:Suppress("MagicNumber")
+
 package com.meticulouscreations.homesafe.ui.screens
 
 import androidx.compose.animation.core.LinearEasing
