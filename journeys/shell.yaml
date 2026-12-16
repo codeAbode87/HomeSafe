@@ -549,7 +549,7 @@ nodes:
       when:
         move_now: {}
         move_by: {}
-    sources: ["app/src/commonMain/kotlin/**/ParkingMapOverlay.kt", "shared/src/commonMain/kotlin/**/ParkingDeepLink.kt"]
+    sources: ["app/src/commonMain/kotlin/**/ParkingMapOverlay.kt", "core-model/src/commonMain/kotlin/**/ParkingDeepLink.kt"]
 
   # ---- Camera screen: menus, the editors it opens ----
   camera_overflow_menu:

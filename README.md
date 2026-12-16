@@ -4,13 +4,15 @@ This is a Kotlin Multiplatform project targeting Android, iOS and the desktop (a
 * [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
   you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
 
-* The Kotlin is split into modules, so an edit recompiles the module it is in and what builds on it, not
-  everything:
-  - [/shared](./shared/src) is the core: the cameras, moments and settings, the data layer (one Room database),
-    networking, the shell, and every string and picture (one `Res`, one place to translate).
-  - [/features](./features) has the drawer's apps, a module each: `finance`, `weather`, `fitness`, `atlas`, `packages` and `charging`.
-    Each builds on `:shared`; `fitness` also uses `finance`'s charts, and `atlas` `weather`'s maps and
-    `finance`'s lock.
+* The Kotlin modules let Gradle reuse unchanged work and build independent features in parallel.
+  - [core-model](./core-model/src) holds domain values, deep links and `UiText`. Its Compose compiler
+    records stability for the values passed to screens.
+  - [core-data](./core-data/src) holds repositories, use cases, networking and the key vault. It builds
+    without the Compose compiler. [database](./database/src) owns Room and [resources](./resources/src)
+    owns the shared strings and images.
+  - [shared](./shared/src) provides common UI, navigation and platform integrations. [kit](./kit/src)
+    contains the map, chart and other UI utilities shared by features.
+  - [features](./features) contains `home`, `finance`, `weather`, `fitness`, `atlas`, `packages`, `charging` and `car3d`.
   - [/app](./app/src) is the composition root: the Metro app graph, `App()`, the drawer's apps (`ShellApps`) and
     the iOS entry points. It builds the iOS framework (still named `Shared`).
   - [/desktopApp](./desktopApp) is the Mac app: its window, menu bar and menu-bar icon, around `App()`.
@@ -37,7 +39,7 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
 ### Local network vs Tailscale
 
 The server's private LAN address is hardcoded as `LOCAL_SERVER_URL` in
-[`LocalNetworkConfig.kt`](shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/LocalNetworkConfig.kt)
+[`LocalNetworkConfig.kt`](core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/LocalNetworkConfig.kt)
 — there's only ever one household server, so it isn't a connect-screen field. When the device is
 on the server's Wi-Fi the app uses that address for everything — API, snapshots, and live/recorded
 video — with no VPN hop; otherwise it uses the Tailscale URL entered on the connect screen. The
@@ -171,7 +173,7 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 
 - Unit tests, every module: `./gradlew testAndroidHostTest` (on the Android host)
 - Style and static checks: `greenlight check` (detekt, ktlint, compose-rules, lint; see docs/testing.md)
-- iOS tests: `./gradlew iosSimulatorArm64Test` (unit and Compose UI)
+- iOS tests: `./gradlew :app:iosSimulatorArm64AllTest` (unit and Compose UI in one executable)
 - On a device or emulator: `./gradlew connectedAndroidDeviceTest` (unit, Compose UI and, in `:app`,
   integration journeys) and `./gradlew :androidApp:connectedDebugAndroidTest` (end to end on the
   real `MainActivity`)

@@ -15,6 +15,9 @@ name: Device tests on apksim
 
 on:
   workflow_call:
+    secrets:
+      HOMESAFE_CACHE_READER:
+        required: false
     inputs:
       build-only:
         description: Build the test APKs and save the Gradle cache, without running the tests.
@@ -28,7 +31,7 @@ permissions:
 jobs:
   apksim:
     name: ${{ inputs.build-only && 'Build the test APKs (Gradle cache for pull requests)' || 'Device tests on apksim (no emulator)' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.69.0
@@ -47,6 +50,9 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build the test APKs
+        env:
+          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
+          HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
         run: ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest --stacktrace
 
       # A failure is run once more in a process of its own; one that passes then is reported as

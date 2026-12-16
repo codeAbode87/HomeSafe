@@ -38,7 +38,7 @@ MAX_RERUNS = 10
 # Suites running at the same time; see the module doc.
 SUITES_AT_ONCE = int(os.environ.get("APKSIM_SUITES_AT_ONCE", "3"))
 # Started first, in this order (the longest); the rest follow in the order they are listed.
-LONGEST = ["journeys", "home", "shared", "app", "e2e"]
+LONGEST = ["journeys", "home", "core-data", "shared", "app", "e2e"]
 
 
 def main():
@@ -54,8 +54,9 @@ def main():
                          f"docker run --rm -v {shlex.quote(root)}:/work --entrypoint instrument.py {shlex.quote(image)}")
 
     suites = []  # (name, app, test, instrument.py arguments)
-    apk = "shared/build/outputs/apk/androidTest/shared-androidTest.apk"
-    suites.append(("shared", apk, apk, []))
+    for name in ("core-model", "core-data", "shared"):
+        apk = f"{name}/build/outputs/apk/androidTest/{name}-androidTest.apk"
+        suites.append((name, apk, apk, []))
     for module in sorted(glob.glob("features/*/")):
         name = os.path.basename(module.rstrip("/"))
         apk = f"features/{name}/build/outputs/apk/androidTest/{name}-androidTest.apk"

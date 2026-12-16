@@ -6,8 +6,8 @@ actions, with `testTag` only where text or content descriptions can't pick a nod
 
 | Layer | Where | What it drives | Runs on |
 |---|---|---|---|
-| Unit | each module's `src/commonTest` (`shared`, `features/*`) | View models, repositories, parsers, pure UI logic | Android host, iOS simulator, emulator, JVM (desktop) |
-| Screen UI | `shared/src/uiTest`; `app/src/uiTest` for the drawer's apps | One stateless composable from fixtures (`HomeFeed`, `MomentsFeed`, `AlertsSection`, …) | iOS simulator, emulator; `app/src/uiTest` on the JVM too |
+| Unit | each module's `src/commonTest` (`core-model`, `core-data`, `shared`, `features/*`) | View models, repositories, parsers, pure UI logic | Android host, iOS simulator, emulator, JVM (desktop) |
+| Screen UI | `shared/src/uiTest`, `features/home/src/uiTest` and `app/src/uiTest` for the drawer's apps | One stateless composable from fixtures (`HomeFeed`, `MomentsFeed`, `AlertsSection`, …) | iOS simulator, emulator; `app/src/uiTest` on the JVM too |
 | Integration journeys | `app/src/integrationTest` | The whole app — `App()` on a real `AppGraph` — signed in over HTTP to a fake Frigate | Emulator, JVM (desktop) |
 | End to end | `androidApp/src/androidTest` | The installed app's real `MainActivity`: intents, system back, relaunch | Emulator |
 | Android CLI journeys | `androidApp/src/journeysTest` | Natural-language journeys an agent runs on a device through the Android CLI | apksim (opt-in), emulator nightly |
@@ -104,7 +104,7 @@ fails if a journey skips itself there. The nightly comparison lists a test that 
 own heading and doesn't count it as a difference.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
-hand) live in `:testing`, which only `commonTest` source sets depend on.
+hand) live in `:testing`, which only test source sets depend on.
 
 ## Running the suites
 
@@ -115,10 +115,20 @@ hand) live in `:testing`, which only `commonTest` source sets depend on.
 | Every module on a device (unit, screen UI, integration) | `./gradlew connectedAndroidDeviceTest` |
 | Only the integration journeys, on a device | `./gradlew :app:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=com.meticulouscreations.homesafe.integration` |
 | End-to-end on the real `MainActivity` | `./gradlew :androidApp:connectedDebugAndroidTest` |
-| iOS simulator (unit and screen UI), every module | `./gradlew iosSimulatorArm64Test` |
+| iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's source-only checks | `greenlight check` (`greenlight fix` formats) |
 | Lint's checks that need types | `./gradlew :androidApp:lintDebug` |
+
+The full iOS run compiles each module’s tests with the same access to internal declarations as a
+standalone run. The native linker includes those test libraries in one executable alongside the
+app’s own tests. Gradle runs that executable in three groups that can run in parallel. Fitness UI
+tests run separately from the other tests in the `uitest` package, and a third group runs everything
+outside that package. Use `./gradlew :home:iosSimulatorArm64Test` for one module or
+`./gradlew iosSimulatorArm64Test` to diagnose a failure in separate processes. When adding a tested
+library, apply [the test library script](../gradle/ios-test-klib.gradle.kts) and include the module in
+`testedLibraries` in [the app build](../app/build.gradle.kts). Also include its host test tasks in
+`AXIOM_COMPILE` and `AXIOM_EXPORT`, and any device APK in [the apksim runner](../scripts/ci/apksim-device-tests.py).
 
 On a pull request CI runs the unit tests through [axiom](https://github.com/aglose/axiom), which
 runs only the tests whose code the change reaches. It works that out from a record of what every
@@ -172,6 +182,30 @@ The Activity `runComposeUiTest` hosts every UI test and journey in is declared i
 window or the keyboard lays the content out again rather than recreating the Activity. A recreation throws the test's content away ("No compose hierarchies found"), and the
 emulator makes one happen by itself: a second or two after the test APK is installed the system reloads its keyboard
 layouts, and the keyboard configuration changes under whichever test is running, which is the first of the run.
+
+## Build performance settings
+
+The cold-launch job skips the benchmark APKs and emulator on pull requests that only change
+`docs/`, `relay/`, or the root README and agent instructions. Other changes keep all four interleaved
+measurements. A successful merge still builds the benchmark APK for later comparisons.
+
+The following repository settings are optional. With none set, the Android jobs use
+`ubuntu-24.04` and the existing Gradle and GitHub Actions caches.
+
+- Set `ANDROID_BUILD_RUNNER` to a provisioned Linux runner label for build, lint, unit tests,
+  apksim and startup. Use an ephemeral x86-64 runner with Docker, KVM, the Android SDK and the
+  Ubuntu runner tools. It must be safe to run public pull requests on it. Verify the label with a
+  workflow run before relying on it. An unavailable label queues jobs until the setting is removed.
+- Set `HOMESAFE_CACHE_URL` to an HTTPS Gradle HTTP build cache URL. Configure the cache server
+  to allow GET for the `reader` account and GET and PUT for `writer`. Store their passwords in
+  Actions secrets `HOMESAFE_CACHE_READER` and `HOMESAFE_CACHE_WRITER`. Only trusted builds of
+  `main` receive the writer password. The device job and the base APK build only read. Missing
+  credentials disable the remote cache. Keep the endpoint private to authorized readers because
+  cache entries can include generated resources and compiled configuration.
+- For local reads, export `HOMESAFE_CACHE_URL` and supply the reader password through
+  `HOMESAFE_CACHE_PASSWORD` in your shell. Leave `HOMESAFE_CACHE_PUSH` unset. Check for remote
+  hits with `./gradlew :core-data:compileAndroidMain --info` in a fresh checkout with an empty
+  local build cache. Clear the URL to disable remote caching.
 
 ## When CI goes red on main
 

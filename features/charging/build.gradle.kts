@@ -116,3 +116,5 @@ composeCompiler {
 lint {
     ignoreTestSources = true
 }
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

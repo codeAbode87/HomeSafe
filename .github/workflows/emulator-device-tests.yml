@@ -119,13 +119,15 @@ jobs:
       # Connected test tasks print only a count; put each failure (message and stack) in the log.
       - name: Print instrumented test failures
         if: failure()
-        run: python3 scripts/print-test-failures.py shared/build/outputs/androidTest-results features/*/build/outputs/androidTest-results app/build/outputs/androidTest-results androidApp/build/outputs/androidTest-results
+        run: python3 scripts/print-test-failures.py core-*/build/outputs/androidTest-results shared/build/outputs/androidTest-results features/*/build/outputs/androidTest-results app/build/outputs/androidTest-results androidApp/build/outputs/androidTest-results
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android-ui-reports-${{ matrix.filter == 'package' && 'journeys' || 'rest' }}
           path: |
+            core-*/build/reports/**
+            core-*/build/outputs/androidTest-results/**
             shared/build/reports/**
             shared/build/outputs/androidTest-results/**
             features/*/build/reports/**
