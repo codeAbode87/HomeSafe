@@ -56,6 +56,20 @@ app/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/WeatherAppUiTest.k
   TooManyFunctions 92538183
 baselineprofile/src/main/kotlin/com/meticulouscreations/homesafe/baselineprofile/Journeys.kt
   MagicNumber 006d4b29 05ba753b 08cccc54 0e3cd272 171223cd 1765b622 19d832d6 1d55e3fe 20273a96 213b109c 2acbd4de 2bf1cc28 32522110 32a39141 3546ed94 39d48659 3c0f8356 3d88c148 410ab296 44fc5f8b 4c472d53 50ad8908 53e53463 542e2bc6 59489329 5aac5aa1 6526604b 6840d8a4 695aa97c 6dfd7546 71d7f936 75b282ab 763285e3 789e97f4 83629a4f 8e8846d5 90fa1b92 973d6643 9b8d0c8a 9e5a3298 9e740881 9f48f5ca a234c1fa a7bd5c4a ab40c7ab ac6558a1 ac94e8f0 ad1fb989 b52dbd92 b5c6b599 b920a14d bb818885 bc64d350 be104327 c77fea98 c7f38eed c8832eaf ca195277 d27054e2 d38e73e5 d4490e34 dac71d27 df1c1828 df3dcb27 e6a9ee45 e8f44c03 eb85fb1a efe08087 f1bc8e30 f47cccc1 f6b27a0b f8f5e0f2 fb3c39c5 ff10bb27
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AtlasEntities.kt
+  TooManyFunctions 7a079f0e efeac2fa
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessEntities.kt
+  TooManyFunctions 6db89d64 9295f049
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessRunEntities.kt
+  TooManyFunctions 3a1214f0 9892ead0
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsDao.kt
+  TooManyFunctions 096a5af8
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsEntity.kt
+  MagicNumber 4ed24c45 6c939eca d0e535f4 f2a4e77b
+database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/WeatherEntities.kt
+  TooManyFunctions 11cc1d05 bcf25204
+database/src/desktopMain/kotlin/com/meticulouscreations/homesafe/PlatformContext.desktop.kt
+  MatchingDeclarationName 9f6c23d9
 desktopApp/src/main/kotlin/com/meticulouscreations/homesafe/desktop/HomeSafeTray.kt
   MagicNumber 0872c5ac 2441cbb3 510c6404 6ba87e21 831133a9 a7cfa1a7 ba76b202 cf3b1db5 f59f0790
 desktopApp/src/main/kotlin/com/meticulouscreations/homesafe/desktop/Main.kt
@@ -267,9 +281,6 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
   CyclomaticComplexMethod 1586bcd0
   MagicNumber 0910e6ef 1dfd6674 97279f5e c69ff2ad e78d31c9
   MatchingDeclarationName 299bceff
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Series.kt
-  LoopWithTooManyJumpStatements 3c34df91 a203a620
-  MagicNumber 31a47b41 36160193
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Watchlist.kt
   MagicNumber eba7aef2
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/BankSyncPreviews.kt
@@ -316,8 +327,6 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinancePreviews.kt
   MagicNumber 0a616418 176f6a45 180c1a90 2256dd10 25e8939d 3bb026f6 52763ec7 53127b19 622a1da3 65912397 75f552ee 7f213254 863b6321 895813f4 94561da9 99cbad21 9fe16cb4 a3e5f02e ba559043 cd2502a8 dd78b887 e1164be5 ebc22b5f f6032b90
   MatchingDeclarationName 98d16213
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceTheme.kt
-  MagicNumber 078bb3ef 5f446dfb 7dafaae8 88df5ee5 8b1c78a5 8b8d2601 8bc3db73 8e793a35 9af05fe1 9c624e63 ad99b343 bfdeb005 c4cdf2e0 cd902f8c ce1a994d d254361b d4a961df d5178dcc dc1dbab6 f404aacf fd610fe9
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/LaymanWidgets.kt
   MagicNumber 06f94d3b 0ae05738 18592e2d 2341bafe 2437dd4f 2d4b3a15 2fb2be9a 3322bd3a 368ea45a 424a589d 460ee4bf 4b6696f9 4b8e9458 4c893c4f 5179f3de 564c7732 5b9c5c3a 5cea3b8b 66f64af5 67f2af58 69da2eb7 6b23aa38 7708659b 789f4d18 7a6017dd 7e24abff 813a3129 8dc9354d 8f12b0c6 91c0fbea a46923d1 a482c6ec a8b9ddeb b37c43a4 ba00a4fe bd030b49 c4afc026 c5ab258b c87b0e83 c97a20eb cba1a560 cf4e8a6f d551ef48 d5b9ede9 d8399d0e e013d24e e239a274 f415fde1 f514d389 f8c13344 fe91b05c
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/MarketsScreen.kt
@@ -348,21 +357,12 @@ features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/WatchlistUi.kt
   MagicNumber 11f47515 1f04d7c0 20ff130d 5222fcd5 70ced1ad 8133ae71 8fc30ca4 bec86abc eef9a81c
   TooManyFunctions 563de774
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/FinanceShaders.kt
-  MatchingDeclarationName 6d8542f3
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/FinanceWidgets.kt
   MagicNumber 10524b90 12228627 274105b5 5e03a0e5 6632da5e 6cc811d0 6ccdd7c2 8c15ff96 8faacbb4 9e2d0cdd a9f172f2 b72fb9eb b9767c04 b998a5d1 bff679c4 c034d954 d6b2831d f2ff6861
   TooManyFunctions a279aeea
 features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/GroupedBarChart.kt
   MagicNumber 17880026 89bf7997 8faacbb4
   MatchingDeclarationName 1a2d0fdb
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/LineChart.kt
-  ComplexCondition 7a3cc984
-  CyclomaticComplexMethod 670fd050 d1590391
-  LoopWithTooManyJumpStatements e897a1aa
-  MagicNumber 04ba1648 0535b351 089eedcd 1455869c 1b3f0331 280d9762 35837fdf 3cc67fef 4aa0277c 4c0ff96f 4de0001f 50c4923e 5ae7e33b 6402a81f 649751c4 8a541db1 8a62ff2d 96a9947c 9a8d6ff9 9b02cae0 a2f1065e aac7671e abb4066e b60c0c4f b63aeed3 c4d09a8a d3d779ae e498e1aa f2bf19e9 faa02875
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/ShaderSurfaces.kt
-  MagicNumber 11322371 33e6a7d0 380c4a02 51ad2854 6ef84439 8f055ac0 add1de61 cb60d989 e5212f0b f0cf3d88
 features/fitness/src/androidMain/kotlin/com/meticulouscreations/homesafe/fitness/data/HealthSource.android.kt
   SwallowedException 9cb0baa9 f6a13f81
   TooManyFunctions aa0332d9
@@ -542,6 +542,125 @@ features/fitness/src/commonTest/kotlin/com/meticulouscreations/homesafe/fitness/
   ComplexCondition 06b749e4 c3aa701e
   CyclomaticComplexMethod 649c0d4b
   LargeClass d01cc891
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/ClipTrimmer.kt
+  LoopWithTooManyJumpStatements e897a1aa
+  MagicNumber 9aaae46b
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/MaskPolygonEditor.kt
+  MagicNumber 08550920 d840b825
+  MatchingDeclarationName a06fb264
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AlertRulesSection.kt
+  MagicNumber 3497f187 96ce7b54 aaa08836
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt
+  ComplexCondition 0257c59b
+  LambdaParameterInRestartableEffect 18dd98af 72a4a19c
+  ModifierMissing bfc04f10
+  ParameterNaming 72a4a19c
+  StateParam 38a15df0
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFramingScreen.kt
+  CyclomaticComplexMethod ea2b02e4
+  MagicNumber 02d7f4ec 23db9457 7a5f50e1 9ce08d5d bdecede6
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFullScreenChrome.kt
+  ComplexCondition 572ec346
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraPlayerBarPreviews.kt
+  MagicNumber 48397c28 d60e0599
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraQuickActions.kt
+  MagicNumber 15f8503d 8bcf298c
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraStreamStats.kt
+  CyclomaticComplexMethod 64e4cdbf
+  MagicNumber 25309883 59e67d2d 623ef2e2 bb07e132 c7d1049c fc098b53
+  MatchingDeclarationName 8af8ecdf
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarWords.kt
+  MagicNumber 033e0267 3d257876 3f50f105 79b46cd4 a16788b4 dbede607 e5f69c16 e754b215 e7831565
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt
+  MagicNumber 111d6b59
+  ModifierMissing 840843df
+  ViewModelForwarding f91f3b9f
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClipEditorScreen.kt
+  MagicNumber 0bd9ad43 10a410b3 19e8cc3a 34b162ba 3915a94b 4a11fa54 51815858 5b43c8da 5c75b906 601b4a64 63d170d6 6efc89de 6fb37bcb 767f0936 79c9e8ea 95eed4f2 a722d0fa aa861b0b c242c0b7 c574b16b cfb621e9 d42683e5 e7fe915b f0cbf06f f184027a fde60967
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt
+  LambdaParameterInRestartableEffect 1ba7eddf
+  ModifierMissing ed2bc164
+  ViewModelForwarding 61443a7e
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsFloorPlan.kt
+  MagicNumber 503cfc55 513d5810 656ebf6e 79b58a7f cf0a21a1 fb59c6df
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsPairing.kt
+  MagicNumber 6906d608
+  MatchingDeclarationName 35bf436a
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsScreen.kt
+  MagicNumber a9cd3676
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DrawerQuickStrip.kt
+  MagicNumber 1e418d85 6e371825
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FaceLibraryScreen.kt
+  MagicNumber 76da6f91
+  ModifierMissing c27637d4
+  ViewModelForwarding 9b2e23f0
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt
+  MagicNumber 0ed2f660 5edc0712
+  TooManyFunctions f4b33a27
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/HomeLiveViewScreen.kt
+  MagicNumber 79c9e8ea e7fe915b
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt
+  ExplicitItLambdaMultipleParameters 44b81db1 da8f6400
+  MagicNumber 155cfea5 9aaae46b
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NavTransitions.kt
+  MagicNumber 15bc2ac9 4d944b53
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NestCameraPreviews.kt
+  MagicNumber 321ff2cb 48397c28 ac288b7a d60e0599
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt
+  MagicNumber 217b666a 3939d920 b2cd5b94 e52b58cb e8b16358
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt
+  LambdaParameterInRestartableEffect d887006b
+  ModifierMissing b076c145
+  ParameterNaming d887006b
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerSettingsScreen.kt
+  MagicNumber 93fb9567
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt
+  ComposableParamOrder bd766d38
+  MagicNumber 049d9dda 2dc2462b 69535289 951121fd 9aaae46b cb0ad85a cde7fe09 f7642b38
+  ModifierMissing 95e0d299
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt
+  ModifierMissing 623df80c
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt
+  MagicNumber 0d99dc23 c863d094 cd4eaca9 f49cd13d
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellNavigationSaver.kt
+  MagicNumber 68e94d68 775a4293 eab915ed
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt
+  ComplexCondition 0a0e5f94 a74ce5ab
+  MagicNumber 7836207a 9d4cfee5
+  TooManyFunctions 64e448a3
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/ClassifierLabelingViewModel.kt
+  TooManyFunctions e0bea65a
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/ClipEditorViewModel.kt
+  MagicNumber 7836207a 9d4cfee5
+  TooManyFunctions 1565d826
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/DetectionZonesViewModel.kt
+  TooManyFunctions 4c16dbbb
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/MaskEditorState.kt
+  TooManyFunctions 45e0cc91
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/MomentsViewModel.kt
+  TooManyFunctions b2359eee
+features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SettingsViewModel.kt
+  TooManyFunctions 08c0b4f0
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/AlertRulesUiTest.kt
+  TooManyFunctions 25955f99
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ClassifierCropsUiTest.kt
+  TooManyFunctions 952253d4
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/HomeFeedUiTest.kt
+  TooManyFunctions 40c6b9ab
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentCardsUiTest.kt
+  TooManyFunctions 73fa1d35
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentsFeedUiTest.kt
+  TooManyFunctions 0e9d1f1b
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentsFiltersUiTest.kt
+  TooManyFunctions b9a7d8fa
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/SettingsHomeUiTest.kt
+  TooManyFunctions c2b5eff4
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/SettingsSectionsUiTest.kt
+  TooManyFunctions 5482e6d9
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ShellNavigationUiTest.kt
+  TooManyFunctions 3d0d076c
+features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ShellScaffoldUiTest.kt
+  TooManyFunctions afd49a48
 features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/data/PackagesAssistantTool.kt
   CyclomaticComplexMethod 9af4b2a3
 features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/data/PackagesRelayApi.kt
@@ -583,15 +702,6 @@ features/weather/src/androidMain/kotlin/com/meticulouscreations/homesafe/weather
   MagicNumber 630b82c6
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/WeatherViewModel.kt
   TooManyFunctions f4d2845b
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/MapTileStore.kt
-  CyclomaticComplexMethod 047aa1ff
-  LoopWithTooManyJumpStatements b6267560
-  MagicNumber 56793e6c 62a875a0
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarDecoder.kt
-  LoopWithTooManyJumpStatements fc93b986
-  MagicNumber 1357824d 2d69b4db 2f39712f 3fe7cb15 8d60fbfc a1d0b2a4 c9f1ef5e
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarPalettes.kt
-  MagicNumber 05115a9f 9b26232e a748d04c
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/WeatherAlertCheck.kt
   ComplexCondition fffcf600
   ReturnCount 2fe28904
@@ -605,8 +715,6 @@ features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/
   MagicNumber 0771f89f
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/domain/Astronomy.kt
   MagicNumber 1061456c 1279295f 1765b622 24ec7753 2c0fb60e 7147b292 8e563cdd cac7287f ef70cb23
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/domain/MapMath.kt
-  MagicNumber 0bde07dc 2b49c553 2ecb6398 4c3c807a 6925d376 761acea6 95e97e6d a913a031 b0fc1a29 b57ebce2 d20bf9cb e9fb9cd3 f712aac7
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/domain/WeatherFormat.kt
   MagicNumber 02881ffb 05f45be6 074f9091 193fc876 2607e6cc 2b5ab89c 316b96ac 39ffff12 3b2163f3 3ee6ec99 5daedcd4 6296f26e 64ebb6e4 67e32156 6db9c998 7e5d352b 847c6d1b 8708b1c7 93321c7f 9cbf664a a5161a42 a7c886a3 abd13856 ad19f679 af5cef1d b56dc12d bb6642a5 c0cf78bd c6b23c37 ce0a4413 cf7f190b e06a4c9a e1870ee0 e724afd1 e91a557e ebb4ebaa f200f6e9 f9d458e7 fadccf55 fca18bdf
   TooManyFunctions 92538f46
@@ -701,6 +809,7 @@ features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/WeatherPreviews.kt
   CyclomaticComplexMethod 06eaab5a
   MagicNumber 24d956e6 78d3a761 baee2f57 e6e4ded0
+  MatchingDeclarationName 13a5c675
   StringShouldBeRawString 533937a6
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/WeatherSettingsScreen.kt
   MagicNumber 4c19f2e5 f35b2cfa f63a9d24
@@ -714,16 +823,8 @@ features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/
   MagicNumber 5307e9ca 6f691aa8 80de402f a0a75537 b2e8ca89 cd30907b e26f818e ffd291d8
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/notice/WeatherNoticePreviews.kt
   MagicNumber 11fa67aa
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/MapCredit.kt
-  MagicNumber 12095fab 2e67acc9 5dfb8555 61957637 8c3e261a ffa20f86
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/PinMap.kt
-  MagicNumber 409d7aa7
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarMap.kt
-  MagicNumber 13c663fd 4f64c82e 6ac84c60 9022d09d a40ff276 d153b19f
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarScreen.kt
   MagicNumber 4db0af44 4f8387cb 52086f0e 5f546cf3 969cf611 b94f5f9f c1631542 c258b5a5 d1b4fe7a
-kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/shader/ShaderClock.kt
-  MagicNumber 21ecc320 bfdbba91
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/sky/SkyScene.kt
   MagicNumber 02b7aad9 04806241 04b3efb5 18e6e615 24881577 39b79f64 401176e3 4022fb17 442c1218 610f45fa 9a849604 9ab71bf0 a6d9e892 a6ea6566 a780e6d5 b0bd8178 babf6cc6 da1b6ba9 e26afd34 fe2e7864
 features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/sky/WeatherSky.kt
@@ -749,6 +850,40 @@ features/weather/src/desktopTest/kotlin/com/meticulouscreations/homesafe/weather
   FunctionNaming 2cb25c98 79853084 866ead74 8dee1be3 9fff1dd8 d0bff1cd df1aa8a5 ed4071d1 fcb92405
 features/weather/src/iosMain/kotlin/com/meticulouscreations/homesafe/weather/ski/data/SkiBrowser.ios.kt
   MagicNumber c6b03fd8
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Series.kt
+  LoopWithTooManyJumpStatements 3c34df91 a203a620
+  MagicNumber 31a47b41 36160193
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceTheme.kt
+  MagicNumber 078bb3ef 5f446dfb 7dafaae8 88df5ee5 8b1c78a5 8b8d2601 8bc3db73 8e793a35 9af05fe1 9c624e63 ad99b343 bfdeb005 c4cdf2e0 cd902f8c ce1a994d d254361b d4a961df d5178dcc dc1dbab6 f404aacf fd610fe9
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/FinanceShaders.kt
+  MatchingDeclarationName 6d16fd1c
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/LineChart.kt
+  ComplexCondition 7a3cc984
+  CyclomaticComplexMethod c4585d65 d1590391
+  LoopWithTooManyJumpStatements e897a1aa
+  MagicNumber 04ba1648 0535b351 089eedcd 1455869c 1b3f0331 280d9762 35837fdf 3cc67fef 4aa0277c 4c0ff96f 4de0001f 50c4923e 5ae7e33b 6402a81f 649751c4 8a541db1 8a62ff2d 96a9947c 9a8d6ff9 9b02cae0 a2f1065e aac7671e abb4066e b60c0c4f b63aeed3 c4d09a8a d3d779ae e498e1aa f2bf19e9 faa02875
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/components/ShaderSurfaces.kt
+  MagicNumber 11322371 33e6a7d0 380c4a02 6ef84439 8f055ac0 add1de61 b3778cc5 cb60d989 e5212f0b f0cf3d88
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/MapTileStore.kt
+  CyclomaticComplexMethod 047aa1ff
+  LoopWithTooManyJumpStatements b6267560
+  MagicNumber 56793e6c 62a875a0
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarDecoder.kt
+  LoopWithTooManyJumpStatements fc93b986
+  MagicNumber 1357824d 2d69b4db 2f39712f 3fe7cb15 8d60fbfc a1d0b2a4 c9f1ef5e
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarPalettes.kt
+  MagicNumber 05115a9f 9b26232e a748d04c
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/domain/MapMath.kt
+  MagicNumber 0bde07dc 2b49c553 2ecb6398 4c3c807a 6925d376 761acea6 95e97e6d a913a031 b0fc1a29 b57ebce2 d20bf9cb e9fb9cd3 f712aac7
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/MapCredit.kt
+  MagicNumber 12095fab 2e67acc9 5dfb8555 61957637 8c3e261a ffa20f86
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/PinMap.kt
+  MagicNumber 409d7aa7
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarMap.kt
+  MagicNumber 13c663fd 4f64c82e 6ac84c60 9022d09d a40ff276 d153b19f
+  MatchingDeclarationName df7c1022
+kit/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/shader/ShaderClock.kt
+  MagicNumber 21ecc320 bfdbba91
 kit/src/skiaMain/kotlin/com/meticulouscreations/homesafe/weather/data/RadarDecoder.skia.kt
   MagicNumber 0ae56f78 0e42c30e 44a926cd 9075babf 94d216c9 ac1b49dd da9e5f7c e37c1f84
 shared/src/androidMain/kotlin/com/meticulouscreations/homesafe/Platform.android.kt
@@ -799,8 +934,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/assistant/HomeTool
   MagicNumber 903dc34e
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AlertMediaStages.kt
   MagicNumber 81f3253b
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/AtlasEntities.kt
-  TooManyFunctions 7a079f0e efeac2fa
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/ClassifierRepositoryImpl.kt
   MagicNumber c7283446
   TooManyFunctions 2ed0afd8
@@ -809,10 +942,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/ConnectionRep
   ReturnCount de35798c
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/DetectionAlertService.kt
   MagicNumber 3e750354
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessEntities.kt
-  TooManyFunctions 6db89d64 9295f049
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/FitnessRunEntities.kt
-  TooManyFunctions 3a1214f0 9892ead0
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/InMemorySettingsDao.kt
   TooManyFunctions 65782438
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/MomentsRepositoryImpl.kt
@@ -822,12 +951,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/MomentsReposi
   TooManyFunctions 8a295f7a
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/PushedAlertMedia.kt
   MagicNumber 7ed98c9e
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsDao.kt
-  TooManyFunctions 096a5af8
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/SettingsEntity.kt
-  MagicNumber 4ed24c45 6c939eca d0e535f4 f2a4e77b
-database/src/commonMain/kotlin/com/meticulouscreations/homesafe/data/WeatherEntities.kt
-  TooManyFunctions 11cc1d05 bcf25204
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/AlertPresets.kt
   MatchingDeclarationName 094a3c9a
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/AlertSettings.kt
@@ -907,9 +1030,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/Aper
   MagicNumber 902bd0c0 b5016c6e cb29456d
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/CameraStreamPlayer.kt
   ParameterNaming 1101e8b3 33541583 3abf469f 8f369102 b260e74c b4c86e00
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/ClipTrimmer.kt
-  LoopWithTooManyJumpStatements e897a1aa
-  MagicNumber 9aaae46b
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/FrameGrid.kt
   MagicNumber 5e02fb0b c03582ba ffdaea5b
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/HomeSkeleton.kt
@@ -927,9 +1047,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/Live
   SwallowedException 24eb0083
   ThrowsCount 2f4a84ef
   TooGenericExceptionCaught 1885f3e1 24eb0083 badc7932 fe4d6d90
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/MaskPolygonEditor.kt
-  MagicNumber 08550920 d840b825
-  MatchingDeclarationName a06fb264
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/components/PinchZoom.kt
   ComplexCondition 93855e05
   CyclomaticComplexMethod e256003f
@@ -943,82 +1060,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/notification/No
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/preview/PreviewSupport.kt
   MayBeConstant 0b7d6722
   ModifierMissing aec00216
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AlertRulesSection.kt
-  MagicNumber 3497f187 96ce7b54 aaa08836
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt
-  ComplexCondition 0257c59b
-  LambdaParameterInRestartableEffect 18dd98af 72a4a19c
-  ModifierMissing bfc04f10
-  ParameterNaming 72a4a19c
-  StateParam 38a15df0
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFramingScreen.kt
-  CyclomaticComplexMethod ea2b02e4
-  MagicNumber 02d7f4ec 23db9457 7a5f50e1 9ce08d5d bdecede6
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFullScreenChrome.kt
-  ComplexCondition 572ec346
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraPlayerBarPreviews.kt
-  MagicNumber 48397c28 d60e0599
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraQuickActions.kt
-  MagicNumber 15f8503d 8bcf298c
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraStreamStats.kt
-  CyclomaticComplexMethod 64e4cdbf
-  MagicNumber 25309883 59e67d2d 623ef2e2 bb07e132 c7d1049c fc098b53
-  MatchingDeclarationName 8af8ecdf
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarWords.kt
-  MagicNumber 033e0267 3d257876 3f50f105 79b46cd4 a16788b4 dbede607 e5f69c16 e754b215 e7831565
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt
-  MagicNumber 3ea78a13
-  ModifierMissing 840843df
-  ViewModelForwarding f91f3b9f
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClipEditorScreen.kt
-  MagicNumber 0bd9ad43 10a410b3 19e8cc3a 34b162ba 3915a94b 4a11fa54 51815858 5b43c8da 5c75b906 601b4a64 63d170d6 6efc89de 6fb37bcb 767f0936 79c9e8ea 95eed4f2 a722d0fa aa861b0b c242c0b7 c574b16b cfb621e9 d42683e5 e7fe915b f0cbf06f f184027a fde60967
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt
-  LambdaParameterInRestartableEffect 1ba7eddf
-  ModifierMissing ed2bc164
-  ViewModelForwarding 61443a7e
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsFloorPlan.kt
-  MagicNumber 503cfc55 513d5810 656ebf6e 79b58a7f cf0a21a1 fb59c6df
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsPairing.kt
-  MagicNumber 6906d608
-  MatchingDeclarationName 35bf436a
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsScreen.kt
-  MagicNumber a9cd3676
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DrawerQuickStrip.kt
-  MagicNumber 1e418d85 6e371825
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FaceLibraryScreen.kt
-  MagicNumber 1484cbb8
-  ModifierMissing c27637d4
-  ViewModelForwarding 9b2e23f0
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt
-  MagicNumber 0ed2f660 5edc0712
-  TooManyFunctions f4b33a27
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/HomeLiveViewScreen.kt
-  MagicNumber 79c9e8ea e7fe915b
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt
-  ExplicitItLambdaMultipleParameters 44b81db1 da8f6400
-  MagicNumber 155cfea5 9aaae46b
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NavTransitions.kt
-  MagicNumber 15bc2ac9 4d944b53
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NestCameraPreviews.kt
-  MagicNumber 321ff2cb 48397c28 ac288b7a d60e0599
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt
-  MagicNumber 217b666a 3939d920 b2cd5b94 e52b58cb e8b16358
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt
-  LambdaParameterInRestartableEffect d887006b
-  ModifierMissing b076c145
-  ParameterNaming d887006b
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerSettingsScreen.kt
-  MagicNumber 93fb9567
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt
-  ComposableParamOrder bd766d38
-  MagicNumber 049d9dda 2dc2462b 69535289 951121fd 9aaae46b cb0ad85a cde7fe09 f7642b38
-  ModifierMissing 95e0d299
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt
-  ModifierMissing 623df80c
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt
-  MagicNumber 0d99dc23 c863d094 cd4eaca9 f49cd13d
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellNavigationSaver.kt
-  MagicNumber 68e94d68 775a4293 eab915ed
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/theme/Color.kt
   CompositionLocalAllowlist 33bd0c44
 shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/vault/KeyVault.kt
@@ -1027,23 +1068,6 @@ shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/Assistan
   CyclomaticComplexMethod 1d2d43d6
   StringShouldBeRawString 9004984e
   TooGenericExceptionCaught 24eb0083
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt
-  ComplexCondition 0a0e5f94 a74ce5ab
-  MagicNumber 7836207a 9d4cfee5
-  TooManyFunctions 64e448a3
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/ClassifierLabelingViewModel.kt
-  TooManyFunctions e0bea65a
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/ClipEditorViewModel.kt
-  MagicNumber 7836207a 9d4cfee5
-  TooManyFunctions 1565d826
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/DetectionZonesViewModel.kt
-  TooManyFunctions 4c16dbbb
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/MaskEditorState.kt
-  TooManyFunctions 45e0cc91
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/MomentsViewModel.kt
-  TooManyFunctions b2359eee
-features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SettingsViewModel.kt
-  TooManyFunctions 08c0b4f0
 shared/src/commonTest/kotlin/com/meticulouscreations/homesafe/data/MomentsRepositoryImplTest.kt
   LargeClass f875873f
 shared/src/commonTest/kotlin/com/meticulouscreations/homesafe/vault/KeyVaultTest.kt
@@ -1054,8 +1078,6 @@ shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/DesktopProcess.kt
   ReturnCount eda6e782
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/Platform.desktop.kt
   MatchingDeclarationName 13ed2ac8
-database/src/desktopMain/kotlin/com/meticulouscreations/homesafe/PlatformContext.desktop.kt
-  MatchingDeclarationName 9f6c23d9
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/appicon/AppIconSwitcher.desktop.kt
   MatchingDeclarationName 1fdc5474
 shared/src/desktopMain/kotlin/com/meticulouscreations/homesafe/data/ClipDownloader.desktop.kt
@@ -1100,25 +1122,5 @@ shared/src/iosMain/kotlin/com/meticulouscreations/homesafe/ui/components/LivePla
   TooManyFunctions 215272ef
 shared/src/iosMain/kotlin/com/meticulouscreations/homesafe/weather/data/IosWeatherActions.kt
   ComplexCondition c172ec9d
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/AlertRulesUiTest.kt
-  TooManyFunctions 25955f99
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ClassifierCropsUiTest.kt
-  TooManyFunctions 952253d4
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/HomeFeedUiTest.kt
-  TooManyFunctions 40c6b9ab
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentCardsUiTest.kt
-  TooManyFunctions 73fa1d35
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentsFeedUiTest.kt
-  TooManyFunctions 0e9d1f1b
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/MomentsFiltersUiTest.kt
-  TooManyFunctions b9a7d8fa
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/SettingsHomeUiTest.kt
-  TooManyFunctions c2b5eff4
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/SettingsSectionsUiTest.kt
-  TooManyFunctions 5482e6d9
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ShellNavigationUiTest.kt
-  TooManyFunctions 3d0d076c
-features/home/src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/ShellScaffoldUiTest.kt
-  TooManyFunctions afd49a48
 testing/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/data/FakeWeb.kt
   MagicNumber 01442fcb 1e89ec79 80be95c8 9f73567a

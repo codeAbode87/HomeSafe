@@ -164,7 +164,10 @@ class CarTaggingViewModel(
     fun tapAt(x: Double, y: Double) {
         val car = _uiState.value.trackedCars
             .filter { it.box?.contains(x, y) == true }
-            .minByOrNull { val b = it.box!!; b.width * b.height }
+            .minByOrNull {
+                val b = it.box!!
+                b.width * b.height
+            }
         _uiState.update { it.copy(selection = car?.box, selectedEventId = car?.eventId, notice = null) }
     }
 
