@@ -1,6 +1,7 @@
 import com.skydoves.compose.stability.gradle.StabilityCheckTask
 import com.skydoves.compose.stability.gradle.StabilityDumpTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 // The composition root: the app graph (it alone sees every module), App(), the drawer's apps,
 // and the iOS entry points. It builds the iOS framework, so Xcode runs
@@ -19,6 +20,21 @@ plugins {
     alias(libs.plugins.composeStabilityAnalyzer)
 }
 
+// A single simulator executable for the full suite. The normal per-module test tasks still work.
+val testedLibraries = listOf(
+    "core-model", "core-data", "shared", "home", "finance", "weather", "fitness", "atlas", "packages", "charging", "car3d",
+)
+val simulatorTestModules = configurations.dependencyScope("simulatorTestModules")
+val simulatorSuites = configurations.resolvable("simulatorSuites") {
+    extendsFrom(simulatorTestModules.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named("homesafe-ios-simulator-tests"))
+}
+dependencies {
+    testedLibraries.forEach {
+        add("simulatorTestModules", project(path = ":$it", configuration = "iosSimulatorTestKlib"))
+    }
+}
+
 kotlin {
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
@@ -26,7 +42,40 @@ kotlin {
 
     listOf(
         iosArm64(),
-        iosSimulatorArm64(),
+        iosSimulatorArm64 {
+            binaries.test("all", listOf(NativeBuildType.DEBUG)) {
+                linkTaskProvider.configure {
+                    val suites = simulatorSuites.get()
+                    inputs.files(suites).withPathSensitivity(PathSensitivity.RELATIVE)
+                    toolOptions.freeCompilerArgs.addAll(
+                        suites.elements.map { files ->
+                            files.map { "-Xinclude=${it.asFile.absolutePath}" }
+                        },
+                    )
+                }
+            }
+            // Split the slowest UI tests from the rest. Complementary filters keep new tests
+            // covered without maintaining a list of classes.
+            val ui = "com.meticulouscreations.homesafe.uitest.*"
+            val fitness = "com.meticulouscreations.homesafe.uitest.Fitness*"
+            listOf("fitnessUi", "otherUi", "remaining").forEach { suite ->
+                testRuns.create(suite) {
+                    setExecutionSourceFrom(binaries.getTest("all", NativeBuildType.DEBUG))
+                    filter {
+                        when (suite) {
+                            "fitnessUi" -> includeTestsMatching(fitness)
+
+                            "otherUi" -> {
+                                includeTestsMatching(ui)
+                                excludeTestsMatching(fitness)
+                            }
+
+                            else -> excludeTestsMatching(ui)
+                        }
+                    }
+                }
+            }
+        },
     ).forEach { iosTarget ->
         iosTarget.binaries.framework {
             // "Shared" still: it is the name the Swift code imports.
@@ -35,6 +84,8 @@ kotlin {
             // Swift reaches :shared's types too (the WebRTC bridge it implements), under the names
             // they have always had.
             export(project(":shared"))
+            export(project(":core-data"))
+            export(project(":core-model"))
         }
     }
 
@@ -62,16 +113,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":shared"))
+            testedLibraries.forEach { api(project(":$it")) }
             api(project(":kit"))
-            api(project(":home"))
-            api(project(":finance"))
-            api(project(":weather"))
-            api(project(":fitness"))
-            api(project(":atlas"))
-            api(project(":packages"))
-            api(project(":charging"))
-            api(project(":car3d"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -91,6 +134,9 @@ kotlin {
             implementation(libs.kotlinx.datetime)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
+        }
+        getByName("iosSimulatorArm64Test").dependencies {
+            implementation(project(":testing"))
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -234,4 +280,10 @@ tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
 
 lint {
     ignoreTestSources = true
+}
+
+// Each test run has its own reports and shares the native link.
+tasks.register("iosSimulatorArm64AllTest") {
+    group = "verification"
+    dependsOn("iosSimulatorArm64FitnessUiTest", "iosSimulatorArm64OtherUiTest", "iosSimulatorArm64RemainingTest")
 }

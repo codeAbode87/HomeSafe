@@ -1,18 +1,15 @@
 package com.meticulouscreations.homesafe.text
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.pluralStringResource
-import org.jetbrains.compose.resources.stringResource
 
 /**
  * Words for the screen that are decided outside a composable — by a view model, a use case, a
  * domain model's presenter — but still have to come out of the `strings*.xml` files under
- * `composeResources/values` so the app can be translated. The text is resolved where it is shown: [resolve] in a
+ * `composeResources/values` so the app can be translated. The text is resolved where it is shown: `resolve` in a
  * composable, [load] anywhere else that can suspend (a notification, a share sheet).
  *
  * Arguments may themselves be [UiText] (resolved first, in the same language) or plain values
@@ -75,22 +72,7 @@ sealed interface UiText {
 /** Shorthand for [UiText.verbatim]: marks a string as data that needs no translation. */
 fun String.asUiText(): UiText = UiText.Verbatim(this)
 
-@Composable
-fun UiText.resolve(): String = when (this) {
-    is UiText.Verbatim -> value
-
-    is UiText.Resource -> stringResource(res, *resolveArgs(args))
-
-    is UiText.Plural -> pluralStringResource(res, quantity, *resolveArgs(args))
-
-    is UiText.Joined -> {
-        val sep = separator.resolve()
-        val resolved = parts.map { it.resolve() }
-        resolved.joinToString(sep)
-    }
-}
-
-/** [resolve] for code that is not in a composition. */
+/** `resolve` for code that is not in a composition. */
 suspend fun UiText.load(): String = when (this) {
     is UiText.Verbatim -> value
 
@@ -103,9 +85,6 @@ suspend fun UiText.load(): String = when (this) {
         parts.map { it.load() }.joinToString(sep)
     }
 }
-
-@Composable
-private fun resolveArgs(args: List<Any>): Array<Any> = args.map { if (it is UiText) it.resolve() else it }.toTypedArray()
 
 private suspend fun loadArgs(args: List<Any>): Array<Any> = args.map { if (it is UiText) it.load() else it }.toTypedArray()
 

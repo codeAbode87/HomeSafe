@@ -19,12 +19,14 @@ on:
       - app/src/integrationTest/**
       - fake-frigate/**
       - shared/src/**/*Clip*
+      - core-data/src/**/*Clip*
+      - core-model/src/**/*Clip*
       - shared/src/**/MomentsScreen.kt
       - shared/src/**/MomentsViewModel.kt
-      - shared/src/**/MomentsRepositoryImpl.kt
+      - core-data/src/**/MomentsRepositoryImpl.kt
       - shared/src/**/CameraStreamPlayer*.kt
-      - shared/src/**/RecordingsRepositoryImpl.kt
-      - shared/src/**/FrigateSession.kt
+      - core-data/src/**/RecordingsRepositoryImpl.kt
+      - core-data/src/**/FrigateSession.kt
       - shared/src/androidMain/**/ui/components/**
       - scripts/run-instrumented-tests.sh
       - .github/workflows/clip-tests.yml

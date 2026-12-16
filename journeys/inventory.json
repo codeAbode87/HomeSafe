@@ -40,7 +40,7 @@
       "id": "deeplink:DoorDeepLink",
       "kind": "deeplink",
       "label": "DoorDeepLink",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/DoorDeepLink.kt:18"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/DoorDeepLink.kt:18"
     },
     {
       "id": "deeplink:FinanceDeepLink",
@@ -58,19 +58,19 @@
       "id": "deeplink:MomentDeepLink",
       "kind": "deeplink",
       "label": "MomentDeepLink",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/MomentDeepLink.kt:18"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/MomentDeepLink.kt:18"
     },
     {
       "id": "deeplink:PackageDeepLink",
       "kind": "deeplink",
       "label": "PackageDeepLink",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/PackageDeepLink.kt:14"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/PackageDeepLink.kt:14"
     },
     {
       "id": "deeplink:ParkingDeepLink",
       "kind": "deeplink",
       "label": "ParkingDeepLink",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/ParkingDeepLink.kt:17"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/ParkingDeepLink.kt:17"
     },
     {
       "id": "deeplink:ShellCommand.Assistant",
@@ -1438,37 +1438,37 @@
       "id": "state:ConnectionProblem.ServerUnreachable",
       "kind": "state",
       "label": "ConnectionProblem ServerUnreachable",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/ConnectionProblem.kt:12"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/ConnectionProblem.kt:12"
     },
     {
       "id": "state:ConnectionProblem.TailscaleOff",
       "kind": "state",
       "label": "ConnectionProblem TailscaleOff",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/ConnectionProblem.kt:9"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/ConnectionProblem.kt:9"
     },
     {
       "id": "state:DoorSignal.FAIR",
       "kind": "state",
       "label": "DoorSignal FAIR",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:62"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:62"
     },
     {
       "id": "state:DoorSignal.GOOD",
       "kind": "state",
       "label": "DoorSignal GOOD",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:63"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:63"
     },
     {
       "id": "state:DoorSignal.STRONG",
       "kind": "state",
       "label": "DoorSignal STRONG",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:64"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:64"
     },
     {
       "id": "state:DoorSignal.WEAK",
       "kind": "state",
       "label": "DoorSignal WEAK",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:61"
+      "source": "core-model/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/model/Door.kt:61"
     },
     {
       "id": "state:FitnessSyncStatus.HELD_BACK",
@@ -1600,31 +1600,31 @@
       "id": "state:LocationAccess.ALWAYS",
       "kind": "state",
       "label": "LocationAccess ALWAYS",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:14"
+      "source": "core-data/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:14"
     },
     {
       "id": "state:LocationAccess.DENIED",
       "kind": "state",
       "label": "LocationAccess DENIED",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:15"
+      "source": "core-data/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:15"
     },
     {
       "id": "state:LocationAccess.NOT_ASKED",
       "kind": "state",
       "label": "LocationAccess NOT_ASKED",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:10"
+      "source": "core-data/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:10"
     },
     {
       "id": "state:LocationAccess.UNAVAILABLE",
       "kind": "state",
       "label": "LocationAccess UNAVAILABLE",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:9"
+      "source": "core-data/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:9"
     },
     {
       "id": "state:LocationAccess.WHILE_IN_USE",
       "kind": "state",
       "label": "LocationAccess WHILE_IN_USE",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:13"
+      "source": "core-data/src/commonMain/kotlin/com/meticulouscreations/homesafe/domain/platform/GeofenceMonitor.kt:13"
     },
     {
       "id": "state:PackagesProblem.OTHER",

@@ -162,7 +162,7 @@ private fun List<MaskPoint>.span(): Double = maxOf(maxOf { it.x } - minOf { it.x
  * by at least [VehicleVisits.MERGE_IOU]. Callers add their own window — the feed uses [repeats], the
  * notification poller its own, because it judges an event at its start, when it has no end yet.
  */
-internal fun MomentEvent.atSameSpotAs(other: MomentEvent): Boolean {
+fun MomentEvent.atSameSpotAs(other: MomentEvent): Boolean {
     if (cameraName != other.cameraName) return false
     if (category != MomentCategory.VEHICLES || other.category != MomentCategory.VEHICLES) return false
     val mine = box ?: return false
@@ -194,7 +194,7 @@ fun MomentEvent.repeats(previous: MomentEvent): Boolean {
  * crossing the lawn on its way to the driveway keeps both, in that order; a sighting that landed in
  * no zone at all changes nothing, so the last place it was actually seen still names the card.
  */
-internal fun MomentEvent.foldedInto(anchor: MomentEvent): MomentEvent {
+fun MomentEvent.foldedInto(anchor: MomentEvent): MomentEvent {
     val end = if (anchor.endEpochSeconds == null || endEpochSeconds == null) null else maxOf(anchor.endEpochSeconds, endEpochSeconds)
     val nameWins = isRecognized && (!anchor.isRecognized || (subLabelScore ?: 0.0) > (anchor.subLabelScore ?: 0.0))
     return anchor.copy(

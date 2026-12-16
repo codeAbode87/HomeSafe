@@ -12,7 +12,7 @@ import org.jetbrains.compose.resources.StringResource
  * ("404 Not Found") as `%1$s`; the exception's message is "HTTP <status>", so a caller can still
  * look for a status code in it.
  */
-internal fun HttpResponse.requireSuccess(res: StringResource) {
+fun HttpResponse.requireSuccess(res: StringResource) {
     if (!status.isSuccess()) throw LocalizedException(UiText.of(res, status.toString()), technical = "HTTP $status")
 }
 

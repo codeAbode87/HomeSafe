@@ -38,9 +38,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -55,7 +53,7 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(project(":icons"))
             implementation(libs.compose.ui)
-            api(project(":resources"))
+            api(project(":core-data"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -64,7 +62,6 @@ kotlin {
             // the feature modules' view models are contributed to it.
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            api(project(":database"))
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -72,10 +69,6 @@ kotlin {
             implementation(libs.kotlinx.datetime)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
-            // The household key vault's PBKDF2, ECDH, HKDF and AES-GCM: the JDK's on Android,
-            // CryptoKit's (and CommonCrypto's for PBKDF2) on iOS. See docs/key-vault.md.
-            implementation(libs.cryptography.core)
-            implementation(libs.cryptography.provider.optimal)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -86,8 +79,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.sqlite.bundled)
             implementation(libs.androidx.activity.compose) // ReportDrawnWhen, for time-to-fully-drawn
-            // traceSection's Tracing 2.0 sections (Tracing.android.kt); written only by a -Phomesafe.tracing=true build.
-            api(libs.androidx.tracing)
             implementation(libs.ktor.client.okhttp)
             // The push token is this device's identity to the relay (PushTokenProvider.android.kt).
             implementation(project.dependencies.platform(libs.firebase.bom))
@@ -181,6 +172,8 @@ tasks.withType<AbstractTestTask>().configureEach {
     }
 }
 tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    // NotificationGlyphsTest reads these XML files directly. No merged Android resources needed.
+    inputs.dir(layout.projectDirectory.dir("src/androidMain/res/drawable")).withPathSensitivity(PathSensitivity.RELATIVE)
     (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 }
 
@@ -250,4 +243,10 @@ tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).syste
 
 lint {
     ignoreTestSources = true
+}
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))
+
+tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
+    mustRunAfter(":core-data:connectedAndroidDeviceTest")
 }

@@ -71,7 +71,7 @@ runs:
           exit 1
         fi
 
-    # Each module links its own iOS test binary in the Gradle daemon's heap. Use the same default
+    # Link all module test libraries once in :app. Use the same default
     # JVM heap as gradle.properties (4 GB) so this step and xcodebuild's embedAndSignAppleFrameworkForXcode
     # share one warm Gradle daemon without restarting it. Cap parallel workers to 4 on the 24 GB
     # self-hosted Mac (2 on the smaller GitHub-hosted runner) to stay well within heap limits.
@@ -79,7 +79,7 @@ runs:
       shell: bash
       env:
         WORKERS: ${{ runner.environment == 'self-hosted' && '4' || '2' }}
-      run: ./gradlew iosSimulatorArm64Test --continue --stacktrace --max-workers="$WORKERS"
+      run: ./gradlew :app:iosSimulatorArm64AllTest --continue --stacktrace --max-workers="$WORKERS"
 
     - name: Build iOS app
       shell: bash
