@@ -98,7 +98,12 @@ tasks.withType<AbstractTestTask>().configureEach {
     }
 }
 tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
-    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    // Axiom's shadow recorder writes one witness file per Test task; parallel forks would race on it.
+    (this as Test).maxParallelForks = if (providers.systemProperty("axiom.witness.dir").isPresent) {
+        1
+    } else {
+        (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    }
 }
 
 composeStabilityAnalyzer {

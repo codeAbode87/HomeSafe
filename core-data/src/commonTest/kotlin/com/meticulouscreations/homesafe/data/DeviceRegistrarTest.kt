@@ -44,6 +44,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /** Notifications switched on, as on any phone that gets alerts at all. */
 private val ON = AlertSettings.DEFAULT.copy(pushNotificationsEnabled = true)
@@ -143,6 +145,21 @@ class DeviceRegistrarTest {
         repeat(20) { yield() }
     }
 
+    /**
+     * Polls until [ready] holds (up to 5s of wall time), giving the mock HTTP engine and
+     * `backgroundScope` room to finish even on a busy CI runner.
+     */
+    private suspend fun settleUntil(ready: suspend () -> Boolean) {
+        val mark = TimeSource.Monotonic.markNow()
+        var step = 0
+        while (!ready() && mark.elapsedNow() < 5.seconds) {
+            repeat(10) { yield() }
+            withContext(Dispatchers.Default) { delay(if (step < 20) 2L else 10L) }
+            step++
+        }
+        repeat(10) { yield() }
+    }
+
     @Test
     fun registersOnceAServerIsActiveAndKeepsTheSecret() = runTest {
         val connection = FakeConnection(url = null)
@@ -152,7 +169,7 @@ class DeviceRegistrarTest {
         assertTrue(h.posts.isEmpty(), "signed out: nothing to register with")
 
         connection.currentServerUrl.value = "http://192.168.68.55:8971"
-        settle()
+        settleUntil { h.posts.size == 1 && h.dao.getDeviceIdentity()?.secret != null }
         val body = h.posts.single()
         val id = h.dao.getDeviceIdentity()!!.deviceId
         assertTrue(""""device_id":"$id"""" in body, body)
@@ -167,17 +184,17 @@ class DeviceRegistrarTest {
         val connection = FakeConnection(url = "http://192.168.68.55:8971")
         val h = Harness(this, connection)
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 && h.dao.getDeviceIdentity()?.secret != null }
         assertEquals(1, h.posts.size)
 
         h.settings.settings.value = ON.copy(quietFamiliarPeople = true)
-        settle()
+        settleUntil { h.posts.size == 2 }
         assertEquals(2, h.posts.size)
         assertTrue(""""quiet_familiar":true""" in h.posts[1], h.posts[1])
         assertEquals("Bearer secret-1", h.authorizations[1], "from now on the secret proves who we are")
 
         connection.currentServerUrl.value = "http://100.99.163.71:8971"
-        settle()
+        settleUntil { h.posts.size == 3 }
         assertEquals(3, h.posts.size, "LAN -> Tailscale flip: the relay is the same box, but say so on the new address")
     }
 
@@ -185,18 +202,18 @@ class DeviceRegistrarTest {
     fun quietHoursAndOnlyAwayAreToldToTheRelayButZoneRulesAreNot() = runTest {
         val h = Harness(this, FakeConnection(url = "http://192.168.68.55:8971"))
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 }
         val first = h.posts.single()
         assertTrue("quiet_start" !in first && "only_away" !in first, "off: nothing to say, and an older relay reads that as off too")
         assertTrue(""""tz":""" in first && """"utc_offset":""" in first, first)
 
         h.settings.settings.value = ON.copy(quietHours = QuietHours(enabled = true, startMinute = 22 * 60, endMinute = 7 * 60))
-        settle()
+        settleUntil { h.posts.size == 2 }
         assertEquals(2, h.posts.size)
         assertTrue(""""quiet_start":1320""" in h.posts[1] && """"quiet_end":420""" in h.posts[1], h.posts[1])
 
         h.settings.settings.value = h.settings.settings.value.copy(onlyWhenAway = true)
-        settle()
+        settleUntil { h.posts.size == 3 }
         assertEquals(3, h.posts.size)
         assertTrue(""""only_away":true""" in h.posts[2], h.posts[2])
 
@@ -205,7 +222,7 @@ class DeviceRegistrarTest {
         assertEquals(3, h.posts.size, "the relay doesn't apply zone rules, so a rule change isn't news to it")
 
         h.settings.settings.value = h.settings.settings.value.copy(quietHours = QuietHours(enabled = false, startMinute = 22 * 60, endMinute = 7 * 60))
-        settle()
+        settleUntil { h.posts.size == 4 }
         assertEquals(4, h.posts.size)
         assertTrue("quiet_start" !in h.posts[3], "switched off: the window is kept on the phone, not sent")
     }
@@ -214,17 +231,17 @@ class DeviceRegistrarTest {
     fun theNotificationsSwitchOffTakesTheTokenOffTheRelayAndOnPutsItBack() = runTest {
         val h = Harness(this, FakeConnection("http://192.168.68.55:8971"))
         h.registrar.start()
-        settle()
+        settleUntil { h.registrar.pushRegistered.value }
         assertTrue(h.registrar.pushRegistered.value)
 
         h.settings.settings.value = ON.copy(pushNotificationsEnabled = false)
-        settle()
+        settleUntil { h.posts.size == 2 && !h.registrar.pushRegistered.value }
         assertEquals(2, h.posts.size)
         assertTrue(""""token":null""" in h.posts[1], "off: the relay keeps this install but has nowhere to push")
         assertFalse(h.registrar.pushRegistered.value, "so the in-app poller isn't told the relay has it covered")
 
         h.settings.settings.value = ON
-        settle()
+        settleUntil { h.posts.size == 3 && h.registrar.pushRegistered.value }
         assertEquals(3, h.posts.size)
         assertTrue(""""token":"fcm-1"""" in h.posts[2], h.posts[2])
         assertTrue(h.registrar.pushRegistered.value)
@@ -234,17 +251,17 @@ class DeviceRegistrarTest {
     fun mutingEverythingTakesTheTokenOffTheRelayWhateverTheCamerasSwitchSays() = runTest {
         val h = Harness(this, FakeConnection("http://192.168.68.55:8971"))
         h.registrar.start()
-        settle()
+        settleUntil { h.registrar.pushRegistered.value }
         assertTrue(h.registrar.pushRegistered.value)
 
         h.mute.setMuted(true)
-        settle()
+        settleUntil { h.posts.size == 2 && !h.registrar.pushRegistered.value }
         assertEquals(2, h.posts.size)
         assertTrue(""""token":null""" in h.posts[1], "muted: the relay keeps this install but pushes it nothing, of any kind")
         assertFalse(h.registrar.pushRegistered.value)
 
         h.mute.setMuted(false)
-        settle()
+        settleUntil { h.posts.size == 3 && h.registrar.pushRegistered.value }
         assertEquals(3, h.posts.size)
         assertTrue(""""token":"fcm-1"""" in h.posts[2], h.posts[2])
         assertTrue(h.registrar.pushRegistered.value)
@@ -254,7 +271,7 @@ class DeviceRegistrarTest {
     fun theRelayIsToldWhetherRainOnTheWayIsWantedAndNotOfTheOtherWeatherSwitches() = runTest {
         val h = Harness(this, FakeConnection(url = "http://192.168.68.55:8971"))
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 }
         assertTrue(""""rain_soon":true""" in h.posts.single(), h.posts.single())
 
         h.weather.settings.value = WeatherNoticeSettings(dailyOutlook = false, severeAlerts = false)
@@ -262,16 +279,16 @@ class DeviceRegistrarTest {
         assertEquals(1, h.posts.size, "nothing the relay goes by has changed")
 
         h.weather.settings.value = WeatherNoticeSettings(precipitationSoon = false)
-        settle()
+        settleUntil { h.posts.size == 2 }
         assertEquals(2, h.posts.size)
         assertFalse(""""rain_soon":true""" in h.posts[1], h.posts[1])
 
         h.weather.settings.value = WeatherNoticeSettings()
-        settle()
+        settleUntil { h.posts.size == 3 }
         assertTrue(""""rain_soon":true""" in h.posts[2], h.posts[2])
 
         h.weather.settings.value = WeatherNoticeSettings(enabled = false)
-        settle()
+        settleUntil { h.posts.size == 4 }
         assertFalse(""""rain_soon":true""" in h.posts[3], h.posts[3])
     }
 
@@ -279,7 +296,7 @@ class DeviceRegistrarTest {
     fun registrationSaysWhichPhoneThisIsSoTheRelayCanTellAReinstallFromASecondPhone() = runTest {
         val h = Harness(this, FakeConnection("http://192.168.68.55:8971"), info = FakeInfo("android", "Google Pixel", "release", emulator = true))
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 }
         val body = h.posts.single()
         assertTrue(""""hardware_id":"a1b2c3"""" in body, body)
         assertTrue(""""emulator":true""" in body, body)
@@ -289,7 +306,7 @@ class DeviceRegistrarTest {
     fun anIphoneRegistersWithoutAPushToken() = runTest {
         val h = Harness(this, FakeConnection("http://192.168.68.55:8971"), token = null, info = FakeInfo("ios", "Apple iPhone", "debug"))
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 }
         val body = h.posts.single()
         assertTrue(""""token":null""" in body, body)
         assertTrue(""""platform":"ios"""" in body, body)
@@ -302,18 +319,18 @@ class DeviceRegistrarTest {
         val h = Harness(this, connection)
         h.relayUp = false
         h.registrar.start()
-        settle()
+        settleUntil { h.posts.size == 1 }
         assertEquals(1, h.posts.size)
         assertFalse(h.registrar.pushRegistered.value, "the relay never took it, so no push will come")
 
         h.relayUp = true
         connection.currentServerUrl.value = "http://100.99.163.71:8971"
-        settle()
+        settleUntil { h.registrar.pushRegistered.value }
         assertTrue(h.registrar.pushRegistered.value)
 
         h.relayUp = false
         connection.currentServerUrl.value = "http://192.168.68.55:8971"
-        settle()
+        settleUntil { h.posts.size == 3 }
         assertTrue(h.registrar.pushRegistered.value, "a failed re-registration: the relay still has the token")
     }
 

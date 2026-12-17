@@ -174,7 +174,12 @@ tasks.withType<AbstractTestTask>().configureEach {
 tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
     // NotificationGlyphsTest reads these XML files directly. No merged Android resources needed.
     inputs.dir(layout.projectDirectory.dir("src/androidMain/res/drawable")).withPathSensitivity(PathSensitivity.RELATIVE)
-    (this as Test).maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    // Axiom's shadow recorder writes one witness file per Test task; parallel forks would race on it.
+    (this as Test).maxParallelForks = if (providers.systemProperty("axiom.witness.dir").isPresent) {
+        1
+    } else {
+        (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    }
 }
 
 // Compose resources live in :resources so their generated Res accessors stay cached across :shared edits.
