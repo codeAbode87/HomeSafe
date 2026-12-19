@@ -30,6 +30,12 @@ on:
         type: string
         default: all
   workflow_dispatch:
+    inputs:
+      tests:
+        description: Which tests run. record on a branch tries the recording; only main's record is used.
+        type: choice
+        options: [all, record]
+        default: all
 
 permissions:
   contents: read
