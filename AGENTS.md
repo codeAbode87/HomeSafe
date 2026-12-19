@@ -47,12 +47,13 @@ later (`brew upgrade --cask apksim`; 0.67.0 for the skill's record, replay and c
 ones refuse `127.0.0.1` under it. The fake binds
 `127.0.0.1` and not `::1`, because the video player connects there for `localhost` and a clip
 won't play otherwise. The tests run
-Robolectric-style on API 36 with a simulated clock: keep the emulator for `startup-perf`, and use
-`scripts/preview` for preview-level checks. Use apksim 0.92.1 or newer for clip playback and download request tests.
+Robolectric-style on API 36 with a simulated clock; use `scripts/preview` for preview-level checks. Use
+apksim 0.92.1 or newer for clip playback and download request tests.
 The two tests that read saved files back from Android’s Downloads collection need the API 34 emulator
 ([docs/testing.md](docs/testing.md), "Clips, end to end"). CI gates pull requests on the same test APKs in
-apksim's Linux image; the emulators run them nightly, and any difference goes in an issue
-([docs/testing.md](docs/testing.md)).
+apksim's Linux image, and on a launch comparison there; every night all of them run again, each suite also in
+one process. A test must clean up after itself (scopes, callbacks, statics): that run is where a leak fails.
+What only a phone can show (ART, the GPU, WebRTC video) is in [docs/testing.md](docs/testing.md).
 
 ## Cloud sessions
 
@@ -60,8 +61,8 @@ apksim's Linux image; the emulators run them nightly, and any difference goes in
 Gradle, `ssh`, and Tailscale so `ssh frigate` reaches the home server. Its summary at session start
 says which parts it managed; a part whose host the environment's network policy blocks, or whose
 secret the environment lacks, is skipped and named there (the script's header lists both). Without
-Gradle, draw previews on CI with `scripts/fetch-ui-previews.sh`. The emulator suites and iOS can't
-run in the cloud (no `/dev/kvm`, no macOS); CI runs them.
+Gradle, draw previews on CI with `scripts/fetch-ui-previews.sh`. iOS can't run in the cloud (no
+macOS); CI runs it. The Android device suites run on apksim's Linux image wherever there is Docker.
 
 ## Pull requests merge themselves
 

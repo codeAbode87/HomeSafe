@@ -59,8 +59,7 @@ days serve the same data (see "Record, replay and crawl").
 
 Then sign in to `http://localhost:8971` as `admin` / `correct-horse` (`viewer` / `just-looking` is
 read-only; `--quiet` gives cameras with no history). apksim reaches the Mac's own localhost
-directly: there is no `10.0.2.2` (that is the emulator's alias; the CLI journeys type it, and
-their runner rewrites it to `localhost` on apksim).
+directly; there is no `10.0.2.2`.
 
 Why `127.0.0.1` and `localhost`: the app's API client reaches `localhost` on either loopback
 address, but the video player (Media3's HTTP stack) connects to `127.0.0.1` for it, so with the
@@ -185,6 +184,7 @@ apksim --instrument $A -e class com.meticulouscreations.homesafe.uitest.MomentsF
   `scripts/ci/apksim-device-tests.py IMAGE OUT` runs every suite the way CI does, in apksim's
   Linux image (the version `.github/workflows/apksim.yml` pins); with apksim installed instead,
   `APKSIM_INSTRUMENT="python3 $APKSIM_SCRIPTS/instrument.py" scripts/ci/apksim-device-tests.py - build/apksim-results`.
+  Add `--one-process` for the nightly's leak check: no shards, and what a test leaves behind fails the next.
 - The whole-app journeys (`-e package com.meticulouscreations.homesafe.integration` of `:app`, 76
   tests, ~2.5 min) have a known flake when all of them run in one process on the Mac: one to four
   time out waiting for the Tailscale badge, with "Failed to connect to /127.0.0.1" in the log.
@@ -193,13 +193,15 @@ apksim --instrument $A -e class com.meticulouscreations.homesafe.uitest.MomentsF
 ## Limits
 
 - Tests run Robolectric-style on API 36 with a simulated clock, whatever the app targets. A pass
-  here is what CI gates pull requests on; the nightly emulator run checks it against API 34.
-- Timing is not a phone's. Keep the emulator for `startup-perf` and anything that measures a
-  real device, and the user's Pixel only with their say-so.
+  here is what CI gates pull requests on. No other API level is tested.
+- It is HotSpot, not ART. Timing is not a phone's: CI's `startup-perf` compares two builds' launches
+  on it (docs/webrtc-live.md), which says nothing about frame times, Baseline Profiles or a
+  Pixel's own speed. Measure those on a phone, and the user's only with their say-so.
+- In the Linux image libwebrtc has no H.264 decoder: live video there is the HLS fallback.
 - For how one composable looks in one state, `scripts/preview` (the `ui-previews` skill) is faster
   and needs no sign-in; use apksim for flows, navigation, Back, the keyboard and real data from the
   fake Frigate.
-- On 0.92.1 the Linux image runs the clip playback and download request journeys. Its
+- From 0.92.1 the Linux image runs the clip playback and download request journeys. Its
   MediaStore cannot publish files to Downloads. The two tests that read back and decode
   those saved files still run on CI’s emulator (docs/testing.md, "Clips, end to end").
 - iOS is not covered: build the iOS app only when asked or when the change is iOS-specific.

@@ -174,7 +174,7 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 - Unit tests, every module: `./gradlew testAndroidHostTest` (on the Android host)
 - Style and static checks: `greenlight check` (detekt, ktlint, compose-rules, lint; see docs/testing.md)
 - iOS tests: `./gradlew :app:iosSimulatorArm64AllTest` (unit and Compose UI in one executable)
-- On a device or emulator: `./gradlew connectedAndroidDeviceTest` (unit, Compose UI and, in `:app`,
+- On a connected device (CI runs these on apksim, see docs/testing.md): `./gradlew connectedAndroidDeviceTest` (unit, Compose UI and, in `:app`,
   integration journeys) and `./gradlew :androidApp:connectedDebugAndroidTest` (end to end on the
   real `MainActivity`)
 
