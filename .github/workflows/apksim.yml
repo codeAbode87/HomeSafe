@@ -1,13 +1,14 @@
 # The device tests on apksim (https://github.com/aglose/apksim) instead of an emulator: Android's
 # framework running on the JVM in one Linux container, no KVM, no boot, no installs. Every module's
-# device tests, the whole-app journeys and the end-to-end tests, the same APKs an emulator installs.
+# device tests, the whole-app journeys and the end-to-end tests, the same APKs a device installs.
 # CI's android-ui job calls it on every pull request and push to main (it is what ci-green waits
-# for), and the nightly run calls it beside the emulators to check the two still agree
-# (device-tests-nightly.yml). apksim is pinned to a release of its published image (APKSIM_IMAGE);
+# for), and the nightly run (device-tests-nightly.yml) calls it for every test. apksim is pinned to a release of its published image (APKSIM_IMAGE);
 # a new release can change how apps translate, so move it on purpose.
 #
 # tests says which tests run (docs/testing.md, "Only the device tests a change reaches"):
 # - all (the default; the nightly run, a run by hand): every test.
+# - one-process (the nightly run, a run by hand): every test, each suite in one process and in order,
+#   which is where a test that leaves something behind for the next one fails.
 # - record (CI on main): every test, with axiom's agent writing down the code and resources each one
 #   used. The record goes into the Actions cache, keyed by the commit, for the pull requests. Main also
 #   saves this job's Gradle cache: setup-gradle keys it by this job's id (apksim), the calling
@@ -26,7 +27,7 @@ on:
         required: false
     inputs:
       tests:
-        description: Which tests run. all, record (all of them, recorded for selection) or select.
+        description: Which tests run. all, one-process, record (all of them, recorded for selection) or select.
         type: string
         default: all
   workflow_dispatch:
@@ -34,7 +35,7 @@ on:
       tests:
         description: Which tests run. record on a branch tries the recording; only main's record is used.
         type: choice
-        options: [all, record]
+        options: [all, one-process, record]
         default: all
 
 permissions:
@@ -121,6 +122,8 @@ jobs:
           options=()
           if [ "$TESTS" = record ]; then
             options=(--record .axiom/recording --axiom-home "$AXIOM_HOME")
+          elif [ "$TESTS" = one-process ]; then
+            options=(--one-process)
           elif [ "$TESTS" = select ] && [ "$SELECTED" = true ]; then
             options=(--selected apksim-results/selected.txt --suites .axiom/device/suites.tsv)
           fi
@@ -147,6 +150,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: apksim-results
+          # The nightly run has two of these jobs.
+          name: apksim-results${{ inputs.tests == 'one-process' && '-one-process' || '' }}
           path: apksim-results/**
           retention-days: 7

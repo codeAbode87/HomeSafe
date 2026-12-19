@@ -1,5 +1,6 @@
-"""Which device tests a pull request runs, from axiom's selection (apksim-device-tests.py --selected)."""
-import contextlib, importlib.util, io, json, os, tempfile, unittest
+"""How the device tests run on apksim: which ones axiom's selection leaves in, what a failure counts as, and the
+release every workflow pins."""
+import contextlib, glob, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("apksim_device_tests", f"{HERE}/apksim-device-tests.py")
@@ -82,6 +83,70 @@ class SelectionTest(unittest.TestCase):
         self.recorded = {}
         with self.assertRaises(SystemExit):
             self.select("a.HomeTest#opens")
+
+
+FAKE_INSTRUMENT = """
+import json, sys
+args = sys.argv[1:]
+with open("calls.jsonl", "a") as f:
+    f.write(json.dumps(args) + "\\n")
+fails = "FAILS_ALONE" in open("mode").read() or "--isolate" not in args
+broken = "core-data" in args[0] and fails
+with open(args[args.index("--xml") + 1], "w") as f:
+    f.write('<testsuite><testcase classname="a.T" name="one">'
+            + ('<failure message="boom">boom</failure>' if broken else "") + "</testcase></testsuite>")
+"""
+
+
+class OneProcessTest(unittest.TestCase):
+    """The whole script over a stand-in for instrument.py in which core-data's one test fails beside the others."""
+
+    def run_script(self, *options, mode=""):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(f"{root}/scripts/ci")
+            shutil.copy(f"{HERE}/apksim-device-tests.py", f"{root}/scripts/ci")
+            for name, text in (("instrument.py", FAKE_INSTRUMENT), ("mode", mode)):
+                with open(f"{root}/{name}", "w") as f:
+                    f.write(text)
+            env = {**os.environ, "APKSIM_INSTRUMENT": f"{sys.executable} {root}/instrument.py"}
+            env.pop("GITHUB_STEP_SUMMARY", None)
+            done = subprocess.run([sys.executable, f"{root}/scripts/ci/apksim-device-tests.py", "-", f"{root}/out", *options],
+                                  env=env, capture_output=True, text=True)
+            with open(f"{root}/calls.jsonl") as f:
+                calls = [json.loads(line) for line in f]
+            with open(f"{root}/out/results.json") as f:
+                return done, calls, json.load(f)
+
+    def test_a_test_that_passes_alone_is_flaky(self):
+        done, calls, _ = self.run_script()
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("Flaky on apksim::a.T#one", done.stdout)
+        self.assertTrue(any("--shards" in call for call in calls))
+
+    def test_in_one_process_it_is_a_leak_and_fails(self):
+        done, calls, _ = self.run_script("--one-process")
+        self.assertEqual(1, done.returncode)
+        self.assertIn(script.LEAKED, done.stdout)
+        self.assertNotIn("Flaky on apksim::", done.stdout)
+        # :app once, unfiltered, and nothing sharded.
+        self.assertFalse(any({"--shards", "notPackage", "package"} & set(call) for call in calls))
+        self.assertEqual(1, sum("app/build" in call[0] for call in calls))
+
+    def test_a_test_that_fails_alone_too_is_no_leak(self):
+        done, _, _ = self.run_script("--one-process", mode="FAILS_ALONE")
+        self.assertEqual(1, done.returncode)
+        self.assertNotIn(script.LEAKED, done.stdout)
+
+
+class PinTest(unittest.TestCase):
+    def test_every_workflow_pins_the_same_apksim(self):
+        pins = {}
+        for path in glob.glob(f"{HERE}/../../.github/workflows/*.yml"):
+            with open(path) as f:
+                for image in re.findall(r"ghcr\.io/aglose/apksim:[\w.-]+", f.read()):
+                    pins.setdefault(image, set()).add(os.path.basename(path))
+        self.assertEqual(1, len(pins), pins)
+        self.assertLessEqual({"apksim.yml", "ci.yml", "android-cli-journeys.yml"}, next(iter(pins.values())))
 
 
 class CheckTest(unittest.TestCase):
