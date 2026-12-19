@@ -4,7 +4,7 @@
         The Settings tab is a short list of rows: it reports on the server, folds the camera switches away, and leads to the face library.
     </description>
     <actions>
-        <action>Clear the server URL field and type http://10.0.2.2:8971, type admin as the username and correct-horse as the password, then tap "Connect"</action>
+        <action>Clear the server URL field and type http://localhost:8971, type admin as the username and correct-horse as the password, then tap "Connect"</action>
         <action>Tap "Settings" in the bottom navigation</action>
         <action>Verify that the Settings screen has a "Server" row describing the server as healthy (scroll down if needed)</action>
         <action>Tap the "Server" row</action>

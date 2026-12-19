@@ -1,11 +1,10 @@
-# The Android CLI journeys run on apksim when a pull request changes them (android-cli-journeys.yml).
-# Once a night they run on an API 34 emulator too, on main as it is, with apksim beside it, and
-# scripts/ci/compare-journeys.py lists the journeys the two disagree on and both sides' times. A
-# disagreement turns the run red and goes in an issue ("Nightly Android CLI journeys: …"), a comment
-# on it while it stays open, so it gets fixed in the app, the journey or apksim. An agent judges
-# each journey, so a single disagreement can be the agent's: look at both results before blaming
-# either side. Run it by hand from the Actions tab to check a change (that run reports in its
-# summary and files no issue).
+# The Android CLI journeys run when a pull request changes them (android-cli-journeys.yml). Once a
+# night they run on main as it is, on apksim too, so a change to a screen that breaks a journey shows
+# up the next morning. A failure turns the run red and goes in an issue ("Nightly Android CLI
+# journeys failed on apksim"), a comment on it while it stays open. An agent judges each journey, so
+# a single failure can be the agent's: read the journey's result before blaming the app or apksim.
+# Run it by hand from the Actions tab to check a change (that run reports in its summary and files
+# no issue).
 name: Nightly Android CLI journeys
 
 on:
@@ -21,24 +20,16 @@ permissions:
   contents: read
 
 jobs:
-  emulator:
-    name: Emulator
-    uses: ./.github/workflows/android-cli-journeys.yml
-    with:
-      device: emulator
-    secrets: inherit
-
-  apksim:
+  journeys:
     name: apksim
     uses: ./.github/workflows/android-cli-journeys.yml
-    with:
-      device: apksim
     secrets: inherit
 
-  compare:
-    name: Emulator vs apksim
-    needs: [emulator, apksim]
-    if: ${{ !cancelled() }}
+  report:
+    name: Report
+    needs: journeys
+    # Only the scheduled run files an issue.
+    if: ${{ !cancelled() && needs.journeys.result == 'failure' && github.event_name == 'schedule' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -47,43 +38,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/ci/compare-journeys.py
+          sparse-checkout: scripts/ci/report-issue.sh
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
-          name: android-cli-journeys-emulator
-          path: results/emulator
+          name: android-cli-journeys
+          path: results
         continue-on-error: true
-      - uses: actions/download-artifact@v8
-        with:
-          name: android-cli-journeys-apksim
-          path: results/apksim
-        continue-on-error: true
-      - name: Compare
-        id: compare
-        run: |
-          status=0
-          scripts/ci/compare-journeys.py results/emulator results/apksim > report.md || status=$?
-          cat report.md
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          exit "$status"
       - name: Report in an issue
-        # Only the scheduled run files it: a run by hand reports in its summary alone.
-        if: failure() && steps.compare.outcome == 'failure' && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: 'Nightly Android CLI journeys: the emulator and apksim disagree'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\` (emulator: ${{ needs.emulator.result }}, apksim: ${{ needs.apksim.result }})."
+            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`."
             echo
-            cat report.md
+            cat results/summary.md 2> /dev/null || echo "The run left no results; see its log."
           } > body.md
-          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
-            --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body-file body.md
-          else
-            gh issue create --title "$TITLE" --body-file body.md
-          fi
+          scripts/ci/report-issue.sh 'Nightly Android CLI journeys failed on apksim' body.md

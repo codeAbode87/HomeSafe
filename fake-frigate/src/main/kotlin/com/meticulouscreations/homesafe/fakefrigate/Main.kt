@@ -4,9 +4,9 @@ import java.time.Instant
 
 /**
  * Runs the fake Frigate on its own, for driving the real app by hand or from an Android CLI
- * journey on an emulator (which reaches the host machine at 10.0.2.2):
+ * journey on apksim (which reaches this machine at localhost):
  *
- *     ./gradlew :fake-frigate:run --args="--port 8971 --host 0.0.0.0 --advertise 10.0.2.2"
+ *     ./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"
  *
  * Sign in with `admin` / `correct-horse` (or the read-only `viewer` / `just-looking`). Add
  * `--quiet` for a server with cameras but no history, and `--relay` (with `--relay-port`, default 8787,
