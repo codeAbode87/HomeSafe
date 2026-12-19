@@ -17,11 +17,11 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.printToString
 import com.meticulouscreations.homesafe.App
 import com.meticulouscreations.homesafe.di.AppGraph
-import com.meticulouscreations.homesafe.di.createAppGraph
 import com.meticulouscreations.homesafe.domain.model.LOCAL_SERVER_URL
 import com.meticulouscreations.homesafe.domain.model.LocalServer
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateServer
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
+import com.meticulouscreations.homesafe.fakefrigate.FakeRelayState
 import com.meticulouscreations.homesafe.ui.LocalCompactLandscape
 import com.meticulouscreations.homesafe.ui.LocalSidebar
 import com.meticulouscreations.homesafe.ui.LocalTwoPanes
@@ -54,8 +54,9 @@ import kotlin.time.TimeSource
 internal fun runAppJourney(
     state: FakeFrigateState = FakeFrigateState.household(),
     window: JourneyWindow = JourneyWindow.PHONE,
+    withRelay: Boolean = false,
     block: AppJourney.() -> Unit,
-) = runJourney(callingJourneyName(), state, window, block)
+) = runJourney(callingJourneyName(), state, window, withRelay, block)
 
 /**
  * The window a journey runs in: [width] × [height] in pixels where the platform can size one
@@ -77,12 +78,14 @@ internal class JourneyWindow(val width: Int? = null, val height: Int? = null, va
 }
 
 @OptIn(ExperimentalTestApi::class)
-private fun runJourney(name: String, state: FakeFrigateState, window: JourneyWindow, block: AppJourney.() -> Unit) = runJourneyWindow(window.width, window.height, JOURNEY_TIMEOUT) {
-    FakeFrigateServer(state).start().use { server ->
+private fun runJourney(name: String, state: FakeFrigateState, window: JourneyWindow, withRelay: Boolean, block: AppJourney.() -> Unit) = runJourneyWindow(window.width, window.height, JOURNEY_TIMEOUT) {
+    // Mid-month keeps the household's recent charges on the current bill even on the first of a month.
+    val relay = FakeRelayState.household(RELAY_NOW) { RELAY_NOW }
+    FakeFrigateServer(state, relay).start(relayPort = if (withRelay) 0 else null).use { server ->
         // No LAN route: on the household's Wi-Fi the real server answers the compiled-in LAN
         // address, and the app would show its cameras instead of the fake's.
         LocalServer.url = null
-        val graph = createAppGraph(testPlatformContext())
+        val graph = journeyGraph(server)
         val watchdog = JourneyWatchdog(Thread.currentThread(), JOURNEY_WATCHDOG)
         val onScreen = mutableStateOf(true)
         // Null leaves the layout to the window the journey runs in, as the app itself does.
@@ -144,6 +147,7 @@ private fun ComposeUiTest.clearTheStage(onScreen: MutableState<Boolean>) {
     repeat(CLEAR_STAGE_FRAMES) { mainClock.advanceTimeByFrame() }
 }
 
+private const val RELAY_NOW = 1_797_681_600.0 // 2026-12-19 at noon UTC
 private const val CLEAR_STAGE_FRAMES = 10
 
 /** "HomeJourneyTest.showsEveryCamera": the journey test class and method on the call stack. */
