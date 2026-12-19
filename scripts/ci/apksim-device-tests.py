@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME] [--selected FILE --suites FILE]
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
 of it, with the image's own instrument.py; OUT is a folder in the repository, which the container
@@ -26,10 +26,22 @@ flaky: the run still passes, and the job summary and a warning name it, so it is
 rather than retried forever. (Long single-process journey runs time out now and then on apksim,
 which is why.) A test that fails twice, or a suite that crashes, fails the run.
 
+Test selection (docs/testing.md, "Only the device tests a change reaches"):
+
+--record DIR runs every test with axiom's agent (https://github.com/aglose/axiom, its jars copied from
+HOME) in each apksim process, which writes down the code and resources every test used: one witness file
+per process in DIR/witness for `axiom snapshot`, and DIR/suites.tsv, the suite each test ran in and whether
+it left a witness. It costs a few percent of the run.
+
+--selected FILE runs only the tests `axiom select` listed in FILE (one Class#method a line), with the
+suites.tsv of the recording they were selected against. A test with no witness always runs. A selected test
+the recording doesn't know is new: the suite is the module whose device-test classes hold it, and one found
+in none of them (a host-only test) isn't a device test. A suite with nothing selected isn't started.
+
 Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome,
 for scripts/ci/compare-device-tests.py), and summary.md, which also goes to the job summary.
 """
-import concurrent.futures, glob, json, os, shlex, subprocess, sys, time
+import argparse, concurrent.futures, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 JOURNEYS = "com.meticulouscreations.homesafe.integration"
@@ -39,10 +51,31 @@ MAX_RERUNS = 10
 SUITES_AT_ONCE = int(os.environ.get("APKSIM_SUITES_AT_ONCE", "3"))
 # Started first, in this order (the longest); the rest follow in the order they are listed.
 LONGEST = ["journeys", "home", "core-data", "shared", "app", "e2e"]
+# The packages whose code a recording follows: the app's, and the Compose resources' accessors.
+RECORDED_PACKAGES = "com/meticulouscreations;homesafe"
+# One -e class argument: Linux refuses one of 128 KiB, so a longer list runs the whole suite.
+MAX_CLASS_ARG = 100_000
+# Below this many selected journeys a second process costs more than it saves.
+MIN_TESTS_TO_SHARD = 12
 
 
 def main():
-    image, out = sys.argv[1:3]
+    parser = argparse.ArgumentParser(description="Device tests on apksim; see the module doc.")
+    parser.add_argument("image")
+    parser.add_argument("out")
+    parser.add_argument("--record", metavar="DIR")
+    parser.add_argument("--axiom-home", metavar="HOME")
+    parser.add_argument("--selected", metavar="FILE")
+    parser.add_argument("--suites", metavar="FILE")
+    options = parser.parse_args()
+    if options.record and (options.selected or not options.axiom_home):
+        parser.error("--record runs every test and needs --axiom-home")
+    if bool(options.selected) != bool(options.suites):
+        parser.error("--selected and --suites go together")
+    image, out = options.image, options.out
+    for name in ("record", "axiom_home", "selected", "suites"):  # given from the caller's folder
+        if getattr(options, name):
+            setattr(options, name, os.path.abspath(getattr(options, name)))
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     # Paths are relative to the repository, which is /work in the container.
     out = os.path.relpath(os.path.abspath(out), root)
@@ -52,6 +85,8 @@ def main():
     os.makedirs(out, exist_ok=True)
     runner = shlex.split(os.environ.get("APKSIM_INSTRUMENT") or
                          f"docker run --rm -v {shlex.quote(root)}:/work --entrypoint instrument.py {shlex.quote(image)}")
+    # Where the processes that run the tests see the repository.
+    seen_root = root if os.environ.get("APKSIM_INSTRUMENT") else "/work"
 
     suites = []  # (name, app, test, instrument.py arguments)
     for name in ("core-model", "core-data", "shared"):
@@ -68,17 +103,37 @@ def main():
     suites.append(("e2e", "androidApp/build/outputs/apk/debug/androidApp-debug.apk",
                    "androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk", []))
 
+    recording = None
+    if options.record:
+        recording = os.path.relpath(options.record, root)
+        if recording.startswith(".."):
+            sys.exit(f"--record DIR must be inside the repository ({root})")
+        shutil.rmtree(recording, ignore_errors=True)
+        os.makedirs(f"{recording}/witness")
+        for jar in ("axiom-agent-all.jar", "axiom-boot.jar"):  # the containers see only the repository
+            shutil.copy(find_jar(options.axiom_home, jar), f"{recording}/{jar}")
+        # On a Mac apksim's sandbox lets a test process write to the temporary folder, not here.
+        local = os.environ.get("APKSIM_INSTRUMENT")
+        witness = os.path.realpath(tempfile.mkdtemp(prefix="witness-")) if local else f"{seen_root}/{recording}/witness"
+
+    skipped_tests = 0
+    if options.selected:
+        suites, skipped_tests = only_selected(suites, options.selected, options.suites)
+
     def instrument(name, app, test, args):
         start = time.time()
         # An earlier run's report in a reused OUT must not stand in for one this run never wrote.
         if os.path.exists(f"{out}/{name}.xml"):
             os.remove(f"{out}/{name}.xml")
+        if recording:
+            args = [*args, "--", "--jvm", agent(f"{seen_root}/{recording}", witness, name)]
         with open(f"{out}/{name}.log", "w") as log:
             subprocess.run([*runner, app, test, "--xml", f"{out}/{name}.xml", *args],
                            stdout=log, stderr=subprocess.STDOUT)
         return read_xml(f"{out}/{name}.xml"), time.time() - start
 
     outcomes = {}  # "class#method" -> passed | failed | flaky | skipped
+    recorded = []  # (test, suite), when recording
     rows, failures, flaky = [], [], []
     total = time.time()
 
@@ -120,6 +175,7 @@ def main():
                 failures.append((name, c, m, rerun.get((c, m), (None, message))[1] or message))
             counts[status] += 1
             outcomes[f"{c}#{m}"] = status
+            recorded.append((f"{c}#{m}", name))
         rows.append((name, len(results), counts, seconds))
         print(f"{name}: {len(results)} tests, {counts['passed']} passed, {counts['failed']} failed, "
               f"{counts['flaky']} flaky, {counts['skipped']} skipped [{seconds:.0f} s]", flush=True)
@@ -131,6 +187,9 @@ def main():
     for name, n, c, s in rows:
         lines.append(f"| {name} | {n} | {c['passed']} | {c['failed']} | {c['flaky']} | {c['skipped']} | {s:.0f} s |")
     lines.append(f"| **all** | {sum(r[1] for r in rows)} | | {len(failures)} | {len(flaky)} | | {total:.0f} s |")
+    if options.selected:
+        lines += ["", f"axiom selected these from {sum(r[1] for r in rows) + skipped_tests} tests: the code and "
+                  f"resources the other {skipped_tests} used when main recorded them haven't changed."]
     for title, items in (("Failed", failures), ("Flaky: failed, then passed in a process of its own", flaky)):
         if items:
             lines += ["", f"**{title}**", ""]
@@ -141,6 +200,11 @@ def main():
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(summary)
     print(f"all suites: {total:.0f} s")
+    if recording:
+        if local:
+            shutil.copytree(witness, f"{recording}/witness", dirs_exist_ok=True)
+            shutil.rmtree(witness)
+        write_suites(recording, recorded)
 
     for suite, c, m, msg in flaky:
         print(f"::warning title=Flaky on apksim::{c}#{m} failed, then passed when run again on its own: {first_line(msg)}")
@@ -148,6 +212,110 @@ def main():
     for suite, c, m, msg in failures:
         print(f"\nFAILED {c}#{m} ({suite})\n{msg[:4000]}")
     sys.exit(1 if failures else 0)
+
+
+def agent(jars, witness, suite):
+    """The JVM option that records a suite's tests; {pid} keeps its processes' files apart."""
+    return (f"-javaagent:{jars}/axiom-agent-all.jar=boot={jars}/axiom-boot.jar,"
+            f"out={witness}/{suite}-{{pid}}.jsonl,packages={RECORDED_PACKAGES},isolation=jvm,env=android")
+
+
+def find_jar(home, name):
+    found = sorted(glob.glob(f"{glob.escape(home)}/**/{name}", recursive=True))
+    if not found:
+        sys.exit(f"no {name} under {home}")
+    return found[0]
+
+
+def write_suites(recording, recorded):
+    """suites.tsv: every test's suite, and whether `axiom select` can speak for it. One that left no
+    witness (its process died) can't be skipped, so it runs every time until a recording has it."""
+    witnessed = set()
+    for path in glob.glob(f"{recording}/witness/*.jsonl"):
+        with open(path, encoding="utf-8") as lines:
+            for line in lines:
+                # The id is the first field; parsing the whole line (up to 1 MB) isn't needed.
+                witnessed.add(json.JSONDecoder().raw_decode(line, line.index(":") + 1)[0])
+    missing = [t for t, _ in recorded if t not in witnessed]
+    with open(f"{recording}/suites.tsv", "w", encoding="utf-8") as f:
+        for test, suite in sorted(recorded):
+            f.write(f"{test}\t{suite}\t{'witness' if test in witnessed else 'always'}\n")
+    print(f"recorded {len(recorded) - len(missing)} of {len(recorded)} tests")
+    if missing:
+        print(f"::warning title=Tests without a witness::{len(missing)} tests will run on every pull request: "
+              + ", ".join(missing[:10]))
+
+
+def only_selected(suites, selected_file, suites_file):
+    """The suites narrowed to the selected tests, and how many tests that leaves out."""
+    with open(selected_file, encoding="utf-8") as f:
+        selected = {line.rstrip("\n") for line in f if line.strip()}
+    known = {}  # test -> suite
+    always = set()
+    with open(suites_file, encoding="utf-8") as f:
+        for line in f:
+            test, suite, kind = line.rstrip("\n").split("\t")
+            known[test] = suite
+            if kind == "always":
+                always.add(test)
+    if not known:
+        sys.exit(f"{suites_file} lists no tests")
+    wanted = {}
+    for test in sorted(selected | always):
+        suite = known.get(test) or suite_of_new(test)
+        if suite:
+            wanted.setdefault(suite, []).append(test)
+    unknown = set(wanted) - {s[0] for s in suites}
+    if unknown:
+        sys.exit(f"tests selected from suites that don't exist here: {', '.join(sorted(unknown))}")
+
+    sizes = {}
+    for suite in known.values():
+        sizes[suite] = sizes.get(suite, 0) + 1
+    out, kept = [], 0
+    for name, app, test_apk, args in suites:
+        tests = wanted.get(name)
+        if not tests:
+            continue
+        kept += len(tests)
+        chosen = class_argument(tests, [t for t, s in known.items() if s == name])
+        if len(chosen) > MAX_CLASS_ARG:
+            kept += sizes.get(name, 0) - len(tests)
+        else:
+            # By name, so the suite's package filter gives way to these alone.
+            args = ["-e", "class", chosen]
+            if name == "journeys" and len(tests) >= MIN_TESTS_TO_SHARD:
+                args += ["--shards", "2"]
+        out.append((name, app, test_apk, args))
+        print(f"{name}: {len(tests)} of {sizes.get(name, 0)} tests selected", flush=True)
+    new = sum(1 for tests in wanted.values() for t in tests if t not in known)
+    return out, max(0, len(known) + new - kept)
+
+
+def class_argument(tests, suite_tests):
+    """The -e class value: a class's name where all of its tests are wanted, else Class#method."""
+    wanted = set(tests)
+    partial = {t.split("#", 1)[0] for t in suite_tests if t not in wanted}
+    parts = {}
+    for test in tests:
+        cls = test.split("#", 1)[0]
+        part = test.replace("\\", "\\\\").replace(",", "\\,") if cls in partial else cls
+        parts[part] = None
+    return ",".join(parts)
+
+
+def suite_of_new(test):
+    """The suite of a test the recording doesn't have, from where its class was compiled; None: not a device test."""
+    cls = test.split("#", 1)[0]
+    file = cls.replace(".", "/") + ".class"
+    for module in ["core-model", "core-data", "shared", "app", *(m.rstrip("/") for m in glob.glob("features/*/"))]:
+        if glob.glob(f"{module}/build/classes/*/android/deviceTest/{glob.escape(file)}"):
+            if module == "app" and cls.startswith(JOURNEYS + "."):
+                return "journeys"
+            return os.path.basename(module)
+    if glob.glob(f"androidApp/build/intermediates/**/debugAndroidTest/**/classes/{glob.escape(file)}", recursive=True):
+        return "e2e"
+    return None
 
 
 def read_xml(path):
