@@ -164,6 +164,8 @@ kotlin {
 
         // Whole-app journeys: App() on a real AppGraph, signed in over HTTP to the fake Frigate in
         // :fake-frigate (a JVM server, hence Android and the desktop, no iOS).
+        // Journeys through a phone's layout alone go in src/androidDeviceTest: on the desktop Skia draws
+        // every frame of them in software, which took some of them over a minute each.
         getByName("androidDeviceTest").kotlin.srcDir("src/integrationTest/kotlin")
         getByName("desktopTest").kotlin.srcDir("src/integrationTest/kotlin")
         getByName("desktopTest").dependencies {
