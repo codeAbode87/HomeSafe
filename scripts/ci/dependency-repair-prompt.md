@@ -25,7 +25,7 @@ merge by itself.
 
 So, in this order:
 
-1. If the failure has nothing to do with the updates (an emulator that never booted, a download
+1. If the failure has nothing to do with the updates (an apksim image that wouldn't download, a download
    that timed out, a test that is known to be timing-dependent and failed on timing), change
    nothing and ask for a rerun.
 2. Otherwise find which update broke the build, and hold it back: put its version line back to

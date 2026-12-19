@@ -34,8 +34,11 @@ Hold the pull request only for a concrete reason that someone has to do somethin
 
 Do not hold for a version being a major one by itself, for deprecations that still compile, for
 changes to APIs the app doesn't use, or because you would like someone to look. A passing CI here
-covers unit tests, Compose UI tests on an emulator, whole-app journeys, the iOS build and a
-cold-launch timing comparison. If you hold everything, the automation is worth nothing; if you hold
+covers unit tests, Compose UI tests, whole-app journeys, the iOS build and a cold-launch timing
+comparison. The Android ones run on apksim: Android 16's framework on a desktop JVM, so no ART,
+no other Android version, no GPU and no live video over WebRTC. An update that acts there (R8 or
+the Android Gradle Plugin, webrtc, media3's codecs) has had less of a test than the green check
+suggests, so read its release notes with that in mind. If you hold everything, the automation is worth nothing; if you hold
 nothing, neither are you.
 
 Answer in exactly this shape and nothing else:

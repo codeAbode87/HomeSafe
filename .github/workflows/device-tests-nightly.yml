@@ -64,7 +64,8 @@ jobs:
           status=0
           run() { # what the run is called, its job's result, its results' folder
             [ "$2" = success ] || status=1
-            # A flaky test doesn't fail its job.
+            # No results is not a pass. A flaky test doesn't fail its job.
+            [ -s "$3/results.json" ] || status=1
             ! grep -qs '"flaky"' "$3/results.json" || status=1
             echo "## $1: $2"
             echo

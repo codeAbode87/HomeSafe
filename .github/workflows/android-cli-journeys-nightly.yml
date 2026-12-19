@@ -28,8 +28,7 @@ jobs:
   report:
     name: Report
     needs: journeys
-    # Only the scheduled run files an issue.
-    if: ${{ !cancelled() && needs.journeys.result == 'failure' && github.event_name == 'schedule' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -38,20 +37,37 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/ci/report-issue.sh
+          sparse-checkout: |
+            scripts/ci/report-issue.sh
+            androidApp/src/journeysTest
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
           name: android-cli-journeys
           path: results
         continue-on-error: true
+      # The job passes without running anything when the Claude token is missing, and one that ran
+      # out of time is "cancelled" rather than failed: so count the journeys that passed.
+      - name: Did every journey pass?
+        id: check
+        env:
+          RESULT: ${{ needs.journeys.result }}
+        run: |
+          journeys=$(find androidApp/src/journeysTest -name '*.journey.xml' | wc -l)
+          passed=$(awk -F'\t' '$2 == "pass"' results/summary.tsv 2> /dev/null | wc -l)
+          echo "$passed of $journeys journeys passed; the job ended as $RESULT." | tee report.md
+          [ "$RESULT" = success ] && [ "$journeys" -gt 0 ] && [ "$passed" -eq "$journeys" ]
       - name: Report in an issue
+        # Only the scheduled run files it.
+        if: failure() && steps.check.outcome == 'failure' && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
             echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`."
+            echo
+            cat report.md
             echo
             cat results/summary.md 2> /dev/null || echo "The run left no results; see its log."
           } > body.md

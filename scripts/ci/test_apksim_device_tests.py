@@ -10,6 +10,14 @@ spec.loader.exec_module(script)
 JOURNEY = script.JOURNEYS + ".ClipJourneyTest"
 
 
+class FeatureTest(unittest.TestCase):
+    def test_only_a_module_that_builds_device_tests_must_have_an_apk(self):
+        with contextlib.chdir(os.path.join(HERE, "..", "..")):
+            self.assertTrue(script.has_device_tests("home"))
+            self.assertFalse(script.has_device_tests("charging"))
+            self.assertFalse(script.has_device_tests("nothing"))
+
+
 class SelectionTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

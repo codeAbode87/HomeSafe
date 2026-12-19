@@ -1,6 +1,6 @@
 # apksim runs both playback journeys and checks both download requests. Only the two tests
 # that publish to Android's Downloads collection and decode the saved file need the emulator.
-# The nightly device comparison still runs the full suite on both runtimes.
+# The nightly device tests run on apksim and skip those two.
 #
 # Not part of ci-green, like the Android CLI journeys: it runs only for the paths below, or by hand.
 name: Clip journeys on an emulator
@@ -58,7 +58,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The same booted AVD snapshot the nightly device tests and CI's startup-perf job keep.
+      # The same booted AVD snapshot the Baseline Profile workflow keeps.
       - name: AVD snapshot cache
         id: avd-cache
         uses: actions/cache@v6

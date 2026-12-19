@@ -185,11 +185,30 @@ class DecisionTest(unittest.TestCase):
                     raise gate.Broken("no first frame")
                 return {"launch.wall": 1}
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual({"launch.wall": 1}, gate.measured(Flaky()))
+            broke = []
+            self.assertEqual({"launch.wall": 1}, gate.measured(Flaky(), broke))
+            self.assertEqual(["head: no first frame"], broke)
             broken = Flaky()
             broken.left = 2
             with self.assertRaises(gate.Broken):
-                gate.measured(broken)
+                gate.measured(broken, [])
+
+    def test_a_run_that_never_drew_a_camera_fails_and_is_in_the_summary(self):
+        class Lost:
+            label, runs = "head", 0
+
+            def run(self):
+                self.runs += 1
+                if self.runs == 1:
+                    raise gate.NoPicture("no camera drew within 60 s")
+                return {"launch.wall": 1}
+        with contextlib.redirect_stdout(io.StringIO()):
+            lost, broke = Lost(), []
+            with self.assertRaises(gate.NoPicture):
+                gate.measured(lost, broke)
+            self.assertEqual((1, ["head: no camera drew within 60 s"]), (lost.runs, broke))
+            # The warm-up isn't counted, so it may be taken again.
+            self.assertEqual({"launch.wall": 1}, gate.measured(Lost(), [], warm_up=True))
 
 
 class BenchTimingTest(unittest.TestCase):

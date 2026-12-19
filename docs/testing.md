@@ -13,7 +13,7 @@ actions, with `testTag` only where text or content descriptions can't pick a nod
 | Android CLI journeys | `androidApp/src/journeysTest` | Natural-language journeys an agent runs on a device through the Android CLI | apksim (opt-in, and nightly) |
 
 [apksim](https://github.com/aglose/apksim) runs the Android APKs, Android's own framework and all, as one process on
-the JVM. CI runs none of these layers on an Android emulator; see [what apksim can't tell you](#what-apksim-cant-tell-you).
+the JVM. CI runs none of these layers on an Android emulator except two [clip journeys](#clips-end-to-end); see [what apksim can't tell you](#what-apksim-cant-tell-you).
 
 On the JVM (`./gradlew desktopTest`, CI's **Desktop app** workflow) the journeys walk a phone's layout
 (`JourneyWindow.PHONE`) unless they ask for a laptop's (`JourneyWindow.DESKTOP`), and leave a picture of every step
@@ -315,7 +315,7 @@ The Baseline Profile in `androidApp/src/release/generated/baselineProfiles/` is 
 
 1. **Gate.** Counts the commits on `main` since the last commit that touched the profile directory. With none, the
    run stops there. A manual run with `force` ticked regenerates anyway.
-2. **Generate.** On an API 34 `google_apis` x86_64 emulator, the last one in CI:
+2. **Generate.** On an API 34 `google_apis` x86_64 emulator:
    - The runner starts the fake Frigate (`--port 8971 --host 0.0.0.0 --advertise 10.0.2.2`) and writes
      `local.credentials.properties` with its `admin` account. The `nonMinifiedRelease` build's
      "Autofill test credentials" button then signs the journey in to `http://10.0.2.2:8971`.

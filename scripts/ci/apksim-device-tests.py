@@ -52,7 +52,7 @@ selection would have left out.
 Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome, for
 --check), and summary.md, which also goes to the job summary.
 """
-import argparse, concurrent.futures, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 JOURNEYS = "com.meticulouscreations.homesafe.integration"
@@ -74,6 +74,13 @@ LEAKED = "passes in a process of its own, so look for what an earlier test left 
 WHOLE_SUITE = "*"
 # Below this many selected journeys a second process costs more than it saves.
 MIN_TESTS_TO_SHARD = 12
+
+
+def has_device_tests(feature):
+    """Whether a feature module builds a device test APK; its build file says so."""
+    with contextlib.suppress(FileNotFoundError), open(f"features/{feature}/build.gradle.kts") as build:
+        return "withDeviceTestBuilder" in build.read()
+    return False
 
 
 def main():
@@ -121,7 +128,8 @@ def main():
     for module in sorted(glob.glob("features/*/")):
         name = os.path.basename(module.rstrip("/"))
         apk = f"features/{name}/build/outputs/apk/androidTest/{name}-androidTest.apk"
-        if os.path.exists(apk):
+        # One that has device tests and no APK is kept, and fails below for having no results.
+        if os.path.exists(apk) or has_device_tests(name):
             suites.append((name, apk, apk, []))
     apk = "app/build/outputs/apk/androidTest/app-androidTest.apk"
     if options.one_process:

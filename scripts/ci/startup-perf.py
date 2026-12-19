@@ -66,7 +66,8 @@ GATED = {
     "launch, main thread CPU": ("launch.cpu", "ms", 0.10, 30),
     "sign-in → first live pixel": ("pixel", "ms", 0.10, 100),
 }
-# Classes of the app loaded by the first frame: counted, not timed.
+# Classes in the APK, its libraries' included, loaded by the first frame: counted, not timed.
+CLASSES = "app classes loaded by the first frame"
 MAX_MORE_CLASSES = (0.05, 100)
 REPORTED = {
     "whole process to the first frame": ("launch.total", "ms"),
@@ -85,6 +86,10 @@ MILESTONE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+) I/HomeSafeTTFP\s*\(\s*
 
 class Broken(Exception):
     """A run that gave no numbers: the app never got as far as what was being timed."""
+
+
+class NoPicture(Broken):
+    """The app signed in and no camera drew: the worst time the picture can have, not a run to take again."""
 
 
 def launch_marks(log):
@@ -186,9 +191,9 @@ class Side:
             deadline = time.monotonic() + 60
             while "pixel.first" not in (found := milestones(bench.adb(serial, "logcat", "-d", "-v", "time", check=False))):
                 if app.poll() is not None:
-                    raise Broken(f"apksim stopped before a camera drew\n{tail(self.output())}")
+                    raise NoPicture(f"apksim stopped before a camera drew\n{tail(self.output())}")
                 if time.monotonic() > deadline:
-                    raise Broken(f"no camera drew within 60 s; the app got to: {', '.join(found) or 'nothing'}")
+                    raise NoPicture(f"no camera drew within 60 s; the app got to: {', '.join(found) or 'nothing'}")
                 time.sleep(0.25)
             return {**launch_metrics(marks), **pixel_metrics(found)}
         except Broken:
@@ -254,19 +259,21 @@ def classes_line(base, head):
     """(a table line, over or not) for the class counts."""
     limit = max(base * MAX_MORE_CLASSES[0], MAX_MORE_CLASSES[1])
     bad = head - base > limit
-    return (f"| app classes loaded by the first frame | {base} | {head} | {head - base:+d} ({head / base - 1:+.1%}) "
+    return (f"| {CLASSES} | {base} | {head} | {head - base:+d} ({head / base - 1:+.1%}) "
             f"{'❌' if bad else '✅'} | +{limit:.0f} | |"), bad
 
 
-def measured(side, retries=1):
-    """A run's metrics. One that broke is tried again: it timed nothing, so nothing is biased. A build
-    that can't get there breaks every time and fails here."""
+def measured(side, broke, warm_up=False, retries=1):
+    """A run's metrics. One that broke before sign-in is tried again: it timed nothing. One that signed
+    in and never drew a camera isn't, or a build that loses the picture now and then would pass. Each
+    goes in [broke], for the summary. The warm-up may lose either: it isn't counted."""
     while True:
         try:
             return side.run()
         except Broken as broken:
             print(f"{side.label}: a run broke: {broken}", flush=True)
-            if not retries:
+            broke.append(f"{side.label}: {str(broken).splitlines()[0]}")
+            if not retries or (isinstance(broken, NoPicture) and not warm_up):
                 raise
             retries -= 1
 
@@ -285,7 +292,7 @@ def main():
     os.makedirs(options.out, exist_ok=True)
     sides = [Side("base", options.base, options), Side("head", options.head, options)]
     base, head = sides
-    report, failed = [], []
+    report, failed, broke = [], [], []
     try:
         for side in sides:
             side.start()
@@ -295,16 +302,16 @@ def main():
         for side in sides:
             side.classes()
             counts[side.label] = side.classes()
-            measured(side)
+            measured(side, broke, warm_up=True)
         line, too_many = classes_line(counts["base"], counts["head"])
         if too_many:
-            failed.append("app classes loaded by the first frame")
+            failed.append(CLASSES)
         over = {}
         for batch in (1, 2):
             rows = {"base": [], "head": []}
             for i in range(options.runs):
                 for side in random.sample(sides, 2):
-                    row = measured(side)
+                    row = measured(side, broke)
                     rows[side.label].append(row)
                     with open(f"{options.out}/runs.jsonl", "a") as f:
                         f.write(json.dumps({"build": side.label, "batch": batch, "run": i, **row}) + "\n")
@@ -322,12 +329,18 @@ def main():
     finally:
         for side in sides:
             side.stop()
-    text = "\n".join(report)
-    print(text)
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(summary, "a") as f:
-            f.write(f"### Cold launch vs the base branch (on apksim)\n\n{text}\n\n"
-                    "Medians of interleaved cold launches; docs/webrtc-live.md says what they can and can't show.\n")
+        # Here, so that a run that ended the comparison is in the summary too.
+        if broke:
+            report += ["Runs that broke:", "", *(f"- {run}" for run in broke)]
+        text = "\n".join(report)
+        print(text)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a") as f:
+                f.write(f"### Cold launch vs the base branch (on apksim)\n\n{text}\n\n"
+                        "Medians of interleaved cold launches; docs/webrtc-live.md says what they can and can't show.\n")
+    if CLASSES in failed:
+        print("If the app is meant to load that many more classes by its first frame (a library that grew, say), "
+              f"raise MAX_MORE_CLASSES in {os.path.relpath(__file__, ROOT)} in the same pull request.")
     if failed:
         sys.exit(f"::error::Slower than the base branch: {', '.join(failed)}")
 

@@ -165,11 +165,15 @@ a shuffled order, each a new process with no app data. It ran on an API 34 emula
 | launch, wall | apksim about to make the Application, to the app's first frame | 10 % and 30 ms |
 | launch, main thread CPU | what the main thread computed in that time | 10 % and 30 ms |
 | sign-in → first live pixel | sign-in submit to the first video frame on Home, by logcat's times | 10 % and 100 ms |
-| classes | the app's classes loaded by the first frame | 5 % and 100 |
+| classes | classes in the APK, its libraries' included, loaded by the first frame | 5 % and 100 |
 
 A time is over its limit when this branch's median is, *and* a one-sided Mann-Whitney test says that is no
 accident (p < 0.05). Then another batch is run, and the job fails only if the metric is over in that one too.
-The class count repeats to within three, so it needs neither.
+The class count repeats to within three, so it needs neither, and a re-run won't clear it: if the increase is
+meant, raise `MAX_MORE_CLASSES` in the same pull request.
+
+A run that breaks before sign-in is taken once more. One that signs in and draws no camera within a minute fails
+the job. Either way it is in the summary.
 
 On a push to main the base is the commit main was at before. The base's APK is not rebuilt when main's own run
 already built that commit: each run on main keeps its APK in the Actions cache under the commit's hash. The
@@ -205,8 +209,9 @@ hardly ever. Real builds agreed: the gate, run whole, failed one that computed f
 that waited 200 ms after signing in, each on the metric it should have, and passed two builds of the same code. So the gate is sharper than the emulator's 15 % and 150 ms, and a slowdown of less than about 60 ms
 of launch on that machine still gets through. On a slower machine the launch
 is longer and the 10 % with it: in the x86-64 image under Rosetta it takes 1 s and the limit is 100 ms, so there a
-fixed 100 ms delay is a coin toss, while extra code to run grows with the launch and is caught as before. A hosted
-runner falls between the two; the gate hasn't been measured on one.
+fixed 100 ms delay is a coin toss, while extra code to run grows with the launch and is caught as before. On a
+GitHub-hosted runner, two builds of the same code launched in 685 ms each and drew the first picture in 1756 and
+1758 ms, so the limits there are 68 and 176 ms. No slowdown has been tried on one.
 
 To run it by hand, with Docker, adb, ffmpeg, the fake Frigate and go2rtc running as the job starts them:
 `scripts/ci/startup-perf.py ghcr.io/aglose/apksim:0.95.0 BASE.apk HEAD.apk`. On a phone (ask first),
