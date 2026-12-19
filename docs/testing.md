@@ -155,7 +155,7 @@ names it as flaky in a warning and the job summary. A new test needs listing now
 On a pull request that job runs only the device tests, journeys and end-to-end tests the change can reach, chosen by
 [axiom](https://github.com/aglose/axiom) as the unit tests are. On every push to main it runs all of them with axiom's
 agent loaded into apksim (`apksim-device-tests.py --record`), which writes down each method, class, string, drawable and
-resource file every test used. A pull request builds its APKs, compares the compiled code and resources with that record
+resource file every test used; nothing goes to Play before it passes. A pull request builds its APKs, compares the compiled code and resources with that record
 (about a second), and hands the script the tests whose code or resources differ (`--selected`). New and renamed tests,
 tests that failed on main, and tests that left no witness always run.
 
@@ -169,8 +169,7 @@ files, not through every collection. Three things stand behind it: main runs eve
 would have left out a test that fails there, the nightly run is always complete, and "Device tests on apksim" can be run by
 hand on a branch.
 
-That job on main also saves the Gradle cache the pull requests restore. setup-gradle keys it by job and workflow, so when
-android-ui is skipped there (its pull request passed on the same tree), `device-tests-record` runs the same job in its place.
+That job on main also saves the Gradle cache the pull requests restore, which setup-gradle keys by job and workflow.
 
 Every night the emulators run them too
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)), on two API 34

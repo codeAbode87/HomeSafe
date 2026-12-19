@@ -29,7 +29,7 @@ class SelectionTest(unittest.TestCase):
         path = f"{folder}/{cls.replace('.', '/')}.class"
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
-            f.write(b"\0".join(m.encode() for m in methods))
+            f.write(b"\0".join(m.encode() for m in (*methods, *(["Lorg/junit/Test;"] if methods else []))))
 
     def select(self, *tests):
         with open("selected.txt", "w") as f:
@@ -63,6 +63,11 @@ class SelectionTest(unittest.TestCase):
     def test_a_renamed_test_runs_its_class(self):
         self.recorded["a.SharedTest#old"] = "shared"
         self.assertEqual({"shared": ["-e", "class", "a.SharedTest"]}, self.select("a.SharedTest#old")[0])
+
+    def test_a_class_that_lost_its_last_test_runs_its_suite(self):
+        self.compile("shared/build/classes/kotlin/android/deviceTest", "a.Helper")
+        self.recorded["a.Helper#gone"] = "shared"
+        self.assertEqual({"shared": []}, self.select("a.Helper#gone")[0])
 
     def test_a_class_that_moved_runs_where_it_is_now(self):
         self.recorded["a.HomeTest#opens"] = "shared"
@@ -102,6 +107,15 @@ class CheckTest(unittest.TestCase):
 
 
 class RecordingTest(unittest.TestCase):
+    def test_code_outside_the_recorded_packages_is_found(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(folder)
+            for package in ("com/meticulouscreations/homesafe", "metro/hints", "org/example/icons"):
+                os.makedirs(f"icons/build/classes/kotlin/android/main/{package}")
+                open(f"icons/build/classes/kotlin/android/main/{package}/A.class", "w").close()
+            self.assertEqual({"org/example/icons"}, script.unrecorded_packages())
+
     def test_a_test_that_left_no_witness_is_marked_to_always_run(self):
         with tempfile.TemporaryDirectory() as folder:
             os.makedirs(f"{folder}/witness")

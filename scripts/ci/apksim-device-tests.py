@@ -38,7 +38,7 @@ it left a witness. It costs a few percent of the run.
 suites.tsv of the recording they were selected against. A test with no witness always runs. What each suite
 holds now is read from its compiled test classes: a selected class in none of them was deleted or is a
 host-only test, and is dropped; where a class no longer has the selected method (renamed or deleted), the
-whole class runs. A suite with nothing selected isn't started.
+whole class runs, or the whole suite if the class declares no test any more. A suite with nothing selected isn't started.
 
 --check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
 selection would have left out.
@@ -56,10 +56,14 @@ MAX_RERUNS = 10
 SUITES_AT_ONCE = int(os.environ.get("APKSIM_SUITES_AT_ONCE", "3"))
 # Started first, in this order (the longest); the rest follow in the order they are listed.
 LONGEST = ["journeys", "home", "core-data", "shared", "app", "e2e"]
-# The packages whose code a recording follows: the app's, and the Compose resources' accessors.
-RECORDED_PACKAGES = "com/meticulouscreations;homesafe"
+# The packages whose code a recording follows: the app's, the Compose resources' accessors and :icons.
+RECORDED_PACKAGES = "com/meticulouscreations;homesafe;androidx/compose/material/icons"
+# Compiled here without code of its own to follow: Metro's markers for its graphs.
+UNRECORDED_PACKAGES = "metro/hints"
 # One -e class argument: Linux refuses one of 128 KiB, so a longer list runs the whole suite.
 MAX_CLASS_ARG = 100_000
+# Among a suite's selected tests: run all of it.
+WHOLE_SUITE = "*"
 # Below this many selected journeys a second process costs more than it saves.
 MIN_TESTS_TO_SHARD = 12
 
@@ -119,6 +123,8 @@ def main():
         recording = os.path.relpath(options.record, root)
         if recording.startswith(".."):
             sys.exit(f"--record DIR must be inside the repository ({root})")
+        if missed := unrecorded_packages():
+            sys.exit(f"add these packages to RECORDED_PACKAGES: {', '.join(sorted(missed))}")
         shutil.rmtree(recording, ignore_errors=True)
         os.makedirs(f"{recording}/witness")
         for jar in ("axiom-agent-all.jar", "axiom-boot.jar"):  # the containers see only the repository
@@ -238,6 +244,20 @@ def find_jar(home, name):
     return found[0]
 
 
+def unrecorded_packages():
+    """Packages compiled from this repository into the app that a recording doesn't follow. A change there
+    would select nothing, so recording fails until RECORDED_PACKAGES has them."""
+    followed = tuple(f"{p}/" for p in [*RECORDED_PACKAGES.split(";"), UNRECORDED_PACKAGES])
+    packages = set()
+    for folder in (glob.glob("*/build/classes/*/android/*") + glob.glob("features/*/build/classes/*/android/*")
+                   + glob.glob("androidApp/build/intermediates/*/debug*/*/classes")):
+        for path, _, files in os.walk(folder):
+            package = os.path.relpath(path, folder)
+            if any(f.endswith(".class") for f in files) and not f"{package}/".startswith(followed):
+                packages.add(package)
+    return packages
+
+
 def write_suites(recording, recorded):
     """suites.tsv: every test's suite, and whether `axiom select` can speak for it. One that left no
     witness (its process died) can't be skipped, so it runs every time until a recording has it."""
@@ -297,8 +317,13 @@ def only_selected(suites, selected_file, suites_file):
         if cls in compiled:
             suite, file = compiled[cls]
             with open(file, "rb") as f:
-                has_method = method.split("[")[0].encode() in f.read()
-            wanted.setdefault(suite, set()).add(test if has_method else cls)
+                code = f.read()
+            if method.split("[")[0].encode() in code:
+                wanted.setdefault(suite, set()).add(test)
+            elif b"Lorg/junit/Test;" in code:
+                wanted.setdefault(suite, set()).add(cls)
+            else:  # its last test is gone, or it inherits them: asking for the class could be an error
+                wanted.setdefault(suite, set()).add(WHOLE_SUITE)
 
     sizes = {}
     for suite in known.values():
@@ -312,7 +337,7 @@ def only_selected(suites, selected_file, suites_file):
         chosen = class_argument(sorted(tests), known_here)
         # About how many: a whole class counts as the tests it had when recorded.
         count = len({t for t in tests if "#" in t} | {t for t in known_here if t.split("#", 1)[0] in tests})
-        if len(chosen) > MAX_CLASS_ARG:
+        if WHOLE_SUITE in tests or len(chosen) > MAX_CLASS_ARG:
             count = sizes.get(name, 0)
         else:
             # By name, so the suite's package filter gives way to these alone.
