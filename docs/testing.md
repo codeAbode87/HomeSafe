@@ -148,10 +148,29 @@ JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned 
 which runs each module's suite, the journeys package split over two processes (`--shards 2`), the rest of `:app`
 (`notPackage`), and the end-to-end tests in one process, three suites at a time, longest first (a container each; a
 4-CPU runner is full with three). A test that fails is run once more on its own; if it passes then, the job passes and
-names it as flaky in a warning and the job summary. A new test needs listing nowhere. On a push to main whose pull request
-already passed them on the same tree, CI skips the tests but still runs the build (`device-tests-cache`, apksim.yml's
-`build-only`). setup-gradle keys the Gradle cache by job and workflow, so a pull request's device tests restore only what
-this job saved on main under CI; with nothing saved there, they restored another job's entry and rebuilt most of the app.
+names it as flaky in a warning and the job summary. A new test needs listing nowhere.
+
+#### Only the device tests a change reaches
+
+On a pull request that job runs only the device tests, journeys and end-to-end tests the change can reach, chosen by
+[axiom](https://github.com/aglose/axiom) as the unit tests are. On every push to main it runs all of them with axiom's
+agent loaded into apksim (`apksim-device-tests.py --record`), which writes down each method, class, string, drawable and
+resource file every test used. A pull request builds its APKs, compares the compiled code and resources with that record
+(about a second), and hands the script the tests whose code or resources differ (`--selected`). New and renamed tests,
+tests that failed on main, and tests that left no witness always run.
+
+Everything runs when there is no record yet, when the selection fails, and when a file changed that the record can't speak
+for: Gradle scripts and `gradle/` (library and plugin versions), `apksim.yml` (apksim's version) and the script. The job
+summary says how many tests were left out; `selected.txt` is in the `apksim-results` artifact.
+
+The tests of a suite share a process, so a test can use a value an earlier one left in memory, in a cache for example,
+without running the code that made it. axiom follows that through static fields, lazies, class initializers and resource
+files, not through every collection. Three things stand behind it: main runs everything and fails if the record before it
+would have left out a test that fails there, the nightly run is always complete, and "Device tests on apksim" can be run by
+hand on a branch.
+
+That job on main also saves the Gradle cache the pull requests restore. setup-gradle keys it by job and workflow, so when
+android-ui is skipped there (its pull request passed on the same tree), `device-tests-record` runs the same job in its place.
 
 Every night the emulators run them too
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)), on two API 34

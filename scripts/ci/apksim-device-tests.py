@@ -6,6 +6,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
 Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME] [--selected FILE --suites FILE]
+       scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
 of it, with the image's own instrument.py; OUT is a folder in the repository, which the container
@@ -34,9 +35,13 @@ per process in DIR/witness for `axiom snapshot`, and DIR/suites.tsv, the suite e
 it left a witness. It costs a few percent of the run.
 
 --selected FILE runs only the tests `axiom select` listed in FILE (one Class#method a line), with the
-suites.tsv of the recording they were selected against. A test with no witness always runs. A selected test
-the recording doesn't know is new: the suite is the module whose device-test classes hold it, and one found
-in none of them (a host-only test) isn't a device test. A suite with nothing selected isn't started.
+suites.tsv of the recording they were selected against. A test with no witness always runs. What each suite
+holds now is read from its compiled test classes: a selected class in none of them was deleted or is a
+host-only test, and is dropped; where a class no longer has the selected method (renamed or deleted), the
+whole class runs. A suite with nothing selected isn't started.
+
+--check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
+selection would have left out.
 
 Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome,
 for scripts/ci/compare-device-tests.py), and summary.md, which also goes to the job summary.
@@ -61,6 +66,12 @@ MIN_TESTS_TO_SHARD = 12
 
 def main():
     parser = argparse.ArgumentParser(description="Device tests on apksim; see the module doc.")
+    if sys.argv[1:2] == ["--check"]:
+        parser.add_argument("--check", metavar="OUT")
+        parser.add_argument("--selected", required=True)
+        parser.add_argument("--suites", required=True)
+        options = parser.parse_args()
+        sys.exit(check_selection(options.check, options.selected, options.suites))
     parser.add_argument("image")
     parser.add_argument("out")
     parser.add_argument("--record", metavar="DIR")
@@ -235,7 +246,7 @@ def write_suites(recording, recorded):
         with open(path, encoding="utf-8") as lines:
             for line in lines:
                 # The id is the first field; parsing the whole line (up to 1 MB) isn't needed.
-                witnessed.add(json.JSONDecoder().raw_decode(line, line.index(":") + 1)[0])
+                witnessed.add(json.JSONDecoder().raw_decode(line, line.index('"', line.index(":")))[0])
     missing = [t for t, _ in recorded if t not in witnessed]
     with open(f"{recording}/suites.tsv", "w", encoding="utf-8") as f:
         for test, suite in sorted(recorded):
@@ -244,6 +255,22 @@ def write_suites(recording, recorded):
     if missing:
         print(f"::warning title=Tests without a witness::{len(missing)} tests will run on every pull request: "
               + ", ".join(missing[:10]))
+
+
+def check_selection(out, selected_file, suites_file):
+    """1 if a test failed in OUT's results that the selection would have left out, else 0."""
+    with open(f"{out}/results.json", encoding="utf-8") as f:
+        failed = {test for test, status in json.load(f).items() if status == "failed"}
+    with open(selected_file, encoding="utf-8") as f:
+        selected = {line.rstrip("\n") for line in f}
+    with open(suites_file, encoding="utf-8") as f:  # only a recorded test can be left out
+        skippable = {line.split("\t")[0] for line in f if line.endswith("\twitness\n")}
+    missed = sorted(failed & skippable - selected)
+    for test in missed:
+        print(f"::error title=Test selection missed a failure::{test} fails here, and a pull request with this "
+              "change would not have run it.")
+    print(f"{len(failed)} failed, {len(missed)} of them left out by the selection")
+    return 1 if missed else 0
 
 
 def only_selected(suites, selected_file, suites_file):
@@ -260,14 +287,18 @@ def only_selected(suites, selected_file, suites_file):
                 always.add(test)
     if not known:
         sys.exit(f"{suites_file} lists no tests")
-    wanted = {}
+    compiled = compiled_classes([s[0] for s in suites])
+    # A folder that moved would look like every test having been deleted.
+    if lost := sorted((set(known.values()) - {suite for suite, _ in compiled.values()}) & {s[0] for s in suites}):
+        sys.exit(f"no compiled device tests found for {', '.join(lost)}")
+    wanted = {}  # suite -> the tests, or whole classes, to run there
     for test in sorted(selected | always):
-        suite = known.get(test) or suite_of_new(test)
-        if suite:
-            wanted.setdefault(suite, []).append(test)
-    unknown = set(wanted) - {s[0] for s in suites}
-    if unknown:
-        sys.exit(f"tests selected from suites that don't exist here: {', '.join(sorted(unknown))}")
+        cls, _, method = test.partition("#")
+        if cls in compiled:
+            suite, file = compiled[cls]
+            with open(file, "rb") as f:
+                has_method = method.split("[")[0].encode() in f.read()
+            wanted.setdefault(suite, set()).add(test if has_method else cls)
 
     sizes = {}
     for suite in known.values():
@@ -277,25 +308,27 @@ def only_selected(suites, selected_file, suites_file):
         tests = wanted.get(name)
         if not tests:
             continue
-        kept += len(tests)
-        chosen = class_argument(tests, [t for t, s in known.items() if s == name])
+        known_here = [t for t, s in known.items() if s == name]
+        chosen = class_argument(sorted(tests), known_here)
+        # About how many: a whole class counts as the tests it had when recorded.
+        count = len({t for t in tests if "#" in t} | {t for t in known_here if t.split("#", 1)[0] in tests})
         if len(chosen) > MAX_CLASS_ARG:
-            kept += sizes.get(name, 0) - len(tests)
+            count = sizes.get(name, 0)
         else:
             # By name, so the suite's package filter gives way to these alone.
             args = ["-e", "class", chosen]
-            if name == "journeys" and len(tests) >= MIN_TESTS_TO_SHARD:
+            if name == "journeys" and count >= MIN_TESTS_TO_SHARD:
                 args += ["--shards", "2"]
+        kept += count
         out.append((name, app, test_apk, args))
-        print(f"{name}: {len(tests)} of {sizes.get(name, 0)} tests selected", flush=True)
-    new = sum(1 for tests in wanted.values() for t in tests if t not in known)
-    return out, max(0, len(known) + new - kept)
+        print(f"{name}: {count} of {sizes.get(name, 0)} tests selected", flush=True)
+    return out, max(0, len(known) - kept)
 
 
 def class_argument(tests, suite_tests):
     """The -e class value: a class's name where all of its tests are wanted, else Class#method."""
     wanted = set(tests)
-    partial = {t.split("#", 1)[0] for t in suite_tests if t not in wanted}
+    partial = {t.split("#", 1)[0] for t in suite_tests if t not in wanted} - wanted
     parts = {}
     for test in tests:
         cls = test.split("#", 1)[0]
@@ -304,18 +337,25 @@ def class_argument(tests, suite_tests):
     return ",".join(parts)
 
 
-def suite_of_new(test):
-    """The suite of a test the recording doesn't have, from where its class was compiled; None: not a device test."""
-    cls = test.split("#", 1)[0]
-    file = cls.replace(".", "/") + ".class"
-    for module in ["core-model", "core-data", "shared", "app", *(m.rstrip("/") for m in glob.glob("features/*/"))]:
-        if glob.glob(f"{module}/build/classes/*/android/deviceTest/{glob.escape(file)}"):
-            if module == "app" and cls.startswith(JOURNEYS + "."):
-                return "journeys"
-            return os.path.basename(module)
-    if glob.glob(f"androidApp/build/intermediates/**/debugAndroidTest/**/classes/{glob.escape(file)}", recursive=True):
-        return "e2e"
-    return None
+def compiled_classes(suites):
+    """{class: (suite, its .class file)} of every device-test class in this build."""
+    classes = {}
+    for suite in suites:
+        if suite == "journeys":  # with :app's
+            continue
+        if suite == "e2e":
+            folders = glob.glob("androidApp/build/intermediates/*/debugAndroidTest/*/classes")
+        else:
+            module = suite if os.path.isdir(f"{suite}/build") else f"features/{suite}"
+            folders = glob.glob(f"{module}/build/classes/*/android/deviceTest")
+        for folder in folders:
+            for path, _, files in os.walk(folder):
+                for file in files:
+                    if file.endswith(".class"):
+                        cls = os.path.relpath(f"{path}/{file}", folder)[:-len(".class")].replace(os.sep, ".")
+                        journey = suite == "app" and cls.startswith(JOURNEYS + ".")
+                        classes[cls] = ("journeys" if journey else suite, f"{path}/{file}")
+    return classes
 
 
 def read_xml(path):

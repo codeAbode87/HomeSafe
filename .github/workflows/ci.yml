@@ -341,7 +341,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -390,6 +390,7 @@ jobs:
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
   # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. The emulators
   # run the same tests nightly (device-tests-nightly.yml) to check apksim still agrees with them.
+  # A pull request runs only the tests its change reaches, by axiom's record from main.
   android-ui:
     name: Device tests
     needs: already-tested
@@ -397,21 +398,23 @@ jobs:
     uses: ./.github/workflows/apksim.yml
     secrets:
       HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
+    with:
+      tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
-  # On a main that android-ui skipped (see already-tested), the same Gradle build without the
-  # tests, so main still saves the Gradle cache that pull requests' android-ui restores: same job
-  # in apksim.yml, same workflow, so the same cache key (see build-only there). Without it, they
-  # restored another job's entry and rebuilt most of the app. ci-green and publish-internal don't
-  # wait for it.
-  device-tests-cache:
-    name: Device tests cache
+  # On a main that android-ui skipped (see already-tested), the same job: what it leaves is for the
+  # pull requests. It records the code every device test uses, which their android-ui selects tests
+  # by, and it saves the Gradle cache theirs restores: same job in apksim.yml, same workflow, so the
+  # same cache key. Without that, they restored another job's entry and rebuilt most of the app.
+  # ci-green and publish-internal don't wait for it.
+  device-tests-record:
+    name: Device tests record
     needs: already-tested
     if: needs.already-tested.outputs.skip == 'true'
     uses: ./.github/workflows/apksim.yml
     secrets:
       HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
     with:
-      build-only: true
+      tests: record
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
   # release bytecode with the fake Frigate's test login), then times both on one emulator,
