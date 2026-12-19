@@ -171,6 +171,7 @@ fun SecureConnectionScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var biometricSaveOffer by remember { mutableStateOf<SavedCredentials?>(null) }
+    var biometricSaveAnswered by remember { mutableStateOf(false) }
     val extraColors = LocalFrigateExtraColors.current
     val coroutineScope = rememberCoroutineScope()
     // Busy for the form's purposes (fields locked) covers the biometric prompt too; the
@@ -209,12 +210,16 @@ fun SecureConnectionScreen(
     // A biometric login is what's saved by definition, so there is nothing to offer.
     // Neither happens over an app opened from the drawer: it is being used, and closing it is
     // what lets the sign-in that finished behind it carry on.
-    LaunchedEffect(uiState, appsUp) {
+    LaunchedEffect(uiState, appsUp, biometricSaveAnswered) {
         val state = uiState
-        if (state is ConnectUiState.Success && !appsUp) {
-            if (viewModel.biometricLoginAvailable && !state.viaBiometrics) {
+        // Asked of [apps] itself: a notification's tap may have opened one since the last composition,
+        // which then runs this again when it closes.
+        if (state is ConnectUiState.Success && !apps.drawerOpen && !apps.appOpen) {
+            if (viewModel.biometricLoginAvailable && !state.viaBiometrics && !biometricSaveAnswered) {
                 biometricSaveOffer = state.credentials
             } else {
+                // From here on the links are the shell's: this screen is still up while it dissolves.
+                apps.handOver()
                 onConnected()
             }
         }
@@ -231,12 +236,12 @@ fun SecureConnectionScreen(
                 biometricSaveOffer = null
                 coroutineScope.launch {
                     viewModel.saveBiometricCredentials(credentials)
-                    onConnected()
+                    biometricSaveAnswered = true
                 }
             },
             onDismiss = {
                 biometricSaveOffer = null
-                onConnected()
+                biometricSaveAnswered = true
             },
         )
     }

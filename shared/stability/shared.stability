@@ -463,6 +463,13 @@ public fun com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition(
     - label: STABLE (String is immutable)
 
 @Composable
+public fun com.meticulouscreations.homesafe.ui.rememberTabStateHolder(tab: kotlin.Enum<*>): androidx.compose.runtime.saveable.SaveableStateHolder
+  skippable: false
+  restartable: false
+  params:
+    - tab: UNSTABLE (cross-module type without @Stable/@Immutable)
+
+@Composable
 public fun com.meticulouscreations.homesafe.ui.shortcutLabel(key: kotlin.String): kotlin.String?
   skippable: false
   restartable: false

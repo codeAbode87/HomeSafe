@@ -10,7 +10,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -298,5 +300,13 @@ class WeatherDetailsUiTest {
         radar()
         tapAndSettle(onNodeWithText("Forecast"))
         assertEquals(false, radarVisible.last())
+    }
+
+    @Test
+    fun aSingleFrameHasNoLoopToPlay() = runComposeUiTest {
+        radar(loop = frames.take(1))
+        onNodeWithTag("weather_radar_play").assertIsNotEnabled()
+        onNodeWithContentDescription("Play the radar loop").assertExists()
+        onNodeWithContentDescription("Pause the radar loop").assertDoesNotExist()
     }
 }

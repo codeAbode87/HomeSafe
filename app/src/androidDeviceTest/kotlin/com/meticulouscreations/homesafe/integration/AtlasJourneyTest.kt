@@ -116,4 +116,16 @@ class AtlasJourneyTest {
         awaitText("on the ground")
         awaitRelay("GET", "/timeline")
     }
+
+    @Test
+    fun theSearchIsKeptBehindAPlace() = runRelayJourney {
+        places()
+        replaceField("atlas_places_search", "birch")
+        awaitGone(hasTestTag("atlas_place_row_demo_home"))
+        tapTag("atlas_place_row_demo_cafe")
+        awaitTag("atlas_place")
+        tapTag("atlas_back")
+        awaitTag("atlas_place_row_demo_cafe")
+        awaitGone(hasTestTag("atlas_place_row_demo_home"))
+    }
 }

@@ -3,6 +3,10 @@ package com.meticulouscreations.homesafe.integration
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
+import com.meticulouscreations.homesafe.navigation.PackageDeepLink
+import com.meticulouscreations.homesafe.navigation.PackageDeepLinks
+import com.meticulouscreations.homesafe.navigation.ShellCommands
 import kotlin.test.Test
 
 @Suppress("TooManyFunctions") // a test per behaviour
@@ -174,5 +178,31 @@ class PackagesJourneyTest {
         scrollIntoView(hasTestTag("notify_shipped"))
         tap(hasContentDescription("Something ships"))
         awaitRelay("PUT", "/packages/settings", "shipped")
+    }
+
+    @Test
+    fun theSearchIsKeptBehindAParcel() = runRelayJourney {
+        allParcels()
+        replaceField("packages_search", "lamp")
+        awaitGone(hasTestTag("parcel_p1"))
+        tapTag("parcel_p2")
+        awaitTag("parcel_name")
+        tapTag("packages_back")
+        awaitNode(hasTestTag("packages_search") and hasText("lamp", substring = true))
+        awaitGone(hasTestTag("parcel_p1"))
+    }
+
+    @Test
+    fun aNotificationTappedAsTheSignInFinishesOpensItsParcel() = runRelayJourney {
+        signIn.awaitForm()
+        signIn.enter(server.baseUrl, FakeFrigateState.ADMIN.username, FakeFrigateState.ADMIN.password)
+        signIn.connect()
+        // The shell is just up and the sign-in screen still dissolving into it: both are composed.
+        awaitUntil("the shell to come up") { ShellCommands.shellUp.value }
+        PackageDeepLinks.open(PackageDeepLink("p1"))
+        awaitNode(hasTestTag("parcel_name") and hasText("Garden hose"))
+        settle()
+        awaitTag("packages_app")
+        awaitTag("parcel_name")
     }
 }

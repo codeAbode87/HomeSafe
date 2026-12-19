@@ -74,14 +74,16 @@ internal fun com.meticulouscreations.homesafe.charging.ui.ChargeScreen(state: co
     - onSave: STABLE (function type)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.charging.ui.ChargesScreen(state: com.meticulouscreations.homesafe.charging.ChargingUiState, car: kotlin.String?, padding: androidx.compose.foundation.layout.PaddingValues, onChooseCar: kotlin.Function1<kotlin.String?, kotlin.Unit>, onOpenCharge: kotlin.Function1<kotlin.Long, kotlin.Unit>, onLoadMore: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+internal fun com.meticulouscreations.homesafe.charging.ui.ChargesScreen(state: com.meticulouscreations.homesafe.charging.ChargingUiState, car: kotlin.String?, place: com.meticulouscreations.homesafe.charging.ui.PlaceFilter, padding: androidx.compose.foundation.layout.PaddingValues, onChooseCar: kotlin.Function1<kotlin.String?, kotlin.Unit>, onChoosePlace: kotlin.Function1<com.meticulouscreations.homesafe.charging.ui.PlaceFilter, kotlin.Unit>, onOpenCharge: kotlin.Function1<kotlin.Long, kotlin.Unit>, onLoadMore: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: STABLE (marked @Stable or @Immutable)
     - car: STABLE (class with no mutable properties)
+    - place: STABLE (class with no mutable properties)
     - padding: STABLE (marked @Stable or @Immutable)
     - onChooseCar: STABLE (function type)
+    - onChoosePlace: STABLE (function type)
     - onOpenCharge: STABLE (function type)
     - onLoadMore: STABLE (function type)
 

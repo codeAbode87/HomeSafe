@@ -30,10 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,22 +59,19 @@ import homesafe.shared.generated.resources.charging_place_home
 import homesafe.shared.generated.resources.charging_place_other
 import org.jetbrains.compose.resources.stringResource
 
-/** The ways the list of charges can be narrowed by place. */
-private enum class PlaceFilter { ALL, HOME, FAST, OTHER }
-
 /** Every charge, newest first, narrowed to a car and a kind of place. */
 @Composable
 internal fun ChargesScreen(
     state: ChargingUiState,
     car: String?,
+    place: PlaceFilter,
     padding: PaddingValues,
     onChooseCar: (String?) -> Unit,
+    onChoosePlace: (PlaceFilter) -> Unit,
     onOpenCharge: (Long) -> Unit,
     onLoadMore: () -> Unit,
 ) {
     val colors = ChargingTheme.colors
-    var placeName by rememberSaveable { mutableStateOf(PlaceFilter.ALL.name) }
-    val place = PlaceFilter.valueOf(placeName)
     val sessions = state.sessions
     val cars = sessions.map { it.car to it.carName }.distinct().sortedBy { it.second }
     val shown = sessions.filter { session ->
@@ -93,10 +86,10 @@ internal fun ChargesScreen(
         item(key = "filters", contentType = "filters") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterPill(stringResource(Res.string.charging_charges_all), place == PlaceFilter.ALL, "charging_filter_all") { placeName = PlaceFilter.ALL.name }
-                    FilterPill(stringResource(Res.string.charging_place_home), place == PlaceFilter.HOME, "charging_filter_home") { placeName = PlaceFilter.HOME.name }
-                    FilterPill(stringResource(Res.string.charging_place_fast_short), place == PlaceFilter.FAST, "charging_filter_fast") { placeName = PlaceFilter.FAST.name }
-                    FilterPill(stringResource(Res.string.charging_place_other), place == PlaceFilter.OTHER, "charging_filter_other") { placeName = PlaceFilter.OTHER.name }
+                    FilterPill(stringResource(Res.string.charging_charges_all), place == PlaceFilter.ALL, "charging_filter_all") { onChoosePlace(PlaceFilter.ALL) }
+                    FilterPill(stringResource(Res.string.charging_place_home), place == PlaceFilter.HOME, "charging_filter_home") { onChoosePlace(PlaceFilter.HOME) }
+                    FilterPill(stringResource(Res.string.charging_place_fast_short), place == PlaceFilter.FAST, "charging_filter_fast") { onChoosePlace(PlaceFilter.FAST) }
+                    FilterPill(stringResource(Res.string.charging_place_other), place == PlaceFilter.OTHER, "charging_filter_other") { onChoosePlace(PlaceFilter.OTHER) }
                 }
                 // A car asked for from the Cars page may have no charges yet, so the way back is always there.
                 if (cars.size > 1 || car != null) {
