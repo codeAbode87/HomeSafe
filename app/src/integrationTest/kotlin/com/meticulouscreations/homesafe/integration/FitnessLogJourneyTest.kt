@@ -6,6 +6,7 @@ import com.meticulouscreations.homesafe.ui.screens.InnerApp
 import com.meticulouscreations.homesafe.ui.screens.drawerQuickAppTestTag
 import kotlin.test.Test
 
+@Suppress("TooManyFunctions") // a test per behaviour
 class FitnessLogJourneyTest {
 
     private fun AppJourney.bench() {

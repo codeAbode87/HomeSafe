@@ -43,6 +43,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class SkiPlannerUiTest {
 
     private val sample = SkiFixtures.state()
@@ -80,8 +81,13 @@ class SkiPlannerUiTest {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.requiredSize(width.dp, 3000.dp)) {
                             WeatherAppContent(
-                                weather, NoTiles, WeatherActions(), initialTab = WeatherTab.SKI, initialPage = page,
-                                ski = data, skiActions = actions,
+                                weather,
+                                NoTiles,
+                                WeatherActions(),
+                                initialTab = WeatherTab.SKI,
+                                initialPage = page,
+                                ski = data,
+                                skiActions = actions,
                             )
                         }
                     }

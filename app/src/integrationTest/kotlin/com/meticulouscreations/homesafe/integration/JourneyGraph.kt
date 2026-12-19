@@ -20,10 +20,17 @@ import java.io.IOException
 /** Expose the same singleton clients the drawer uses so even its background refreshes stay offline. */
 @DependencyGraph(AppScope::class)
 internal interface JourneyGraph : AppGraph {
-    @Named(ASSISTANT_CLIENT) val assistantClient: HttpClient
-    @Named(PUBLIC_DATA_CLIENT) val markets: HttpClient
-    @Named(WEATHER_CLIENT) val weather: HttpClient
-    @Named(MAPS_CLIENT) val maps: HttpClient
+    @Named(ASSISTANT_CLIENT)
+    val assistantClient: HttpClient
+
+    @Named(PUBLIC_DATA_CLIENT)
+    val markets: HttpClient
+
+    @Named(WEATHER_CLIENT)
+    val weather: HttpClient
+
+    @Named(MAPS_CLIENT)
+    val maps: HttpClient
 
     @DependencyGraph.Factory
     fun interface Factory {

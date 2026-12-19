@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import kotlin.test.Test
 
+@Suppress("TooManyFunctions") // a test per behaviour
 class ChargingJourneyTest {
 
     private fun AppJourney.charging() {

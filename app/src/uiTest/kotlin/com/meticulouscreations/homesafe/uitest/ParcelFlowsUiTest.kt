@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class ParcelFlowsUiTest {
 
     private val loaded = PackagesPreviewData.state()

@@ -36,6 +36,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class BudgetFlowsUiTest {
 
     private val month = BudgetFixtures.onPace
@@ -55,7 +56,10 @@ class BudgetFlowsUiTest {
                     Box(Modifier.requiredSize(412.dp, 4800.dp)) {
                         if (settings) {
                             BudgetSettingsScreen(
-                                data, finance, PaddingValues(), onSave = { changes += it },
+                                data,
+                                finance,
+                                PaddingValues(),
+                                onSave = { changes += it },
                                 onForgetRule = { commands += "person:$it" },
                                 onForgetLineRule = { commands += "line:$it" },
                             )

@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class WeatherDetailsUiTest {
 
     private val state = WeatherFixtures.state().let { sample ->
@@ -47,7 +48,10 @@ class WeatherDetailsUiTest {
     private val saved = state.places[1].place
     private val newCity = Place("snow", "Snowquay", "Example", 12.0, 34.0)
     private val alert = WeatherFixtures.windAdvisory.copy(
-        sender = "Cloudfield desk", headline = "Wind at the quay", description = "Gusts expected", instruction = "Secure loose objects",
+        sender = "Cloudfield desk",
+        headline = "Wind at the quay",
+        description = "Gusts expected",
+        instruction = "Secure loose objects",
     )
     private val frames = (-2..1).map {
         RadarFrame(WeatherFixtures.NOW + it * 600L, forecast = it > 0, tileUrl = "https://example.test/$it/{z}/{x}/{y}.png", maxZoom = 8)
@@ -67,9 +71,13 @@ class WeatherDetailsUiTest {
     ) {
         mainClock.autoAdvance = false
         val actions = WeatherActions(
-            onSelect = { selected += it }, onAdd = { added += it }, onRemove = { removed += it },
-            onMove = { id, up -> moved += id to up }, onSearch = { queries += it },
-            onUseLocation = { locating++ }, onRadarVisible = { radarVisible += it },
+            onSelect = { selected += it },
+            onAdd = { added += it },
+            onRemove = { removed += it },
+            onMove = { id, up -> moved += id to up },
+            onSearch = { queries += it },
+            onUseLocation = { locating++ },
+            onRadarVisible = { radarVisible += it },
         )
         setContent {
             FrigatePreview {

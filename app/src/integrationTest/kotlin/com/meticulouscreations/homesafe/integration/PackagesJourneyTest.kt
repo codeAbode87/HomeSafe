@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import kotlin.test.Test
 
+@Suppress("TooManyFunctions") // a test per behaviour
 class PackagesJourneyTest {
 
     private fun AppJourney.packages() {

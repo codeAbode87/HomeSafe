@@ -22,14 +22,15 @@ import androidx.compose.ui.text.AnnotatedString
 import com.meticulouscreations.homesafe.charging.ChargingUiState
 import com.meticulouscreations.homesafe.charging.ui.ChargingActions
 import com.meticulouscreations.homesafe.charging.ui.ChargingAppContent
-import com.meticulouscreations.homesafe.charging.ui.ChargingFixtures as Fixtures
 import com.meticulouscreations.homesafe.charging.ui.ChargingPage
 import com.meticulouscreations.homesafe.charging.ui.ChargingTab
 import com.meticulouscreations.homesafe.text.asUiText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import com.meticulouscreations.homesafe.charging.ui.ChargingFixtures as Fixtures
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class ChargingAppUiTest {
 
     private val loaded = Fixtures.state()

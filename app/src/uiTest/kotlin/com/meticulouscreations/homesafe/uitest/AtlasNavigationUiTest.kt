@@ -52,6 +52,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class AtlasNavigationUiTest {
 
     private val state = AtlasFixtures.state

@@ -35,6 +35,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
+@Suppress("TooManyFunctions") // a test per behaviour
 class MarketFlowsUiTest {
 
     private val state = FinanceFixtures.state.copy(finance = null, watched = emptyList())
@@ -56,9 +57,12 @@ class MarketFlowsUiTest {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.requiredSize(420.dp, height.dp)) {
                             MarketsScreen(
-                                data, rememberLazyListState(), PaddingValues(),
+                                data,
+                                rememberLazyListState(),
+                                PaddingValues(),
                                 onRequestHistory = { symbol, range -> requested += symbol to range },
-                                onAddSymbol = { adds++ }, onOpenQuote = { opened += it },
+                                onAddSymbol = { adds++ },
+                                onOpenQuote = { opened += it },
                             )
                         }
                     }

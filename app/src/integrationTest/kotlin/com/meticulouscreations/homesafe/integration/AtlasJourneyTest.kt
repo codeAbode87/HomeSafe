@@ -4,8 +4,8 @@ import androidx.compose.ui.test.hasTestTag
 import com.meticulouscreations.homesafe.data.createAtlasDao
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
 import com.meticulouscreations.homesafe.fakefrigate.FakeUser
-import kotlin.test.Test
 import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
 
 class AtlasJourneyTest {
 
