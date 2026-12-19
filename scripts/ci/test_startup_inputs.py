@@ -53,7 +53,7 @@ class StartupInputsTest(unittest.TestCase):
     def test_production_changes_still_run_even_alongside_tests(self):
         for i, path in enumerate(("app/src/commonMain/Test.kt", "shared/src/skiaMain/Shader.kt",
                                   "app/src/androidMain/assets/src/commonTest/file", "fake-frigate/src/main/Server.kt",
-                                  "androidApp/build.gradle.kts", "scripts/ci/startup-perf.sh",
+                                  "androidApp/build.gradle.kts", "scripts/ci/startup-perf.py",
                                   "features/home/src/unknown/File.kt", "app/src/commonTestFixtures/Inputs.kt")):
             with self.subTest(path=path):
                 self.commit(path, f"app/src/commonTest/Test{i}.kt")

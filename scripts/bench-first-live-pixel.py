@@ -6,14 +6,15 @@ credentials" button, and waits for every Home camera to draw its first live vide
 logs each LiveStartupMilestones name once per process under the HomeSafeTTFP tag, as ms since
 process start, so the numbers need no clock shared with this machine.
 
-  scripts/bench-first-live-pixel.py --serial emulator-5554 --runs 10 --label baseline
+  scripts/bench-first-live-pixel.py --serial <device> --runs 10 --label baseline
 
 Build and install a variant that carries the test credentials first (debug, or benchmarkRelease
 for release bytecode: `./gradlew :androidApp:installBenchmarkRelease`). --serial is required so a
 run never drives a phone that happens to be plugged in. Results are appended as JSON lines to
 build/bench/first-live-pixel.jsonl; --compare A B prints two labels side by side, --stages A B ...
 the per-stage medians, and --gate BASE HEAD fails (exit 1) when HEAD regressed past
---max-regression — what CI's startup-perf job runs (scripts/ci/startup-perf.sh).
+--max-regression. CI's own gate is scripts/ci/startup-perf.py, which launches on apksim and borrows
+this script's adb helpers; this one is for a real device.
 """
 import argparse
 import json
@@ -32,7 +33,13 @@ LINE = re.compile(r"HomeSafeTTFP\s*:\s*(.+?) \+(\d+)ms")
 
 
 def adb(serial, *args, check=True):
-    return subprocess.run([ADB, "-s", serial, *args], capture_output=True, text=True, check=check).stdout
+    """The command's output. A device that stops answering mid-command would hold adb for good, hence the timeout."""
+    try:
+        return subprocess.run([ADB, "-s", serial, *args], capture_output=True, text=True, check=check, timeout=60).stdout
+    except subprocess.TimeoutExpired:
+        if check:
+            raise
+        return ""
 
 
 class NotOnScreen(TimeoutError):
@@ -71,7 +78,7 @@ def find_bounds(serial, text, timeout_s, scroll=False):
 
     With [scroll], a screen that is up but doesn't show it is scrolled down every couple of
     seconds: the sign-in form's buttons sit under the app shortcuts, below the fold on a small
-    emulator."""
+    screen."""
     deadline = time.monotonic() + timeout_s
     seen = None
     swiped_at = time.monotonic()
@@ -96,8 +103,8 @@ def find_bounds(serial, text, timeout_s, scroll=False):
 
 def clear_the_way(serial):
     """Before another try at a run whose first screen never appeared: wake the screen, and send away
-    an "isn't responding" dialog, which an emulator fresh from boot on a busy runner puts over
-    everything ("Wait" keeps the process it complains about)."""
+    an "isn't responding" dialog, which would cover everything ("Wait" keeps the process it
+    complains about)."""
     adb(serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
     adb(serial, "shell", "wm", "dismiss-keyguard", check=False)
     for node in screen(serial) or []:
@@ -106,16 +113,12 @@ def clear_the_way(serial):
             break
 
 
-def wait_for_idle_go2rtc(go2rtc, ignore_agent=None, count_local=False, timeout_s=90):
+def wait_for_idle_go2rtc(go2rtc, ignore_agent=None, timeout_s=90):
     """Blocks until go2rtc has no consumers from off the server, so every run joins cold streams.
 
     A force-stopped app's WebRTC consumers linger on the server until their connections time
     out, keeping the camera's RTSP session (the producer) up; a run that starts then joins a warm
     stream, which is not what opening the app after a while looks like. Returns the seconds waited.
-
-    [count_local] counts consumers on go2rtc's own machine too: an emulator's traffic to go2rtc on
-    the host it runs on (CI, via 10.0.2.2) arrives from 127.0.0.1, where on the real server those
-    are Frigate's own readers.
     """
     started = time.monotonic()
     while time.monotonic() - started < timeout_s:
@@ -125,7 +128,7 @@ def wait_for_idle_go2rtc(go2rtc, ignore_agent=None, count_local=False, timeout_s
         # there for good; only the app's are in question.
         remote = [
             c for v in streams.values() for c in v.get("consumers") or []
-            if (count_local or not c.get("remote_addr", "").startswith("127.0.0.1"))
+            if not c.get("remote_addr", "").startswith("127.0.0.1")
             and not (ignore_agent and ignore_agent in c.get("user_agent", ""))
         ]
         if not remote:
@@ -143,14 +146,10 @@ def milestones(serial):
     return found
 
 
-def run_once(serial, package, cameras, timeout_s, settle_s, taps, launch_only=False):
+def run_once(serial, package, cameras, timeout_s, settle_s, taps):
     adb(serial, "logcat", "-c")
     launch = adb(serial, "shell", "am", "start", "-W", "-n", f"{package}/com.meticulouscreations.homesafe.MainActivity")
     total = re.search(r"TotalTime: (\d+)", launch)
-    if launch_only:
-        # A build from before the milestones existed: only the cold launch itself can be timed.
-        find_bounds(serial, "Autofill test credentials", 15, scroll=True)
-        return {"launch.totalTime": int(total.group(1)) if total else None}
     # Found afresh every run: where the page scrolled to put them on screen can differ by a few pixels.
     taps["autofill"] = find_bounds(serial, "Autofill test credentials", 15, scroll=True)
     adb(serial, "shell", "input", "tap", *map(str, taps["autofill"]))
@@ -161,8 +160,8 @@ def run_once(serial, package, cameras, timeout_s, settle_s, taps, launch_only=Fa
     while True:
         marks = milestones(serial)
         drawn = sorted(k.split(" ", 1)[1] for k in marks if re.fullmatch(r"pixel [^ ]+", k))
-        # The per-camera line is logged just before pixel.first. CI stops collecting
-        # immediately, so wait for both even if a logcat read lands between them.
+        # The per-camera line is logged just before pixel.first: with no settling time, wait for
+        # both even if a logcat read lands between them.
         if len(drawn) >= cameras and (settle_s > 0 or "pixel.first" in marks):
             break
         if time.monotonic() >= deadline:
@@ -259,8 +258,8 @@ def stages(labels):
         print(f"{name:34s}" + "".join(f"{c:>16s}" for c in cells))
 
 
-# What the CI gate compares, and the smallest regression worth failing a build over for each: the
-# emulator on a hosted runner is noisy enough that a few percent of a small number is nothing.
+# What --gate compares, and the smallest regression worth naming for each: a few percent of a
+# small number is noise.
 GATED = {
     # Cold launch to the first frame (am start -W TotalTime): process start, Application, first Activity frame.
     "cold launch (TTID)": ("launch.totalTime", 40),
@@ -304,7 +303,7 @@ def gate(base_label, head_label, max_regression):
     if summary:
         with open(summary, "a") as f:
             f.write(f"### Cold launch vs the base branch\n\n{table}\n\n")
-            f.write("Medians of interleaved runs on one emulator; see docs/webrtc-live.md.\n")
+            f.write("Medians of interleaved runs on one device; see docs/webrtc-live.md.\n")
     if failed:
         print("\nRegressed:\n  " + "\n  ".join(failed))
         sys.exit(1)
@@ -320,14 +319,11 @@ def main():
     p.add_argument("--settle", type=float, default=4, help="seconds to keep collecting milestones after every camera drew")
     p.add_argument("--pause", type=float, default=4, help="seconds between runs, for go2rtc to drop the last run's consumers")
     p.add_argument("--go2rtc", help="e.g. http://192.168.68.65:1984: before each run, wait until it has no consumers (cold streams)")
-    p.add_argument("--go2rtc-count-local", action="store_true", help="for --go2rtc: consumers from 127.0.0.1 count too (go2rtc on the emulator's host, as in CI)")
     p.add_argument("--go2rtc-ignore-agent", help="consumers whose user agent contains this don't count (e.g. curl holding streams warm on purpose)")
-    p.add_argument("--go2rtc-reset", metavar="COMMAND", help="for --go2rtc: a shell command that restarts that go2rtc, run before each run instead of waiting out the last run's consumers (a go2rtc this machine runs for the test, as in CI; never the real server)")
     p.add_argument("--idle-extra", type=float, default=3, help="seconds to wait after go2rtc went idle, for it to close the camera sessions")
     p.add_argument("--label", default="run")
     p.add_argument("--compare", nargs=2, metavar=("A", "B"))
     p.add_argument("--stages", nargs="+", metavar="LABEL", help="per-stage durations for these labels, side by side")
-    p.add_argument("--launch-only", action="store_true", help="time only the cold launch (a build without the milestones)")
     p.add_argument("--retries", type=int, default=0, help="tries again at a run whose sign-in screen never appeared (nothing was timed); a camera that never drew is never retried")
     p.add_argument("--gate", nargs=2, metavar=("BASE", "HEAD"), help="fail if HEAD's medians regressed against BASE's")
     p.add_argument("--max-regression", type=float, default=0.15, help="for --gate: allowed slowdown as a fraction of the base median")
@@ -348,22 +344,12 @@ def main():
     for i in range(args.runs):
         failed = 0
         while True:
-            # Stop once per attempt. The server reset and idle wait count toward the
-            # one-second pause after force-stop, before the timed launch.
+            # Stop once per attempt. The wait for go2rtc counts toward the one-second pause after
+            # force-stop, before the timed launch.
             adb(args.serial, "shell", "am", "force-stop", args.package)
             stopped = time.monotonic()
             if args.go2rtc:
-                if args.go2rtc_reset:
-                    # A new go2rtc has nobody joined and no producer running, which is what the
-                    # wait below is for; after this it only confirms it. What the command prints
-                    # is kept quiet while it works and shown when it doesn't: that is where it
-                    # says why (and go2rtc-testsrc.sh puts go2rtc's log there). On stderr, since
-                    # CI reads this script's stdout through a filter for the runs' own lines.
-                    reset = subprocess.run(args.go2rtc_reset, shell=True, stdout=subprocess.PIPE, text=True)
-                    if reset.returncode != 0:
-                        sys.stderr.write(reset.stdout)
-                        sys.exit(f"--go2rtc-reset failed (exit {reset.returncode}): {args.go2rtc_reset}")
-                waited = wait_for_idle_go2rtc(args.go2rtc, args.go2rtc_ignore_agent, args.go2rtc_count_local)
+                waited = wait_for_idle_go2rtc(args.go2rtc, args.go2rtc_ignore_agent)
                 if waited > 0.5:
                     print(f"  (waited {waited:.0f}s for go2rtc to drop the last run's consumers)", flush=True)
                 time.sleep(args.idle_extra)
@@ -371,7 +357,7 @@ def main():
             if remaining > 0:
                 time.sleep(remaining)
             try:
-                marks = run_once(args.serial, args.package, args.cameras, args.timeout, args.settle, taps, args.launch_only)
+                marks = run_once(args.serial, args.package, args.cameras, args.timeout, args.settle, taps)
                 break
             except NotOnScreen as stuck:
                 # The run never got as far as being timed, so trying again biases nothing; a build

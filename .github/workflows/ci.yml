@@ -2,8 +2,8 @@ name: CI
 
 # Shape of the pipeline: every Gradle task set that can run on its own gets its own runner
 # (the `gradle` matrix below), the unit tests run under axiom (`unit-tests`), the static checks
-# under greenlight (`greenlight`), the device tests (on apksim), the startup gate (on an emulator)
-# and iOS run beside them, and ci-green fans everything back into the one required status check.
+# under greenlight (`greenlight`), the device tests and the startup gate (both on apksim, no
+# emulator) and iOS run beside them, and ci-green fans everything back into the one required check.
 #
 # The app builds on :core-model, :core-data, :shared (core UI), the modules under features/ and :app
 # (the composition root). Task names without a project path (`testAndroidHostTest`,
@@ -169,7 +169,7 @@ jobs:
 
   # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
   # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
-  # as fifty journeys on the emulator. The Compose UI tests and the journeys run on apksim
+  # as fifty journeys on apksim. The Compose UI tests and the journeys run on apksim
   # (android-ui) and the iOS simulator (ios), the runtimes that can host them.
   #
   # axiom (github.com/aglose/axiom) runs them. Each step below runs for one of these plans:
@@ -349,7 +349,7 @@ jobs:
 
   # On main: whether this exact code already passed ci-green on its pull request
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
-  # merge, and then the emulator and iOS aren't run a second time on it: the iOS jobs are skipped, and
+  # merge, and then the launch comparison and iOS aren't run a second time on it: the iOS jobs are skipped, and
   # startup-perf only keeps this commit's benchmark APK for the pull requests based on it. The other
   # jobs run either way: they keep the Gradle cache that every other branch reads up to date, and
   # unit-tests and android-ui, of which a pull request runs only the tests it can reach, run them all
@@ -388,8 +388,8 @@ jobs:
           fi
 
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
-  # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. The emulators
-  # run the same tests nightly (device-tests-nightly.yml) to check apksim still agrees with them.
+  # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. Every night they
+  # all run again, and each suite in one process besides (device-tests-nightly.yml).
   # A pull request runs only the tests its change reaches, by axiom's record from main; main runs them
   # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
   # request: setup-gradle keys it by job and workflow.
@@ -402,20 +402,23 @@ jobs:
       tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
-  # release bytecode with the fake Frigate's test login), then times both on one emulator,
-  # interleaved: process start to first frame, and sign-in to the first live video frame on Home
-  # against the fake Frigate plus go2rtc test patterns. Fails when this branch's median is slower
-  # by more than 15% (and more than a per-metric floor) — see scripts/ci/startup-perf.sh and
-  # "Time to the first live picture" in docs/webrtc-live.md. On a push to main, the base is the
-  # commit main was at before. A run started by hand has neither a pull request nor a push to
-  # read the base from: on main it is the commit before, on a branch where it left main.
+  # release bytecode with the fake Frigate's test login), then launches both on apksim, interleaved:
+  # the app's start to its first frame (wall time and the main thread's CPU), sign-in to the first
+  # live video frame on Home against the fake Frigate plus go2rtc test patterns, and the classes
+  # loaded on the way. Fails when this branch's median is slower by more than 10% (and more than a
+  # per-metric floor) in two batches of runs — see scripts/ci/startup-perf.py and "Cold-launch
+  # regression gate" in docs/webrtc-live.md, which also says what this can't see (ART, the GPU, a
+  # phone). On a push to main, the base is the commit main was at before. A run started by hand has
+  # neither a pull request nor a push to read the base from: on main it is the commit before, on a
+  # branch where it left main.
   startup-perf:
-    name: Cold launch vs base (emulator)
+    name: Cold launch vs base (apksim)
     needs: already-tested
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
-      API_LEVEL: 34
+      # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
       ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -434,11 +437,11 @@ jobs:
             fi
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          # compare: whether to launch both on the emulator. Not on a main whose pull request
+          # compare: whether to launch both. Not on a main whose pull request
           # already did (see already-tested); this commit's APK is still built and kept below.
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
-              echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and emulator."
+              echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
               echo "compare=false" >> "$GITHUB_OUTPUT"
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -482,54 +485,15 @@ jobs:
           nohup sh -c "sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg; echo \$? > '$RUNNER_TEMP/ffmpeg-install.status'" \
             > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
 
-      # Gradle and the AVD can prepare independently. Wait for both before collecting timings
-      # so neither compilation nor snapshot creation competes with a measured launch.
-      - name: Start the benchmark APK and fake Frigate build
+      # Pulled beside the builds too, so it is ready when the APKs are.
+      - name: Pull apksim's image in the background
+        if: steps.base.outputs.compare == 'true'
+        run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
+
+      - name: Build the benchmark APK and the fake Frigate
         if: steps.base.outputs.build == 'true'
         env: *android-gradle
-        run: scripts/ci/startup-build.sh start
-
-      - name: Enable KVM
-        if: steps.base.outputs.compare == 'true'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # Keep main's AVD snapshot cache from expiring after 7 days when already-tested skips
-      # comparing on main; otherwise every PR misses and spends ~90s recreating the AVD.
-      - name: Touch AVD snapshot cache on main
-        if: steps.base.outputs.compare != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
-          lookup-only: true
-
-      # Reuse the same snapshot as the nightly emulator suites.
-      - name: AVD snapshot cache
-        if: steps.base.outputs.compare == 'true'
-        id: avd-cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
-      - name: Create AVD and snapshot
-        if: steps.base.outputs.compare == 'true' && steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
+        run: scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
 
       # The base's APK is the same whichever run builds it, and the base of most runs is a commit
       # that main's own run has already built as its head ("Keep this commit's benchmark APK"
@@ -541,10 +505,6 @@ jobs:
         with:
           path: build/startup-perf/kept
           key: benchmark-apk-${{ env.BASE_SHA }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
-
-      - name: Finish the benchmark APK and fake Frigate build
-        if: steps.base.outputs.build == 'true'
-        run: scripts/ci/startup-build.sh finish
 
       - name: Build the base branch
         env:
@@ -558,9 +518,7 @@ jobs:
             exit 0
           fi
           git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
-          cp local.credentials.properties "$RUNNER_TEMP/base/"
-          (cd "$RUNNER_TEMP/base" && ./gradlew :androidApp:assembleBenchmarkRelease --stacktrace)
-          cp "$RUNNER_TEMP/base/androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk" build/startup-perf/base.apk
+          scripts/ci/startup-build.sh "$RUNNER_TEMP/base" build/startup-perf/base.apk
 
       # Saved here rather than when the job ends, so that a run cancelled by the next merge has
       # still left its APK behind. Only main's: no other branch's head becomes a base. That is a
@@ -602,10 +560,10 @@ jobs:
             # shellcheck disable=SC2086 # APT_OPTIONS is several options
             sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg
           fi
-          nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 0.0.0.0 --advertise 10.0.2.2 \
+          nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
             > build/startup-perf/fake-frigate.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8971/api/version > /dev/null && break
+            curl -sf http://localhost:8971/api/version > /dev/null && break
             [ "$i" = 30 ] && { echo "::error::The fake Frigate did not start"; cat build/startup-perf/fake-frigate.log; exit 1; }
             sleep 1
           done
@@ -613,25 +571,20 @@ jobs:
 
       - name: Compare cold launches
         if: steps.base.outputs.compare == 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          # Left on: the sign-in → Home transition is part of what a user waits through.
-          disable-animations: false
-          script: scripts/ci/startup-perf.sh build/startup-perf/base.apk build/startup-perf/head.apk 4
+        run: |
+          # The builds' daemons would otherwise compete with the launches being timed.
+          ./gradlew --stop > /dev/null
+          docker pull --quiet "$APKSIM_IMAGE"
+          scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.base.outputs.compare == 'true'
         with:
           name: startup-perf
           path: |
-            build/bench/**
             build/startup-perf/*.log
-            build/startup-perf/failure-screen.*
+            build/startup-perf/runs.jsonl
+            build/startup-perf/failure-*
             build/startup-perf/go2rtc.yaml
           retention-days: 14
 
@@ -831,7 +784,7 @@ jobs:
           fi
       # What already-tested reads on main: the tree this green run tested (the pull request merged
       # with main as main is now), as a status on the pull request's head. Squash-merged onto
-      # this same main, the head makes this same tree, and its run on main skips the emulators
+      # this same main, the head makes this same tree, and its run on main skips the launch comparison
       # and iOS. A run that can't post it (a fork's, a Dependabot branch's, read-only tokens both)
       # just leaves main to test everything.
       - name: Record the tree that passed

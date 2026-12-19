@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decides whether a run on main may skip the slow test jobs (the startup emulator and iOS) because the
+# Decides whether a run on main may skip the slow test jobs (the launch comparison and iOS) because the
 # exact code it would test has already passed ci-green on its pull request (see the
 # already-tested job in .github/workflows/ci.yml). Writes skip=true|false and pr=<number> to
 # $GITHUB_OUTPUT.
