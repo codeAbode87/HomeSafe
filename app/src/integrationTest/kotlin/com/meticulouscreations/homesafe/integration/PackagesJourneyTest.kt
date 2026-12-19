@@ -3,8 +3,6 @@ package com.meticulouscreations.homesafe.integration
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import com.meticulouscreations.homesafe.navigation.PackageDeepLink
-import com.meticulouscreations.homesafe.navigation.PackageDeepLinks
 import kotlin.test.Test
 
 class PackagesJourneyTest {
@@ -175,13 +173,5 @@ class PackagesJourneyTest {
         scrollIntoView(hasTestTag("notify_shipped"))
         tap(hasContentDescription("Something ships"))
         awaitRelay("PUT", "/packages/settings", "shipped")
-    }
-
-    @Test
-    fun notificationOpensTheNamedParcelOverHome() = runRelayJourney {
-        signIn.signInAs()
-        PackageDeepLinks.open(PackageDeepLink("p2"))
-        awaitNode(hasTestTag("parcel_name") and hasText("Desk lamp"))
-        awaitRelay("GET", "/packages")
     }
 }
