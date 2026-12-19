@@ -149,11 +149,13 @@ import homesafe.shared.generated.resources.shell_show_version
 import homesafe.shared.generated.resources.shell_sidebar_show
 import homesafe.shared.generated.resources.shell_status
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -614,12 +616,27 @@ class ShellNavigation(
     }
 
     /**
+     * Whether another navigation has taken over from this one: the sign-in screen's, once the
+     * shell is coming up. The screen stays composed while it dissolves into the shell, and what it
+     * opened then would go with it, so from here on the links are the shell's to take.
+     */
+    private var handedOver = false
+
+    /** Leaves every link that arrives from now on, and any still waiting, to the navigation that follows this one. */
+    fun handOver() {
+        handedOver = true
+    }
+
+    /** Hears every link waiting here, until [handOver]. Asked as each one arrives, so none is taken in the frames between. */
+    private suspend fun <T : Any> Flow<T?>.collectWhileHere(open: (T) -> Unit) = filterNotNull().takeWhile { !handedOver }.collect { open(it) }
+
+    /**
      * Opens every moment a notification tap asks for, for as long as the caller runs. The link
      * is consumed only here, once the shell exists, which is what lets a tap that cold-starts
      * the app wait out the sign-in screen and still land on the moment.
      */
     suspend fun openMomentsFromNotifications() {
-        MomentDeepLinks.pending.filterNotNull().collect { link ->
+        MomentDeepLinks.pending.collectWhileHere { link ->
             openMoment(link)
             MomentDeepLinks.consume(link)
         }
@@ -631,7 +648,7 @@ class ShellNavigation(
      * [openMomentsFromNotifications] does.
      */
     suspend fun openDoorsFromNotifications() {
-        DoorDeepLinks.pending.filterNotNull().collect { link ->
+        DoorDeepLinks.pending.collectWhileHere { link ->
             openDoors()
             DoorDeepLinks.consume(link)
         }
@@ -644,7 +661,7 @@ class ShellNavigation(
      * is: a tap that cold-starts the app has to wait out the sign-in screen.
      */
     suspend fun openWeatherFromNotifications() {
-        WeatherDeepLinks.pending.filterNotNull().collect { link ->
+        WeatherDeepLinks.pending.collectWhileHere { link ->
             val host = selectedTab
             openApp(InnerApp.WEATHER, Offset.Zero, host, weatherLink = link)
             // Under a native tab bar the tab Compose last asked for may not be the one on screen;
@@ -660,7 +677,7 @@ class ShellNavigation(
      * caller runs, on the parcel it was about; as [openWeatherFromNotifications] does.
      */
     suspend fun openPackagesFromNotifications() {
-        PackageDeepLinks.pending.filterNotNull().collect { link ->
+        PackageDeepLinks.pending.collectWhileHere { link ->
             val host = selectedTab
             openApp(InnerApp.PACKAGES, Offset.Zero, host, packageLink = link)
             if (!appsInSidebar) onTabSelected(host)
@@ -674,7 +691,7 @@ class ShellNavigation(
      * workout's own page; as [openWeatherFromNotifications] does.
      */
     suspend fun openFitnessFromLinks() {
-        FitnessDeepLinks.pending.filterNotNull().collect { link ->
+        FitnessDeepLinks.pending.collectWhileHere { link ->
             val host = selectedTab
             fitnessWorkoutAsked = link.page == FitnessDeepLink.Page.WORKOUT
             openApp(InnerApp.FITNESS, Offset.Zero, host)
@@ -689,7 +706,7 @@ class ShellNavigation(
      * only here, once the shell exists, for the reason [openMomentsFromNotifications] does.
      */
     suspend fun openFitnessFromShares(onNotes: (String) -> Unit) {
-        FitnessShares.pending.filterNotNull().collect { notes ->
+        FitnessShares.pending.collectWhileHere { notes ->
             onNotes(notes)
             openApp(InnerApp.FITNESS, Offset.Zero, selectedTab)
             FitnessShares.consume()
@@ -703,7 +720,7 @@ class ShellNavigation(
      * grow from, the app opens from the menu button's corner.
      */
     suspend fun openFinanceFromNotifications() {
-        FinanceDeepLinks.pending.filterNotNull().collect { link ->
+        FinanceDeepLinks.pending.collectWhileHere { link ->
             val host = selectedTab
             openApp(InnerApp.FINANCE, Offset.Zero, host, link.tab)
             if (!appsInSidebar) onTabSelected(host)
@@ -716,7 +733,7 @@ class ShellNavigation(
      * (`homesafe://atlas`, `homesafe://charging`), for as long as the caller runs.
      */
     suspend fun openAppsFromLinks() {
-        AppDeepLinks.pending.filterNotNull().collect { link ->
+        AppDeepLinks.pending.collectWhileHere { link ->
             val host = selectedTab
             openApp(link.app, Offset.Zero, host)
             if (!appsInSidebar) onTabSelected(host)

@@ -142,4 +142,28 @@ class ChargingJourneyTest {
         awaitTag("charging_car_car_c")
         awaitText("Gold Coupe", substring = true)
     }
+
+    @Test
+    fun thePlaceFilterIsKeptBehindAReceipt() = runRelayJourney {
+        charges()
+        tapTag("charging_filter_fast")
+        awaitNode(hasTestTag("charging_filter_fast") and isSelected())
+        tapTag("charging_charge_200")
+        awaitTag("charging_charge_page")
+        tapTag("charging_back")
+        awaitNode(hasTestTag("charging_filter_fast") and isSelected())
+    }
+
+    @Test
+    fun askingForACarsChargesShowsAllOfThemWhateverWasFiltered() = runRelayJourney {
+        charges()
+        tapTag("charging_filter_home")
+        awaitGone(hasTestTag("charging_charge_200"))
+        tapTag("charging_tab_overview")
+        pressTag("charging_car_car_b")
+        awaitTag("charging_car_total")
+        pressTag("charging_car_see_charges")
+        awaitTag("charging_charge_200")
+        awaitNode(hasTestTag("charging_filter_all") and isSelected())
+    }
 }

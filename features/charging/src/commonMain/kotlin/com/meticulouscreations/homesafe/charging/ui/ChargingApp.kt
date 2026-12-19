@@ -90,6 +90,7 @@ import com.meticulouscreations.homesafe.ui.handCursor
 import com.meticulouscreations.homesafe.ui.publishAppSections
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition
+import com.meticulouscreations.homesafe.ui.rememberTabStateHolder
 import com.meticulouscreations.homesafe.ui.theme.albertSansFontFamily
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import homesafe.shared.generated.resources.Res
@@ -173,12 +174,16 @@ fun ChargingAppContent(
     onShowAskedCar: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val kept = rememberTabStateHolder(tab)
+    // The Charges tab's own filters, here so that asking for one car's charges shows all of them.
     var chargesCar by rememberSaveable { mutableStateOf<String?>(null) }
+    var chargesPlace by rememberSaveable { mutableStateOf(PlaceFilter.ALL) }
     val pages = rememberSavedPages(listOfNotNull(initialPage), ChargingPageCodec::encode, ChargingPageCodec::decode)
     val showAskedCar by rememberUpdatedState(onShowAskedCar)
     LaunchedEffect(askedCar) {
         if (askedCar != null) {
             chargesCar = askedCar
+            chargesPlace = PlaceFilter.ALL
             tab = ChargingTab.CHARGES
             pages.clear()
             showAskedCar()
@@ -231,6 +236,7 @@ fun ChargingAppContent(
                 }
                 val seeChargesOf: (String) -> Unit = { car ->
                     chargesCar = car
+                    chargesPlace = PlaceFilter.ALL
                     tab = ChargingTab.CHARGES
                     pages.clear()
                 }
@@ -240,11 +246,31 @@ fun ChargingAppContent(
                     transitionSpec = { chargingTransition(initialState, targetState, forward = depth[1] > 0 && !back.inProgress) },
                 ) { shown ->
                     when (shown) {
-                        ChargingTab.OVERVIEW -> OverviewScreen(state, tabPadding, onOpenCharge = openCharge, onOpenCar = { pages += ChargingPage.Car(it) }, onSeeRates = { tab = ChargingTab.RATES })
-                        ChargingTab.CHARGES -> ChargesScreen(state, chargesCar, tabPadding, onChooseCar = { chargesCar = it }, onOpenCharge = openCharge, onLoadMore = actions.onLoadMore)
-                        ChargingTab.RATES -> RatesScreen(state, tabPadding, onChoosePlan = actions.onChoosePlan)
+                        ChargingTab.OVERVIEW -> kept.SaveableStateProvider(ChargingTab.OVERVIEW.name) {
+                            OverviewScreen(state, tabPadding, onOpenCharge = openCharge, onOpenCar = { pages += ChargingPage.Car(it) }, onSeeRates = { tab = ChargingTab.RATES })
+                        }
+
+                        ChargingTab.CHARGES -> kept.SaveableStateProvider(ChargingTab.CHARGES.name) {
+                            ChargesScreen(
+                                state = state,
+                                car = chargesCar,
+                                place = chargesPlace,
+                                padding = tabPadding,
+                                onChooseCar = { chargesCar = it },
+                                onChoosePlace = { chargesPlace = it },
+                                onOpenCharge = openCharge,
+                                onLoadMore = actions.onLoadMore,
+                            )
+                        }
+
+                        ChargingTab.RATES -> kept.SaveableStateProvider(ChargingTab.RATES.name) {
+                            RatesScreen(state, tabPadding, onChoosePlan = actions.onChoosePlan)
+                        }
+
                         is ChargingPage.Charge -> ChargeScreen(state, shown.id, pagePadding, onSave = actions.onSaveCharge)
+
                         is ChargingPage.Car -> CarScreen(state, shown.id, pagePadding, onSeeCharges = { seeChargesOf(shown.id) })
+
                         else -> Box(Modifier.fillMaxSize())
                     }
                 }

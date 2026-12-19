@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.meticulouscreations.homesafe.domain.platform.LocationAccess
 import com.meticulouscreations.homesafe.domain.platform.NotificationPermission
 import com.meticulouscreations.homesafe.weather.PlaceWeather
+import com.meticulouscreations.homesafe.weather.RadarLoad
 import com.meticulouscreations.homesafe.weather.WeatherUiState
 import com.meticulouscreations.homesafe.weather.data.MapTileSource
 import com.meticulouscreations.homesafe.weather.data.RadarColorTable
@@ -25,6 +26,9 @@ import com.meticulouscreations.homesafe.weather.domain.DayForecast
 import com.meticulouscreations.homesafe.weather.domain.HourForecast
 import com.meticulouscreations.homesafe.weather.domain.Place
 import com.meticulouscreations.homesafe.weather.domain.PrecipSlice
+import com.meticulouscreations.homesafe.weather.domain.RadarFrame
+import com.meticulouscreations.homesafe.weather.domain.RadarSource
+import com.meticulouscreations.homesafe.weather.domain.RadarTimeline
 import com.meticulouscreations.homesafe.weather.domain.WeatherAlert
 import com.meticulouscreations.homesafe.weather.domain.WeatherReport
 import com.meticulouscreations.homesafe.weather.ski.ui.SkiFixtures
@@ -267,6 +271,14 @@ private fun WeatherDayTimelinePreview() {
 @Composable
 private fun WeatherRadarPreview() {
     WeatherAppContent(WeatherFixtures.state(), NoTiles, WeatherActions(), initialTab = WeatherTab.RADAR)
+}
+
+// One frame and so no loop: the play button is faint and does nothing.
+@Preview
+@Composable
+private fun WeatherRadarStillPreview() {
+    val still = RadarTimeline(RadarSource.US_MRMS, listOf(RadarFrame(WeatherFixtures.NOW, forecast = false, tileUrl = "", maxZoom = 7)))
+    WeatherAppContent(WeatherFixtures.state().copy(radar = RadarLoad(timeline = still)), NoTiles, WeatherActions(), initialTab = WeatherTab.RADAR)
 }
 
 // The tab as it sits in the app: the nav with all four, the bar over it, the mountain's sky behind.
