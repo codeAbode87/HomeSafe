@@ -15,11 +15,15 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestPipeline
+import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
 
 /** Expose the same singleton clients the drawer uses so even its background refreshes stay offline. */
 @DependencyGraph(AppScope::class)
 internal interface JourneyGraph : AppGraph {
+    /** The app's own scope, which nothing ends in a running app; a journey ends it with its graph. */
+    val appScope: CoroutineScope
+
     @Named(ASSISTANT_CLIENT)
     val assistantClient: HttpClient
 
@@ -38,7 +42,7 @@ internal interface JourneyGraph : AppGraph {
     }
 }
 
-internal fun journeyGraph(server: FakeFrigateServer): AppGraph {
+internal fun journeyGraph(server: FakeFrigateServer): JourneyGraph {
     val graph = createGraphFactory<JourneyGraph.Factory>().create(testPlatformContext())
     val relayPort = server.relay?.port
     for (client in listOf(graph.httpClient, graph.markets, graph.weather, graph.maps, graph.assistantClient)) {

@@ -27,6 +27,7 @@ import com.meticulouscreations.homesafe.ui.LocalSidebar
 import com.meticulouscreations.homesafe.ui.LocalTwoPanes
 import com.meticulouscreations.homesafe.ui.components.LocalPictureInPicture
 import com.meticulouscreations.homesafe.uitest.scrollIntoView
+import kotlinx.coroutines.cancel
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -126,6 +127,9 @@ private fun runJourney(name: String, state: FakeFrigateState, window: JourneyWin
             // Each journey builds its own graph; don't leave this one's detection poller running beside the next.
             graph.detectionAlertService.stop()
             if (!stuck) clearTheStage(onScreen)
+            // Nor what it listens to. On a device every journey runs in one process, each graph
+            // registers a network callback, and Android refuses an app its hundredth.
+            graph.appScope.cancel()
         }
     }
 }
