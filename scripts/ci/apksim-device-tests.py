@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME] [--selected FILE --suites FILE]
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --selected FILE --suites FILE | --one-process]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
@@ -27,6 +27,12 @@ flaky: the run still passes, and the job summary and a warning name it, so it is
 rather than retried forever. (Long single-process journey runs time out now and then on apksim,
 which is why.) A test that fails twice, or a suite that crashes, fails the run.
 
+--one-process (the nightly run) splits nothing: each APK's tests all run in one process, in order, as
+Android's own runner runs them, so :app's UI tests and journeys follow each other too. What a test
+leaves behind (a scope never cancelled, a callback never unregistered, a value in a static) then meets
+every test after it, where a shard or a selection hides it. So here a test that fails and then passes
+in a process of its own has found such a leak, and fails the run like any other.
+
 Test selection (docs/testing.md, "Only the device tests a change reaches"):
 
 --record DIR runs every test with axiom's agent (https://github.com/aglose/axiom, its jars copied from
@@ -43,10 +49,10 @@ whole class runs, or the whole suite if the class declares no test any more. A s
 --check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
 selection would have left out.
 
-Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome,
-for scripts/ci/compare-device-tests.py), and summary.md, which also goes to the job summary.
+Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome, for
+--check), and summary.md, which also goes to the job summary.
 """
-import argparse, concurrent.futures, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
 JOURNEYS = "com.meticulouscreations.homesafe.integration"
@@ -62,10 +68,19 @@ RECORDED_PACKAGES = "com/meticulouscreations;homesafe;androidx/compose/material/
 UNRECORDED_PACKAGES = "metro/hints"
 # One -e class argument: Linux refuses one of 128 KiB, so a longer list runs the whole suite.
 MAX_CLASS_ARG = 100_000
+# Said of a test that failed only after the ones before it (--one-process).
+LEAKED = "passes in a process of its own, so look for what an earlier test left behind"
 # Among a suite's selected tests: run all of it.
 WHOLE_SUITE = "*"
 # Below this many selected journeys a second process costs more than it saves.
 MIN_TESTS_TO_SHARD = 12
+
+
+def has_device_tests(feature):
+    """Whether a feature module builds a device test APK; its build file says so."""
+    with contextlib.suppress(FileNotFoundError), open(f"features/{feature}/build.gradle.kts") as build:
+        return "withDeviceTestBuilder" in build.read()
+    return False
 
 
 def main():
@@ -82,11 +97,14 @@ def main():
     parser.add_argument("--axiom-home", metavar="HOME")
     parser.add_argument("--selected", metavar="FILE")
     parser.add_argument("--suites", metavar="FILE")
+    parser.add_argument("--one-process", action="store_true")
     options = parser.parse_args()
     if options.record and (options.selected or not options.axiom_home):
         parser.error("--record runs every test and needs --axiom-home")
     if bool(options.selected) != bool(options.suites):
         parser.error("--selected and --suites go together")
+    if options.one_process and (options.record or options.selected):
+        parser.error("--one-process runs every test, unrecorded")
     image, out = options.image, options.out
     for name in ("record", "axiom_home", "selected", "suites"):  # given from the caller's folder
         if getattr(options, name):
@@ -110,11 +128,15 @@ def main():
     for module in sorted(glob.glob("features/*/")):
         name = os.path.basename(module.rstrip("/"))
         apk = f"features/{name}/build/outputs/apk/androidTest/{name}-androidTest.apk"
-        if os.path.exists(apk):
+        # One that has device tests and no APK is kept, and fails below for having no results.
+        if os.path.exists(apk) or has_device_tests(name):
             suites.append((name, apk, apk, []))
     apk = "app/build/outputs/apk/androidTest/app-androidTest.apk"
-    suites.append(("app", apk, apk, ["-e", "notPackage", JOURNEYS]))
-    suites.append(("journeys", apk, apk, ["-e", "package", JOURNEYS, "--shards", "2"]))
+    if options.one_process:
+        suites.append(("app", apk, apk, []))
+    else:
+        suites.append(("app", apk, apk, ["-e", "notPackage", JOURNEYS]))
+        suites.append(("journeys", apk, apk, ["-e", "package", JOURNEYS, "--shards", "2"]))
     suites.append(("e2e", "androidApp/build/outputs/apk/debug/androidApp-debug.apk",
                    "androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk", []))
 
@@ -185,7 +207,10 @@ def main():
         results, rerun, seconds = done[name]
         counts = {"passed": 0, "failed": 0, "flaky": 0, "skipped": 0}
         for (c, m), (status, message) in results.items():
-            if status == "failed" and rerun.get((c, m), ("failed",))[0] == "passed":
+            alone = status == "failed" and rerun.get((c, m), ("failed",))[0] == "passed"
+            if alone and options.one_process:
+                failures.append((name, c, m, f"{LEAKED}: {message}"))
+            elif alone:
                 status = "flaky"
                 flaky.append((name, c, m, message))
             elif status == "failed":
@@ -198,7 +223,7 @@ def main():
               f"{counts['flaky']} flaky, {counts['skipped']} skipped [{seconds:.0f} s]", flush=True)
     total = time.time() - total
 
-    lines = ["### Device tests on apksim", "",
+    lines = [f"### Device tests on apksim{', each suite in one process' if options.one_process else ''}", "",
              "| Suite | Tests | Passed | Failed | Flaky (passed on a rerun) | Skipped | Wall time |",
              "|---|---|---|---|---|---|---|"]
     for name, n, c, s in rows:

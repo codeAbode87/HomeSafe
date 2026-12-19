@@ -92,7 +92,7 @@ class FakeFrigateServer(
 
     /**
      * Starts listening on [host]:[port] (0 picks a free port) and returns this server. [advertiseHost]
-     * is the host [baseUrl] names — an emulator reaches a server on its host machine at 10.0.2.2.
+     * is the host [baseUrl] names — an emulator, say, reaches a server on its host machine at 10.0.2.2.
      * With a [relayPort] (0 picks a free one, [FakeRelayServer.RELAY_PORT] is where the app looks) the
      * fake relay starts too, on the same [host], and answers the session cookie this server issues.
      */

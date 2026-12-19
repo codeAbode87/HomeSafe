@@ -1,11 +1,13 @@
-# Pull requests run the device tests on apksim alone (CI's android-ui job). Once a night the
-# emulators run them too, on main as it is, and apksim runs the same commit beside them, and
-# scripts/ci/compare-device-tests.py lists where the two differ: a test the emulator failed
-# (apksim may have let a bug through), one only apksim failed, one that was flaky on apksim, or
-# one that ran on one side only. Anything listed turns the run red and goes in an issue ("Nightly
-# device tests: …"), a comment on it while it stays open, so the difference gets fixed, in the app
-# or in apksim. Run it by hand from the Actions tab to check a change to either (that run reports in
-# its summary and files no issue).
+# Pull requests run only the device tests their change reaches, and main runs the suites in shards,
+# each a process of its own (CI's android-ui job). Once a night, on main as it is, every device test
+# runs on apksim twice:
+# - "all": as main runs them, so a test that has begun to fail or flake without a change shows up;
+# - "one-process": each module's tests in one process, in order, as they would on a device. A test
+#   that leaves something behind (a scope, a callback, a static) fails the ones after it here, and
+#   only here.
+# A failure, or a test that was flaky, turns the run red and goes in an issue ("Nightly device tests
+# failed on apksim"), a comment on it while it stays open. Run it by hand from the Actions tab to
+# check a change (that run reports in its summary and files no issue).
 name: Nightly device tests
 
 on:
@@ -21,17 +23,21 @@ permissions:
   contents: read
 
 jobs:
-  emulator:
-    name: Emulators
-    uses: ./.github/workflows/emulator-device-tests.yml
-
-  apksim:
-    name: apksim
+  all:
+    name: Every test
     uses: ./.github/workflows/apksim.yml
+    with:
+      tests: all
 
-  compare:
-    name: Emulators vs apksim
-    needs: [emulator, apksim]
+  one-process:
+    name: Each suite in one process
+    uses: ./.github/workflows/apksim.yml
+    with:
+      tests: one-process
+
+  report:
+    name: Report
+    needs: [all, one-process]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -41,39 +47,44 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts/ci/compare-device-tests.py
+          sparse-checkout: scripts/ci/report-issue.sh
           sparse-checkout-cone-mode: false
+      # Into results/apksim-results and results/apksim-results-one-process.
       - uses: actions/download-artifact@v8
         with:
-          pattern: android-ui-reports-*
-          path: results/emulator
-      - uses: actions/download-artifact@v8
-        with:
-          name: apksim-results
-          path: results/apksim
+          pattern: apksim-results*
+          path: results
         continue-on-error: true
-      - name: Compare
-        id: compare
+      - name: Did anything fail or flake?
+        id: check
+        env:
+          ALL: ${{ needs.all.result }}
+          ONE_PROCESS: ${{ needs.one-process.result }}
         run: |
-          set -o pipefail
-          scripts/ci/compare-device-tests.py results/emulator results/apksim | tee report.md
+          status=0
+          run() { # what the run is called, its job's result, its results' folder
+            [ "$2" = success ] || status=1
+            # No results is not a pass. A flaky test doesn't fail its job.
+            [ -s "$3/results.json" ] || status=1
+            ! grep -qs '"flaky"' "$3/results.json" || status=1
+            echo "## $1: $2"
+            echo
+            cat "$3/summary.md" 2> /dev/null || echo "No results; see the run's log."
+            echo
+          }
+          run "Every test" "$ALL" results/apksim-results > report.md
+          run "Each suite in one process" "$ONE_PROCESS" results/apksim-results-one-process >> report.md
+          exit "$status"
       - name: Report in an issue
-        # Only the scheduled run files it: a run by hand reports in its summary alone.
-        if: failure() && steps.compare.outcome == 'failure' && github.event_name == 'schedule'
+        # Only the scheduled run files it: each run's own summary already has the results.
+        if: failure() && steps.check.outcome == 'failure' && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: 'Nightly device tests: the emulators and apksim disagree'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\` (emulator jobs: ${{ needs.emulator.result }}, apksim: ${{ needs.apksim.result }})."
+            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`."
             echo
             cat report.md
           } > body.md
-          issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
-            --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body-file body.md
-          else
-            gh issue create --title "$TITLE" --body-file body.md
-          fi
+          scripts/ci/report-issue.sh 'Nightly device tests failed on apksim' body.md

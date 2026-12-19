@@ -154,47 +154,68 @@ Server side — both applied 2026-09-27:
 
 ## Cold-launch regression gate (CI)
 
-Gradle builds the benchmark APK and fake server while CI prepares the emulator snapshot. Both
-steps finish before measurement. Each attempt force-stops the app once and uses the stream reset
-and idle check as part of the pause before launch. CI stops collecting logcat after the first
-camera frame and `pixel.first` have both arrived. Local runs can still collect later milestones
-with `--settle`.
+The `startup-perf` job in ci.yml (part of `ci-green`) builds the base branch's benchmarkRelease app and
+this branch's, and launches both on [apksim](https://github.com/aglose/apksim) in its Linux image, signed
+in to the fake Frigate (`http://localhost:8971`, `admin`) with go2rtc serving ffmpeg test patterns under the
+fake's stream names (`scripts/ci/go2rtc-testsrc.sh`). `scripts/ci/startup-perf.py` times them: 15 runs of each in
+a shuffled order, each a new process with no app data. It ran on an API 34 emulator until December 2026.
 
-The `startup-perf` job in ci.yml (part of `ci-green`) builds the base branch's benchmarkRelease
-app and this branch's, signed in to the fake Frigate (`http://10.0.2.2:8971`, `admin`) with go2rtc
-serving ffmpeg test patterns under the fake's stream names (`scripts/ci/go2rtc-testsrc.sh`), and
-times both on one API 34 emulator in ABBA blocks, each block starting with a discarded run and
-every run starting from a go2rtc with no consumers, so each join is a cold one
-(`scripts/ci/startup-perf.sh`). The job restarts its go2rtc before each run (`--go2rtc-reset`)
-rather than wait for it to drop the last run's consumers: a force-stopped app's linger for half a
-minute there, which over twenty runs was most of the job. That is for a go2rtc the test owns;
-against the real server, keep the wait. It gates two medians:
+| Metric | What it is | Fails over |
+|---|---|---|
+| launch, wall | apksim about to make the Application, to the app's first frame | 10 % and 30 ms |
+| launch, main thread CPU | what the main thread computed in that time | 10 % and 30 ms |
+| sign-in → first live pixel | sign-in submit to the first video frame on Home, by logcat's times | 10 % and 100 ms |
+| classes | classes in the APK, its libraries' included, loaded by the first frame | 5 % and 100 |
 
-- **cold launch (TTID)** — `am start -W` TotalTime: process start to the first frame;
-- **sign-in → first live pixel** — the milestones above, sign-in submit to the first video frame
-  on Home.
+A time is over its limit when this branch's median is, *and* a one-sided Mann-Whitney test says that is no
+accident (p < 0.05). Then another batch is run, and the job fails only if the metric is over in that one too.
+The class count repeats to within three, so it needs neither, and a re-run won't clear it: if the increase is
+meant, raise `MAX_MORE_CLASSES` in the same pull request.
 
-A metric fails when this branch's median is more than **15 %** slower than the base's *and* more
-than a floor (40 ms for TTID, 150 ms for the pixel): hosted emulators are noisy enough that a few
-percent of a small number means nothing, while a real regression — a blocking call on the main
-thread at launch, a join that waits for something new — shows up well past both. A result over
-the limit is measured again with twice the samples before the job fails. On a push to main the
-base is the commit main was at before. The base's APK is not rebuilt when main's own run already
-built that commit: each run on main keeps its APK in the Actions cache under the commit's hash.
-A base from before the milestones existed can only have
-its cold launch compared, and the job says so. The medians land in the job summary; the raw runs
-are in the `startup-perf` artifact.
+A run that breaks before sign-in is taken once more. One that signs in and draws no camera within a minute fails
+the job. Either way it is in the summary.
 
-A hosted emulator says it has booted before it has stopped starting things, so the script first
-waits for the launcher to be in front and readable, and hides the system's "isn't responding"
-dialogs about its own processes. A run whose sign-in screen never appears is tried again (twice
-at most, `--retries`): nothing was timed yet, so nothing is biased, and a build that really can't
-show its sign-in screen still fails. A camera that never draws is never retried. When the job
-fails, the error names what was on screen instead, and a screenshot, the view hierarchy and the
-logcat are in the artifact as `failure-screen.png`, `failure-screen.xml` and `failure-logcat.log`.
+On a push to main the base is the commit main was at before. The base's APK is not rebuilt when main's own run
+already built that commit: each run on main keeps its APK in the Actions cache under the commit's hash. The
+medians land in the job summary; the raw runs (`runs.jsonl`), the app's logs and, when a run failed, the screen
+and logcat are in the `startup-perf` artifact.
 
-Run the same comparison by hand with `python3 scripts/bench-first-live-pixel.py --gate A B`
-against any two labels recorded on one device.
+**What it can and can't see.** The app runs on HotSpot, so nothing here is a phone's time, and ART, Baseline
+Profiles, the GPU and the system's side of a launch are out of sight
+([testing.md](testing.md#what-apksim-cant-tell-you)). Two more limits are the Linux image's: it has no H.264
+decoder for WebRTC, so the app's join is refused and the picture that ends the second metric comes over the HLS
+fallback; and nothing is rasterised after the first frame, because the app's shaders drawn on a CPU were most of
+the time to the pixel. A slower WebRTC join won't show up here: measure that against the real server with
+`scripts/bench-first-live-pixel.py`.
+
+**Where the limits come from.** Measured on 2026-12-19 on an M4 Pro (the arm64 image in a 6-core Linux VM, the
+Mac busy with other builds), 23 interleaved rounds of one APK that could be told to do extra work at launch. The
+same build against itself differed by 1.9 % in wall time, 2.3 % in CPU and 0.1 % at the pixel. Resampling those
+runs into the gate's own two batches:
+
+| Added at launch, on the main thread | Wall | CPU | Gate catches it |
+|---|---|---|---|
+| nothing | +2 % | +2 % | never (a false alarm) |
+| 100 ms of computing | +28 % | +31 % | 98 % of the time |
+| 300 ms of computing | +84 % | +91 % | always |
+| 300 ms of waiting | +87 % | +4 % | always, by the wall |
+| 400 rows of Compose on the first screen | +19 % | +20 % | about six times in ten |
+| 100 rows of Compose | +11 % | +12 % | one time in ten |
+| 500 more classes, and 1500 | +5 %, +1 % | +4 %, +2 % | always, but by the class count alone |
+
+After sign-in, 200 ms more before the picture is caught nearly always, 150 ms about half the time and 100 ms
+hardly ever. Real builds agreed: the gate, run whole, failed one that computed for 100 ms in
+`MainActivity.onCreate`, one that slept 150 ms in `Application.onCreate`, one with 400 more rows to compose and one
+that waited 200 ms after signing in, each on the metric it should have, and passed two builds of the same code. So the gate is sharper than the emulator's 15 % and 150 ms, and a slowdown of less than about 60 ms
+of launch on that machine still gets through. On a slower machine the launch
+is longer and the 10 % with it: in the x86-64 image under Rosetta it takes 1 s and the limit is 100 ms, so there a
+fixed 100 ms delay is a coin toss, while extra code to run grows with the launch and is caught as before. On a
+GitHub-hosted runner, two builds of the same code launched in 685 ms each and drew the first picture in 1756 and
+1758 ms, so the limits there are 68 and 176 ms. No slowdown has been tried on one.
+
+To run it by hand, with Docker, adb, ffmpeg, the fake Frigate and go2rtc running as the job starts them:
+`scripts/ci/startup-perf.py ghcr.io/aglose/apksim:0.95.0 BASE.apk HEAD.apk`. On a phone (ask first),
+`python3 scripts/bench-first-live-pixel.py --gate A B` compares any two labels recorded on it.
 
 ## How far behind live ("stats for nerds")
 

@@ -1,5 +1,5 @@
 """
-Checks for already-tested.sh, the CI step that lets a run on main skip the emulator and iOS jobs
+Checks for already-tested.sh, the CI step that lets a run on main skip the launch comparison and iOS jobs
 when its pull request already passed ci-green on exactly the same tree. Each test hands the script
 a fake `gh` that answers each API path from a fixture (applying --jq the way gh does) and reads
 what it decided.

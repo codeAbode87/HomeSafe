@@ -1,37 +1,15 @@
 #!/usr/bin/env bash
-# Start before the AVD setup step and join afterwards. Actions runs each step in a separate
-# shell, so a shell 'wait' in the second step cannot collect the Gradle process's exit code.
+# Builds a checkout's benchmark APK for the cold-launch gate (scripts/ci/startup-perf.py), with the
+# fake Frigate's sign-in compiled into it: its address as an app on apksim reaches this machine.
+#
+#   scripts/ci/startup-build.sh <checkout> <out.apk> [more Gradle tasks ...]
+#
+# CI keys main's kept APKs by this file (ci.yml), so a change here builds the base afresh.
 set -euo pipefail
-dir=${RUNNER_TEMP:?}/startup-build
-case ${1:-} in
-  start)
-    mkdir -p "$dir"
-    rm -f "$dir/status"
-    # The emulator reaches this job's fake Frigate on the host loopback alias.
-    printf 'test.serverUrl=http://10.0.2.2:8971\ntest.username=admin\ntest.password=correct-horse\n' > local.credentials.properties
-    # The child expands $1 and captures Gradle's exit code.
-    # shellcheck disable=SC2016
-    nohup bash -c '
-      ./gradlew :androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace
-      echo "$?" > "$1/status.tmp"
-      mv "$1/status.tmp" "$1/status"
-    ' _ "$dir" > "$dir/gradle.log" 2>&1 </dev/null &
-    echo "$!" > "$dir/pid"
-    ;;
-  finish)
-    pid=$(cat "$dir/pid")
-    while [ ! -f "$dir/status" ] && kill -0 "$pid" 2>/dev/null; do
-      sleep 1
-    done
-    cat "$dir/gradle.log"
-    if [ ! -f "$dir/status" ]; then
-      echo "::error::Benchmark build exited without a status"
-      exit 1
-    fi
-    status=$(cat "$dir/status")
-    if [ "$status" != 0 ]; then exit "$status"; fi
-    mkdir -p build/startup-perf
-    cp androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk build/startup-perf/head.apk
-    ;;
-  *) echo "Usage: $0 start|finish" >&2; exit 2 ;;
-esac
+checkout=${1:?checkout}
+out=${2:?out.apk}
+shift 2
+printf 'test.serverUrl=http://localhost:8971\ntest.username=admin\ntest.password=correct-horse\n' > "$checkout/local.credentials.properties"
+(cd "$checkout" && ./gradlew :androidApp:assembleBenchmarkRelease "$@" --stacktrace)
+mkdir -p "$(dirname "$out")"
+cp "$checkout/androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk" "$out"

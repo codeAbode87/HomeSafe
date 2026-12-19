@@ -6,11 +6,14 @@ actions, with `testTag` only where text or content descriptions can't pick a nod
 
 | Layer | Where | What it drives | Runs on |
 |---|---|---|---|
-| Unit | each module's `src/commonTest` (`core-model`, `core-data`, `shared`, `features/*`) | View models, repositories, parsers, pure UI logic | Android host, iOS simulator, emulator, JVM (desktop) |
-| Screen UI | `shared/src/uiTest`, `features/home/src/uiTest` and `app/src/uiTest` for the drawer's apps | One stateless composable from fixtures (`HomeFeed`, `MomentsFeed`, `AlertsSection`, …) | iOS simulator, emulator; `app/src/uiTest` on the JVM too |
-| Integration journeys | `app/src/integrationTest` | The whole app — `App()` on a real `AppGraph` — signed in over HTTP to a fake Frigate | Emulator, JVM (desktop) |
-| End to end | `androidApp/src/androidTest` | The installed app's real `MainActivity`: intents, system back, relaunch | Emulator |
-| Android CLI journeys | `androidApp/src/journeysTest` | Natural-language journeys an agent runs on a device through the Android CLI | apksim (opt-in), emulator nightly |
+| Unit | each module's `src/commonTest` (`core-model`, `core-data`, `shared`, `features/*`) | View models, repositories, parsers, pure UI logic | Android host, iOS simulator, apksim, JVM (desktop) |
+| Screen UI | `shared/src/uiTest`, `features/home/src/uiTest` and `app/src/uiTest` for the drawer's apps | One stateless composable from fixtures (`HomeFeed`, `MomentsFeed`, `AlertsSection`, …) | iOS simulator, apksim; `app/src/uiTest` on the JVM too |
+| Integration journeys | `app/src/integrationTest` | The whole app — `App()` on a real `AppGraph` — signed in over HTTP to a fake Frigate | apksim, JVM (desktop) |
+| End to end | `androidApp/src/androidTest` | The installed app's real `MainActivity`: intents, system back, relaunch | apksim |
+| Android CLI journeys | `androidApp/src/journeysTest` | Natural-language journeys an agent runs on a device through the Android CLI | apksim (opt-in, and nightly) |
+
+[apksim](https://github.com/aglose/apksim) runs the Android APKs, Android's own framework and all, as one process on
+the JVM. CI runs none of these layers on an Android emulator except two [clip journeys](#clips-end-to-end); see [what apksim can't tell you](#what-apksim-cant-tell-you).
 
 On the JVM (`./gradlew desktopTest`, CI's **Desktop app** workflow) the journeys walk a phone's layout
 (`JourneyWindow.PHONE`) unless they ask for a laptop's (`JourneyWindow.DESKTOP`), and leave a picture of every step
@@ -50,11 +53,12 @@ Each test sets up its scene through `FakeFrigateState`:
 
 Accounts are `admin` / `correct-horse` and the read-only `viewer` / `just-looking`.
 
-Run it on its own, e.g. to try the app by hand from an emulator:
+Run it on its own, e.g. to try the app by hand on apksim:
 
-    ./gradlew :fake-frigate:run --args="--port 8971 --host 0.0.0.0 --advertise 10.0.2.2"
+    ./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"
 
-Then sign in to `http://10.0.2.2:8971`. Add `--quiet` for the empty scenario.
+Then sign in to `http://localhost:8971`. Add `--quiet` for the empty scenario. A connected device reaches it there too
+after `adb reverse tcp:8971 tcp:8971`.
 
 ## Writing a journey
 
@@ -94,10 +98,10 @@ fun turningDetectionOffIsSavedOnTheServer() = runAppJourney {
 editor preview, checks a ten-second selection looping and plays a detection to the end in Moments.
 It also checks that the app requests the selected interval and the detection’s MP4 from the server.
 
-apksim 0.92.1 cannot publish the resulting files to Android’s Downloads collection. The two tests
+apksim 0.95.0 cannot publish the resulting files to Android’s Downloads collection. The two tests
 that read saved files back and decode every frame run in the [clip workflow](../.github/workflows/clip-tests.yml)
 on an API 34 emulator for relevant pull requests. The workflow fails if either test is missing or skipped.
-Nightly emulator runs still exercise all six journeys.
+The nightly device tests skip them too.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only test source sets depend on.
@@ -138,10 +142,10 @@ and `.editorconfig` is still ktlint's style. Install it with
 The end-to-end tests use the AndroidX Test Orchestrator with `clearPackageData`. Each test gets its own
 instrumentation and a wiped app, because sign-in history lives in Room and there's one app graph per process.
 
-The two device suites can't share an emulator at the same time, because each covers the other's Activities. The build
+The two device suites can't share a connected device at the same time, because each covers the other's Activities. The build
 orders the end-to-end suite after the shared module's when you run both.
 
-On pull requests and main, CI runs them on [apksim](https://github.com/aglose/apksim) rather than an emulator
+On pull requests and main, CI runs them on [apksim](https://github.com/aglose/apksim)
 ([`.github/workflows/apksim.yml`](../.github/workflows/apksim.yml), CI's `android-ui` job): Android's framework on the
 JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow). The same APKs, built with `assembleAndroidDeviceTest :androidApp:assembleDebug
 :androidApp:assembleDebugAndroidTest`, go to [`scripts/ci/apksim-device-tests.py`](../scripts/ci/apksim-device-tests.py),
@@ -171,46 +175,57 @@ hand on a branch.
 
 That job on main also saves the Gradle cache the pull requests restore, which setup-gradle keys by job and workflow.
 
-Every night the emulators run them too
-([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)), on two API 34
-emulators at once: the integration journeys on one
-(`-Pandroid.testInstrumentationRunnerArguments.package=com.meticulouscreations.homesafe.integration`), and everything
-else plus the end-to-end suite on the other (`notPackage=` the same). apksim runs the same commit beside them, and
-[`scripts/ci/compare-device-tests.py`](../scripts/ci/compare-device-tests.py) lists every test the two disagree on, or
-that was flaky on apksim, or that ran on one side only. Anything listed turns the run red and goes in an issue titled
-"Nightly device tests: the emulators and apksim disagree" (a comment while it stays open), to be fixed in the app or
-in apksim. Run it by hand from the Actions tab, or run the emulators alone with "Device tests on emulators".
+Every night all of them run on main as it is, twice
+([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)): once as main runs them,
+and once with each suite in a single process, in order (`apksim-device-tests.py --one-process`; `:app`'s UI tests and
+journeys follow each other in one, as they do on a device). Shards, selections and a rerun in a fresh process all hide a
+test that leaves something behind: a scope nobody cancels, a callback nobody unregisters, a value in a static. In the
+one-process run such a test fails the ones after it, and a test that fails there and then passes in a process of its
+own fails the run ("look for what an earlier test left behind") where the other modes call it flaky. Anything that fails, or
+is flaky, turns the run red and goes in an issue titled "Nightly device tests failed on apksim" (a comment while it
+stays open). Run it by hand from the Actions tab, or "Device tests on apksim" with `one-process` for that half alone; on
+the Mac, `APKSIM_INSTRUMENT="python3 $APKSIM_SCRIPTS/instrument.py" scripts/ci/apksim-device-tests.py - build/apksim-results --one-process`.
 
-On the emulators, `scripts/run-instrumented-tests.sh` runs them with a time limit. If they're still running when it expires, the
-script dumps every thread of the app and test processes and the journey watchdog's output from logcat. Either way it
-prints the last tests the runner started, so a hang shows up in the job log.
+### What apksim can't tell you
 
-The same script looks after the emulator, which says it has booted long before it is quiet. Before Gradle starts it
-waits, up to two minutes (about 25 seconds in practice), for the broadcast queue to drain and the launcher to be in
-front and readable. While the tests run it checks every few seconds for a system "isn't responding" or "keeps stopping"
-dialog and closes it, since one of those keeps window focus and fails every end-to-end test after it. A dialog about the
-app itself is left alone: that one should fail the tests. Both leave a line in the job log when they had something to do.
+apksim is Android's framework on a desktop JVM. These only an Android device can show, and nothing in CI looks at them:
+
+- **ART.** The app's bytecode is translated and runs on HotSpot. Ahead-of-time compilation, dex2oat, a Baseline
+  Profile's effect on a launch, ART's garbage collector and its verifier don't exist there. A bug that only ART has (a
+  class R8 rewrote that its verifier rejects, say) passes every test here.
+- **How fast a phone is.** The startup gate compares two builds on one machine, which finds a change that gives the
+  launch more to do; it doesn't say how long a Pixel takes. Frame times, jank and shader compiles aren't measured, and
+  neither are memory or battery: there's no GPU and no big and little cores. Use the Macrobenchmarks in
+  `:baselineprofile` on a phone.
+- **Hardware video.** Clips are decoded by a software decoder, not a phone's codec. In the Linux image CI uses,
+  libwebrtc has no H.264 decoder, so live video there is the app's HLS fallback and **no CI job shows a picture over
+  WebRTC**, the path a phone normally takes. The Mac and a phone are where to check that.
+- **Other Android versions.** It is API 36 alone. Behaviour that differs from API 33 (the oldest the app installs on)
+  to 35, or on 37, isn't exercised: predictive Back's opt-in, permission dialogs, notification and foreground-service
+  rules.
+- **The system around the app.** Other processes, the launcher, the real permission, notification and biometric UI,
+  Play services, Doze and background limits, Bluetooth, GPS and Health Connect are simulated or absent.
 
 The Activity `runComposeUiTest` hosts every UI test and journey in is declared in
 `shared/src/androidDeviceTest/AndroidManifest.xml` with the same `configChanges` as `MainActivity`, so a change to the
-window or the keyboard lays the content out again rather than recreating the Activity. A recreation throws the test's content away ("No compose hierarchies found"), and the
-emulator makes one happen by itself: a second or two after the test APK is installed the system reloads its keyboard
+window or the keyboard lays the content out again rather than recreating the Activity. A recreation throws the test's content away ("No compose hierarchies found"), and a
+device makes one happen by itself: a second or two after the test APK is installed the system reloads its keyboard
 layouts, and the keyboard configuration changes under whichever test is running, which is the first of the run.
 
 ## Build performance settings
 
-The cold-launch job skips the benchmark build and emulator for pull requests limited to documentation,
+The cold-launch job skips the benchmark build and the launches for pull requests limited to documentation,
 relay code, test sources and recognized iOS or desktop sources. The [input filter](../scripts/ci/startup-inputs.py)
 keeps the full measurement for build scripts, shared production code, mixed or unknown changes, and
 unreadable diffs. Device tests still run on apksim. A successful merge keeps a benchmark APK for
-later comparisons. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) needs Android
-process startup and real video frame timing, which apksim’s simulated test clock cannot provide.
+later comparisons. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both
+builds on apksim outside the test runner, so it times real work and not the tests' simulated clock.
 
 The following repository settings are optional. With none set, the Android jobs use
 `ubuntu-24.04` and the existing Gradle and GitHub Actions caches.
 
 - Set `ANDROID_BUILD_RUNNER` to a provisioned Linux runner label for build, lint, unit tests,
-  apksim and startup. Use an ephemeral x86-64 runner with Docker, KVM, the Android SDK and the
+  apksim and startup. Use an ephemeral x86-64 runner with Docker, the Android SDK and the
   Ubuntu runner tools. It must be safe to run public pull requests on it. Verify the label with a
   workflow run before relying on it. An unavailable label queues jobs until the setting is removed.
 - Set `HOMESAFE_CACHE_URL` to an HTTPS Gradle HTTP build cache URL. Configure the cache server
@@ -275,17 +290,15 @@ one, the Back that hides the keyboard quits the app). To run them on the Mac:
 4. Start the fake Frigate: `./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"`.
 5. Run `APKSIM=apksim scripts/run-android-cli-journeys.sh` to run them all, or pass journey files to run a subset.
 
-The journeys type the emulator's address for the fake Frigate, `http://10.0.2.2:8971`; the script gives the agent a
-copy that types `FRIGATE_URL` instead (`http://localhost:8971` on apksim). Without `APKSIM` the script runs them on the
-device adb has, an emulator with the debug APK installed and the fake started with `--advertise 10.0.2.2` as above,
-clearing the app before each journey. Results go to `build/journeys/`, with `summary.tsv` (one line per journey: name,
+The journeys type `http://localhost:8971` for the fake Frigate. Without `APKSIM` the script runs them on the one device
+adb has, with the debug APK installed: it forwards that port to the device (`adb reverse`) and clears the app before
+each journey. Results go to `build/journeys/`, with `summary.tsv` (one line per journey: name,
 result, actions passed and in all, seconds the agent took).
 
 On CI, the **Android CLI journeys** workflow runs them in apksim's Linux image (the release `apksim.yml` pins), a
 container per journey on the runner's network, on demand and on a pull request that changes them or how they run. The
-**Nightly Android CLI journeys** workflow runs them on an API 34 emulator and on apksim and
-[`scripts/ci/compare-journeys.py`](../scripts/ci/compare-journeys.py) puts the two side by side, journey by journey with
-times; a disagreement turns it red and goes in an issue, as the nightly device tests do. Both need the
+**Nightly Android CLI journeys** workflow runs them on main as it is; a failure turns it red and goes in an issue, as the
+nightly device tests do. Both need the
 `CLAUDE_CODE_OAUTH_TOKEN` secret (Claude Code on a Claude subscription, from `claude setup-token`) and neither is part of
 `ci-green`: an agent judging screenshots costs tokens and isn't deterministic. The deterministic layers above are what
 gate a merge.
@@ -302,7 +315,7 @@ The Baseline Profile in `androidApp/src/release/generated/baselineProfiles/` is 
 
 1. **Gate.** Counts the commits on `main` since the last commit that touched the profile directory. With none, the
    run stops there. A manual run with `force` ticked regenerates anyway.
-2. **Generate.** On an API 34 `google_apis` x86_64 emulator, which shares its AVD snapshot cache with `ci.yml`:
+2. **Generate.** On an API 34 `google_apis` x86_64 emulator:
    - The runner starts the fake Frigate (`--port 8971 --host 0.0.0.0 --advertise 10.0.2.2`) and writes
      `local.credentials.properties` with its `admin` account. The `nonMinifiedRelease` build's
      "Autofill test credentials" button then signs the journey in to `http://10.0.2.2:8971`.
