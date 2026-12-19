@@ -6,11 +6,17 @@
 # (device-tests-nightly.yml). apksim is pinned to a release of its published image (APKSIM_IMAGE);
 # a new release can change how apps translate, so move it on purpose.
 #
-# build-only (CI's device-tests-cache job, on a push to main whose pull request already ran the
-# tests): the Gradle build alone, so main still saves this job's Gradle cache. setup-gradle keys it
-# by this job's id (apksim), the calling workflow's name and the matrix, and a pull request's run
-# here first restores the newest entry with all three the same: it has to be CI's run on main that
-# saves it. The nightly's entries carry the nightly's workflow name.
+# tests says which tests run (docs/testing.md, "Only the device tests a change reaches"):
+# - all (the default; the nightly run, a run by hand): every test.
+# - record (CI on main): every test, with axiom's agent writing down the code and resources each one
+#   used. The record goes into the Actions cache, keyed by the commit, for the pull requests. Main also
+#   saves this job's Gradle cache: setup-gradle keys it by this job's id (apksim), the calling
+#   workflow's name and the matrix, and a pull request's run here first restores the newest entry with
+#   all three the same, so it has to be CI's run on main that saves it.
+# - select (CI on a pull request): only the tests whose recorded code or resources this tree changed.
+#   It runs everything when there is no record yet, when the selection itself fails, and when a file
+#   changed that the record can't speak for: the build's own files (it holds no library or plugin
+#   versions), this workflow (apksim's version) or the script that runs the tests.
 name: Device tests on apksim
 
 on:
@@ -19,18 +25,24 @@ on:
       HOMESAFE_CACHE_READER:
         required: false
     inputs:
-      build-only:
-        description: Build the test APKs and save the Gradle cache, without running the tests.
-        type: boolean
-        default: false
+      tests:
+        description: Which tests run. all, record (all of them, recorded for selection) or select.
+        type: string
+        default: all
   workflow_dispatch:
+    inputs:
+      tests:
+        description: Which tests run. record on a branch tries the recording; only main's record is used.
+        type: choice
+        options: [all, record]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   apksim:
-    name: ${{ inputs.build-only && 'Build the test APKs (Gradle cache for pull requests)' || 'Device tests on apksim (no emulator)' }}
+    name: ${{ inputs.tests == 'record' && 'Device tests on apksim, recorded for pull requests' || 'Device tests on apksim (no emulator)' }}
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
@@ -39,7 +51,6 @@ jobs:
       - uses: actions/checkout@v7
       # Pulled beside the build, so it is ready when the APKs are.
       - name: Pull apksim's image
-        if: ${{ !inputs.build-only }}
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
       - uses: actions/setup-java@v6
         with:
@@ -49,22 +60,92 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      - uses: aglose/axiom@v0.9.0
+        if: inputs.tests == 'record' || inputs.tests == 'select'
+        with:
+          mode: install
+      # main's newest record: the one of this pull request's base if it has one, else the newest
+      # saved. An older one is still sound: whatever changed since counts as changed.
+      - name: Restore main's record of the device tests
+        if: inputs.tests == 'record' || inputs.tests == 'select'
+        id: golden
+        uses: actions/cache/restore@v6
+        with:
+          path: .axiom/device
+          key: axiom-device-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-device-main-
+
       - name: Build the test APKs
         env:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
         run: ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest --stacktrace
 
+      # selected=true: apksim-results/selected.txt lists the tests this tree can reach. On main the same
+      # selection, against the record before this one, is what the check after the tests reads.
+      - name: Which tests does this change reach?
+        id: plan
+        if: inputs.tests == 'record' || inputs.tests == 'select'
+        env:
+          GOLDEN_KEY: ${{ steps.golden.outputs.cache-matched-key }}
+        run: |
+          set -euo pipefail
+          everything() {
+            echo "::notice title=Every device test runs::$1"
+            echo "selected=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          [ -n "$GOLDEN_KEY" ] || everything "There is no record from main yet."
+          recorded="${GOLDEN_KEY#axiom-device-main-}"
+          git fetch --quiet --no-tags --depth=1 origin "$recorded" ||
+            everything "Can't fetch $recorded, the commit main's record was made on."
+          changed="$(git diff --name-only "$recorded" HEAD)" ||
+            everything "Can't compare this tree with $recorded."
+          # A here-string, not a pipe: grep -q stopping early would make git fail under pipefail.
+          if grep -qE '(^|/)(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties)$|^gradle/|^(build-logic|buildSrc)/|^\.github/workflows/apksim\.yml$|^scripts/ci/apksim-device-tests\.py$' <<< "$changed"; then
+            everything "The build's files or this job's own changed since $recorded, and the record can't speak for those."
+          fi
+          mkdir -p apksim-results
+          axiom select --repo . --target android --golden .axiom/device/golden.axb --out apksim-results/selected.txt ||
+            everything "axiom couldn't select."
+          echo "selected=true" >> "$GITHUB_OUTPUT"
+
       # A failure is run once more in a process of its own; one that passes then is reported as
       # flaky (a warning and the summary) rather than failing the job. See the script.
       - name: Device tests
-        if: ${{ !inputs.build-only }}
+        env:
+          TESTS: ${{ inputs.tests }}
+          SELECTED: ${{ steps.plan.outputs.selected }}
         run: |
           docker pull --quiet "$APKSIM_IMAGE"
-          scripts/ci/apksim-device-tests.py "$APKSIM_IMAGE" apksim-results
+          options=()
+          if [ "$TESTS" = record ]; then
+            options=(--record .axiom/recording --axiom-home "$AXIOM_HOME")
+          elif [ "$TESTS" = select ] && [ "$SELECTED" = true ]; then
+            options=(--selected apksim-results/selected.txt --suites .axiom/device/suites.tsv)
+          fi
+          scripts/ci/apksim-device-tests.py "$APKSIM_IMAGE" apksim-results ${options[@]+"${options[@]}"}
+
+      # A test that fails on main must be one a pull request with the same change would have run.
+      - name: Check the previous record skipped no failing test
+        if: ${{ !cancelled() && inputs.tests == 'record' && steps.plan.outputs.selected == 'true' }}
+        run: scripts/ci/apksim-device-tests.py --check apksim-results --selected apksim-results/selected.txt --suites .axiom/device/suites.tsv
+      - name: Pack the new record
+        if: inputs.tests == 'record'
+        run: |
+          rm -rf .axiom/device && mkdir -p .axiom/device
+          axiom snapshot --repo . --target android --witness-dir .axiom/recording/witness --out .axiom/device.axg
+          axiom pack --golden .axiom/device.axg --out .axiom/device/golden.axb
+          cp .axiom/recording/suites.tsv .axiom/device/
+      - name: Save it for the pull requests
+        if: inputs.tests == 'record'
+        uses: actions/cache/save@v6
+        with:
+          path: .axiom/device
+          key: axiom-device-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && !inputs.build-only }}
+        if: always()
         with:
           name: apksim-results
           path: apksim-results/**

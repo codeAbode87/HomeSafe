@@ -341,7 +341,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -349,11 +349,11 @@ jobs:
 
   # On main: whether this exact code already passed ci-green on its pull request
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
-  # merge, and then the emulators and iOS aren't run a second time on it: android-ui and the iOS
-  # jobs are skipped, and startup-perf only keeps this commit's benchmark APK for the pull
-  # requests based on it. The quick jobs (gradle, unit-tests, greenlight, relay) run either way:
-  # they keep the Gradle cache that every other branch reads up to date, and unit-tests records
-  # the golden store the pull requests select their tests with. Anything else (a pull request, a
+  # merge, and then the emulator and iOS aren't run a second time on it: the iOS jobs are skipped, and
+  # startup-perf only keeps this commit's benchmark APK for the pull requests based on it. The other
+  # jobs run either way: they keep the Gradle cache that every other branch reads up to date, and
+  # unit-tests and android-ui, of which a pull request runs only the tests it can reach, run them all
+  # and record what the pull requests select theirs by. Anything else (a pull request, a
   # push no pull request made, a main that moved, an API that didn't answer) runs everything.
   #
   # It runs on every event, deciding in its step, rather than being skipped off main: a job that
@@ -390,28 +390,16 @@ jobs:
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
   # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. The emulators
   # run the same tests nightly (device-tests-nightly.yml) to check apksim still agrees with them.
+  # A pull request runs only the tests its change reaches, by axiom's record from main; main runs them
+  # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
+  # request: setup-gradle keys it by job and workflow.
   android-ui:
     name: Device tests
-    needs: already-tested
-    if: needs.already-tested.outputs.skip != 'true'
-    uses: ./.github/workflows/apksim.yml
-    secrets:
-      HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
-
-  # On a main that android-ui skipped (see already-tested), the same Gradle build without the
-  # tests, so main still saves the Gradle cache that pull requests' android-ui restores: same job
-  # in apksim.yml, same workflow, so the same cache key (see build-only there). Without it, they
-  # restored another job's entry and rebuilt most of the app. ci-green and publish-internal don't
-  # wait for it.
-  device-tests-cache:
-    name: Device tests cache
-    needs: already-tested
-    if: needs.already-tested.outputs.skip == 'true'
     uses: ./.github/workflows/apksim.yml
     secrets:
       HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
     with:
-      build-only: true
+      tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
   # release bytecode with the fake Frigate's test login), then times both on one emulator,
@@ -810,14 +798,14 @@ jobs:
       - name: Show job results
         run: echo '${{ toJSON(needs) }}'
       # Every job succeeded, except ios-hosted, which runs only when ios-watch says the Mac didn't
-      # finish, and then has to have succeeded. On a main its pull request already tested,
-      # android-ui and the iOS jobs were skipped instead (see already-tested), and that is a pass.
+      # finish, and then has to have succeeded. On a main its pull request already tested, the iOS
+      # jobs were skipped instead (see already-tested), and that is a pass.
       - name: Fail unless every job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$(jq -r '.["already-tested"].outputs.skip' <<< "$NEEDS")" = "true" ]; then
-            not_run='["android-ui", "ios-runner", "ios-watch", "ios-hosted"]'
+            not_run='["ios-runner", "ios-watch", "ios-hosted"]'
           else
             not_run='["ios-hosted"]'
           fi
@@ -828,7 +816,7 @@ jobs:
           fi
           if [ "$not_run" != '["ios-hosted"]' ]; then
             pr=$(jq -r '.["already-tested"].outputs.pr' <<< "$NEEDS")
-            echo "::notice::The device tests and iOS jobs passed on #$pr with this exact tree, so they didn't run again here."
+            echo "::notice::The iOS jobs passed on #$pr with this exact tree, so they didn't run again here."
             exit 0
           fi
           ios=$(jq -r '.["ios-watch"].outputs.result' <<< "$NEEDS")
@@ -865,19 +853,17 @@ jobs:
     # the same gate as a merge, minus the iOS jobs. Nothing in the bundle is built or tested
     # there, so a slow or asleep Mac doesn't hold the build off testers' phones, and a red iOS run
     # leaves ci-green red without stopping Play. A red Android job leaves this skipped.
-    # android-ui may instead have been skipped, when its pull request already ran it on this exact
-    # tree (see already-tested). The results are spelled out because a job that needs a skipped
+    # The results are spelled out because a job that needs a skipped
     # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
     # workflow_dispatch: a merge made by the Dependency updates workflow sets off no push run, so
     # it starts one on main instead, and that build ships like any other merge.
-    needs: [already-tested, gradle, unit-tests, greenlight, relay, android-ui, startup-perf]
+    needs: [gradle, unit-tests, greenlight, relay, android-ui, startup-perf]
     if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-      && needs.already-tested.result == 'success' && needs.gradle.result == 'success'
+      && needs.gradle.result == 'success' && needs.android-ui.result == 'success'
       && needs.unit-tests.result == 'success' && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
-      && (needs.android-ui.result == 'success' || (needs.android-ui.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Holds the release secrets, so they exist on no other job in this workflow. Add required
