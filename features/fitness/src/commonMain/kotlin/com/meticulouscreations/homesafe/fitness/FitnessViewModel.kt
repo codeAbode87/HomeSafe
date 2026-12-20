@@ -262,6 +262,13 @@ class FitnessViewModel(
     /** A workout being closed: readings that arrive before the log says so are not added to it. */
     private var closing: Long? = null
 
+    /**
+     * One build at a time, in the order they were asked for: the log's own and the minute's tick
+     * could otherwise finish the wrong way round, and an older minute land over a newer one.
+     * Declared above the init block, which publishes before it returns when a workout is in progress and the log is read at once.
+     */
+    private val publishing = Mutex()
+
     init {
         // The rest is the hub's: one changed from outside the app (a notification's button) shows here too.
         viewModelScope.launch { live.rest.collect { rest -> _uiState.update { it.copy(rest = rest) } } }
@@ -768,12 +775,6 @@ class FitnessViewModel(
             }
         }
     }
-
-    /**
-     * One build at a time, in the order they were asked for: the log's own and the minute's tick
-     * could otherwise finish the wrong way round, and an older minute land over a newer one.
-     */
-    private val publishing = Mutex()
 
     private suspend fun publish(loaded: Boolean? = null) = publishing.withLock {
         val built = log
