@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -432,5 +433,64 @@ class WeatherAppUiTest {
         assertShown("weather_welcome")
         assertNotShown("weather_welcome_locate")
         assertShown("weather_welcome_add")
+    }
+
+    @Test
+    fun notificationAccessCanBeDeniedGrantedAndRevokedWithoutReopeningSettings() = runComposeUiTest(testTimeout = 5.minutes) {
+        mainClock.autoAdvance = false
+        val access = mutableStateOf(NotificationPermission.NOT_DETERMINED)
+        var requests = 0
+        var samples = 0
+        val actions = WeatherActions(onAllowNotifications = { requests++ }, onSendSample = { samples++ })
+        setContent {
+            FrigatePreview {
+                CompositionLocalProvider(LocalWeatherShaders provides false) {
+                    WeatherAppContent(state.copy(notificationPermission = access.value), NoTiles, actions)
+                }
+            }
+        }
+        settle()
+        tap("weather_settings_button")
+        tap("weather_notices_allow")
+        assertEquals(1, requests)
+        runOnIdle { access.value = NotificationPermission.DENIED }
+        settle()
+        assertNotShown("weather_notices_sample")
+        tap("weather_notices_allow")
+        assertEquals(2, requests)
+        runOnIdle { access.value = NotificationPermission.GRANTED }
+        settle()
+        assertNotShown("weather_notices_allow")
+        tap("weather_notices_sample")
+        assertEquals(1, samples)
+        runOnIdle { access.value = NotificationPermission.DENIED }
+        settle()
+        assertShown("weather_notices_allow")
+        assertNotShown("weather_notices_sample")
+        assertEquals(2, requests)
+    }
+
+    @Test
+    fun revokingLocationRestoresTheManualChoiceWhilePlacesStaysOpen() = runComposeUiTest(testTimeout = 5.minutes) {
+        mainClock.autoAdvance = false
+        val access = mutableStateOf(LocationAccess.WHILE_IN_USE)
+        setContent {
+            FrigatePreview {
+                CompositionLocalProvider(LocalWeatherShaders provides false) {
+                    WeatherAppContent(empty.copy(locationAccess = access.value), NoTiles, WeatherActions())
+                }
+            }
+        }
+        settle()
+        tap("weather_welcome_add")
+        assertNotShown("weather_use_location")
+        runOnIdle { access.value = LocationAccess.DENIED }
+        settle()
+        assertShown("weather_use_location")
+        assertShown("weather_places_search")
+        runOnIdle { access.value = LocationAccess.ALWAYS }
+        settle()
+        assertNotShown("weather_use_location")
+        assertShown("weather_places_search")
     }
 }

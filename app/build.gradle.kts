@@ -219,6 +219,7 @@ tasks.matching { it.name == "desktopTest" }.configureEach {
         systemProperty("homesafe.dataDir", scratch.absolutePath)
         systemProperty("homesafe.preferencesNode", "com/meticulouscreations/homesafe-tests")
         // Where the journeys put what was on screen at each step (saveJourneyScreen).
+        outputs.dir(layout.buildDirectory.dir("journeys"))
         systemProperty("homesafe.journeyScreens", layout.buildDirectory.dir("journeys").get().asFile.absolutePath)
         // A screen, real or virtual, isn't needed: the tests draw offscreen.
         systemProperty("java.awt.headless", "true")

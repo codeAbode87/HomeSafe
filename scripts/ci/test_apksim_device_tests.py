@@ -49,38 +49,38 @@ class SelectionTest(unittest.TestCase):
             suites, skipped = script.only_selected(self.suites, "selected.txt", "suites.tsv")
         return {name: args for name, _, _, args in suites}, skipped
 
-    def test_nothing_selected_starts_no_suite(self):
-        self.assertEqual(({}, 6), self.select())
+    def test_nothing_selected_still_runs_the_entire_e2e_suite(self):
+        self.assertEqual(({"e2e": []}, 5), self.select())
 
     def test_a_test_runs_in_the_suite_that_holds_it(self):
         chosen, skipped = self.select("a.SharedTest#one", f"{JOURNEY}#plays", "a.EndToEndTest#signsIn")
         self.assertEqual({"shared": ["-e", "class", "a.SharedTest#one"], "journeys": ["-e", "class", JOURNEY],
-                          "e2e": ["-e", "class", "a.EndToEndTest"]}, chosen)
+                          "e2e": []}, chosen)
         self.assertEqual(3, skipped)
 
     def test_a_test_without_a_witness_always_runs(self):
         self.always = {"a.HomeTest#opens"}
-        self.assertEqual({"home"}, set(self.select()[0]))
+        self.assertEqual({"home", "e2e"}, set(self.select()[0]))
 
     def test_a_new_test_runs(self):
         self.compile("app/build/classes/kotlin/android/deviceTest", "a.NewTest", "works")
-        self.assertEqual({"app": ["-e", "class", "a.NewTest"]}, self.select("a.NewTest#works")[0])
+        self.assertEqual({"e2e": [], "app": ["-e", "class", "a.NewTest"]}, self.select("a.NewTest#works")[0])
 
     def test_a_host_only_or_deleted_class_is_dropped(self):
-        self.assertEqual({}, self.select("a.HostOnlyTest#runs")[0])
+        self.assertEqual({"e2e": []}, self.select("a.HostOnlyTest#runs")[0])
 
     def test_a_renamed_test_runs_its_class(self):
         self.recorded["a.SharedTest#old"] = "shared"
-        self.assertEqual({"shared": ["-e", "class", "a.SharedTest"]}, self.select("a.SharedTest#old")[0])
+        self.assertEqual({"e2e": [], "shared": ["-e", "class", "a.SharedTest"]}, self.select("a.SharedTest#old")[0])
 
     def test_a_class_that_lost_its_last_test_runs_its_suite(self):
         self.compile("shared/build/classes/kotlin/android/deviceTest", "a.Helper")
         self.recorded["a.Helper#gone"] = "shared"
-        self.assertEqual({"shared": []}, self.select("a.Helper#gone")[0])
+        self.assertEqual({"e2e": [], "shared": []}, self.select("a.Helper#gone")[0])
 
     def test_a_class_that_moved_runs_where_it_is_now(self):
         self.recorded["a.HomeTest#opens"] = "shared"
-        self.assertEqual({"home": ["-e", "class", "a.HomeTest"]}, self.select("a.HomeTest#opens")[0])
+        self.assertEqual({"e2e": [], "home": ["-e", "class", "a.HomeTest"]}, self.select("a.HomeTest#opens")[0])
 
     def test_missing_compiled_classes_are_an_error(self):
         os.rename("features/home/build", "features/home/moved")
@@ -165,7 +165,7 @@ class CheckTest(unittest.TestCase):
             with open(f"{folder}/selected.txt", "w") as f:
                 f.writelines(f"{t}\n" for t in selected)
             with open(f"{folder}/suites.tsv", "w") as f:
-                f.write("a.T#one\tshared\twitness\na.T#two\tshared\talways\n")
+                f.write("a.T#one\tshared\twitness\na.T#two\tshared\talways\na.E#launch\te2e\twitness\n")
             return script.check_selection(folder, f"{folder}/selected.txt", f"{folder}/suites.tsv")
 
     def test_a_failure_that_would_have_been_skipped_fails(self):
@@ -174,6 +174,9 @@ class CheckTest(unittest.TestCase):
     def test_a_failure_that_would_have_run_passes(self):
         results = {"a.T#one": "failed", "a.T#two": "failed", "a.T#new": "failed"}
         self.assertEqual(0, self.check(results, ["a.T#one"]))
+
+    def test_e2e_is_never_skipped(self):
+        self.assertEqual(0, self.check({"a.E#launch": "failed"}, []))
 
     def test_a_flaky_test_is_not_a_failure(self):
         self.assertEqual(0, self.check({"a.T#one": "flaky"}, []))

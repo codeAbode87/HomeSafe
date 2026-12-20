@@ -154,9 +154,10 @@ which runs each module's suite, the journeys package split over two processes (`
 4-CPU runner is full with three). A test that fails is run once more on its own; if it passes then, the job passes and
 names it as flaky in a warning and the job summary. A new test needs listing nowhere.
 
-#### Only the device tests a change reaches
+#### Which device tests run
 
-On a pull request that job runs only the device tests, journeys and end-to-end tests the change can reach, chosen by
+Every pull request running this job exercises the entire installed-app E2E suite, even with an empty selection.
+The other device tests and journeys are chosen by
 [axiom](https://github.com/aglose/axiom) as the unit tests are. On every push to main it runs all of them with axiom's
 agent loaded into apksim (`apksim-device-tests.py --record`), which writes down each method, class, string, drawable and
 resource file every test used; nothing goes to Play before it passes. A pull request builds its APKs, compares the compiled code and resources with that record
@@ -238,6 +239,14 @@ The following repository settings are optional. With none set, the Android jobs 
   `HOMESAFE_CACHE_PASSWORD` in your shell. Leave `HOMESAFE_CACHE_PUSH` unset. Check for remote
   hits with `./gradlew :core-data:compileAndroidMain --info` in a fresh checkout with an empty
   local build cache. Clear the URL to disable remote caching.
+
+## Journey checks in CI
+
+The [journey model](../journeys/README.md) has a strict inventory audit, nightly walks and a sign-in
+and navigation check on the optimized benchmark APK before Play publication on main.
+Desktop journeys capture sign-in and Settings at 360, 740, 839, 840, 900 and 1440 pixels.
+Missing or incorrectly sized captures fail CI. With a cached main baseline, pixel changes produce
+review notices and before/after/difference strips in the desktop-journeys artifact.
 
 ## When CI goes red on main
 

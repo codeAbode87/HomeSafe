@@ -390,7 +390,7 @@ jobs:
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
   # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. Every night they
   # all run again, and each suite in one process besides (device-tests-nightly.yml).
-  # A pull request runs only the tests its change reaches, by axiom's record from main; main runs them
+  # A pull request runs the installed-app E2Es and the tests axiom selects. Main runs them
   # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
   # request: setup-gradle keys it by job and workflow.
   android-ui:
@@ -494,6 +494,20 @@ jobs:
         if: steps.base.outputs.build == 'true'
         env: *android-gradle
         run: scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
+
+      # On main this also runs when the PR already timed the build. Play depends on this job.
+      - name: Sign in and navigate the optimized APK before publishing
+        if: steps.base.outputs.build == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          python3 -m pip install PyYAML==6.0.3
+          docker pull --quiet "$APKSIM_IMAGE"
+          NINES_APK="$PWD/build/startup-perf/head.apk" scripts/journeys.sh smoke
+      - uses: actions/upload-artifact@v7
+        if: failure() && github.ref == 'refs/heads/main'
+        with:
+          name: optimized-journey
+          path: build/nines/smoke
+          if-no-files-found: ignore
 
       # The base's APK is the same whichever run builds it, and the base of most runs is a commit
       # that main's own run has already built as its head ("Keep this commit's benchmark APK"

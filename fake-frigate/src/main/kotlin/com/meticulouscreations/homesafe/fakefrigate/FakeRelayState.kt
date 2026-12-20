@@ -71,6 +71,11 @@ class FakeRelayState(
     val timelineUsers: MutableSet<String> = mutableSetOf(),
     val nowSeconds: () -> Double = { System.currentTimeMillis() / 1000.0 },
 ) {
+    // Null models a relay that predates Finance.
+    var workbook: String? = null
+    var budget: String? = null
+    val failures = mutableMapOf<String, Int>()
+
     /** Runs [block] holding the state's lock, as the server does while it answers. */
     fun <T> edit(block: FakeRelayState.() -> T): T = synchronized(this) { block() }
 

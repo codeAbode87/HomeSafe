@@ -1,6 +1,7 @@
 package com.meticulouscreations.homesafe.integration
 
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import com.meticulouscreations.homesafe.navigation.WeatherDeepLinks
 import kotlin.test.Test
@@ -72,5 +73,34 @@ class WeatherJourneyTest {
         signIn.awaitForm()
         awaitText("observer")
         assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
+    fun retryingAFailedSearchClearsTheErrorAndShowsTheCity() = runAppJourney {
+        seedWeather()
+        state.edit { failures["/v1/search"] = 503 }
+        weather()
+        tapTag("weather_welcome_add")
+        replaceField("weather_places_search", "Port")
+        val error = "The place search isn't answering properly just now."
+        awaitText(error, substring = true)
+        state.edit { failures.clear() }
+        replaceField("weather_places_search", "Portland")
+        awaitTag("weather_place_result")
+        awaitGone(hasText(error, substring = true))
+        awaitText("Portland", substring = true)
+    }
+
+    @Test
+    fun emptySearchResultsAreDistinctFromAnOutage() = runAppJourney {
+        state.edit { weatherResponses["/v1/search"] = "{}" }
+        weather()
+        tapTag("weather_welcome_add")
+        replaceField("weather_places_search", "zzzzz")
+        awaitText("Nowhere found called", substring = true)
+        awaitGone(hasTestTag("weather_place_result"))
+        replaceField("weather_places_search", "")
+        awaitTag("weather_use_location")
+        awaitGone(hasText("Nowhere found called", substring = true))
     }
 }

@@ -127,6 +127,9 @@ class FakeFrigateServer(
         server = null
     }
 
+    /** Existing cookies stop working, including on the companion relay. */
+    fun expireSessions() = synchronized(sessions) { sessions.clear() }
+
     /** Forgets the request log, e.g. between the set-up and the act of a test. */
     fun clearRequests() {
         log.clear()
@@ -167,7 +170,14 @@ class FakeFrigateServer(
 
         if (path == "/api/login" && method == HttpMethod.Post) return login(call, body)
         if (path == "/api/version") return call.respondText(synchronized(state) { state.server.version }, ContentType.Text.Plain)
+        if (method == HttpMethod.Get && (path.startsWith("/v1/") || path == "/data/gis/images/4326/mrms/lcref.json")) {
+            val reply = synchronized(state) { state.weatherResponses[path] }
+            if (reply != null) return call.respondText(reply, ContentType.Application.Json)
+        }
+        authenticated(call, request)
+    }
 
+    private suspend fun authenticated(call: ApplicationCall, request: RecordedRequest) {
         val user = call.request.cookies[SESSION_COOKIE]?.let { token -> synchronized(sessions) { sessions[token] } }
             ?: return call.respondText("""{"message":"Unauthorized"}""", ContentType.Application.Json, HttpStatusCode.Unauthorized)
 

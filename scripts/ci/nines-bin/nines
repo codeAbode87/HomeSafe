@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eu
+export PYTHONPATH="$(cd "$(dirname "$0")/../../../tools/nines/src" && pwd)"
+exec python3 -m nines.cli "$@"
