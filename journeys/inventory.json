@@ -4,37 +4,43 @@
       "id": "app:ATLAS",
       "kind": "app",
       "label": "Drawer app Atlas",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
     },
     {
       "id": "app:CHARGING",
       "kind": "app",
       "label": "Drawer app Charging",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
     },
     {
       "id": "app:FINANCE",
       "kind": "app",
       "label": "Drawer app Finance",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
     },
     {
       "id": "app:FITNESS",
       "kind": "app",
       "label": "Drawer app Fitness",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
     },
     {
       "id": "app:PACKAGES",
       "kind": "app",
       "label": "Drawer app Packages",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
     },
     {
       "id": "app:WEATHER",
       "kind": "app",
       "label": "Drawer app Weather",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:167"
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt:3"
+    },
+    {
+      "id": "deeplink:AppDeepLink",
+      "kind": "deeplink",
+      "label": "AppDeepLink",
+      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/navigation/AppDeepLink.kt:16"
     },
     {
       "id": "deeplink:DoorDeepLink",
@@ -106,7 +112,7 @@
       "id": "modal:AlertRulesSection.QuietHoursRows",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AlertRulesSection.kt:329"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AlertRulesSection.kt:329"
     },
     {
       "id": "modal:AssistantOverlay.ModelChip",
@@ -136,13 +142,13 @@
       "id": "modal:CameraDetailScreen.CameraOverflowMenu",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt:1344"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt:1400"
     },
     {
       "id": "modal:CameraQuickActions.QualityMenu",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraQuickActions.kt:275"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraQuickActions.kt:299"
     },
     {
       "id": "modal:CheckupUi.CheckupSheet",
@@ -154,25 +160,25 @@
       "id": "modal:ClassifierLabelingScreen.CarProfileDialog",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:548"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:549"
     },
     {
       "id": "modal:ClassifierLabelingScreen.CarProfileDialog#2",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:558"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:559"
     },
     {
       "id": "modal:DetectionZonesScreen.DetectionZonesScreen",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:226"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:226"
     },
     {
       "id": "modal:DoorsPairing.DoorRenameDialog",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsPairing.kt:141"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsPairing.kt:141"
     },
     {
       "id": "modal:ExplainSheet.ExplainSheet",
@@ -184,37 +190,37 @@
       "id": "modal:FrigateAppShell.TopBarMenu",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1264"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1362"
     },
     {
       "id": "modal:MomentCarTagging.TagCarDialog",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentCarTagging.kt:167"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentCarTagging.kt:167"
     },
     {
       "id": "modal:MomentsScreen.FilterMenuChip",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt:852"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt:873"
     },
     {
       "id": "modal:MomentsScreen.MomentDayPicker",
       "kind": "modal",
       "label": "DatePickerDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt:714"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/MomentsScreen.kt:732"
     },
     {
       "id": "modal:SecureConnectionScreen.BiometricSaveOfferDialog",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt:539"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt:554"
     },
     {
       "id": "modal:SettingsScreen.PresenceDeviceList",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:741"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:759"
     },
     {
       "id": "modal:TypedBalancesScreen.BalanceEditor",
@@ -244,43 +250,43 @@
       "id": "overlay:AtlasApp.AtlasAppContent",
       "kind": "overlay",
       "label": "Back-owning surface AtlasAppContent",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:220"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:222"
     },
     {
       "id": "overlay:CameraCardZoom.CameraCardZoomOverlay",
       "kind": "overlay",
       "label": "Back-owning surface CameraCardZoomOverlay",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraCardZoom.kt:408"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraCardZoom.kt:412"
     },
     {
       "id": "overlay:ChargingApp.ChargingAppContent",
       "kind": "overlay",
       "label": "Back-owning surface ChargingAppContent",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:193"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:198"
     },
     {
       "id": "overlay:DetectionZonesScreen.DetectionZonesScreen",
       "kind": "overlay",
       "label": "Back-owning surface DetectionZonesScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:153"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:153"
     },
     {
       "id": "overlay:FinanceApp.FinanceAppContent",
       "kind": "overlay",
       "label": "Back-owning surface FinanceAppContent",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:289"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:291"
     },
     {
       "id": "overlay:FitnessApp.FitnessAppContent",
       "kind": "overlay",
       "label": "Back-owning surface FitnessAppContent",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:353"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:355"
     },
     {
       "id": "overlay:PackagesApp.PackagesAppContent",
       "kind": "overlay",
       "label": "Back-owning surface PackagesAppContent",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:206"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:208"
     },
     {
       "id": "overlay:ParkingMapOverlay.ParkingMapOverlay",
@@ -289,22 +295,28 @@
       "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ParkingMapOverlay.kt:91"
     },
     {
+      "id": "overlay:QuickAppSwitcher.QuickAppSwitcher",
+      "kind": "overlay",
+      "label": "Back-owning surface QuickAppSwitcher",
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt:156"
+    },
+    {
       "id": "overlay:SettingsTabNav.SettingsTwoPanes",
       "kind": "overlay",
       "label": "Back-owning surface SettingsTwoPanes",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:152"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:152"
     },
     {
       "id": "overlay:ShellDrawer.InnerAppOverlay",
       "kind": "overlay",
       "label": "Back-owning surface InnerAppOverlay",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:314"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:316"
     },
     {
       "id": "overlay:ShellDrawer.ShellDrawer",
       "kind": "overlay",
       "label": "Back-owning surface ShellDrawer",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:214"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:215"
     },
     {
       "id": "overlay:WeatherApp.WeatherAppContent",
@@ -316,37 +328,37 @@
       "id": "page:AtlasPage.Day",
       "kind": "page",
       "label": "AtlasPage Day",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:128"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:129"
     },
     {
       "id": "page:AtlasPage.PlaceDetail",
       "kind": "page",
       "label": "AtlasPage PlaceDetail",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:130"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:131"
     },
     {
       "id": "page:AtlasPage.Sync",
       "kind": "page",
       "label": "AtlasPage Sync",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:136"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:137"
     },
     {
       "id": "page:AtlasPage.TripDetail",
       "kind": "page",
       "label": "AtlasPage TripDetail",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:133"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:134"
     },
     {
       "id": "page:ChargingPage.Car",
       "kind": "page",
       "label": "ChargingPage Car",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:123"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:124"
     },
     {
       "id": "page:ChargingPage.Charge",
       "kind": "page",
       "label": "ChargingPage Charge",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:120"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:121"
     },
     {
       "id": "page:CheckKind.COSTLY_DEBT",
@@ -382,175 +394,181 @@
       "id": "page:FinanceDetail.BankSync",
       "kind": "page",
       "label": "FinanceDetail BankSync",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:154"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:155"
     },
     {
       "id": "page:FinanceDetail.BudgetSettings",
       "kind": "page",
       "label": "FinanceDetail BudgetSettings",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:157"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:158"
     },
     {
       "id": "page:FinanceDetail.ChartSettings",
       "kind": "page",
       "label": "FinanceDetail ChartSettings",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:160"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:161"
     },
     {
       "id": "page:FinanceDetail.Connections",
       "kind": "page",
       "label": "FinanceDetail Connections",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:145"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:146"
     },
     {
       "id": "page:FinanceDetail.Glossary",
       "kind": "page",
       "label": "FinanceDetail Glossary",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:148"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:149"
     },
     {
       "id": "page:FinanceDetail.IndicatorPage",
       "kind": "page",
       "label": "FinanceDetail IndicatorPage",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:142"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:143"
     },
     {
       "id": "page:FinanceDetail.QuotePage",
       "kind": "page",
       "label": "FinanceDetail QuotePage",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:140"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:141"
     },
     {
       "id": "page:FinanceDetail.SheetSync",
       "kind": "page",
       "label": "FinanceDetail SheetSync",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:151"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:152"
     },
     {
       "id": "page:FinanceDetail.TypedBalances",
       "kind": "page",
       "label": "FinanceDetail TypedBalances",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:163"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:164"
     },
     {
       "id": "page:FinanceDetail.WalletPage",
       "kind": "page",
       "label": "FinanceDetail WalletPage",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:166"
+      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/ui/FinanceApp.kt:167"
     },
     {
       "id": "page:FitnessPage.Edit",
       "kind": "page",
       "label": "FitnessPage Edit",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:170"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:171"
     },
     {
       "id": "page:FitnessPage.Heart",
       "kind": "page",
       "label": "FitnessPage Heart",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:175"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:176"
     },
     {
       "id": "page:FitnessPage.Import",
       "kind": "page",
       "label": "FitnessPage Import",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:172"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:173"
     },
     {
       "id": "page:FitnessPage.Lift",
       "kind": "page",
       "label": "FitnessPage Lift",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:168"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:169"
     },
     {
       "id": "page:FitnessPage.Recording",
       "kind": "page",
       "label": "FitnessPage Recording",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:187"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:188"
     },
     {
       "id": "page:FitnessPage.Run",
       "kind": "page",
       "label": "FitnessPage Run",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:184"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:185"
     },
     {
       "id": "page:FitnessPage.Runs",
       "kind": "page",
       "label": "FitnessPage Runs",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:181"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:182"
     },
     {
       "id": "page:FitnessPage.Session",
       "kind": "page",
       "label": "FitnessPage Session",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:178"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:179"
     },
     {
       "id": "page:FitnessPage.Workout",
       "kind": "page",
       "label": "FitnessPage Workout",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:166"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:167"
     },
     {
       "id": "page:PackagesPage.Add",
       "kind": "page",
       "label": "PackagesPage Add",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:132"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:133"
     },
     {
       "id": "page:PackagesPage.Claim",
       "kind": "page",
       "label": "PackagesPage Claim",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:130"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:131"
     },
     {
       "id": "page:PackagesPage.Detail",
       "kind": "page",
       "label": "PackagesPage Detail",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:128"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:129"
     },
     {
       "id": "page:PackagesPage.Setup",
       "kind": "page",
       "label": "PackagesPage Setup",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:134"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:135"
     },
     {
       "id": "page:SettingsFold.APP_ICON",
       "kind": "page",
       "label": "SettingsFold APP_ICON",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:SettingsFold.CAMERAS",
       "kind": "page",
       "label": "SettingsFold CAMERAS",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:SettingsFold.ECONOMY",
       "kind": "page",
       "label": "SettingsFold ECONOMY",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:SettingsFold.FIGURES",
       "kind": "page",
       "label": "SettingsFold FIGURES",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:SettingsFold.FINANCE_DRAWER",
       "kind": "page",
       "label": "SettingsFold FINANCE_DRAWER",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:SettingsFold.MAPS",
       "kind": "page",
       "label": "SettingsFold MAPS",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:252"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+    },
+    {
+      "id": "page:SettingsFold.SHORTCUTS",
+      "kind": "page",
+      "label": "SettingsFold SHORTCUTS",
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
     },
     {
       "id": "page:WalletTopic.ACCOUNTS",
@@ -634,115 +652,115 @@
       "id": "page:route.AppShellRoute",
       "kind": "page",
       "label": "Navigation route AppShellRoute",
-      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt:40"
+      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt:45"
     },
     {
       "id": "page:route.AwayRoute",
       "kind": "page",
       "label": "Navigation route AwayRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:61"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:61"
     },
     {
       "id": "page:route.CameraDetailRoute",
       "kind": "page",
       "label": "Navigation route CameraDetailRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1302"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1400"
     },
     {
       "id": "page:route.CameraFramingRoute",
       "kind": "page",
       "label": "Navigation route CameraFramingRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1333"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1431"
     },
     {
       "id": "page:route.CameraListRoute",
       "kind": "page",
       "label": "Navigation route CameraListRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1287"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1385"
     },
     {
       "id": "page:route.CarTaggingRoute",
       "kind": "page",
       "label": "Navigation route CarTaggingRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1345"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1443"
     },
     {
       "id": "page:route.CarsHomeRoute",
       "kind": "page",
       "label": "Navigation route CarsHomeRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1351"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1449"
     },
     {
       "id": "page:route.ClassifierRoute",
       "kind": "page",
       "label": "Navigation route ClassifierRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:64"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:64"
     },
     {
       "id": "page:route.ClipEditorRoute",
       "kind": "page",
       "label": "Navigation route ClipEditorRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1359"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1457"
     },
     {
       "id": "page:route.DetectionZonesRoute",
       "kind": "page",
       "label": "Navigation route DetectionZonesRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1344"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1442"
     },
     {
       "id": "page:route.DoorsHomeRoute",
       "kind": "page",
       "label": "Navigation route DoorsHomeRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1348"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1446"
     },
     {
       "id": "page:route.DoorsRoute",
       "kind": "page",
       "label": "Navigation route DoorsRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:76"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:76"
     },
     {
       "id": "page:route.FacesRoute",
       "kind": "page",
       "label": "Navigation route FacesRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:67"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:67"
     },
     {
       "id": "page:route.NestCameraRoute",
       "kind": "page",
       "label": "Navigation route NestCameraRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1316"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1414"
     },
     {
       "id": "page:route.NotificationsRoute",
       "kind": "page",
       "label": "Navigation route NotificationsRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:58"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:58"
     },
     {
       "id": "page:route.SecureConnectionRoute",
       "kind": "page",
       "label": "Navigation route SecureConnectionRoute",
-      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt:39"
+      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt:44"
     },
     {
       "id": "page:route.ServerRoute",
       "kind": "page",
       "label": "Navigation route ServerRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:70"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:70"
     },
     {
       "id": "page:route.SettingsHomeRoute",
       "kind": "page",
       "label": "Navigation route SettingsHomeRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:55"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:55"
     },
     {
       "id": "page:route.UptimeRoute",
       "kind": "page",
       "label": "Navigation route UptimeRoute",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:73"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsTabNav.kt:73"
     },
     {
       "id": "screen:AddScreen",
@@ -772,7 +790,7 @@
       "id": "screen:AwaySettingsScreen",
       "kind": "screen",
       "label": "AwaySettingsScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AwaySettingsScreen.kt:20"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/AwaySettingsScreen.kt:20"
     },
     {
       "id": "screen:BankSyncScreen",
@@ -796,13 +814,13 @@
       "id": "screen:CameraDetailScreen",
       "kind": "screen",
       "label": "CameraDetailScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt:214"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraDetailScreen.kt:222"
     },
     {
       "id": "screen:CameraFramingScreen",
       "kind": "screen",
       "label": "CameraFramingScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFramingScreen.kt:148"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CameraFramingScreen.kt:153"
     },
     {
       "id": "screen:CarScreen",
@@ -814,13 +832,13 @@
       "id": "screen:CarTaggingScreen",
       "kind": "screen",
       "label": "CarTaggingScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarTaggingScreen.kt:101"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarTaggingScreen.kt:101"
     },
     {
       "id": "screen:CarsScreen",
       "kind": "screen",
       "label": "CarsScreen",
-      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarsScreen.kt:162"
+      "source": "app/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/CarsScreen.kt:176"
     },
     {
       "id": "screen:ChargeScreen",
@@ -832,7 +850,7 @@
       "id": "screen:ChargesScreen",
       "kind": "screen",
       "label": "ChargesScreen",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargesScreen.kt:71"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargesScreen.kt:64"
     },
     {
       "id": "screen:ChartSettingsScreen",
@@ -850,13 +868,13 @@
       "id": "screen:ClassifierLabelingScreen",
       "kind": "screen",
       "label": "ClassifierLabelingScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:142"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClassifierLabelingScreen.kt:142"
     },
     {
       "id": "screen:ClipEditorScreen",
       "kind": "screen",
       "label": "ClipEditorScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClipEditorScreen.kt:175"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ClipEditorScreen.kt:181"
     },
     {
       "id": "screen:ConnectionsScreen",
@@ -880,13 +898,13 @@
       "id": "screen:DetectionZonesScreen",
       "kind": "screen",
       "label": "DetectionZonesScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:137"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DetectionZonesScreen.kt:137"
     },
     {
       "id": "screen:DoorsScreen",
       "kind": "screen",
       "label": "DoorsScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsScreen.kt:78"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/DoorsScreen.kt:78"
     },
     {
       "id": "screen:EconomyScreen",
@@ -910,7 +928,7 @@
       "id": "screen:FaceLibraryScreen",
       "kind": "screen",
       "label": "FaceLibraryScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FaceLibraryScreen.kt:96"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FaceLibraryScreen.kt:96"
     },
     {
       "id": "screen:FinanceLockScreen",
@@ -982,13 +1000,13 @@
       "id": "screen:NestCameraScreen",
       "kind": "screen",
       "label": "NestCameraScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NestCameraScreen.kt:144"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NestCameraScreen.kt:149"
     },
     {
       "id": "screen:NotificationsSettingsScreen",
       "kind": "screen",
       "label": "NotificationsSettingsScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NotificationsSettingsScreen.kt:81"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NotificationsSettingsScreen.kt:81"
     },
     {
       "id": "screen:OverviewScreen",
@@ -1042,7 +1060,7 @@
       "id": "screen:RadarScreen",
       "kind": "screen",
       "label": "RadarScreen",
-      "source": "features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarScreen.kt:121"
+      "source": "features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/radar/RadarScreen.kt:128"
     },
     {
       "id": "screen:RatesScreen",
@@ -1084,19 +1102,19 @@
       "id": "screen:SecureConnectionScreen",
       "kind": "screen",
       "label": "SecureConnectionScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt:171"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SecureConnectionScreen.kt:159"
     },
     {
       "id": "screen:ServerSettingsScreen",
       "kind": "screen",
       "label": "ServerSettingsScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerSettingsScreen.kt:33"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerSettingsScreen.kt:33"
     },
     {
       "id": "screen:ServerUptimeScreen",
       "kind": "screen",
       "label": "ServerUptimeScreen",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerUptimeScreen.kt:140"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ServerUptimeScreen.kt:140"
     },
     {
       "id": "screen:SessionScreen",
@@ -1138,7 +1156,7 @@
       "id": "screen:SkiScreen",
       "kind": "screen",
       "label": "SkiScreen",
-      "source": "features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ski/ui/SkiScreen.kt:107"
+      "source": "features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ski/ui/SkiScreen.kt:111"
     },
     {
       "id": "screen:SkiSetupScreen",
@@ -1390,49 +1408,49 @@
       "id": "state:CameraDetailUiState.Found",
       "kind": "state",
       "label": "CameraDetailUiState Found",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:89"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:89"
     },
     {
       "id": "state:CameraDetailUiState.Loading",
       "kind": "state",
       "label": "CameraDetailUiState Loading",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:88"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:88"
     },
     {
       "id": "state:CameraDetailUiState.NotFound",
       "kind": "state",
       "label": "CameraDetailUiState NotFound",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:111"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/CameraDetailViewModel.kt:111"
     },
     {
       "id": "state:ConnectUiState.AwaitingBiometrics",
       "kind": "state",
       "label": "ConnectUiState AwaitingBiometrics",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:39"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:39"
     },
     {
       "id": "state:ConnectUiState.Connecting",
       "kind": "state",
       "label": "ConnectUiState Connecting",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:42"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:42"
     },
     {
       "id": "state:ConnectUiState.Error",
       "kind": "state",
       "label": "ConnectUiState Error",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:50"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:50"
     },
     {
       "id": "state:ConnectUiState.Idle",
       "kind": "state",
       "label": "ConnectUiState Idle",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:36"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:36"
     },
     {
       "id": "state:ConnectUiState.Success",
       "kind": "state",
       "label": "ConnectUiState Success",
-      "source": "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:49"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/viewmodel/SecureConnectionViewModel.kt:49"
     },
     {
       "id": "state:ConnectionProblem.ServerUnreachable",
@@ -1741,70 +1759,52 @@
       "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/FinanceRepository.kt:29"
     },
     {
-      "id": "state:Signal.CALM",
-      "kind": "state",
-      "label": "Signal CALM",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Indicators.kt:180"
-    },
-    {
-      "id": "state:Signal.DANGER",
-      "kind": "state",
-      "label": "Signal DANGER",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Indicators.kt:182"
-    },
-    {
-      "id": "state:Signal.WATCH",
-      "kind": "state",
-      "label": "Signal WATCH",
-      "source": "features/finance/src/commonMain/kotlin/com/meticulouscreations/homesafe/finance/domain/Indicators.kt:181"
-    },
-    {
       "id": "tab:AtlasTab.DAYS",
       "kind": "tab",
       "label": "AtlasTab DAYS",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:118"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:119"
     },
     {
       "id": "tab:AtlasTab.MAP",
       "kind": "tab",
       "label": "AtlasTab MAP",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:117"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:118"
     },
     {
       "id": "tab:AtlasTab.PATTERNS",
       "kind": "tab",
       "label": "AtlasTab PATTERNS",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:121"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:122"
     },
     {
       "id": "tab:AtlasTab.PLACES",
       "kind": "tab",
       "label": "AtlasTab PLACES",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:119"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:120"
     },
     {
       "id": "tab:AtlasTab.TRIPS",
       "kind": "tab",
       "label": "AtlasTab TRIPS",
-      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:120"
+      "source": "features/atlas/src/commonMain/kotlin/com/meticulouscreations/homesafe/atlas/ui/AtlasApp.kt:121"
     },
     {
       "id": "tab:ChargingTab.CHARGES",
       "kind": "tab",
       "label": "ChargingTab CHARGES",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:112"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:113"
     },
     {
       "id": "tab:ChargingTab.OVERVIEW",
       "kind": "tab",
       "label": "ChargingTab OVERVIEW",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:111"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:112"
     },
     {
       "id": "tab:ChargingTab.RATES",
       "kind": "tab",
       "label": "ChargingTab RATES",
-      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:113"
+      "source": "features/charging/src/commonMain/kotlin/com/meticulouscreations/homesafe/charging/ui/ChargingApp.kt:114"
     },
     {
       "id": "tab:FinanceTab.BUDGET",
@@ -1840,49 +1840,49 @@
       "id": "tab:FitnessTab.HISTORY",
       "kind": "tab",
       "label": "FitnessTab HISTORY",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:158"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:159"
     },
     {
       "id": "tab:FitnessTab.LIFTS",
       "kind": "tab",
       "label": "FitnessTab LIFTS",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:157"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:158"
     },
     {
       "id": "tab:FitnessTab.PROGRESS",
       "kind": "tab",
       "label": "FitnessTab PROGRESS",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:159"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:160"
     },
     {
       "id": "tab:FitnessTab.TODAY",
       "kind": "tab",
       "label": "FitnessTab TODAY",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:156"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:157"
     },
     {
       "id": "tab:PackagesTab.ALL",
       "kind": "tab",
       "label": "PackagesTab ALL",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:120"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:121"
     },
     {
       "id": "tab:PackagesTab.INSIGHTS",
       "kind": "tab",
       "label": "PackagesTab INSIGHTS",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:122"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:123"
     },
     {
       "id": "tab:PackagesTab.RETURNS",
       "kind": "tab",
       "label": "PackagesTab RETURNS",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:121"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:122"
     },
     {
       "id": "tab:PackagesTab.TODAY",
       "kind": "tab",
       "label": "PackagesTab TODAY",
-      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:119"
+      "source": "features/packages/src/commonMain/kotlin/com/meticulouscreations/homesafe/packages/ui/PackagesApp.kt:120"
     },
     {
       "id": "tab:TopLevelRoute.Home",
@@ -1930,24 +1930,27 @@
   "stats": {
     "items_per_kind": {
       "app": 6,
-      "deeplink": 11,
+      "deeplink": 12,
       "modal": 22,
-      "overlay": 13,
-      "page": 72,
+      "overlay": 14,
+      "page": 73,
       "screen": 79,
-      "state": 90,
+      "state": 87,
       "tab": 28
     },
     "test_tags_per_root": {
-      "app/src/commonMain": 14,
+      "app/src/commonMain": 15,
+      "core-data/src/commonMain": 0,
+      "core-model/src/commonMain": 0,
       "features/atlas/src/commonMain": 41,
       "features/car3d/src/commonMain": 0,
       "features/charging/src/commonMain": 36,
       "features/finance/src/commonMain": 66,
       "features/fitness/src/commonMain": 166,
+      "features/home/src/commonMain": 15,
       "features/packages/src/commonMain": 28,
-      "features/weather/src/commonMain": 79,
-      "shared/src/commonMain": 10
+      "features/weather/src/commonMain": 80,
+      "shared/src/commonMain": 0
     }
   }
 }

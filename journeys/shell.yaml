@@ -193,6 +193,22 @@ nodes:
       - present: {text: Recent Activity}
     sources: ["shared/src/commonMain/kotlin/**/CameraDetailScreen.kt", "shared/src/commonMain/kotlin/**/CameraQuickActions.kt"]
   # ---- Overlays (verified on a device) ----
+  quick_switcher:
+    title: Quick app switcher
+    group: overlay
+    kind: modal
+    match: {all: [{id: quick_app_switcher}]}
+    covers: ["overlay:QuickAppSwitcher.QuickAppSwitcher"]
+    checks:
+      - present: {id: quick_switcher_close}
+      - present: {id: quick_switcher_drawer}
+    sources: ["features/home/src/commonMain/kotlin/**/QuickAppSwitcher.kt"]
+  settings_shortcuts:
+    title: Pin a home screen shortcut
+    pending: "needs a launcher that supports pinning shortcuts"
+    match: {all: [{id: settings_pin_weather}]}
+    covers: ["page:SettingsFold.SHORTCUTS"]
+    sources: ["features/home/src/commonMain/kotlin/**/HomeShortcuts*.kt"]
   drawer:
     title: Menu drawer
     group: overlay
@@ -201,7 +217,7 @@ nodes:
       all: [{id: shell_drawer}]
       none: [{id: drawer_atlas_locked}]
     # The six apps open from its cards, and a notification's link opens one of them over the shell as well.
-    covers: ["overlay:ShellDrawer.ShellDrawer", "overlay:ShellDrawer.InnerAppOverlay", "app:FINANCE", "app:WEATHER", "app:FITNESS", "app:ATLAS", "app:PACKAGES", "app:CHARGING", "deeplink:FinanceDeepLink", "deeplink:WeatherDeepLink", "deeplink:FitnessDeepLink", "deeplink:PackageDeepLink"]
+    covers: ["overlay:ShellDrawer.ShellDrawer", "overlay:ShellDrawer.InnerAppOverlay", "app:FINANCE", "app:WEATHER", "app:FITNESS", "app:ATLAS", "app:PACKAGES", "app:CHARGING", "deeplink:FinanceDeepLink", "deeplink:WeatherDeepLink", "deeplink:FitnessDeepLink", "deeplink:PackageDeepLink", "deeplink:AppDeepLink"]
     params:
       finance_card:
         open: {}
@@ -683,6 +699,11 @@ edges:
   - {id: camera_detail.back, from: camera_detail, to: home, do: [back]}
   - {id: server.open_uptime, from: server, to: uptime, do: [{tap: {text: Uptime}}]}
   - {id: uptime.back, from: uptime, to: server, do: [back]}
+  - {id: settings.open_shortcuts, from: settings, to: settings_shortcuts, pending: "needs launcher support", do: [{tap: {id: settings_shortcuts}}]}
+  - {id: shortcuts.collapse, from: settings_shortcuts, to: settings, pending: "needs launcher support", do: [{tap: {id: settings_shortcuts}}]}
+  - {id: home.quick, from: home, to: quick_switcher, do: [{tap: {id: bottom_nav_apps}}]}
+  - {id: quick.close, from: quick_switcher, to: home, do: [{tap: {id: quick_switcher_close}}]}
+  - {id: quick.drawer, from: quick_switcher, to: drawer, do: [{tap: {id: quick_switcher_drawer}}]}
   - {id: shell.open_drawer, from: home, to: drawer, do: [{tap: {id: shell_menu}}]}
   - {id: drawer.close, from: drawer, to: home, when: "tab == 'home'", do: [back]}
   - {id: shell.open_badge_menu, from: home, to: arrange_menu, do: [{tap: {text: Tailscale}}]}

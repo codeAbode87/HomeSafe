@@ -157,4 +157,23 @@ class FitnessLogJourneyTest {
         awaitTag("fitness_workout")
         awaitTag("fitness_exercise_row_chest/bench-press")
     }
+
+    @Test
+    fun finishedWorkoutIsStillInHistoryAfterReopeningTheDiary() = runAppJourney {
+        workout()
+        tapTag("fitness_exercise_row_chest/bench-press")
+        pressTag("fitness_logger_log")
+        pressTag("fitness_rest_skip")
+        revealInList(hasTestTag("fitness_workout"), "finish", hasTestTag("fitness_workout_finish"))
+        pressTag("fitness_workout_finish")
+        awaitTag("fitness_today")
+        tapTag("fitness_back")
+        signIn.awaitForm()
+        tapTag(drawerQuickAppTestTag(InnerApp.FITNESS))
+        awaitTag("fitness_today")
+        awaitGone(hasTestTag("fitness_today_resume"))
+        tapTag("fitness_tab_history")
+        awaitTag("fitness_history_month_stats")
+        awaitGone(hasTestTag("fitness_history_empty"))
+    }
 }

@@ -15,6 +15,8 @@ import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestPipeline
+import io.ktor.http.URLProtocol
+import io.ktor.http.encodedPath
 import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
 
@@ -48,6 +50,14 @@ internal fun journeyGraph(server: FakeFrigateServer): JourneyGraph {
     for (client in listOf(graph.httpClient, graph.markets, graph.weather, graph.maps, graph.assistantClient)) {
         client.requestPipeline.intercept(HttpRequestPipeline.Before) {
             val url = context.url
+            val forecast = url.host in setOf("geocoding-api.open-meteo.com", "api.open-meteo.com")
+            val radar = url.host == "mesonet.agron.iastate.edu" && url.encodedPath.endsWith("/lcref.json")
+            if (client === graph.weather && (forecast || radar)) {
+                url.protocol = URLProtocol.HTTP
+                url.host = "127.0.0.1"
+                url.port = server.port
+                return@intercept
+            }
             if (url.host != "127.0.0.1" && url.host != "localhost") throw IOException("Offline in a journey")
             // Each shard owns its relay. Only translate the port the app actually targets.
             if (url.port == FakeRelayServer.RELAY_PORT) {

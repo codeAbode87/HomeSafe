@@ -14,7 +14,7 @@
 #   saves this job's Gradle cache: setup-gradle keys it by this job's id (apksim), the calling
 #   workflow's name and the matrix, and a pull request's run here first restores the newest entry with
 #   all three the same, so it has to be CI's run on main that saves it.
-# - select (CI on a pull request): only the tests whose recorded code or resources this tree changed.
+# - select (CI on a pull request): all installed-app E2Es plus tests whose recorded code or resources this tree changed.
 #   It runs everything when there is no record yet, when the selection itself fails, and when a file
 #   changed that the record can't speak for: the build's own files (it holds no library or plugin
 #   versions), this workflow (apksim's version) or the script that runs the tests.
@@ -75,6 +75,12 @@ jobs:
           path: .axiom/device
           key: axiom-device-main-${{ github.event.pull_request.base.sha || github.sha }}
           restore-keys: axiom-device-main-
+
+      - name: Audit the journey model against the current UI
+        if: inputs.tests == 'select' || inputs.tests == 'record'
+        run: |
+          python3 -m pip install PyYAML==6.0.3
+          scripts/journeys.sh audit
 
       - name: Build the test APKs
         env:

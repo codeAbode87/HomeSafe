@@ -33,18 +33,18 @@ leaves behind (a scope never cancelled, a callback never unregistered, a value i
 every test after it, where a shard or a selection hides it. So here a test that fails and then passes
 in a process of its own has found such a leak, and fails the run like any other.
 
-Test selection (docs/testing.md, "Only the device tests a change reaches"):
+Test selection (docs/testing.md, "Which device tests run"):
 
 --record DIR runs every test with axiom's agent (https://github.com/aglose/axiom, its jars copied from
 HOME) in each apksim process, which writes down the code and resources every test used: one witness file
 per process in DIR/witness for `axiom snapshot`, and DIR/suites.tsv, the suite each test ran in and whether
 it left a witness. It costs a few percent of the run.
 
---selected FILE runs only the tests `axiom select` listed in FILE (one Class#method a line), with the
+--selected FILE runs all installed-app E2Es plus the tests `axiom select` listed in FILE (one Class#method a line), with the
 suites.tsv of the recording they were selected against. A test with no witness always runs. What each suite
 holds now is read from its compiled test classes: a selected class in none of them was deleted or is a
 host-only test, and is dropped; where a class no longer has the selected method (renamed or deleted), the
-whole class runs, or the whole suite if the class declares no test any more. A suite with nothing selected isn't started.
+whole class runs, or the whole suite if the class declares no test any more. Any other suite with nothing selected isn't started.
 
 --check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
 selection would have left out.
@@ -309,7 +309,7 @@ def check_selection(out, selected_file, suites_file):
     with open(selected_file, encoding="utf-8") as f:
         selected = {line.rstrip("\n") for line in f}
     with open(suites_file, encoding="utf-8") as f:  # only a recorded test can be left out
-        skippable = {line.split("\t")[0] for line in f if line.endswith("\twitness\n")}
+        skippable = {line.split("\t")[0] for line in f if line.endswith("\twitness\n") and not line.endswith("\te2e\twitness\n")}
     missed = sorted(failed & skippable - selected)
     for test in missed:
         print(f"::error title=Test selection missed a failure::{test} fails here, and a pull request with this "
@@ -355,6 +355,11 @@ def only_selected(suites, selected_file, suites_file):
         sizes[suite] = sizes.get(suite, 0) + 1
     out, kept = [], 0
     for name, app, test_apk, args in suites:
+        # Always run the installed-app smoke tests, including newly added methods.
+        if name == "e2e":
+            out.append((name, app, test_apk, args))
+            kept += sizes.get(name, 0)
+            continue
         tests = wanted.get(name)
         if not tests:
             continue

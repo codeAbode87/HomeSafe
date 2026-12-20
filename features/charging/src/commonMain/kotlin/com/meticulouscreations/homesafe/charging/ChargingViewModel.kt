@@ -8,8 +8,8 @@ import com.meticulouscreations.homesafe.charging.domain.ChargeSession
 import com.meticulouscreations.homesafe.charging.domain.ChargeSessionDetail
 import com.meticulouscreations.homesafe.charging.domain.ChargingSummary
 import com.meticulouscreations.homesafe.domain.repository.ConnectionRepository
+import com.meticulouscreations.homesafe.text.LocalizedException
 import com.meticulouscreations.homesafe.text.UiText
-import com.meticulouscreations.homesafe.text.userMessage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -178,7 +178,7 @@ class ChargingViewModel(
 
     /** Says what went wrong. What was under way when it did is for the caller to end: another ask failing says nothing about a save still on its way. */
     private fun fail(failure: Throwable) {
-        _uiState.update { it.copy(error = failure.userMessage(Res.string.charging_error_unreachable), nowEpochSeconds = clock.now().epochSeconds) }
+        _uiState.update { it.copy(error = (failure as? LocalizedException)?.text ?: UiText.of(Res.string.charging_error_unreachable), nowEpochSeconds = clock.now().epochSeconds) }
     }
 
     /** The server to ask, or none and says so. */

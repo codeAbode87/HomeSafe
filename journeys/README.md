@@ -1,12 +1,16 @@
 # Journey model
 
 `nines.yaml` and the files it includes describe the app as a graph: its screens (nodes), what can differ on entering
-each (parameters), and the actions between them (edges). nines (a separate repository, on this Mac at `~/nines`) counts from that
+each (parameters), and the actions between them (edges). [Nines](../tools/nines/UPSTREAM.md) counts from that
 graph everything that should be exercised, plans the cheapest walks that cover it, runs them on apksim against the
 fake Frigate, and reports coverage per level (J1 screens, J2 states, J3 transitions, up to J7).
 
 ```bash
-./gradlew :androidApp:assembleDebug :fake-frigate:installDist
+python3 -m venv build/journey-venv
+source build/journey-venv/bin/activate
+python3 -m pip install PyYAML==6.0.3
+export PATH="$PWD/scripts/ci/nines-bin:$PATH"
+scripts/journeys.sh build
 nines check journeys/nines.yaml                      # the model loads; how many obligations it has
 nines test journeys/nines.yaml --out build/nines     # plan, run, report: build/nines/coverage.html
 nines look journeys/nines.yaml --at settings         # walk to a node and print what is on screen there
@@ -39,7 +43,10 @@ nines audit journeys/nines.yaml --inventory journeys/inventory.json             
 
 ```bash
 scripts/journeys.sh build     # the APK and the fake Frigate
-scripts/journeys.sh pr        # what a pull request must pass
+scripts/journeys.sh audit     # strict inventory and model validation on PRs and main
+scripts/journeys.sh session   # soft keyboard, process death, return as viewer
+scripts/journeys.sh smoke     # home, moments, settings, quick switcher
+scripts/journeys.sh pr        # optional local change-based gate
 scripts/journeys.sh nightly   # everything, plus a depth sample that changes each night
 ```
 
@@ -48,4 +55,7 @@ dialog or state the model does not claim, a new surface that is only `pending`, 
 `sources` names, or a changed screen whose scenarios are not covered. Its report says what to add. `nightly` runs the
 whole core plan with re-planning rounds, samples the deeper levels with the day as its seed, audits the model against
 the inventory, and compares coverage with the night before. Neither uses a language model: a run replays planned
-walks. They are not part of CI yet: nines is a local checkout (`NINES_HOME`, default `~/nines`).
+walks. The nightly workflow runs `session` and `nightly` and uploads their reports as model-journeys.
+On main, startup-perf runs `smoke` on the optimized benchmark APK before Play. Set `NINES_APK` to an
+absolute APK path to reproduce it. Set `NINES_HOME` to use a local checkout with its own virtual environment.
+An inventory match means a surface is accounted for. Only executed walks demonstrate coverage.

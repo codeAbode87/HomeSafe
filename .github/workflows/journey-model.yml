@@ -1,0 +1,52 @@
+name: Nightly model journeys
+on:
+  schedule:
+    - cron: '43 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: journey-model-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  nightly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
+      NINES_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - run: python3 -m pip install PyYAML==6.0.3
+      - run: scripts/journeys.sh audit
+      - run: scripts/journeys.sh build
+      - run: docker pull "$APKSIM_IMAGE"
+      - uses: actions/cache@v6
+        with:
+          path: build/nines/baseline
+          key: nines-${{ github.ref }}-${{ github.run_id }}
+          restore-keys: nines-${{ github.ref }}-
+      - run: scripts/journeys.sh session
+        id: session
+      - run: scripts/journeys.sh nightly
+        if: ${{ !cancelled() && steps.session.outcome != 'skipped' }}
+      - if: always()
+        run: |
+          if test -f build/nines/nightly/nightly.md; then
+            cat build/nines/nightly/nightly.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-journeys
+          path: |
+            build/nines/session
+            build/nines/nightly
+          retention-days: 7

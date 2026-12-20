@@ -104,6 +104,9 @@ class FakeFrigateState(
     val classifiers: MutableList<FakeClassifier> = mutableListOf(),
     var server: FakeServerInfo = FakeServerInfo(),
 ) {
+    /** Opt-in public forecast fixtures. No other public requests leave the journey. */
+    val weatherResponses = mutableMapOf<String, String>()
+
     /**
      * Paths (exact, e.g. `/api/stats`) the server should fail, and with which status. For a
      * scenario like "the server is up but its stats endpoint is broken".

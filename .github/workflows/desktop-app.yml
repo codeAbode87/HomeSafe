@@ -85,12 +85,28 @@ jobs:
       - name: ./gradlew desktopTest :desktopApp:compileKotlin
         run: ./gradlew desktopTest :desktopApp:compileKotlin --continue --stacktrace
 
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/current-journeys
+          key: desktop-checkpoints-linux-${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          restore-keys: desktop-checkpoints-linux-
+      - name: Compare the six window sizes with main
+        run: |
+          if test -d build/current-journeys; then mv build/current-journeys build/previous-journeys; fi
+          python3 -m pip install Pillow==11.3.0
+          python3 scripts/ci/journey-images.py
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          path: build/current-journeys
+          key: desktop-checkpoints-linux-${{ github.sha }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-journeys
           path: |
             app/build/journeys/**
+            build/journey-diffs/**
             */build/reports/tests/desktopTest/**
             features/*/build/reports/tests/desktopTest/**
           retention-days: 14
