@@ -110,7 +110,7 @@ jobs:
       # The lint leg: the release of greenlight the greenlight job runs, and the hand-off of the
       # checks it makes itself, written before Gradle starts.
       - if: ${{ matrix.greenlight-gate }}
-        uses: aglose/greenlight@v0.3.3
+        uses: aglose/greenlight@v0.5.1
         with:
           args: ''
       - name: Lint checks greenlight makes itself, turned off for Gradle's lint
@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: aglose/greenlight@v0.3.3
+      - uses: aglose/greenlight@v0.5.1
 
   # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
   # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
@@ -216,7 +216,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiom@v0.4.2
+      - uses: aglose/axiom@v0.4.3
         with:
           mode: install
 
@@ -264,7 +264,7 @@ jobs:
       - name: Run the tests this change can reach
         env: *android-gradle
         if: steps.plan.outputs.plan == 'select'
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiom@v0.4.3
         with:
           mode: pr
           target: android
@@ -288,7 +288,7 @@ jobs:
       # exit 2: a test the previous golden store would have skipped failed; 1: results are missing.
       - name: Check the previous golden store skipped no failing test
         if: ${{ !cancelled() && steps.plan.outputs.plan == 'capture' && steps.golden.outputs.cache-matched-key != '' }}
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiom@v0.4.3
         with:
           mode: shadow
           target: android
@@ -296,7 +296,7 @@ jobs:
           witness-dir: .axiom/witness
       - name: Pack the new golden store
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiom@v0.4.3
         with:
           mode: update-golden
           target: android
