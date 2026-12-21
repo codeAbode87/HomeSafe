@@ -15,7 +15,7 @@ androidx-lifecycle = "2.11.0"
 androidx-testExt = "1.3.0"
 androidx-testRunner = "1.7.0"
 androidx-testOrchestrator = "1.6.1"
-composeMultiplatform = "1.13.0"
+composeMultiplatform = "1.12.0"
 junit = "4.13.2"
 kotlin = "2.5.0"
 kotlinx-coroutines = "1.11.0"
@@ -39,7 +39,7 @@ kotlinx-datetime = "0.8.0"
 media3 = "1.11.0"
 # libwebrtc for Android, Stream's build of the upstream org.webrtc API (live view over WebRTC).
 stream-webrtc = "1.3.10"
-coil = "3.7.0"
+coil = "3.6.3"
 # The desktop's video: FFmpeg, through JavaCV's frame grabber, for go2rtc's HLS and Frigate's
 # recordings (DesktopVideoEngine.kt). The two move together: javacv x.y.z wants ffmpeg *-x.y.z.
 javacv = "1.5.14"
