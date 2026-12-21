@@ -1,6 +1,6 @@
-fastapi==0.165.2
-uvicorn==0.55.0
-google-auth==2.63.3
+fastapi==0.168.0
+uvicorn==0.56.0
+google-auth==2.63.5
 requests==2.34.2
 pydantic==2.14.4
 tzdata==2026.6
