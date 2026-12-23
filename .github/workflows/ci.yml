@@ -720,6 +720,17 @@ jobs:
     # from nothing each time: Kotlin/Native to download, and the whole of :shared to compile.
     timeout-minutes: 60
     steps:
+      # A disk cleanup on the Mac can take its iOS simulator with it, and then no test can start.
+      # That says nothing about the code, so ios-watch knows this step by its name and hands the
+      # work to a hosted Mac.
+      - name: Check this Mac has an iOS simulator
+        run: |
+          runtimes=$(xcrun simctl list runtimes) || runtimes=""
+          echo "$runtimes"
+          if ! grep '^iOS ' <<< "$runtimes" | grep -v unavailable; then
+            echo "::error::This Mac has no iOS simulator installed. Install one with: xcodebuild -downloadPlatform iOS"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           # Keep module build/ dirs (including kotlin-native-ic-cache) across runs on the
@@ -731,8 +742,8 @@ jobs:
   # passed; failed by itself (a test, the build), which fails this job too so that "Re-run failed
   # jobs" runs the pair again; or never finished on the Mac, because it sat queued for 15 minutes
   # with the Mac offline (or four hours with it online), or its runner went away partway through
-  # (the job then ends with a step still in progress and no log). In that last case ios-hosted
-  # runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
+  # (the job then ends with a step still in progress and no log), or the Mac has no iOS simulator
+  # installed. In that last case ios-hosted runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
   # online Mac is waited for, since the Mac takes one at a time; whether it is online comes from
   # RUNNER_STATUS_TOKEN, as in ios-runner. The job left queued on the Mac stays queued until the
   # Mac takes it or GitHub drops it after a day; ci-green doesn't wait for it.
@@ -761,6 +772,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_NAME: iOS tests and build
+          SIMULATOR_STEP: Check this Mac has an iOS simulator
           ON_MAC: ${{ needs.ios-runner.outputs.on-mac }}
         run: scripts/ci/watch-ios-job.sh
 
