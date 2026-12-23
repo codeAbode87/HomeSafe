@@ -16,3 +16,9 @@ class ObserveNestCamerasUseCase(private val nestCameraRepository: NestCameraRepo
 class RefreshNestCamerasUseCase(private val nestCameraRepository: NestCameraRepository) {
     suspend operator fun invoke() = nestCameraRepository.refresh()
 }
+
+/** See [NestCameraRepository.wake]: the Nest cameras' cards are about to show. */
+@Inject
+class WakeNestCamerasUseCase(private val nestCameraRepository: NestCameraRepository) {
+    suspend operator fun invoke() = nestCameraRepository.wake()
+}

@@ -391,6 +391,19 @@ class PushRelayApi(private val httpClient: HttpClient) {
             response.body<RelayDoors>().toDomain()
         }.onFailure { if (it is CancellationException) throw it }
 
+    /**
+     * Tells the relay the Nest cameras are about to be watched (`POST /nest/wake`): it streams them
+     * from Google only while they are in use. Answered once the relay has asked for each, so a
+     * stream joined after this finds the relay there first, which it has to be: the viewer that
+     * starts a Nest stream never gets a picture (docs/nest-cameras.md). As this install
+     * ([deviceId], [secret]) or with the session cookie. A relay from before this answers 404 and
+     * has them streaming anyway.
+     */
+    suspend fun wakeNestCameras(serverUrl: String, deviceId: String? = null, secret: String? = null): Result<Unit> = runCatching {
+        val response = httpClient.post(relayUrl(serverUrl, "/nest/wake")) { asDevice(deviceId, secret) }
+        if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) throw relayRefused(response.status)
+    }.onFailure { if (it is CancellationException) throw it }
+
     /** Sets when [doorId]'s openings push, for the whole household. A user action, so the session cookie. Answers the doors as they now stand. */
     suspend fun setDoorNotify(serverUrl: String, doorId: String, notify: DoorNotify): Result<DoorsSnapshot> = runCatching {
         val response = httpClient.put(relayUrl(serverUrl, "/doors/$doorId")) {

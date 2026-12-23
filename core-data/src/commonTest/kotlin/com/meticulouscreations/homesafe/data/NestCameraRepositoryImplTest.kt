@@ -8,6 +8,7 @@ import com.meticulouscreations.homesafe.domain.model.ConnectionRoute
 import com.meticulouscreations.homesafe.domain.model.SavedCredentials
 import com.meticulouscreations.homesafe.domain.repository.ConnectionRepository
 import com.meticulouscreations.homesafe.network.FrigateApiClient
+import com.meticulouscreations.homesafe.network.PushRelayApi
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.biometric_name_generic
 import io.ktor.client.HttpClient
@@ -16,11 +17,14 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.fail
@@ -54,6 +58,7 @@ class NestCameraRepositoryImplTest {
         status: HttpStatusCode = HttpStatusCode.OK,
         requests: MutableList<String> = mutableListOf(),
         dao: CameraListDao = InMemoryCameraListDao(),
+        relay: MockEngine = relay(mutableListOf()),
     ) = NestCameraRepositoryImpl(
         FrigateApiClient(
             HttpClient(
@@ -65,6 +70,8 @@ class NestCameraRepositoryImplTest {
         ),
         connection,
         dao,
+        PushRelayApi(HttpClient(relay)),
+        DeviceIdentityStore(InMemorySettingsDao()),
     )
 
     private val onTheLan = ActiveConnection(serverUrl = "https://box.tailnet.ts.net:8971", localUrl = "https://192.168.1.10:8971", route = ConnectionRoute.LOCAL_NETWORK)
@@ -125,6 +132,42 @@ class NestCameraRepositoryImplTest {
         val repo = repository(FakeConnection(onTheLan, current = "https://box.tailnet.ts.net:8971"), requests = requests)
         repo.refresh()
         assertEquals(listOf("http://192.168.1.10:1984/api/streams"), requests)
+    }
+
+    /** A relay answering every request with [status], or never when null; what it was asked lands in [asked]. */
+    private fun relay(asked: MutableList<String>, status: HttpStatusCode? = HttpStatusCode.OK) = MockEngine { request ->
+        asked += "${request.method.value} ${request.url.host}:${request.url.port}${request.url.encodedPath} device=${"device" in request.url.parameters}"
+        respond("{}", status ?: awaitCancellation())
+    }
+
+    /** [NestCameraRepository.wake] on a real clock: the test's skips straight to the wake's time limit. */
+    private suspend fun NestCameraRepositoryImpl.wakeInRealTime() = withContext(Dispatchers.Default) { wake() }
+
+    private suspend fun daoWithKitchen() =
+        InMemoryCameraListDao().apply { insertNestCameras(listOf(NestCameraEntity(onTheLan.serverUrl, "kitchen"))) }
+
+    @Test
+    fun wakingAsksTheRelayAsThisInstallOverTheConnectionsRoute() = runTest {
+        val asked = mutableListOf<String>()
+        repository(FakeConnection(onTheLan, onTheLan.activeUrl), dao = daoWithKitchen(), relay = relay(asked)).wakeInRealTime()
+        assertEquals(listOf("POST 192.168.1.10:8787/nest/wake device=true"), asked)
+    }
+
+    @Test
+    fun aServerWithNoNestCamerasIsNotWoken() = runTest {
+        val asked = mutableListOf<String>()
+        repository(FakeConnection(onTheLan, onTheLan.activeUrl), relay = relay(asked)).wakeInRealTime()
+        repository(FakeConnection(null, null), dao = daoWithKitchen(), relay = relay(asked)).wakeInRealTime()
+        assertEquals(emptyList(), asked)
+    }
+
+    @Test
+    fun aRelayThatRefusesOrNeverAnswersHoldsNothingUp() = runTest {
+        for (status in listOf(HttpStatusCode.NotFound, HttpStatusCode.Unauthorized, null)) {
+            val asked = mutableListOf<String>()
+            repository(FakeConnection(onTheLan, onTheLan.activeUrl), dao = daoWithKitchen(), relay = relay(asked, status)).wakeInRealTime()
+            assertEquals(1, asked.size, "$status")
+        }
     }
 
     @Test

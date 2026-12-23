@@ -9526,6 +9526,11 @@ if __name__ == "__main__":
 
 
 class NestPrimerTest(unittest.TestCase):
+    def setUp(self):
+        # Somebody is using the cameras, or no hold would be taken (see NestDemandTest).
+        self.addCleanup(setattr, relay, "NEST_DEMAND", relay.NEST_DEMAND)
+        relay.NEST_DEMAND = relay.NestDemand(always=True)
+
     def test_only_streams_pulling_a_nest_camera_are_held(self):
         streams = {
             "hikvision_1_sub": {"producers": [{"url": "ffmpeg:rtsp://x/102#video=copy"}]},
@@ -13065,3 +13070,163 @@ class VoiceDataTest(_ScratchDb):
 
     def test_an_unknown_question_has_no_answer(self):
         self.assertIsNone(relay.voice_answer("voice.nope", "andrew"))
+
+
+class NestDemandTest(unittest.TestCase):
+    """The Nest cameras are held only while somebody is using them."""
+
+    START = 10_000.0
+
+    def setUp(self):
+        self.demand = relay.NestDemand(now=self.START - 3600)
+        self.addCleanup(setattr, relay, "NEST_DEMAND", relay.NEST_DEMAND)
+        relay.NEST_DEMAND = self.demand
+
+    @staticmethod
+    def viewer(ident, sent, agent=None, address="192.168.68.20:5000", kind="webrtc"):
+        return {"id": ident, "format_name": kind, "remote_addr": address, "user_agent": agent, "bytes_send": sent}
+
+    @staticmethod
+    def streams(own=(), sub=()):
+        """go2rtc's stream list: a Nest camera and its grid stream with these viewers, beside a wired camera somebody watches."""
+        return {
+            "kitchen": {"producers": [{"url": "nest:?client_secret=never-printed"}], "consumers": list(own)},
+            "kitchen_sub": {"producers": [{"url": "ffmpeg:kitchen#video=h264"}], "consumers": list(sub)},
+            "hikvision_1_sub": {"producers": [{"url": "rtsp://x/102"}], "consumers": [NestDemandTest.viewer(1, 10**9)]},
+        }
+
+    def held_socket(self):
+        """A TCP connection as a hold has, and go2rtc's end of it."""
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        held = socket.create_connection(server.getsockname())
+        far, _ = server.accept()
+        self.addCleanup(held.close)
+        self.addCleanup(far.close)
+        far.settimeout(5)
+        return held, far
+
+    def test_nothing_is_held_until_somebody_wants_it(self):
+        self.demand.observe(self.streams(), self.START)
+        self.assertFalse(self.demand.wanted, "a wired camera's viewer is not a Nest camera's")
+        held, _ = self.held_socket()
+        watch = relay.NestPrimerWatch(0)
+        self.assertFalse(self.demand.hold(held, watch))
+        self.assertTrue(watch.released)
+
+    def test_the_app_s_wake_holds_them_and_five_idle_minutes_let_them_go(self):
+        self.demand.wake(self.START, "the app asked")
+        held, far = self.held_socket()
+        watch = relay.NestPrimerWatch(0)
+        self.assertTrue(self.demand.hold(held, watch))
+        self.demand.observe(self.streams(), self.START + 290)
+        self.assertFalse(self.demand.expire(self.START + 299))
+        self.assertTrue(self.demand.expire(self.START + 300))
+        self.assertFalse(self.demand.wanted)
+        self.assertTrue(watch.released)
+        self.assertEqual(b"", far.recv(1), "go2rtc hears the hold hang up")
+        self.assertFalse(self.demand.expire(self.START + 301), "once")
+
+    def test_a_viewer_being_sent_video_keeps_them_held(self):
+        self.demand.wake(self.START, "the app asked")
+        for minute in range(1, 60):
+            now = self.START + 60 * minute
+            self.demand.observe(self.streams(sub=[self.viewer(7, 1000 * minute)]), now)
+            self.assertFalse(self.demand.expire(now), minute)
+        self.demand.observe(self.streams(), now + 60)
+        self.assertFalse(self.demand.expire(now + 299))
+        self.assertTrue(self.demand.expire(now + 300))
+
+    def test_a_viewer_sent_nothing_more_does_not(self):
+        # A `frame.jpeg` its client gave up on stays in go2rtc's list for good.
+        self.demand.wake(self.START, "the app asked")
+        leaked = self.streams(own=[self.viewer(7, 0, kind="keyframe")])
+        for seconds in range(10, 320, 10):
+            self.demand.observe(leaked, self.START + seconds)
+        self.assertFalse(self.demand.expire(self.START + 309))
+        self.assertTrue(self.demand.expire(self.START + 310))
+        for seconds in range(320, 1000, 20):
+            self.demand.observe(leaked, self.START + seconds)
+        self.assertFalse(self.demand.wanted, "nor starts them again")
+
+    def test_a_viewer_with_no_count_of_its_own_goes_by_its_tracks(self):
+        self.assertEqual(30, relay.nest_viewer_bytes({"senders": [{"bytes": 10}, {"bytes": 20}, {}, None]}))
+        self.assertEqual(50, relay.nest_viewer_bytes({"bytes_send": 50, "senders": [{"bytes": 10}]}))
+        self.assertEqual(0, relay.nest_viewer_bytes({}))
+
+    def test_the_primer_s_own_viewers_and_their_transcode_keep_nothing_held(self):
+        self.demand.wake(self.START, "the app asked")
+        held, _ = self.held_socket()
+        self.demand.hold(held, relay.NestPrimerWatch(0))
+        own = f"127.0.0.1:{held.getsockname()[1]}"
+        for seconds in range(10, 300, 10):
+            streams = self.streams(own=[self.viewer(3, seconds, "go2rtc/ffmpeg", "127.0.0.1:600", "rtsp")], sub=[self.viewer(2, seconds, None, own, "mp4")])
+            self.demand.observe(streams, self.START + seconds)
+        self.assertTrue(self.demand.expire(self.START + 300))
+        # go2rtc may still list them, and its transcode still be stopping, the next time it's read.
+        self.demand.observe(streams, self.START + 301)
+        restarted = self.viewer(4, 5, "go2rtc/ffmpeg", "127.0.0.1:601", "rtsp")
+        self.demand.observe(self.streams(own=[restarted]), self.START + 303)
+        self.assertFalse(self.demand.wanted)
+
+    def test_an_unannounced_viewer_starts_the_holds(self):
+        # An app from before /nest/wake, or go2rtc's own page.
+        self.demand.observe(self.streams(own=[self.viewer(9, 0)]), self.START)
+        self.assertTrue(self.demand.wanted)
+
+    def test_so_does_the_transcode_of_one_waiting_on_a_grid_stream(self):
+        # Its own viewer isn't listed until the transcode has a picture, which it can't get alone.
+        self.demand.observe(self.streams(own=[self.viewer(9, 0, "go2rtc/ffmpeg", "127.0.0.1:600", "rtsp")]), self.START)
+        self.assertTrue(self.demand.wanted)
+
+    def test_a_wake_ends_a_failing_stream_s_wait_and_so_does_letting_go(self):
+        self.demand.wake(self.START, "the app asked")
+        for end in (lambda: self.demand.wake(self.START + 1, "again"), lambda: self.demand.expire(self.START + 1000)):
+            waiting = threading.Thread(target=self.demand.pause, args=(60,), daemon=True)
+            waiting.start()
+            time.sleep(0.05)
+            self.assertTrue(waiting.is_alive())
+            end()
+            waiting.join(timeout=5)
+            self.assertFalse(waiting.is_alive())
+
+    def test_always_on_is_never_let_go(self):
+        demand = relay.NestDemand(always=True)
+        demand.observe(self.streams(), self.START)
+        self.assertFalse(demand.expire(self.START + 10**6))
+        self.assertTrue(demand.wanted)
+
+    def test_the_wake_answers_once_every_camera_has_been_asked_for(self):
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+        asked_as = []
+        relay.authenticate = lambda request, device=None: asked_as.append(device)
+        self.demand.observe(self.streams(), self.START)
+        threading.Timer(0.05, self.demand.hold_asked, args=("kitchen",)).start()
+        self.assertEqual({"cameras": ["kitchen"], "seconds": relay.NEST_IDLE_SECONDS}, relay.nest_wake(None, "dev-1"))
+        self.assertEqual(["dev-1"], asked_as)
+        self.assertTrue(self.demand.wanted)
+
+    def test_the_wake_doesn_t_wait_for_good(self):
+        self.addCleanup(setattr, relay, "NEST_WAKE_WAIT_SECONDS", relay.NEST_WAKE_WAIT_SECONDS)
+        relay.NEST_WAKE_WAIT_SECONDS = 0.05
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+        relay.authenticate = lambda request, device=None: None
+        self.demand.observe(self.streams(), self.START)
+        self.assertEqual([], relay.nest_wake(None)["cameras"])
+
+    def test_a_stranger_wakes_nothing(self):
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+
+        def refuse(request, device=None):
+            raise PermissionError
+
+        relay.authenticate = refuse
+        with self.assertRaises(PermissionError):
+            relay.nest_wake(None)
+        self.assertFalse(self.demand.wanted)
+
+    def test_an_outage_first_seen_days_ago_is_told_without_a_clock_time(self):
+        refused = "Google says the camera isn't available for streaming. Check it in the Google Home app."
+        self.assertEqual(refused, relay.nest_outage_text("Kitchen", "refused", "")[1])
+        self.assertEqual("Since 7:02 AM, " + refused, relay.nest_outage_text("Kitchen", "refused", "7:02 AM")[1])
+        self.assertEqual("No video from Google. Check the camera in the Google Home app.", relay.nest_outage_text("Kitchen", "unconfirmed", "")[1])

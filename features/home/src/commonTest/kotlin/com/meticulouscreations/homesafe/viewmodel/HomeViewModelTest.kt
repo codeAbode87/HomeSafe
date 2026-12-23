@@ -47,6 +47,7 @@ import com.meticulouscreations.homesafe.domain.usecase.SaveCameraOrderUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetAwayUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetCameraHiddenUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetCameraOrientationUseCase
+import com.meticulouscreations.homesafe.domain.usecase.WakeNestCamerasUseCase
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.biometric_name_generic
 import kotlinx.coroutines.CompletableDeferred
@@ -105,6 +106,11 @@ class HomeViewModelTest {
             refreshes++
         }
         override suspend fun refresh(connection: ActiveConnection) = fail("unused")
+        var wakes = 0
+        override suspend fun wake() {
+            wakes++
+        }
+        override suspend fun wake(connection: ActiveConnection) = fail("unused")
     }
 
     /** URLs are built by string shape only — the real repository's format is its own test's job. */
@@ -200,6 +206,7 @@ class HomeViewModelTest {
             reconnectToServerUseCase = ReconnectToServerUseCase(connection),
             refreshHouseholdPresenceUseCase = RefreshHouseholdPresenceUseCase(presenceRepo),
             refreshNestCamerasUseCase = RefreshNestCamerasUseCase(indoorRepo),
+            wakeNestCamerasUseCase = WakeNestCamerasUseCase(indoorRepo),
             observeCameraLayoutsUseCase = ObserveCameraLayoutsUseCase(layouts),
             saveCameraOrderUseCase = SaveCameraOrderUseCase(layouts),
             setCameraOrientationUseCase = SetCameraOrientationUseCase(layouts),
@@ -241,6 +248,18 @@ class HomeViewModelTest {
 
         h.viewModel.showPlacement(CameraPlacement.Indoor)
         assertEquals(CameraPlacement.Indoor, h.viewModel.placement.value)
+    }
+
+    @Test
+    fun switchingToTheIndoorCamerasWakesThem() = runTest {
+        val h = Harness(indoorCameras = listOf(nest("living_room")))
+        h.viewModel.showPlacement(CameraPlacement.Outdoor)
+        advanceUntilIdle()
+        assertEquals(0, h.indoorRepo.wakes)
+
+        h.viewModel.showPlacement(CameraPlacement.Indoor)
+        advanceUntilIdle()
+        assertEquals(1, h.indoorRepo.wakes)
     }
 
     @Test
