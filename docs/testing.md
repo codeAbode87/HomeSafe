@@ -220,8 +220,9 @@ relay code, test sources and recognized iOS or desktop sources. The [input filte
 keeps the full measurement for build scripts, shared production code, mixed or unknown changes, and
 unreadable diffs. Device tests still run on apksim. Main keeps its benchmark APK for later
 comparisons, and a pull request keeps its own for its next pushes: one that changes nothing the APK is
-made of (a test, the fake Frigate, a script) compares the launches without building it again. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both
-builds on apksim outside the test runner, so it times real work and not the tests' simulated clock.
+made of (a test, the fake Frigate, a script) compares the launches without building it again. The
+[startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both builds on apksim outside
+the test runner, so it times real work and not the tests' simulated clock.
 
 The following repository settings are optional. With none set, the Android jobs use
 `ubuntu-24.04` and the existing Gradle and GitHub Actions caches.
