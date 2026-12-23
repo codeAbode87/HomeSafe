@@ -25,6 +25,8 @@ on:
     secrets:
       HOMESAFE_CACHE_READER:
         required: false
+      GRADLE_ENCRYPTION_KEY:
+        required: false
     inputs:
       tests:
         description: Which tests run. all, one-process, record (all of them, recorded for selection) or select.
@@ -60,6 +62,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # Kiln's saved setup points at files in the Gradle home that a run reusing it doesn't touch,
+          # and the cleanup would take those for unused.
+          cache-cleanup: never
+      # Kiln (https://github.com/aglose/kiln) carries Gradle's configuration cache from CI's run on main
+      # to the pull requests, so the build below starts without working its setup out again. It skips no
+      # task: axiom and the tests need every APK. The saved setup is encrypted and holds what the build
+      # scripts read, so the build must get the same environment here on main as on a pull request (the
+      # cache's reader password, never the writer's). Without GRADLE_ENCRYPTION_KEY (the nightly run,
+      # Dependabot, a fork) Gradle sets itself up as before.
+      - uses: aglose/kiln@6a5c1df665d826a2216152728a9098c4a2054660
+        with:
+          job: device-tests
+          save: ${{ inputs.tests == 'record' }}
+          encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - uses: aglose/axiom@v0.9.0
         if: inputs.tests == 'record' || inputs.tests == 'select'
@@ -86,7 +102,7 @@ jobs:
         env:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
-        run: ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest --stacktrace
+        run: kilnw assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest --stacktrace
 
       # selected=true: apksim-results/selected.txt lists the tests this tree can reach. On main the same
       # selection, against the record before this one, is what the check after the tests reads.

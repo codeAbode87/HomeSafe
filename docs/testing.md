@@ -175,6 +175,9 @@ would have left out a test that fails there, the nightly run is always complete,
 hand on a branch.
 
 That job on main also saves the Gradle cache the pull requests restore, which setup-gradle keys by job and workflow.
+With the `GRADLE_ENCRYPTION_KEY` secret set, it saves Gradle's configuration cache for them as well, through
+[Kiln](https://github.com/aglose/kiln); without it the build sets itself up from scratch. `kilnw` stands in for `./gradlew`
+there and skips no task.
 
 Every night all of them run on main as it is, twice
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)): once as main runs them,

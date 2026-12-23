@@ -398,6 +398,7 @@ jobs:
     uses: ./.github/workflows/apksim.yml
     secrets:
       HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     with:
       tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
