@@ -34,6 +34,7 @@ import com.meticulouscreations.homesafe.domain.usecase.SaveCameraOrderUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetAwayUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetCameraHiddenUseCase
 import com.meticulouscreations.homesafe.domain.usecase.SetCameraOrientationUseCase
+import com.meticulouscreations.homesafe.domain.usecase.WakeNestCamerasUseCase
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
@@ -127,6 +128,7 @@ class HomeViewModel(
     private val reconnectToServerUseCase: ReconnectToServerUseCase,
     private val refreshHouseholdPresenceUseCase: RefreshHouseholdPresenceUseCase,
     private val refreshNestCamerasUseCase: RefreshNestCamerasUseCase,
+    private val wakeNestCamerasUseCase: WakeNestCamerasUseCase,
     observeCameraLayoutsUseCase: ObserveCameraLayoutsUseCase,
     private val saveCameraOrderUseCase: SaveCameraOrderUseCase,
     private val setCameraOrientationUseCase: SetCameraOrientationUseCase,
@@ -295,6 +297,8 @@ class HomeViewModel(
     val placement: StateFlow<CameraPlacement> = _placement.asStateFlow()
 
     fun showPlacement(placement: CameraPlacement) {
+        // The server has let the indoor cameras go if Home has been open a while on the outdoor ones.
+        if (placement == CameraPlacement.Indoor) viewModelScope.launch { wakeNestCamerasUseCase() }
         _placement.value = placement
     }
 

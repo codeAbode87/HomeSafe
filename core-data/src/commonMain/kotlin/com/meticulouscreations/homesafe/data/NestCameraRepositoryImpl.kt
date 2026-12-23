@@ -8,6 +8,7 @@ import com.meticulouscreations.homesafe.domain.model.OUTDOOR_STREAM_PREFIX
 import com.meticulouscreations.homesafe.domain.repository.ConnectionRepository
 import com.meticulouscreations.homesafe.domain.repository.NestCameraRepository
 import com.meticulouscreations.homesafe.network.FrigateApiClient
+import com.meticulouscreations.homesafe.network.PushRelayApi
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -18,11 +19,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The Nest cameras, found in the server's go2rtc: every stream there with a `nest:` source is
@@ -47,6 +50,8 @@ class NestCameraRepositoryImpl(
     private val apiClient: FrigateApiClient,
     private val connectionRepository: ConnectionRepository,
     private val dao: CameraListDao,
+    private val relayApi: PushRelayApi,
+    private val identity: DeviceIdentityStore,
 ) : NestCameraRepository {
 
     /**
@@ -100,6 +105,18 @@ class NestCameraRepositoryImpl(
             .onFailure { error -> if (error is CancellationException) throw error }
     }
 
+    override suspend fun wake() {
+        connectionRepository.activeConnection.value?.let { wake(it) }
+    }
+
+    override suspend fun wake(connection: ActiveConnection) {
+        if (dao.observeNestCameras(connection.serverUrl).first().isEmpty()) return
+        // A failure is nothing to tell anyone: the relay also notices the players joining.
+        withTimeoutOrNull(WAKE_TIMEOUT_MS) {
+            relayApi.wakeNestCameras(connection.activeUrl, identity.deviceId(), identity.secret())
+        }
+    }
+
     /** A Nest camera: its card plays the grid stream when the server has one, its page the camera's own. */
     private fun nestCamera(row: NestCameraEntity) = Camera(
         name = row.name,
@@ -108,4 +125,9 @@ class NestCameraRepositoryImpl(
         placement = if (row.name.startsWith(OUTDOOR_STREAM_PREFIX)) CameraPlacement.Outdoor else CameraPlacement.Indoor,
         source = CameraSource.Nest,
     )
+
+    private companion object {
+        /** The longest a launch holds its Nest players back for the relay, which answers in a moment or not at all. */
+        const val WAKE_TIMEOUT_MS = 1_500L
+    }
 }

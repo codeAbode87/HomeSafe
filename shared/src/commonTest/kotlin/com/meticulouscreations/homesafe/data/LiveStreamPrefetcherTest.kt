@@ -13,6 +13,7 @@ import com.meticulouscreations.homesafe.ui.components.VideoSource
 import com.meticulouscreations.homesafe.ui.components.WebRtcEndpoint
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.biometric_name_generic
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -70,6 +71,17 @@ class LiveStreamPrefetcherTest {
         override suspend fun refresh(connection: ActiveConnection) {
             askedFor += connection
         }
+
+        /** The servers told their Nest cameras are wanted, null for "the connected one"; [answer] is when each says it's ready. */
+        val woken = mutableListOf<ActiveConnection?>()
+        var answer = CompletableDeferred(Unit)
+        override suspend fun wake() {
+            woken += null
+        }
+        override suspend fun wake(connection: ActiveConnection) {
+            woken += connection
+            answer.await()
+        }
     }
 
     private inner class Harness(scope: TestScope) {
@@ -78,7 +90,11 @@ class LiveStreamPrefetcherTest {
         val cameraListDao = InMemoryCameraListDao()
         val nestCameras = RecordingNestCameras()
         val players = RecordingPrefetch()
-        val prefetcher = LiveStreamPrefetcher(connection, cameraDao, cameraListDao, nestCameras, mediaUrls, players, scope.backgroundScope).also { it.start() }
+        val inForeground = MutableStateFlow(true)
+        val prefetcher = LiveStreamPrefetcher(connection, cameraDao, cameraListDao, nestCameras, mediaUrls, players, scope.backgroundScope).also {
+            it.inForeground = inForeground
+            it.start()
+        }
 
         suspend fun cache(server: String, vararg cameras: CameraEntity) =
             cameraDao.insertAll(cameras.map { it.copy(serverUrl = server) })
@@ -135,10 +151,12 @@ class LiveStreamPrefetcherTest {
                 webRtc = WebRtcEndpoint(mediaUrls.liveWebRtcSignalingUrl(localUrl, stream), audio = false),
             ),
         )
+        val driveway = gridCard(localUrl, "driveway")
         assertEquals(
-            listOf(listOf(gridCard(localUrl, "driveway"), nestCard("living_room", "living_room_sub"), nestCard("outdoor_doorbell"))),
+            listOf(listOf(driveway), listOf(driveway, nestCard("living_room", "living_room_sub"), nestCard("outdoor_doorbell"))),
             h.players.prefetched,
         )
+        assertEquals(listOf<ActiveConnection?>(expected), h.nestCameras.woken)
         assertEquals(listOf(expected), h.nestCameras.askedFor, "so a Nest camera added since last time is there too")
     }
 
@@ -159,7 +177,60 @@ class LiveStreamPrefetcherTest {
                 webRtc = WebRtcEndpoint(mediaUrls.liveWebRtcSignalingUrl(localUrl, "kitchen"), audio = false),
             ),
         )
-        assertEquals(listOf(listOf(gridCard(localUrl, "driveway"), gridCard(localUrl, "living_room"), kitchen)), h.players.prefetched)
+        val driveway = gridCard(localUrl, "driveway")
+        assertEquals(listOf(listOf(driveway), listOf(driveway, gridCard(localUrl, "living_room"), kitchen)), h.players.prefetched)
+    }
+
+    /** A launch with one Frigate camera and one Nest camera whose server hasn't yet said it is awake. */
+    private suspend fun TestScope.launchedWhileNestWakes(expected: ActiveConnection): Harness {
+        val h = Harness(this)
+        h.cache(serverUrl, camera("driveway"))
+        h.cameraListDao.insertNestCameras(listOf(NestCameraEntity(serverUrl, "kitchen")))
+        h.nestCameras.answer = CompletableDeferred()
+        h.connection.expectedConnection.value = expected
+        settle()
+        assertEquals(listOf(listOf("driveway")), h.players.prefetched.map { started -> started.map { it.playerKey } }, "Frigate's don't wait")
+        return h
+    }
+
+    @Test
+    fun theNestCamerasWaitForTheServerToWakeThem_evenPastTheSignInLanding() = runTest {
+        val expected = ActiveConnection(serverUrl, localUrl, ConnectionRoute.LOCAL_NETWORK)
+        val h = launchedWhileNestWakes(expected)
+        h.connection.activeConnection.value = expected
+        h.connection.expectedConnection.value = null
+        settle()
+
+        h.nestCameras.answer.complete(Unit)
+        settle()
+        assertEquals(listOf("driveway", "kitchen"), h.players.prefetched.last().map { it.playerKey })
+        assertEquals(0, h.players.cancels)
+    }
+
+    @Test
+    fun theNestCamerasAreNotStartedAfterASignInThatFailedWhileTheyWoke() = runTest {
+        val h = launchedWhileNestWakes(ActiveConnection(serverUrl, localUrl, ConnectionRoute.LOCAL_NETWORK))
+        h.connection.expectedConnection.value = null
+        settle()
+        h.nestCameras.answer.complete(Unit)
+        settle()
+
+        assertEquals(1, h.players.prefetched.size)
+        assertEquals(1, h.players.cancels)
+    }
+
+    @Test
+    fun comingBackOnScreenWakesTheNestCamerasAgain() = runTest {
+        val h = Harness(this)
+        settle()
+        assertTrue(h.nestCameras.woken.isEmpty(), "the launch is the prefetch's to cover")
+
+        h.inForeground.value = false
+        settle()
+        assertTrue(h.nestCameras.woken.isEmpty())
+        h.inForeground.value = true
+        settle()
+        assertEquals(listOf<ActiveConnection?>(null), h.nestCameras.woken)
     }
 
     @Test

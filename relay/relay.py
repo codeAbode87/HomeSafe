@@ -664,7 +664,9 @@ def push_message(token: str, title: str, body: str, data: dict[str, str], away: 
 def apns_parts(title: str, body: str, data: dict[str, str], away: bool) -> tuple[dict[str, str], dict[str, Any]]:
     """What an iPhone is sent, by FCM or straight through APNs (see "APNs"): the APNs headers and the `aps` dictionary."""
     silent = data.get("silent") == "1"
-    aps: dict[str, Any] = {"alert": {"title": title, "body": body}, "thread-id": data.get("camera", "")}
+    # A visit across cameras stays in the stack of the camera it began on, where its first push landed.
+    thread = (data.get("cameras") or "").split(",")[0] or data.get("camera", "")
+    aps: dict[str, Any] = {"alert": {"title": title, "body": body}, "thread-id": thread}
     if away:
         aps["interruption-level"] = "time-sensitive"
     elif silent:
@@ -1617,6 +1619,47 @@ VISIT_GAP_SECONDS = 300.0
 ROUTINE_GAP_SECONDS = 3600.0
 BACKLOG_SECONDS = 600.0
 
+# One person, two cameras. Someone crossing the Front Yard to the Front Door used to be two visits,
+# two notifications, and the second one sounded: the door's camera had never seen them. Cameras
+# that look at the same stretch of ground are *linked* (LINKED_CAMERAS: groups separated by commas,
+# cameras in a group joined by "+", e.g. "hikvision_1+amcrest_1"; empty, nothing is linked). A
+# person on one joins a person visit on a linked camera when they turn up while it is still going
+# or within LINK_GAP_SECONDS of its latest sighting, unless both have names and the names differ.
+# The visit then spans both cameras, and either one continues it by the ordinary VISIT_GAP_SECONDS.
+# Only people link: a car or a dog on the door is its own visit, as before. The app groups its feed
+# by the same rule (MomentVisits.kt, CROSS_CAMERA_GAP_SECONDS) from GET /cameras/links.
+# LINK_GAP_SECONDS is an estimate of the walk from the yard's edge to the door; tune it from
+# `notify_log` (a person review on the door that should have joined, and how long after the yard).
+LINK_GAP_SECONDS = 90.0
+
+
+def parse_linked_cameras(raw: str) -> list[list[str]]:
+    """ "hikvision_1+amcrest_1, a+b+c" as groups of cameras; a group of one links nothing and is dropped."""
+    groups = [unique([c.strip() for c in group.split("+") if c.strip()]) for group in raw.split(",")]
+    return [group for group in groups if len(group) > 1]
+
+
+LINKED_CAMERAS = parse_linked_cameras(os.environ.get("LINKED_CAMERAS", ""))
+
+
+def cameras_linked(a: str, b: str) -> bool:
+    return a != b and any(a in group and b in group for group in LINKED_CAMERAS)
+
+
+def person_names(kinds: set[str]) -> set[str]:
+    """The faces among `review_kinds`: "person:sarah" as "sarah"."""
+    return {k.removeprefix("person:") for k in kinds if k.startswith("person:")}
+
+
+def names_fit(a: set[str], b: set[str]) -> bool:
+    """Two sightings may be the same person unless both carry names and none of them match; no name fits anyone."""
+    return not a or not b or bool(a & b)
+
+
+def cameras_title(cameras: list[str]) -> str:
+    """ "Front Yard → Front Door": the cameras in the order the visit reached them."""
+    return " → ".join(camera_name(c) for c in cameras)
+
 
 def review_kinds(item: dict[str, Any]) -> set[str]:
     """
@@ -1637,11 +1680,16 @@ def review_kinds(item: dict[str, Any]) -> set[str]:
 
 
 class Visit:
-    """One camera's run of alerts close together, and what they've shown so far."""
+    """
+    One camera's run of alerts close together, and what they've shown so far; or, when a person
+    walks on to a linked camera, both cameras' (see LINKED_CAMERAS), in `cameras` in the order the
+    visit reached them. `camera` is where it began.
+    """
 
     def __init__(self, item: dict[str, Any]):
         self.id: str = item["id"]
         self.camera: str = item.get("camera", "")
+        self.cameras: list[str] = [self.camera]
         self.first_start = float(item.get("start_time") or 0)
         self.last_seen = self.first_start
         # Each alert as last told (with what the vehicle memory made of its cars), in order.
@@ -1661,12 +1709,25 @@ class Visit:
         return unique([s for item in self.items.values() for s in ((item.get("data") or {}).get("sub_labels") or [])])
 
     @property
+    def latest_camera(self) -> str:
+        """The camera of its latest alert: where it is now."""
+        return next((item.get("camera", "") for item in reversed(self.items.values())), self.camera)
+
+    @property
     def zones(self) -> list[str]:
-        """Where it is now, not where it started."""
-        return next((list(z) for item in reversed(self.items.values()) if (z := (item.get("data") or {}).get("zones"))), [])
+        """Where it is now, not where it started: the latest alert's camera's zones, never another camera's."""
+        camera = self.latest_camera
+        return next((list(z) for item in reversed(self.items.values())
+                     if item.get("camera", "") == camera and (z := (item.get("data") or {}).get("zones"))), [])
+
+    @property
+    def has_person(self) -> bool:
+        return any(k == "person" or k.startswith("person:") for k in self.kinds)
 
     def add(self, item: dict[str, Any], now: float) -> None:
         self.items[item["id"]] = item
+        if item.get("camera", "") not in self.cameras:
+            self.cameras.append(item.get("camera", ""))
         self.kinds |= review_kinds(item)
         self.see(item, now)
 
@@ -1693,15 +1754,32 @@ class Visit:
         return moves[-1] if moves else None
 
     def sentence(self, required_zones: list[str]) -> tuple[str, str]:
+        """
+        Its title and body; `required_zones` are the alert zones of its latest camera. A visit on
+        two cameras is titled with both, "Front Yard → Front Door", and its body says where the
+        subject is now: "Person on the front lawn · Front Yard · 3 alerts" on the walk back.
+        """
         zone = alert_zone(self.zones, required_zones)
-        body = told(zone_subject(self.camera, zone, self.objects, self.sub_labels), zone, self.movement())
+        camera = self.latest_camera
+        if len(self.cameras) > 1:
+            # Who is there now: what the latest camera has seen, not the car the yard saw them walk past.
+            here = [item for item in self.items.values() if item.get("camera", "") == camera]
+            objects = unique([o for item in here for o in ((item.get("data") or {}).get("objects") or [])])
+            sub_labels = unique([s for item in here for s in ((item.get("data") or {}).get("sub_labels") or [])])
+            subject = zone_subject(camera, zone, objects, sub_labels)
+            body = f"{told(subject, zone) if zone else subject} · {camera_name(camera)}"
+        else:
+            body = told(zone_subject(camera, zone, self.objects, self.sub_labels), zone, self.movement())
         if self.count > 1:
             body += f" · {self.count} alerts"
-        return camera_name(self.camera), body
+        return cameras_title(self.cameras), body
 
 
 class Visits:
-    """Each camera's current visit, and when each household car was last seen, for `judge`."""
+    """
+    Each camera's current visit, and when each household car was last seen, for `judge`. A visit on
+    two linked cameras is filed under both.
+    """
 
     def __init__(self) -> None:
         self.by_camera: dict[str, Visit] = {}
@@ -1725,14 +1803,38 @@ class Visits:
         for car in (k for k in review_kinds(item) if k.startswith("car:")):
             self.car_seen[car] = max(self.car_seen.get(car, float("-inf")), seen)
 
+    def visit_for(self, item: dict[str, Any], kinds: set[str]) -> Visit | None:
+        """
+        The open visit this alert belongs to, if any. A person goes, first, to their own camera's
+        visit when someone is already in it; then to a person visit on a linked camera that is still
+        going or was seen within LINK_GAP_SECONDS, with no name against theirs (the latest seen, if
+        two); then to their own camera's visit whatever is in it. Anything but a person stays on its
+        own camera.
+        """
+        camera = item.get("camera", "")
+        start = float(item.get("start_time") or 0)
+        own = self.by_camera.get(camera)
+        if own is not None and start - own.last_seen > VISIT_GAP_SECONDS:
+            own = None
+        if "person" not in review_labels(item) or (own is not None and own.has_person):
+            return own
+        names = person_names(kinds)
+        linked = [v for c, v in self.by_camera.items()
+                  if cameras_linked(camera, c) and v.has_person and start - v.last_seen <= LINK_GAP_SECONDS
+                  and names_fit(names, person_names(v.kinds))]
+        return max(linked, key=lambda v: v.last_seen, default=own)
+
     def judge(self, item: dict[str, Any], now: float) -> tuple[Visit, bool]:
-        """Files this alert under its camera's visit (a new one if the last has gone quiet) and says whether it should sound."""
+        """
+        Files this alert under its visit (a new one if the last has gone quiet, see `visit_for`) and
+        says whether it should sound. Walking on to a linked camera is no news by itself: the push
+        is quiet unless the alert brings something new (a stranger after the family).
+        """
         camera = item.get("camera", "")
         start = float(item.get("start_time") or 0)
         kinds = review_kinds(item)
-        visit = self.by_camera.get(camera)
-        if visit is None or start - visit.last_seen > VISIT_GAP_SECONDS:
-            visit = self.by_camera[camera] = Visit(item)
+        visit = self.visit_for(item, kinds) or Visit(item)
+        self.by_camera[camera] = visit
         # A household car seen within the hour is no news, whether it's the whole alert or has just
         # been named in a visit that so far only had "a car".
         routine = {k for k in kinds if k.startswith("car:") and start - self.car_seen.get(k, float("-inf")) <= ROUTINE_GAP_SECONDS}
@@ -1741,6 +1843,29 @@ class Visits:
         self.see_cars(item, now)
         backlog = now - start >= BACKLOG_SECONDS
         return visit, news and not backlog
+
+
+def visit_push_data(item: dict[str, Any], visit: Visit, sound: bool) -> dict[str, str]:
+    """The data of one alert's push as part of its visit (see `push_message`)."""
+    data = {
+        "review_id": item["id"],
+        "notif_id": visit.id,
+        "camera": item.get("camera", ""),
+        # This alert's own object and start, so the picture and clip show what just
+        # happened (the clip is asked for once its preview window from `event_start` is over) ...
+        "event_id": ((item.get("data") or {}).get("detections") or [""])[0],
+        "event_start": str(item.get("start_time", "")),
+        "zones": ",".join(visit.zones),
+        # ... and the visit's start, so a tap opens it from the beginning.
+        "start_time": str(visit.first_start),
+    }
+    if len(visit.cameras) > 1:
+        # The cameras it has been on, where it began first: a tap opens that one at `start_time`.
+        data["cameras"] = ",".join(visit.cameras)
+    if not sound:
+        data["silent"] = "1"
+    data.update(offers(item))
+    return data
 
 
 # A car's name can come after its alert has been pushed (the vision model looks a minute in), and
@@ -1780,7 +1905,7 @@ class Followups:
             visit: Visit = f["visit"]
             for rid, item in list(visit.items.items()):
                 visit.retell(with_vehicle_memory(fresh.get(rid, item)))
-            title, body = visit.sentence(zones.get(visit.camera, []))
+            title, body = visit.sentence(zones.get(visit.latest_camera, []))
             if body == f["body"]:
                 continue
             last = list(visit.items.values())[-1]
@@ -1862,11 +1987,35 @@ class YardWatch:
         self.by_camera: dict[str, dict[str, Any]] = {}
 
     def observe(self, items: list[dict[str, Any]], now: float) -> None:
-        """Keeps a run going while any of its reviews is still in progress, as `Visits.observe` does."""
+        """Keeps a run going while any of its reviews is still in progress, as `Visits.observe` does; a linked camera's too."""
         for item in items:
-            run = self.by_camera.get(item.get("camera", ""))
-            if run is not None and item["id"] in run["items"]:
-                run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+            for run in self.by_camera.values():
+                if item["id"] in run["items"]:
+                    run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+
+    def linked(self, item: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """
+        The run on a camera linked to this person review's (see LINKED_CAMERAS) that it carries on:
+        one still going or seen within LINK_GAP_SECONDS, with no name against theirs. The review is
+        added to it, so the run now spans both cameras. Not a run that has only held people folded
+        into a household car: nothing was pushed for it, so there is no notification to update, and
+        the driver walking in to the door stays in the summary.
+        """
+        camera = item.get("camera", "")
+        start = float(item.get("start_time") or 0)
+        names = person_names(review_kinds(item))
+        runs = [run for c, run in self.by_camera.items()
+                if cameras_linked(camera, c) and run["sightings"] > 0 and start - run["last_seen"] <= LINK_GAP_SECONDS
+                and names_fit(names, run["names"])]
+        run = max(runs, key=lambda r: r["last_seen"], default=None)
+        if run is not None:
+            run["items"].add(item["id"])
+            run["last_seen"] = max(run["last_seen"], seen_until(item, now))
+            run["sightings"] += 1
+            run["names"] |= names
+            if camera not in run["cameras"]:
+                run["cameras"].append(camera)
+        return run
 
     def see(self, item: dict[str, Any], now: float, folded: bool) -> tuple[dict[str, Any], bool]:
         """Files a person review in its camera's run (a new one once the camera has been empty YARD_QUIET_SECONDS) and says whether it sounds."""
@@ -1875,8 +2024,11 @@ class YardWatch:
         run = self.by_camera.get(camera)
         fresh = run is None or start - run["last_seen"] > YARD_QUIET_SECONDS
         if fresh:
-            run = self.by_camera[camera] = {"id": item["id"], "first_start": start, "last_seen": start, "items": set(), "sightings": 0}
+            run = self.by_camera[camera] = {"id": item["id"], "first_start": start, "last_seen": start, "items": set(), "sightings": 0,
+                                            "cameras": [camera], "names": set()}
         run["items"].add(item["id"])
+        if not folded:
+            run["names"] |= person_names(review_kinds(item))
         run["last_seen"] = max(run["last_seen"], seen_until(item, now))
         if not folded:
             run["sightings"] += 1
@@ -1884,14 +2036,25 @@ class YardWatch:
 
 
 def yard_sentence(run: dict[str, Any], item: dict[str, Any], required_zones: list[str]) -> tuple[str, str]:
-    """ "Front Yard", "Person on the front lawn · 3 sightings": who, by face when Frigate knows it, never the cars beside them."""
+    """
+    "Front Yard", "Person on the front lawn · 3 sightings": who, by face when Frigate knows it,
+    never the cars beside them. A run that walked on to a linked camera is titled with both and
+    says where they are now, as `Visit.sentence` does: "Front Yard → Front Door", "Person on the
+    porch · Front Door · 2 sightings".
+    """
     data = item.get("data") or {}
     names = review_names(item)
     faces = [n for n in names if n not in car_names(review_labels(item), names)]
-    body = told(subject_for(["person"], faces), alert_zone(data.get("zones") or [], required_zones))
+    subject = subject_for(["person"], faces)
+    zone = alert_zone(data.get("zones") or [], required_zones)
+    cameras = run.get("cameras") or [item.get("camera", "")]
+    if len(cameras) > 1:
+        body = f"{told(subject, zone) if zone else subject} · {camera_name(item.get('camera', ''))}"
+    else:
+        body = told(subject, zone)
     if run["sightings"] > 1:
         body += f" · {run['sightings']} sightings"
-    return camera_name(item.get("camera", "")), body
+    return cameras_title(cameras), body
 
 
 def awaiting_car_name(item: dict[str, Any], now: float) -> bool:
@@ -1903,8 +2066,14 @@ def awaiting_car_name(item: dict[str, Any], now: float) -> bool:
 def home_route(item: dict[str, Any], yard: YardWatch, now: float) -> tuple[str, dict[str, Any] | None]:
     """
     What an alert is while someone is home: "instant", "update" or "fold" (with its yard run),
-    "digest", or "wait" — judged again next poll, its car may yet be named.
+    "digest", or "wait" — judged again next poll, its car may yet be named. A person on a camera
+    linked to the yard (see LINKED_CAMERAS) while the yard's run is going is the same person
+    walking on: an "update" on that run, not the summary.
     """
+    if item.get("camera") not in INSTANT_PERSON_CAMERAS and has_person(item):
+        run = yard.linked(item, now)
+        if run is not None:
+            return "update", run
     if item.get("camera") in INSTANT_PERSON_CAMERAS and has_person(item):
         folded = folded_into_car(item)
         if not folded and awaiting_car_name(item, now):
@@ -2203,6 +2372,8 @@ def tell_home(item: dict[str, Any], route: str, run: dict[str, Any] | None, zone
                 "zones": ",".join((item.get("data") or {}).get("zones") or []),
                 "start_time": str(run["first_start"]),
             }
+            if len(run.get("cameras") or []) > 1:
+                data["cameras"] = ",".join(run["cameras"])
             if route == "update":
                 data["silent"] = "1"
             data.update(offers(item))
@@ -2415,21 +2586,7 @@ def poll_forever() -> None:
                         continue
                 visit, sound = visits.judge(item, time.time())
                 title, body = visit.sentence(zones.get(item.get("camera", ""), []))
-                data = {
-                    "review_id": rid,
-                    "notif_id": visit.id,
-                    "camera": item.get("camera", ""),
-                    # This alert's own object and start, so the picture and clip show what just
-                    # happened (the clip is asked for once its preview window from `event_start` is over) ...
-                    "event_id": (item.get("data", {}).get("detections") or [""])[0],
-                    "event_start": str(item.get("start_time", "")),
-                    "zones": ",".join(visit.zones),
-                    # ... and the visit's start, so a tap opens it from the beginning.
-                    "start_time": str(visit.first_start),
-                }
-                if not sound:
-                    data["silent"] = "1"
-                data.update(offers(item))
+                data = visit_push_data(item, visit, sound)
                 if grouped_away:
                     data["away"] = "1"
                 result = broadcast(title, body, data, away=grouped_away, familiar=is_recognised_person(item) and not grouped_away)
@@ -5397,6 +5554,13 @@ def phantoms(request: Request, device: str | None = None) -> dict[str, Any]:
     return {"spots": phantom_spots(), "iou": PHANTOM_IOU}
 
 
+@app.get("/cameras/links")
+def camera_links(request: Request, device: str | None = None) -> dict[str, Any]:
+    """The linked cameras (LINKED_CAMERAS), for the app to group its feed's visits as the notifications are."""
+    authenticate(request, device)
+    return {"groups": LINKED_CAMERAS}
+
+
 @app.get("/vehicles")
 def vehicles(request: Request, device: str | None = None) -> dict[str, Any]:
     """
@@ -7662,7 +7826,8 @@ def clear_door_spot(door_id: str, request: Request) -> dict[str, Any]:
     return doors_snapshot(time.time())
 # ---------------------------------------------------------------- Nest primer
 
-# Holds every Google Nest stream in go2rtc open, and is the viewer that starts each one.
+# Holds every Google Nest stream in go2rtc open while someone is using HomeSafe (see "Nest demand"
+# below), and is the viewer that starts each one.
 #
 # go2rtc (1.9.10, and as of 1.9.14) binds the viewer that starts a Nest session to the first H.264
 # payload type in Google's answer while Google sends on another, so that viewer never gets a frame;
@@ -7673,12 +7838,25 @@ def clear_door_spot(door_id: str, request: Request) -> dict[str, Any]:
 # Google displays all join a running stream. Each camera's `<name>_sub` (HomeSafe's card stream, a
 # GPU transcode) is held too, once its Nest session is flowing: the transcoder can only start at
 # Google's next keyframe, seconds away, which is longer than Frigate waits for it, so a transcoder
-# started for each of Frigate's retries never caught one. Holding it also keeps each camera streaming through
-# Google all day: the always-ready Nest cameras asked for (docs/nest-cameras.md). NEST_PRIMER=0
-# turns it off.
+# started for each of Frigate's retries never caught one. NEST_PRIMER=0 turns all of it off.
 NEST_PRIMER = os.environ.get("NEST_PRIMER", "1") == "1"
-# How often go2rtc's stream list is read again for Nest streams added since.
-NEST_PRIMER_SCAN_SECONDS = 60
+# A held camera streams from Google over the home internet the whole time: the three on the box took
+# 2-3 Mbps, day and night, with nobody watching (measured 2026-12-23). So the holds last only while
+# the cameras are in use, and this long after. NEST_ALWAYS_ON=1 holds them all day, as before that.
+NEST_ALWAYS_ON = os.environ.get("NEST_ALWAYS_ON", "0") == "1"
+NEST_IDLE_SECONDS = float(os.environ.get("NEST_IDLE_SECONDS", "300"))
+# How often go2rtc's stream list is read, for viewers and for Nest streams added since: often while
+# nothing is held, since a viewer the app didn't announce gets no picture until it's noticed.
+NEST_SCAN_IDLE_SECONDS = 2
+NEST_SCAN_HELD_SECONDS = 10
+# After the holds are let go, how long go2rtc's own transcoders may take to notice and stop.
+NEST_WIND_DOWN_SECONDS = 15
+# How long `POST /nest/wake` waits for the holds to have been asked of go2rtc before it answers.
+NEST_WAKE_WAIT_SECONDS = 2
+# A grid stream waits for its camera's session: looked at this often at first, when a viewer is
+# waiting on it, and every NEST_PRIMER_RETRY_SECONDS once it has taken longer than a camera does.
+NEST_COLD_START_POLL_SECONDS = 0.5
+NEST_COLD_START_SECONDS = 20
 # The pause before holding a stream again after go2rtc closed it (a restart, Google ending the
 # session), doubling up to the longest for a stream that keeps failing at once.
 NEST_PRIMER_RETRY_SECONDS = 5
@@ -7715,6 +7893,9 @@ NEST_PRIMER_MAX_RESTART_COOLDOWN_SECONDS = 4 * 3600
 # 2026-10-20, with nobody told). Once a Nest stream's holds have gone this long without go2rtc
 # ever having a session, the relay asks Google itself why and pushes once (see "Nest outages").
 NEST_OUTAGE_ALERT_SECONDS = 3600
+# The cameras are only asked for while in use, so an outage's first failure may be days before the
+# one that's told. A push gives its start as a clock time, which past this long would mislead: left out.
+NEST_OUTAGE_SINCE_SECONDS = 20 * 3600
 # The cameras whose outage was pushed, kept in relay.db so a relay restarted during the outage
 # doesn't push it again, and does push when the camera is back.
 NEST_OUTAGE_STATE_KEY = "nest_outage_alerted"
@@ -7768,6 +7949,8 @@ class NestPrimerWatch:
         self.dropped = False
         # Whether go2rtc had a session for the stream at the last reading: video receivers, moving or not.
         self.session = False
+        # Whether the hold was let go because nobody was watching any more (see NestDemand).
+        self.released = False
 
     def stalled(self, now: float, received: int | None) -> bool:
         """
@@ -7782,6 +7965,182 @@ class NestPrimerWatch:
                 self.moved_at = now
             self.bytes = received
         return now - self.moved_at >= NEST_PRIMER_STALL_SECONDS
+
+
+def nest_viewer_bytes(consumer: dict[str, Any]) -> int:
+    """What go2rtc has sent one viewer: its own count, or its tracks' added up."""
+    return max(consumer.get("bytes_send") or 0, sum((sender or {}).get("bytes") or 0 for sender in consumer.get("senders") or []))
+
+
+class NestDemand:
+    """
+    Nest demand: whether anyone is using the Nest cameras, and so whether the primer holds them.
+
+    Two things say someone is. The app asks (`POST /nest/wake`) as it opens, before it joins a
+    stream, so the primer is the viewer that starts each session. And go2rtc's viewers are watched:
+    any that isn't the primer's own keeps every camera held while it's being sent video, and one
+    turning up while nothing is held (an app from before `/nest/wake`, a browser) starts the holds,
+    which is what gets it a picture on its next try. NEST_IDLE_SECONDS after the last of either,
+    every hold is let go at once and go2rtc, with no viewer left, hangs up on Google.
+
+    A viewer counts only while its bytes move: a leaked `frame.jpeg` request stays a viewer in
+    go2rtc for good, and would otherwise keep the cameras streaming to nobody.
+    """
+
+    def __init__(self, always: bool = False, now: float | None = None):
+        self.always = always
+        # Guards everything below; notified when the cameras are wanted, let go, or asked of go2rtc.
+        self.changed = threading.Condition()
+        # When (monotonic) the holds are let go unless something extends them; None while idle.
+        self.until: float | None = None
+        # Goes up with each wake, so a stream waiting out a failure is tried again at once.
+        self.wakes = 0
+        # The holds' sockets by their own port, which is how go2rtc's viewer list names them.
+        self.holds: dict[int, tuple[socket.socket, NestPrimerWatch]] = {}
+        # Ports of holds that ended, and when: go2rtc may list one a moment longer, and it's no viewer.
+        self.ended: dict[int, float] = {}
+        # The Nest streams go2rtc has, and those a hold has been asked for since the last wake from idle.
+        self.names: set[str] = set()
+        self.asked: set[str] = set()
+        # Per viewer (stream, go2rtc's id), its bytes at the last reading.
+        self.viewers: dict[tuple[str, Any], int] = {}
+        # When the holds were last let go; the relay's start counts, the last relay's having just ended.
+        self.released_at = time.monotonic() if now is None else now
+        self.lingering_told = False
+
+    @property
+    def wanted(self) -> bool:
+        return self.always or self.until is not None
+
+    def wake(self, now: float, why: str) -> None:
+        """Someone wants the cameras: hold them from now, or for longer."""
+        with self.changed:
+            if not self.wanted:
+                log.info("nest demand: %s; holding the cameras", why)
+                self.asked.clear()
+            self.until = now + NEST_IDLE_SECONDS
+            self.wakes += 1
+            self.changed.notify_all()
+
+    def wait_wanted(self) -> None:
+        with self.changed:
+            self.changed.wait_for(lambda: self.wanted)
+
+    def pause(self, seconds: float) -> None:
+        """Waits [seconds], or until someone wakes the cameras or they're let go."""
+        with self.changed:
+            wakes = self.wakes
+            self.changed.wait_for(lambda: self.wakes != wakes or not self.wanted, timeout=seconds)
+
+    def hold(self, sock: socket.socket, watch: NestPrimerWatch) -> bool:
+        """Takes on a hold's connection, to be shut when nobody is watching. False when nobody already is."""
+        with self.changed:
+            if not self.wanted:
+                watch.released = True
+                return False
+            self.holds[sock.getsockname()[1]] = (sock, watch)
+            return True
+
+    def hold_asked(self, name: str) -> None:
+        """[name]'s hold has been asked of go2rtc: whoever joins now joins after it."""
+        with self.changed:
+            self.asked.add(name)
+            self.changed.notify_all()
+
+    def hold_over(self, port: int) -> None:
+        with self.changed:
+            self.holds.pop(port, None)
+            self.ended[port] = time.monotonic()
+
+    def wait_asked(self, seconds: float) -> list[str]:
+        """Waits (at most [seconds]) until every Nest camera's hold has been asked of go2rtc; the ones that were."""
+        with self.changed:
+            self.changed.wait_for(lambda: self.names <= self.asked or not self.wanted, timeout=seconds)
+            return sorted(self.names & self.asked)
+
+    def is_hold(self, consumer: dict[str, Any]) -> bool:
+        """Whether a viewer in go2rtc's list is one of the primer's own. Called holding [changed]."""
+        host, _, port = str(consumer.get("remote_addr") or "").split(" ")[0].rpartition(":")
+        return consumer.get("format_name") == "mp4" and host in ("127.0.0.1", "[::1]") and port.isdigit() and (int(port) in self.holds or int(port) in self.ended)
+
+    def observe(self, streams: dict[str, Any], now: float) -> None:
+        """Reads go2rtc's stream list ([streams], at [now]): its Nest cameras, and whether anyone but the primer is watching one."""
+        names = nest_stream_names(streams)
+        with self.changed:
+            self.names = set(names)
+            self.ended = {port: at for port, at in self.ended.items() if now - at < 4 * NEST_WIND_DOWN_SECONDS}
+            held, viewers, watched = self.wanted, {}, None
+            for name in names:
+                for stream in (name, f"{name}_sub"):
+                    for consumer in ((streams.get(stream) or {}).get("consumers") or []):
+                        if self.is_hold(consumer):
+                            continue
+                        key = (stream, consumer.get("id") or consumer.get("remote_addr"))
+                        viewers[key] = nest_viewer_bytes(consumer)
+                        # New, or sent something since. Not "more": go2rtc restarting starts ids and counts over.
+                        moved = self.viewers.get(key) != viewers[key]
+                        if stream == name and str(consumer.get("user_agent") or "").startswith("go2rtc/"):
+                            # The `_sub` transcode. The primer's own hold on that keeps it going, so it
+                            # says nothing while held; from idle, one starting means somebody asked for it
+                            # (whose own viewer isn't listed until the transcode has a picture).
+                            moved = not held and key not in self.viewers and now - self.released_at >= NEST_WIND_DOWN_SECONDS
+                        if moved:
+                            watched = stream
+            self.viewers = viewers
+            if watched is not None and held and not self.always:
+                self.until = max(self.until or 0.0, now + NEST_IDLE_SECONDS)
+            if watched is None:
+                self.tell_lingering(streams, names, now)
+        if watched is not None and not held:
+            self.wake(now, f"somebody is watching {watched}")
+
+    def tell_lingering(self, streams: dict[str, Any], names: list[str], now: float) -> None:
+        """Says so, once, when go2rtc still has a Nest session well after the holds were let go. Called holding [changed]."""
+        if self.wanted or self.lingering_told or now - self.released_at < 4 * NEST_WIND_DOWN_SECONDS:
+            return
+        still = [name for name in names if any((producer or {}).get("receivers") for producer in streams[name].get("producers") or [])]
+        if still:
+            self.lingering_told = True
+            log.warning("nest demand: %s still streaming with nobody watching; a viewer go2rtc never dropped", ", ".join(still))
+
+    def expire(self, now: float) -> bool:
+        """
+        Lets every hold go when nobody has watched for NEST_IDLE_SECONDS. All at once, so a hold
+        left a moment longer doesn't have go2rtc start its camera again. Whether it did.
+        """
+        with self.changed:
+            if self.always or self.until is None or now < self.until:
+                return False
+            self.until, self.released_at, self.lingering_told = None, now, False
+            log.info("nest demand: nobody watching for %d s; letting the cameras go", NEST_IDLE_SECONDS)
+            for sock, watch in self.holds.values():
+                watch.released = True
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            self.ended.update(dict.fromkeys(self.holds, now))
+            self.holds.clear()
+            self.changed.notify_all()
+            return True
+
+
+NEST_DEMAND = NestDemand(always=NEST_ALWAYS_ON)
+
+
+@app.post("/nest/wake")
+def nest_wake(request: Request, device: str | None = None) -> dict[str, Any]:
+    """
+    The app is opening, or about to show the Nest cameras: hold them (see NestDemand). Answers once
+    each has been asked of go2rtc, so a stream the app joins after this has been started by the
+    primer; `cameras` are those, and `seconds` how long they're held without a viewer. A signed-in
+    user or a device, since the app asks before its sign-in has finished.
+    """
+    authenticate(request, device)
+    if not NEST_PRIMER:
+        return {"cameras": [], "seconds": 0}
+    NEST_DEMAND.wake(time.monotonic(), "the app asked")
+    return {"cameras": NEST_DEMAND.wait_asked(NEST_WAKE_WAIT_SECONDS), "seconds": NEST_IDLE_SECONDS}
 
 
 def nest_primer_watchdog(name: str, sock: socket.socket, watch: NestPrimerWatch, done: threading.Event) -> None:
@@ -7814,7 +8173,8 @@ def nest_primer_hold(name: str, watch: NestPrimerWatch) -> None:
     Holds [name] as one viewer, its bytes read and dropped, for as long as go2rtc keeps the
     connection and [watch] sees video arriving. Over http.client, not requests, so the watchdog has
     the socket from the moment it connects: go2rtc may not answer the viewer that starts a Nest
-    session at all, headers included, and that wait has to be watched too.
+    session at all, headers included, and that wait has to be watched too. Ends at once, marked
+    released, when nobody is watching any more (see NestDemand).
     """
     url = urlsplit(GO2RTC)
     opener = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
@@ -7823,10 +8183,14 @@ def nest_primer_hold(name: str, watch: NestPrimerWatch) -> None:
         connection.connect()
         # No read timeout: the starting viewer gets nothing on purpose, so the watchdog decides.
         connection.sock.settimeout(None)
+        port = connection.sock.getsockname()[1]
+        if not NEST_DEMAND.hold(connection.sock, watch):
+            return
         done = threading.Event()
         threading.Thread(target=nest_primer_watchdog, args=(name, connection.sock, watch, done), name=f"nest-watchdog-{name}", daemon=True).start()
         try:
             connection.request("GET", f"{url.path}/api/stream.mp4?{urlencode({'src': name})}")
+            NEST_DEMAND.hold_asked(name)
             response = connection.getresponse()
             if response.status != 200:
                 raise http.client.HTTPException(f"HTTP {response.status}")
@@ -7834,6 +8198,7 @@ def nest_primer_hold(name: str, watch: NestPrimerWatch) -> None:
                 pass
         finally:
             done.set()
+            NEST_DEMAND.hold_over(port)
     finally:
         connection.close()
 
@@ -7913,34 +8278,48 @@ def nest_primer_delay(failures: int) -> float:
     return min(NEST_PRIMER_MAX_RETRY_SECONDS, NEST_PRIMER_RETRY_SECONDS * 2 ** max(0, failures - 1))
 
 
+def nest_wait_flowing(name: str) -> bool:
+    """Waits until [name]'s session is flowing. False when nobody is watching any more."""
+    started = time.monotonic()
+    while NEST_DEMAND.wanted:
+        cold = time.monotonic() - started < NEST_COLD_START_SECONDS
+        try:
+            if nest_session_flowing(name):
+                return True
+        except Exception as e:  # noqa: BLE001 - go2rtc restarting
+            log.info("nest primer: %s not read (%s)", name, e)
+            cold = False
+        time.sleep(NEST_COLD_START_POLL_SECONDS if cold else NEST_PRIMER_RETRY_SECONDS)
+    return False
+
+
 def nest_primer_stream(name: str, after: str | None = None) -> None:
     """
-    Holds [name] for good. With [after] (the Nest stream a grid stream transcodes), only once
-    [after]'s session is flowing: the transcoder must join that session, not start it, or it
-    takes the dead binding itself.
+    Holds [name] whenever the cameras are in use, for good. With [after] (the Nest stream a grid
+    stream transcodes), only once [after]'s session is flowing: the transcoder must join that
+    session, not start it, or it takes the dead binding itself.
     """
     # Holds that end quickly in a row (Google refusing the camera, say) back off, so a stream that
     # won't start isn't asked of Google every few seconds; one that held for a while starts over.
     failures = 0
     while True:
-        if after is not None:
-            try:
-                while not nest_session_flowing(after):
-                    time.sleep(NEST_PRIMER_RETRY_SECONDS)
-            except Exception as e:  # noqa: BLE001 - go2rtc restarting
-                log.info("nest primer: %s not read (%s)", after, e)
-                time.sleep(NEST_PRIMER_RETRY_SECONDS)
-                continue
+        NEST_DEMAND.wait_wanted()
+        if after is not None and not nest_wait_flowing(after):
+            continue
         started = time.monotonic()
         watch = NestPrimerWatch(started)
         try:
             nest_primer_hold(name, watch)
-            if not watch.dropped:
+            if not watch.dropped and not watch.released:
                 log.info("nest primer: %s closed; holding it again", name)
         except Exception as e:  # noqa: BLE001 - go2rtc restarting, Google refusing the camera
-            # The watchdog's drop ends the read with an error of its own, already logged.
-            if not watch.dropped:
+            # The watchdog's drop, and nobody watching, end the read with an error of their own, already logged.
+            if not watch.dropped and not watch.released:
                 log.info("nest primer: %s not held (%s)", name, e)
+        if watch.released:
+            # Let go on purpose: it says nothing of the stream's health.
+            failures = 0
+            continue
         failures = 1 if nest_primer_held(watch, time.monotonic() - started) else failures + 1
         # A grid stream stalls with its Nest stream, which decides for both.
         if after is None and NEST_GO2RTC_RESTARTS.hold_ended(name, watch, time.monotonic()):
@@ -7951,33 +8330,42 @@ def nest_primer_stream(name: str, after: str | None = None) -> None:
                 nest_outage_hold_ended(name, watch, time.time())
             except Exception as e:  # noqa: BLE001 - FCM or relay.db: the next hold tries again
                 log.warning("nest outage: %s not pushed (%s)", name, type(e).__name__)
-        time.sleep(nest_primer_delay(failures))
+        NEST_DEMAND.pause(nest_primer_delay(failures))
 
 
 def nest_primer_forever() -> None:
     held: dict[str, threading.Thread] = {}
+    unread = False
     nest_outage_load()
     while True:
         try:
-            streams = requests.get(f"{GO2RTC}/api/streams", timeout=10).json()
+            streams = requests.get(f"{GO2RTC}/api/streams", timeout=10).json() or {}
+            NEST_DEMAND.observe(streams, time.monotonic())
+            unread = False
             wanted = {name: None for name in nest_stream_names(streams)} | nest_grid_streams(streams)
             for name, after in wanted.items():
                 if name not in held:
                     held[name] = threading.Thread(target=nest_primer_stream, args=(name, after), name=f"nest-primer-{name}", daemon=True)
                     held[name].start()
-                    log.info("nest primer: holding %s%s", name, f" once {after} is flowing" if after else "")
+                    log.info("nest primer: looking after %s%s", name, f" once {after} is flowing" if after else "")
         except Exception as e:  # noqa: BLE001 - go2rtc not up yet
-            log.info("nest primer: go2rtc's streams not read (%s)", e)
-        time.sleep(NEST_PRIMER_SCAN_SECONDS)
+            # Said once, not at every reading: there's one every couple of seconds.
+            if not unread:
+                log.info("nest primer: go2rtc's streams not read (%s)", type(e).__name__)
+            unread = True
+        # Whether or not they could be read: a viewer can't be seen then, but nor can one be kept waiting.
+        NEST_DEMAND.expire(time.monotonic())
+        time.sleep(NEST_SCAN_HELD_SECONDS if NEST_DEMAND.wanted else NEST_SCAN_IDLE_SECONDS)
 
 
 # ---------------------------------------------------------------- Nest outages
 
 # Telling the household when Google won't stream a Nest camera (see NEST_OUTAGE_ALERT_SECONDS).
 # A hold with no go2rtc session at all, whether the watchdog dropped it or it failed outright, is
-# a camera go2rtc couldn't open; a whole hour of those, and Google saying why, is one push naming
-# the camera. A second push says it's back, the first time its video moves again. Nothing in
-# between: the primer keeps asking every few minutes, and the outage is told once.
+# a camera go2rtc couldn't open; an hour on from the first of those with none that worked between,
+# and Google saying why, is one push naming the camera. Holds are only taken while the cameras are
+# in use (see NestDemand), so that may be the next time somebody opens the app. A second push says
+# it's back, the first time its video moves again. Nothing in between: the outage is told once.
 
 
 class NestOutages:
@@ -8181,13 +8569,15 @@ def nest_outage_text(camera: str, reason: str | None, since: str) -> tuple[str, 
     """
     A push's title and body in English, for a phone whose app doesn't word them itself from the
     push's data: [camera] out since [since] (a clock time) for [reason] ("refused", Google said
-    the camera isn't available; "unconfirmed"), or streaming again for None.
+    the camera isn't available; "unconfirmed"), or streaming again for None. [since] is empty
+    when it isn't worth saying.
     """
     if reason is None:
         return f"{camera} is streaming again", "Google is sending its video again."
     if reason == "refused":
-        return f"{camera} isn't streaming", f"Since {since}, Google says the camera isn't available for streaming. Check it in the Google Home app."
-    return f"{camera} isn't streaming", f"No video from Google since {since}. Check the camera in the Google Home app."
+        said = f"Since {since}, Google says" if since else "Google says"
+        return f"{camera} isn't streaming", f"{said} the camera isn't available for streaming. Check it in the Google Home app."
+    return f"{camera} isn't streaming", f"No video from Google{f' since {since}' if since else ''}. Check the camera in the Google Home app."
 
 
 def nest_outage_push(name: str, reason: str | None, since: float | None, push: Callable[..., dict[str, int]] | None = None) -> dict[str, int]:
@@ -8241,7 +8631,10 @@ def nest_outage_hold_ended(name: str, watch: NestPrimerWatch, now: float, check:
     try:
         reason = reason or (check or nest_google_check)(name)
         if reason is not None:
-            sent = bool(nest_outage_push(name, reason, NEST_OUTAGES.since.get(name), push).get("sent"))
+            since = NEST_OUTAGES.since.get(name)
+            if since is not None and now - since > NEST_OUTAGE_SINCE_SECONDS:
+                since = None
+            sent = bool(nest_outage_push(name, reason, since, push).get("sent"))
     finally:
         NEST_OUTAGES.told(name, reason, sent, now)
     if sent:
