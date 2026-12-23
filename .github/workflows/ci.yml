@@ -446,6 +446,11 @@ jobs:
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            # What each APK is made of, which is what the kept ones are stored by.
+            HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
+            BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
+            echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
+            echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
             echo "build=true" >> "$GITHUB_OUTPUT"
             if [ "$ALREADY_TESTED" = "true" ]; then
               echo "::notice::Its pull request already compared this tree's cold launch; this only keeps its benchmark APK."
@@ -490,10 +495,30 @@ jobs:
         if: steps.base.outputs.compare == 'true'
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
 
+      # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
+      # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
+      # of its pull request built, or main's. The launches are compared either way. Main always
+      # builds its own: that run is where the Gradle cache comes from.
+      - name: This APK, if an earlier push already built it
+        if: steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: build/startup-perf/kept
+          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
+
       - name: Build the benchmark APK and the fake Frigate
+        id: head
         if: steps.base.outputs.build == 'true'
         env: *android-gradle
-        run: scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
+        run: |
+          if [ -f build/startup-perf/kept/benchmark.apk ]; then
+            echo "::notice::Nothing this APK is made of has changed since it was last built, so it isn't built again."
+            mv build/startup-perf/kept/benchmark.apk build/startup-perf/head.apk
+            ./gradlew :fake-frigate:installDist --stacktrace
+            exit 0
+          fi
+          scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       # On main this also runs when the PR already timed the build. Play depends on this job.
       - name: Sign in and navigate the optimized APK before publishing
@@ -510,15 +535,15 @@ jobs:
           if-no-files-found: ignore
 
       # The base's APK is the same whichever run builds it, and the base of most runs is a commit
-      # that main's own run has already built as its head ("Keep this commit's benchmark APK"
-      # below). The key covers the build script including the test login. Workflow-only edits
-      # can reuse the same APK. A different recipe requires a fresh build of the base.
+      # that main's own run has already built as its head ("Keep this benchmark APK" below). The key
+      # covers this checkout's build script including the test login: a different recipe requires a
+      # fresh build of the base.
       - name: The base's benchmark APK, if main's run kept it
         if: steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.BASE_SHA }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
+          key: benchmark-apk-${{ env.BASE_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Build the base branch
         env:
@@ -534,20 +559,20 @@ jobs:
           git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
           scripts/ci/startup-build.sh "$RUNNER_TEMP/base" build/startup-perf/base.apk
 
-      # Saved here rather than when the job ends, so that a run cancelled by the next merge has
-      # still left its APK behind. Only main's: no other branch's head becomes a base. That is a
-      # push to main, or the run the Dependency updates workflow starts there after a merge.
-      - name: Keep this commit's benchmark APK
-        if: steps.base.outputs.build == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # Saved here rather than when the job ends, so that a run cancelled by the next merge or push
+      # has still left its APK behind. GitHub gives main's to every run and a pull request's to that
+      # pull request alone.
+      - name: Keep this benchmark APK
+        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         run: |
           mkdir -p build/startup-perf/kept
           cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
-      - name: Save it for the runs this commit is the base of
-        if: steps.base.outputs.build == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Save it for later pushes and for the runs this commit is the base of
+        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ github.sha }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
+          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Start the fake Frigate and go2rtc test patterns
         if: steps.base.outputs.compare == 'true'

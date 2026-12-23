@@ -176,7 +176,9 @@ A run that breaks before sign-in is taken once more. One that signs in and draws
 the job. Either way it is in the summary.
 
 On a push to main the base is the commit main was at before. The base's APK is not rebuilt when main's own run
-already built that commit: each run on main keeps its APK in the Actions cache under the commit's hash. The
+already built it: each run on main keeps its APK in the Actions cache under a hash of the files that can reach
+it (`scripts/ci/startup-inputs.py --apk`). A pull request's runs keep theirs too, so a later push that changes none
+of those files takes the APK from there; it is launched and compared all the same. The
 medians land in the job summary; the raw runs (`runs.jsonl`), the app's logs and, when a run failed, the screen
 and logcat are in the `startup-perf` artifact.
 

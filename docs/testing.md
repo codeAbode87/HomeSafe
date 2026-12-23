@@ -218,8 +218,9 @@ layouts, and the keyboard configuration changes under whichever test is running,
 The cold-launch job skips the benchmark build and the launches for pull requests limited to documentation,
 relay code, test sources and recognized iOS or desktop sources. The [input filter](../scripts/ci/startup-inputs.py)
 keeps the full measurement for build scripts, shared production code, mixed or unknown changes, and
-unreadable diffs. Device tests still run on apksim. A successful merge keeps a benchmark APK for
-later comparisons. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both
+unreadable diffs. Device tests still run on apksim. Main keeps its benchmark APK for later
+comparisons, and a pull request keeps its own for its next pushes: one that changes nothing the APK is
+made of (a test, the fake Frigate, a script) compares the launches without building it again. The [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both
 builds on apksim outside the test runner, so it times real work and not the tests' simulated clock.
 
 The following repository settings are optional. With none set, the Android jobs use
