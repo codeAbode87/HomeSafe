@@ -1,6 +1,7 @@
 """Exercise the same git diff the cold-launch gate uses on a PR merge commit."""
 
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -71,3 +72,57 @@ class StartupInputsTest(unittest.TestCase):
     def test_unknown_or_empty_diff(self):
         self.assertEqual("true", self.decision("missing"))
         self.assertEqual("true", self.decision("HEAD"))
+
+    def apk(self, rev="HEAD"):
+        return subprocess.check_output(
+            [sys.executable, SCRIPT, "--apk", rev], cwd=self.root, text=True, stderr=subprocess.PIPE,
+        ).strip()
+
+    def test_a_push_that_leaves_the_apk_alone_reuses_it(self):
+        before = self.apk()
+        self.commit("docs/build.md", "relay/relay.py", ".github/workflows/apksim.yml", ".claude/skills/apksim/SKILL.md",
+                    "scripts/ci/startup-perf.py", "tools/nines/ci/pr.sh", "journeys/shell.yaml",
+                    "fake-frigate/src/main/Server.kt", "app/src/integrationTest/Journey.kt")
+        self.assertEqual(before, self.apk())
+        # The launches are still compared: the harness changed.
+        self.assertEqual("true", self.decision())
+
+    def test_anything_that_can_reach_the_apk_builds_a_new_one(self):
+        seen = {self.apk()}
+        for path in ("app/src/commonMain/New.kt", "features/fitness/src/commonMain/ViewModel.kt",
+                     "androidApp/src/release/generated/baselineProfiles/startup-prof.txt", "androidApp/proguard-rules.pro",
+                     "resources/src/commonMain/composeResources/values/strings.xml", "gradle/libs.versions.toml",
+                     "gradle.properties", "settings.gradle.kts", "app/build.gradle.kts", "fake-frigate/build.gradle.kts",
+                     ".github/workflows/ci.yml", "features/home/src/unknown/File.kt", "app/scripts/File.kt",
+                     "somewhere-new/File.kt", "core-data/src/file\nname.kt"):
+            with self.subTest(path=path):
+                self.commit(path, "docs/build.md")
+                self.assertNotIn(self.apk(), seen)
+                seen.add(self.apk())
+
+    def test_edits_modes_renames_and_deletions_change_the_apk(self):
+        main = self.root / "app/src/Main.kt"
+        seen = {self.apk()}
+        for change in (lambda: main.write_text("edited\n"), lambda: main.chmod(0o755),
+                       lambda: main.rename(main.with_name("Renamed.kt")), lambda: main.with_name("Renamed.kt").unlink()):
+            change()
+            self.commit("docs/build.md")
+            self.assertNotIn(self.apk(), seen)
+            seen.add(self.apk())
+
+    def test_the_same_files_are_the_same_apk_on_any_commit(self):
+        before = self.apk()
+        self.commit("app/src/New.kt")
+        (self.root / "app/src/New.kt").unlink()
+        self.commit("docs/build.md")
+        self.assertEqual(before, self.apk())
+
+    def test_every_kept_apk_is_stored_by_its_inputs_and_the_build_script(self):
+        workflow = (SCRIPT.parents[2] / ".github/workflows/ci.yml").read_text()
+        keys = re.findall(r"key: benchmark-apk-(.*)", workflow)
+        script = "-${{ hashFiles('scripts/ci/startup-build.sh') }}"
+        self.assertEqual([f"${{{{ env.{side} }}}}{script}" for side in ("HEAD_APK", "BASE_APK", "HEAD_APK")], keys)
+
+    def test_an_unreadable_revision_has_no_apk(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.apk("missing")

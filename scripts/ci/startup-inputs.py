@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
-"""Skip only pull requests whose complete diff cannot change either benchmark APK."""
+"""What the cold-launch gate (startup-perf in ci.yml) can leave out for a commit.
 
+    startup-inputs.py <base>       false if the complete diff from <base> cannot change either
+                                   benchmark APK, so there is nothing to compare; otherwise true
+    startup-inputs.py --apk <rev>  a hash of every file of <rev> that can reach its benchmark APK:
+                                   commits with the same hash build the same APK, given the same
+                                   startup-build.sh (ci.yml builds both with the head's, so its
+                                   hash is a separate part of the kept APKs' keys)
+"""
+
+import hashlib
 import re
 import subprocess
 import sys
@@ -15,6 +24,19 @@ NON_BENCHMARK_SOURCE = re.compile(
     rb"|fake-frigate/src/test|desktopApp/src|iosApp/iosApp)/"
 )
 
+# These can change how the launches are compared, never the APK. Everything else counts as part of it,
+# and so does the workflow that builds it, for its JDK and Gradle flags.
+NOT_IN_APK = (b".claude/", b".github/", b"fake-frigate/src/", b"journeys/", b"scripts/", b"tools/")
+WORKFLOW = b".github/workflows/ci.yml"
+
+
+def reaches_benchmark(path):
+    return (
+        path not in (b"README.md", b"AGENTS.md", b"CLAUDE.md")
+        and not path.startswith((b"docs/", b"relay/"))
+        and not NON_BENCHMARK_SOURCE.match(path)
+    )
+
 
 def needs_benchmark(base):
     # Compare the actual merge tree. A rename out of production code must count as a deletion.
@@ -25,13 +47,22 @@ def needs_benchmark(base):
     if diff.returncode:
         return True
     paths = diff.stdout.rstrip(b"\0").split(b"\0")
-    return any(
-        path not in (b"README.md", b"AGENTS.md", b"CLAUDE.md")
-        and not path.startswith((b"docs/", b"relay/"))
-        and not NON_BENCHMARK_SOURCE.match(path)
-        for path in paths
-    )
+    return any(reaches_benchmark(path) for path in paths)
+
+
+def apk_inputs(rev):
+    # Each entry is a file's mode, the hash of its content and its path. A revision that can't be read raises.
+    tree = subprocess.run(["git", "ls-tree", "-r", "-z", "--full-tree", rev], stdout=subprocess.PIPE, check=True).stdout
+    digest = hashlib.sha256()
+    for entry in tree.rstrip(b"\0").split(b"\0"):
+        path = entry.partition(b"\t")[2]
+        if path == WORKFLOW or reaches_benchmark(path) and not path.startswith(NOT_IN_APK):
+            digest.update(entry + b"\0")
+    return digest.hexdigest()
 
 
 if __name__ == "__main__":
-    print("true" if needs_benchmark(sys.argv[1]) else "false")
+    if sys.argv[1] == "--apk":
+        print(apk_inputs(sys.argv[2]))
+    else:
+        print("true" if needs_benchmark(sys.argv[1]) else "false")

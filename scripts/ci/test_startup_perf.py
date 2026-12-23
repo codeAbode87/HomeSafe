@@ -67,7 +67,8 @@ class StartupBuildTest(unittest.TestCase):
             echo "$@" > "$output/androidApp-benchmarkRelease.apk"
         """, ":fake-frigate:installDist")
         self.assertEqual(0, done.returncode, done)
-        self.assertEqual(":androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace\n", apk)
+        self.assertEqual("-Dorg.gradle.jvmargs=-Xmx4096M -XX:+UseParallelGC -Dfile.encoding=UTF-8 "
+                         ":androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace\n", apk)
 
     def test_a_failed_build_leaves_no_apk(self):
         done, apk = self.build("echo 'compile failed' >&2; exit 17")
