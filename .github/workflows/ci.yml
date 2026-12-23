@@ -780,8 +780,13 @@ jobs:
     name: iOS tests and build (GitHub-hosted fallback)
     needs: ios-watch
     if: needs.ios-watch.outputs.result == 'fallback'
-    runs-on: macos-latest
+    # Not macos-latest: on 2026-12-23 GitHub had none of those free three times running, each
+    # given up on after 15 minutes, while macos-15 jobs started. Its default Xcode is 16, so this
+    # picks the 26.1 it also has, the version on the self-hosted Mac.
+    runs-on: macos-15
     timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.1.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-tests-and-build
