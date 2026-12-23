@@ -13388,6 +13388,19 @@ class NestDemandTest(unittest.TestCase):
         self.demand.observe(self.streams(own=[self.viewer(9, 0, "go2rtc/ffmpeg", "127.0.0.1:600", "rtsp")]), self.START)
         self.assertTrue(self.demand.wanted)
 
+    def test_a_camera_left_streaming_is_told_of_once_and_never_while_somebody_joins(self):
+        leaked = self.viewer(7, 0, kind="keyframe")
+        left = self.streams(own=[leaked])
+        left["kitchen"]["producers"][0]["receivers"] = [{"bytes": 5}]
+        with self.assertNoLogs(relay.log, "WARNING"):
+            self.demand.observe(left, self.START)  # somebody's join is what started it
+        self.demand.expire(self.START + 300)
+        with self.assertLogs(relay.log, "WARNING") as told:
+            for seconds in range(302, 500, 2):
+                self.demand.observe(left, self.START + seconds)
+        self.assertEqual(1, len(told.output))
+        self.assertIn("kitchen still streaming with nobody watching", told.output[0])
+
     def test_a_wake_ends_a_failing_stream_s_wait_and_so_does_letting_go(self):
         self.demand.wake(self.START, "the app asked")
         for end in (lambda: self.demand.wake(self.START + 1, "again"), lambda: self.demand.expire(self.START + 1000)):

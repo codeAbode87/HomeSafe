@@ -8089,7 +8089,8 @@ class NestDemand:
             self.viewers = viewers
             if watched is not None and held and not self.always:
                 self.until = max(self.until or 0.0, now + NEST_IDLE_SECONDS)
-            self.tell_lingering(streams, names, now)
+            if watched is None:
+                self.tell_lingering(streams, names, now)
         if watched is not None and not held:
             self.wake(now, f"somebody is watching {watched}")
 
