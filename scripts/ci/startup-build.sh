@@ -10,6 +10,10 @@ checkout=${1:?checkout}
 out=${2:?out.apk}
 shift 2
 printf 'test.serverUrl=http://localhost:8971\ntest.username=admin\ntest.password=correct-horse\n' > "$checkout/local.credentials.properties"
-(cd "$checkout" && ./gradlew :androidApp:assembleBenchmarkRelease "$@" --stacktrace)
+# R8 is most of this build, and about a tenth faster under the parallel collector than under the
+# default G1: 21 to 38 s of 249 to 343 s on four hosted runners, with the same APK to the byte. More
+# than gradle.properties' 4 GB made no difference.
+(cd "$checkout" && ./gradlew "-Dorg.gradle.jvmargs=-Xmx4096M -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+    :androidApp:assembleBenchmarkRelease "$@" --stacktrace)
 mkdir -p "$(dirname "$out")"
 cp "$checkout/androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk" "$out"
