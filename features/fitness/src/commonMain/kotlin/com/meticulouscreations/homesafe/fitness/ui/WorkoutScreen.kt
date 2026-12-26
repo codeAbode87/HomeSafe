@@ -1,14 +1,9 @@
 package com.meticulouscreations.homesafe.fitness.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,9 +50,11 @@ import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,8 +87,10 @@ import com.meticulouscreations.homesafe.fitness.WorkoutEntry
 import com.meticulouscreations.homesafe.fitness.domain.BodyPart
 import com.meticulouscreations.homesafe.fitness.domain.Exercise
 import com.meticulouscreations.homesafe.fitness.domain.ExerciseClassifier
+import com.meticulouscreations.homesafe.fitness.domain.LoggedSet
 import com.meticulouscreations.homesafe.fitness.domain.MovementClassifier
-import com.meticulouscreations.homesafe.fitness.domain.WorkoutFocus
+import com.meticulouscreations.homesafe.fitness.domain.Muscle
+import com.meticulouscreations.homesafe.fitness.domain.WorkoutMetric
 import com.meticulouscreations.homesafe.fitness.ui.movement.ExerciseFigure
 import com.meticulouscreations.homesafe.fitness.ui.movement.FigureSize
 import com.meticulouscreations.homesafe.fitness.ui.movement.NearestFigureNote
@@ -99,11 +98,31 @@ import com.meticulouscreations.homesafe.fitness.ui.shader.PlasmaRing
 import com.meticulouscreations.homesafe.text.resolve
 import com.meticulouscreations.homesafe.ui.components.SLOW_ANIMATION_STEPS_PER_SECOND
 import com.meticulouscreations.homesafe.ui.components.awaitNextGridFrame
+import com.meticulouscreations.homesafe.ui.handCursor
 import com.meticulouscreations.homesafe.ui.rememberKeyboardClearance
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.common_close
+import homesafe.shared.generated.resources.fitness_dash_complete
+import homesafe.shared.generated.resources.fitness_dash_completed
+import homesafe.shared.generated.resources.fitness_dash_hide
+import homesafe.shared.generated.resources.fitness_dash_last
+import homesafe.shared.generated.resources.fitness_dash_lineup
+import homesafe.shared.generated.resources.fitness_dash_metric
+import homesafe.shared.generated.resources.fitness_dash_next
+import homesafe.shared.generated.resources.fitness_dash_pair
+import homesafe.shared.generated.resources.fitness_dash_pair_with
+import homesafe.shared.generated.resources.fitness_dash_reopen
+import homesafe.shared.generated.resources.fitness_dash_show
+import homesafe.shared.generated.resources.fitness_dash_today
+import homesafe.shared.generated.resources.fitness_dash_unpair
 import homesafe.shared.generated.resources.fitness_exercise_edit
 import homesafe.shared.generated.resources.fitness_heart_open
+import homesafe.shared.generated.resources.fitness_history_none
+import homesafe.shared.generated.resources.fitness_history_stat_records
+import homesafe.shared.generated.resources.fitness_history_stat_reps
+import homesafe.shared.generated.resources.fitness_history_stat_sets
+import homesafe.shared.generated.resources.fitness_history_stat_volume
+import homesafe.shared.generated.resources.fitness_lifts_all
 import homesafe.shared.generated.resources.fitness_rest_go
 import homesafe.shared.generated.resources.fitness_rest_label
 import homesafe.shared.generated.resources.fitness_rest_minus
@@ -112,9 +131,11 @@ import homesafe.shared.generated.resources.fitness_rest_plus
 import homesafe.shared.generated.resources.fitness_rest_plus_short
 import homesafe.shared.generated.resources.fitness_rest_remaining
 import homesafe.shared.generated.resources.fitness_rest_skip
+import homesafe.shared.generated.resources.fitness_workout_abs_core
 import homesafe.shared.generated.resources.fitness_workout_add
 import homesafe.shared.generated.resources.fitness_workout_add_confirm
 import homesafe.shared.generated.resources.fitness_workout_add_hint
+import homesafe.shared.generated.resources.fitness_workout_browse
 import homesafe.shared.generated.resources.fitness_workout_cancel
 import homesafe.shared.generated.resources.fitness_workout_cancel_confirm
 import homesafe.shared.generated.resources.fitness_workout_create
@@ -130,11 +151,11 @@ import homesafe.shared.generated.resources.fitness_workout_from_notes
 import homesafe.shared.generated.resources.fitness_workout_history
 import homesafe.shared.generated.resources.fitness_workout_last
 import homesafe.shared.generated.resources.fitness_workout_new
+import homesafe.shared.generated.resources.fitness_workout_no_matches
 import homesafe.shared.generated.resources.fitness_workout_pull
-import homesafe.shared.generated.resources.fitness_workout_records
-import homesafe.shared.generated.resources.fitness_workout_regulars
-import homesafe.shared.generated.resources.fitness_workout_sets
+import homesafe.shared.generated.resources.fitness_workout_show_more
 import homesafe.shared.generated.resources.fitness_workout_target
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.ceil
@@ -145,9 +166,9 @@ import kotlin.time.Clock
  * shelves with last time's peak set and what to aim for today. A tap opens an exercise into its
  * logger, in place; logging a set starts the rest clock, which rides along the top. Exercises
  * already done today rise to the head of the list, the rest follow in the order they were most
- * recently trained. Anything off those shelves is added at the foot: the core and calf work that
+ * recently trained. The picker sits above the list: the core and calf work that
  * goes along with any day is there as chips ([ActiveWorkout.regulars]), and any other exercise is
- * found by name ([WorkoutAddCard]). With a heart-rate sensor chosen, the heart rate and its zone sit over it all
+ * found by category or name ([WorkoutAddCard]). With a heart-rate sensor chosen, the heart rate and its zone sit over it all
  * ([HeartPanel]), and the rest clock shows the heart coming back down.
  *
  * At the foot it is finished, which keeps it, or cancelled, which throws it away with the sets
@@ -173,6 +194,10 @@ internal fun WorkoutScreen(
     /** Exercises added from off the picked shelves, in the order they were added; held by the caller, so they outlast this page. */
     pulled: List<String> = emptyList(),
     onPulledChange: (List<String>) -> Unit = {},
+    completed: List<String> = emptyList(),
+    onCompletedChange: (List<String>) -> Unit = {},
+    pair: List<String> = emptyList(),
+    onPairChange: (List<String>) -> Unit = {},
 ) {
     val colors = FitnessTheme.colors
     val type = FitnessTheme.type
@@ -207,10 +232,19 @@ internal fun WorkoutScreen(
         reveal = id
     }
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var pairing by rememberSaveable(workout.workout.id) { mutableStateOf<String?>(null) }
+    val partner = pair.takeIf { it.size == 2 && open in it }?.firstOrNull { it != open }?.let { state.board(it) }
+    val pick: (String) -> Unit = { id ->
+        val first = pairing
+        if (first != null && first != id) onPairChange(listOf(first, id))
+        pairing = null
+        pull(first ?: id)
+    }
     LaunchedEffect(reveal, sections) {
         val id = reveal ?: return@LaunchedEffect
-        // Counted as the list below lays them out: the header, then each shelf's heading (when there is more than one) and its exercises.
-        var index = 1
+        // Counted as the list below lays them out: the header and picker, then each shelf's heading (when there is more than one) and its exercises.
+        var index = 2
         for ((_, boards) in sections) {
             if (sections.size > 1) index++
             val at = boards.indexOfFirst { it.exercise.id == id }
@@ -224,121 +258,147 @@ internal fun WorkoutScreen(
         }
     }
 
-    LazyColumn(
-        modifier.fillMaxSize().testTag("fitness_workout"),
-        state = list,
-        contentPadding = PaddingValues(
-            start = FitnessGutter + padding.calculateStartPadding(LocalLayoutDirection.current),
-            end = FitnessGutter + padding.calculateEndPadding(LocalLayoutDirection.current),
-            top = padding.calculateTopPadding(),
-            bottom = padding.calculateBottomPadding(),
-        ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(key = "header") {
-            val beat = heart()
-            Column {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val minutes = ((state.nowEpochSeconds - workout.workout.startedAtEpochSeconds) / 60).coerceAtLeast(0).toInt()
-                    Stat(minutes.toString(), stringResource(Res.string.fitness_workout_elapsed))
-                    Stat(workout.setCount.toString(), pluralStringResource(Res.plurals.fitness_workout_sets, workout.setCount))
-                    Stat(workout.recordCount.toString(), pluralStringResource(Res.plurals.fitness_workout_records, workout.recordCount), color = if (workout.recordCount > 0) colors.gold else colors.text)
-                    // With no sensor chosen yet the heart rate is only a way in, kept out of the way.
-                    if (beat.supported && !beat.wanted) {
-                        Spacer(Modifier.weight(1f))
-                        RoundIconButton(
-                            Icons.Filled.MonitorHeart,
-                            stringResource(Res.string.fitness_heart_open),
-                            onOpenHeart,
-                            Modifier.testTag("fitness_heart_open"),
-                            tint = colors.textMuted,
-                            fill = colors.surfaceRaised,
-                        )
+    Column(modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        state.rest?.let { rest ->
+            RestBar(
+                rest,
+                state.nowEpochSeconds * 1000,
+                tints,
+                actions.onAdjustRest,
+                actions.onSkipRest,
+                Modifier.padding(start = FitnessGutter + padding.calculateStartPadding(LocalLayoutDirection.current), end = FitnessGutter + padding.calculateEndPadding(LocalLayoutDirection.current), bottom = 10.dp),
+            ) {
+                val beat = heart()
+                beat.recovery?.let { RecoveryLine(it, beat.zone, zoned = beat.bounds != null, Modifier.padding(top = 10.dp)) }
+            }
+        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().testTag("fitness_workout"),
+            state = list,
+            contentPadding = PaddingValues(
+                start = FitnessGutter + padding.calculateStartPadding(LocalLayoutDirection.current),
+                end = FitnessGutter + padding.calculateEndPadding(LocalLayoutDirection.current),
+                top = 0.dp,
+                bottom = padding.calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "header") {
+                val beat = heart()
+                Column {
+                    WorkoutProgress(state, workout, completed.size, actions, beat, onOpenHeart)
+                    val usual = remember(state.history, workout, state.boards) { FitnessBoardBuilder.lineup(state.history, workout, state.boards) }
+                    if (usual.isNotEmpty()) {
+                        CardLabel(stringResource(Res.string.fitness_dash_lineup), Modifier.padding(top = 14.dp, bottom = 6.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            usual.forEach { board ->
+                                val id = board.exercise.id
+                                ChoiceChip(board.exercise.name, id in completed, { pull(id) }, Modifier.testTag("fitness_usual_$id"), tint = tints.first)
+                            }
+                        }
                     }
-                }
-                if (beat.wanted) HeartPanel(beat, onOpenHeart, actions.onDismissZoneNotice, Modifier.padding(top = 14.dp))
-                AnimatedVisibility(state.rest != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                    state.rest?.let { rest ->
-                        RestBar(rest, state.nowEpochSeconds * 1000, tints, actions.onAdjustRest, actions.onSkipRest, Modifier.padding(top = 14.dp)) {
-                            beat.recovery?.let { RecoveryLine(it, beat.zone, zoned = beat.bounds != null, Modifier.padding(top = 10.dp)) }
+                    if (beat.wanted) HeartPanel(beat, onOpenHeart, actions.onDismissZoneNotice, Modifier.padding(top = 14.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (focus.parts + focus.extras).forEach { part ->
+                            val on = part.name in shelves
+                            ChoiceChip(
+                                stringResource(part.label),
+                                on,
+                                { shelves = if (on) shelves - part.name else shelves + part.name },
+                                Modifier.testTag("fitness_shelf_${part.name.lowercase()}"),
+                                tint = tints.first,
+                            )
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (focus.parts + focus.extras).forEach { part ->
-                        val on = part.name in shelves
-                        ChoiceChip(
-                            stringResource(part.label),
-                            on,
-                            { shelves = if (on) shelves - part.name else shelves + part.name },
-                            Modifier.testTag("fitness_shelf_${part.name.lowercase()}"),
-                            tint = tints.first,
-                        )
-                    }
+            }
+            item(key = "add") {
+                key(pairing) {
+                    WorkoutAddCard(
+                        pairing = pairing?.let { state.board(it)?.exercise?.name },
+                        onStopPairing = { pairing = null },
+                        initiallyOpen = pairing != null,
+                        regulars = workout.regulars.filter { it !in listed }.mapNotNull { state.board(it) },
+                        boards = state.boards.filterNot { it.exercise.id == pairing },
+                        listed = listed,
+                        parts = ((focus.parts + focus.extras).filter { it.name in shelves } + focus.parts + BodyPart.entries).distinct(),
+                        onPull = pick,
+                        onCreate = { name, part ->
+                            actions.onAddExercise(name, part)
+                            pull(Exercise.idFor(part, name.trim()))
+                        },
+                        tint = tints.first,
+                        clearAbove = padding.calculateTopPadding(),
+                    )
                 }
             }
-        }
-        if (sections.isEmpty()) {
-            item(key = "empty") {
-                Text(stringResource(Res.string.fitness_workout_empty_shelf), style = type.body, color = colors.textMuted, modifier = Modifier.padding(vertical = 12.dp))
+            if (sections.isEmpty()) {
+                item(key = "empty") {
+                    Text(stringResource(Res.string.fitness_workout_empty_shelf), style = type.body, color = colors.textMuted, modifier = Modifier.padding(vertical = 12.dp))
+                }
             }
-        }
-        sections.forEach { (part, boards) ->
-            if (sections.size > 1) {
-                item(key = "shelf_${part.name}") { CardLabel(stringResource(part.label), Modifier.padding(top = 8.dp, start = 4.dp)) }
+            sections.forEach { (part, boards) ->
+                if (sections.size > 1) {
+                    item(key = "shelf_${part.name}") { CardLabel(stringResource(part.label), Modifier.padding(top = 8.dp, start = 4.dp)) }
+                }
+                items(boards, key = { it.exercise.id }) { board ->
+                    WorkoutExercise(
+                        board = board,
+                        entry = workout.entry(board.exercise.id),
+                        state = state,
+                        expanded = open == board.exercise.id,
+                        complete = board.exercise.id in completed,
+                        onComplete = {
+                            val id = board.exercise.id
+                            if (id in completed) {
+                                onCompletedChange(completed - id)
+                            } else {
+                                onCompletedChange(completed + id)
+                                if (id in pair) onPairChange(emptyList())
+                                open = null
+                            }
+                        },
+                        partner = partner?.exercise,
+                        onPair = {
+                            pairing = board.exercise.id
+                            scope.launch { list.animateScrollToItem(1) }
+                        },
+                        onUnpair = { onPairChange(emptyList()) },
+                        onAdvance = {
+                            if (board.exercise.id in completed) onCompletedChange(completed - board.exercise.id)
+                            partner?.let { pull(it.exercise.id) }
+                        },
+                        tints = tints,
+                        actions = actions,
+                        onToggle = { if (open == board.exercise.id) open = null else pull(board.exercise.id) },
+                        onOpenExercise = onOpenExercise,
+                        onEditExercise = onEditExercise,
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
-            items(boards, key = { it.exercise.id }) { board ->
-                WorkoutExercise(
-                    board = board,
-                    entry = workout.entry(board.exercise.id),
-                    state = state,
-                    expanded = open == board.exercise.id,
-                    tints = tints,
-                    actions = actions,
-                    onToggle = { open = if (open == board.exercise.id) null else board.exercise.id },
-                    onOpenExercise = onOpenExercise,
-                    onEditExercise = onEditExercise,
-                    modifier = Modifier.animateItem(),
+            item(key = "finish") {
+                ForgeButton(
+                    stringResource(if (workout.setCount == 0) Res.string.fitness_workout_cancel else Res.string.fitness_workout_finish),
+                    // Empty or not, this one closes it: whether there is anything in it to keep is the log's to say, since a set may be on its way in.
+                    onFinish,
+                    Modifier.fillMaxWidth().padding(top = 8.dp).testTag("fitness_workout_finish"),
+                    colors = if (workout.setCount == 0) colors.surfaceRaised to colors.surfaceRaised else tints,
+                    icon = if (workout.setCount == 0) null else Icons.Filled.Check,
                 )
             }
-        }
-        item(key = "add") {
-            WorkoutAddCard(
-                focus = focus,
-                regulars = workout.regulars.filter { it !in listed }.mapNotNull { state.board(it) },
-                boards = state.boards,
-                listed = listed,
-                parts = ((focus.parts + focus.extras).filter { it.name in shelves } + focus.parts + BodyPart.entries).distinct(),
-                onPull = pull,
-                onCreate = { name, part ->
-                    actions.onAddExercise(name, part)
-                    pull(Exercise.idFor(part, name.trim()))
-                },
-                tint = tints.first,
-                clearAbove = padding.calculateTopPadding(),
-            )
-        }
-        item(key = "finish") {
-            ForgeButton(
-                stringResource(if (workout.setCount == 0) Res.string.fitness_workout_cancel else Res.string.fitness_workout_finish),
-                // Empty or not, this one closes it: whether there is anything in it to keep is the log's to say, since a set may be on its way in.
-                onFinish,
-                Modifier.fillMaxWidth().padding(top = 8.dp).testTag("fitness_workout_finish"),
-                colors = if (workout.setCount == 0) colors.surfaceRaised to colors.surfaceRaised else tints,
-                icon = if (workout.setCount == 0) null else Icons.Filled.Check,
-            )
-        }
-        if (workout.setCount > 0) {
-            item(key = "cancel") {
-                // The sets logged so far go with it, so it asks once more before it does.
-                GhostButton(
-                    if (discarding) pluralStringResource(Res.plurals.fitness_workout_cancel_confirm, workout.setCount, workout.setCount) else stringResource(Res.string.fitness_workout_cancel),
-                    { if (discarding) onCancel() else discarding = true },
-                    Modifier.fillMaxWidth().testTag("fitness_workout_cancel"),
-                    icon = Icons.Filled.Close,
-                    tint = if (discarding) colors.danger else colors.textMuted,
-                )
+            if (workout.setCount > 0) {
+                item(key = "cancel") {
+                    // The sets logged so far go with it, so it asks once more before it does.
+                    GhostButton(
+                        if (discarding) pluralStringResource(Res.plurals.fitness_workout_cancel_confirm, workout.setCount, workout.setCount) else stringResource(Res.string.fitness_workout_cancel),
+                        { if (discarding) onCancel() else discarding = true },
+                        Modifier.fillMaxWidth().testTag("fitness_workout_cancel"),
+                        icon = Icons.Filled.Close,
+                        tint = if (discarding) colors.danger else colors.textMuted,
+                    )
+                }
             }
         }
     }
@@ -355,6 +415,12 @@ private fun WorkoutExercise(
     entry: WorkoutEntry?,
     state: FitnessUiState,
     expanded: Boolean,
+    complete: Boolean,
+    onComplete: () -> Unit,
+    partner: Exercise?,
+    onPair: () -> Unit,
+    onUnpair: () -> Unit,
+    onAdvance: () -> Unit,
     tints: Pair<Color, Color>,
     actions: FitnessActions,
     onToggle: () -> Unit,
@@ -398,7 +464,7 @@ private fun WorkoutExercise(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                ExerciseFigure(movement, state.figureStyle, tints, size = FigureSize.BADGE)
+                ExerciseFigure(movement, state.figureModel, state.figureStyle, tints, size = FigureSize.BADGE)
                 if (done) {
                     // Today's sets, counted on the figure's corner; the ring is the card's own colour, so the count sits clear of the picture.
                     Box(
@@ -413,13 +479,17 @@ private fun WorkoutExercise(
                             .background(colors.good),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(sets.size.toString(), style = type.micro, color = colors.background)
+                        if (complete) {
+                            Icon(Icons.Filled.Check, stringResource(Res.string.fitness_dash_complete), tint = colors.background, modifier = Modifier.size(14.dp))
+                        } else {
+                            Text(sets.size.toString(), style = type.micro, color = colors.background)
+                        }
                     }
                 }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(exercise.name, style = type.headline, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(exercise.name, style = type.headline, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val last = board.last
                 Text(
                     when {
@@ -440,23 +510,23 @@ private fun WorkoutExercise(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            val target = board.target
-            if (target != null && !expanded) {
-                Spacer(Modifier.width(8.dp))
-                val line = FitnessFormat.set(exercise.loadKind, target.weight, target.reps).resolve()
-                val described = stringResource(Res.string.fitness_workout_target, line)
-                Row(
-                    Modifier
-                        .clip(CircleShape)
-                        .border(1.dp, colors.gold.copy(alpha = 0.55f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = described },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Flag, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(line, style = type.label, color = colors.gold, maxLines = 1)
+                val target = board.target
+                if (target != null && !expanded) {
+                    Spacer(Modifier.height(6.dp))
+                    val line = FitnessFormat.set(exercise.loadKind, target.weight, target.reps).resolve()
+                    val described = stringResource(Res.string.fitness_workout_target, line)
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .border(1.dp, colors.gold.copy(alpha = 0.55f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .semantics(mergeDescendants = true) { contentDescription = described },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Flag, contentDescription = null, tint = colors.gold, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(line, style = type.label, color = colors.gold, maxLines = 1)
+                    }
                 }
             }
             Icon(
@@ -468,21 +538,47 @@ private fun WorkoutExercise(
         }
         if (expanded) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                // Only an open card has the figure moving, and only it holds a rendered rep in memory.
-                ExerciseFigure(movement, state.figureStyle, tints)
-                NearestFigureNote(match, Modifier.padding(start = 4.dp, top = 6.dp))
-                Spacer(Modifier.height(12.dp))
-                if (board.ladder.size > 1) {
-                    LadderChart(board.ladder, tints.first, tints.second, Modifier.fillMaxWidth().height(96.dp), targetWeight = board.target?.weight, targetReps = board.target?.reps)
-                    Spacer(Modifier.height(12.dp))
+                var demo by rememberSaveable(exercise.id, done) { mutableStateOf(!done) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoiceChip(stringResource(if (demo) Res.string.fitness_dash_hide else Res.string.fitness_dash_show), demo, { demo = !demo }, Modifier.testTag("fitness_demo_toggle"), tints.first)
+                    if (partner == null) {
+                        ChoiceChip(stringResource(Res.string.fitness_dash_pair), false, onPair, Modifier.testTag("fitness_pair"), tints.first)
+                    } else {
+                        ChoiceChip(stringResource(Res.string.fitness_dash_unpair), true, onUnpair, Modifier.testTag("fitness_unpair"), tints.first)
+                    }
+                    if (done) {
+                        ChoiceChip(stringResource(if (complete) Res.string.fitness_dash_reopen else Res.string.fitness_dash_complete), complete, onComplete, Modifier.testTag("fitness_exercise_done"), colors.good)
+                    }
                 }
+                if (partner != null) {
+                    Text(stringResource(Res.string.fitness_dash_next, partner.name), style = type.bodyStrong, color = tints.first, modifier = Modifier.padding(top = 8.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                if (demo) {
+                    // Only an open card has the figure moving, and only it holds a rendered rep in memory.
+                    ExerciseFigure(movement, state.figureModel, state.figureStyle, tints)
+                    NearestFigureNote(match, Modifier.padding(start = 4.dp, top = 6.dp))
+                    Spacer(Modifier.height(12.dp))
+                    if (board.ladder.size > 1) {
+                        LadderChart(board.ladder, tints.first, tints.second, Modifier.fillMaxWidth().height(96.dp), targetWeight = board.target?.weight, targetReps = board.target?.reps)
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+                val previous = remember(state.history, exercise.id) {
+                    state.history.asSequence().filter { !it.inProgress && it.workout?.id != state.workout?.workout?.id }
+                        .flatMap { it.lifts.asSequence() }.firstOrNull { it.exercise.id == exercise.id }?.sets.orEmpty()
+                }
+                if (previous.isNotEmpty()) SetComparison(exercise, previous, sets)
                 SetLogger(
                     board = board,
                     todaysSets = sets,
                     records = entry?.records.orEmpty(),
                     phase = state.phase.kind,
                     colors = tints,
-                    onLog = { weight, reps -> actions.onLogSet(exercise.id, weight, reps) },
+                    onLog = { weight, reps ->
+                        actions.onLogSet(exercise.id, weight, reps)
+                        onAdvance()
+                    },
                     onDeleteSet = actions.onDeleteSet,
                     deleted = state.deletedSet,
                     onUndoDelete = actions.onUndoDeleteSet,
@@ -602,17 +698,14 @@ private fun rememberRestSeconds(rest: RestTimer, fallbackNowMillis: Long): Float
 }
 
 /**
- * The foot of the workout, for what is off its picked shelves. Its [regulars] sit as chips, each a
- * tap from being added; the button under them opens a search of every exercise there is, on any
- * shelf ([boards]; those [listed] already are only opened), where a name nothing is called yet
- * can be made a new exercise on any of [parts], the shelf the name suggests picked to begin with.
+ * Quick adds and a picker across every shelf. Browsing leaves the workout focus alone.
+ * Typing searches the whole library, including [listed] exercises, which open in place.
  * Whatever is added ([onPull], [onCreate]) joins the list open, ready for its first set.
  * [clearAbove] is how far the bar over the top of the page reaches into it, for bringing the
  * search up above the keyboard (see rememberKeyboardClearance).
  */
 @Composable
-private fun WorkoutAddCard(
-    focus: WorkoutFocus,
+internal fun WorkoutAddCard(
     regulars: List<ExerciseBoard>,
     boards: List<ExerciseBoard>,
     listed: Set<String>,
@@ -622,35 +715,58 @@ private fun WorkoutAddCard(
     tint: Color,
     clearAbove: Dp,
     modifier: Modifier = Modifier,
+    initiallyOpen: Boolean = false,
+    pairing: String? = null,
+    onStopPairing: () -> Unit = {},
 ) {
     val colors = FitnessTheme.colors
     val type = FitnessTheme.type
-    var finding by rememberSaveable { mutableStateOf(false) }
+    var finding by rememberSaveable { mutableStateOf(initiallyOpen) }
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
 
     /** The shelf picked for a new one by hand; until then, the one its name suggests. */
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     val close = {
+        onStopPairing()
         finding = false
         query = ""
         chosen = null
+        filter = null
     }
     Column(modifier.fillMaxWidth()) {
-        if (regulars.isNotEmpty()) {
-            CardLabel(stringResource(Res.string.fitness_workout_regulars, stringResource(focus.label)), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 10.dp))
-            FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                regulars.forEach { board -> PullChip(board.exercise.name, { onPull(board.exercise.id) }, tint, Modifier.testTag("fitness_regular_${board.exercise.id}")) }
-            }
-        }
         if (!finding) {
-            GhostButton(stringResource(Res.string.fitness_workout_find), { finding = true }, Modifier.fillMaxWidth().testTag("fitness_add_exercise"), icon = Icons.Filled.Add, tint = colors.textMuted)
+            val quick = remember(regulars, boards, listed) { FitnessBoardBuilder.quickAdds(regulars, boards, listed) }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PullChip(stringResource(Res.string.fitness_workout_find), { finding = true }, tint, Modifier.testTag("fitness_add_exercise"), browse = true)
+                quick.forEach { board ->
+                    PullChip(board.exercise.name, { onPull(board.exercise.id) }, tint, Modifier.testTag("fitness_regular_${board.exercise.id}"))
+                }
+            }
             return@Column
         }
         val name = query.trim()
-        val matches = remember(boards, query) { FitnessBoardBuilder.find(boards, query).take(MAX_MATCHES) }
+        val results = remember(boards, name, filter, listed, regulars) {
+            if (name.isNotEmpty()) {
+                FitnessBoardBuilder.find(boards, name)
+            } else {
+                val filtered = boards.filter { board ->
+                    when (filter) {
+                        null -> true
+                        Muscle.CALVES.name -> board.exercise.primary == Muscle.CALVES
+                        BodyPart.CORE.name -> board.exercise.bodyPart == BodyPart.CORE || board.exercise.primary == Muscle.ABS
+                        else -> board.exercise.bodyPart.name == filter
+                    }
+                }
+                val ranked = if (filter == null) regulars else emptyList()
+                (ranked + FitnessBoardBuilder.workoutOrder(filtered)).distinctBy { it.exercise.id }.sortedBy { it.exercise.id in listed }
+            }
+        }
+        var limit by remember(name, filter) { mutableStateOf(MAX_MATCHES) }
+        val matches = results.take(limit)
         // Something by that very name is already there, on this shelf or another: it is found, not made again.
         val exact = remember(boards, name) { boards.firstOrNull { it.exercise.name.equals(name, ignoreCase = true) } }
-        val known = exact != null || name.isEmpty()
+        val known = pairing != null || exact != null || name.isEmpty()
         val pick = { board: ExerciseBoard ->
             onPull(board.exercise.id)
             close()
@@ -660,7 +776,7 @@ private fun WorkoutAddCard(
         val clearance = rememberKeyboardClearance(typing, matches, known, above = clearAbove)
         FitnessCard(clearance.modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardLabel(stringResource(Res.string.fitness_workout_find), Modifier.weight(1f))
+                CardLabel(if (pairing == null) stringResource(Res.string.fitness_workout_find) else stringResource(Res.string.fitness_dash_pair_with, pairing), Modifier.weight(1f))
                 RoundIconButton(Icons.Filled.Close, stringResource(Res.string.common_close), close, Modifier.testTag("fitness_add_exercise_close"), size = 32.dp, tint = colors.textMuted)
             }
             Spacer(Modifier.height(8.dp))
@@ -669,8 +785,22 @@ private fun WorkoutAddCard(
                 { query = it },
                 stringResource(Res.string.fitness_workout_find_hint),
                 Modifier.fillMaxWidth().onFocusChanged { typing = it.isFocused }.testTag("fitness_add_exercise_name"),
-                onDone = { (exact ?: matches.singleOrNull())?.let(pick) },
+                onDone = { if (name.isNotEmpty()) (exact ?: results.singleOrNull())?.let(pick) },
             )
+            if (name.isEmpty()) {
+                CardLabel(stringResource(Res.string.fitness_workout_browse), Modifier.padding(top = 16.dp, bottom = 8.dp))
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip(stringResource(Res.string.fitness_lifts_all), filter == null, { filter = null }, tint = tint)
+                    ChoiceChip(stringResource(Res.string.fitness_workout_abs_core), filter == BodyPart.CORE.name, { filter = BodyPart.CORE.name }, Modifier.testTag("fitness_browse_core"), tint)
+                    ChoiceChip(stringResource(Muscle.CALVES.label), filter == Muscle.CALVES.name, { filter = Muscle.CALVES.name }, Modifier.testTag("fitness_browse_calves"), tint)
+                    BodyPart.entries.filterNot { it == BodyPart.CORE }.forEach { part ->
+                        ChoiceChip(stringResource(part.label), filter == part.name, { filter = part.name }, Modifier.testTag("fitness_browse_${part.name.lowercase()}"), tint)
+                    }
+                }
+                if (matches.isEmpty()) {
+                    Text(stringResource(Res.string.fitness_workout_no_matches), style = type.label, color = colors.textMuted, modifier = Modifier.padding(top = 12.dp))
+                }
+            }
             matches.forEach { board ->
                 val exercise = board.exercise
                 Row(
@@ -678,6 +808,7 @@ private fun WorkoutAddCard(
                         .fillMaxWidth()
                         .padding(top = 6.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .handCursor()
                         .clickable(role = Role.Button, onClickLabel = stringResource(if (exercise.id in listed) Res.string.fitness_workout_expand else Res.string.fitness_workout_pull, exercise.name)) { pick(board) }
                         .testTag("fitness_add_match_${exercise.id}")
                         .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -690,8 +821,14 @@ private fun WorkoutAddCard(
                     Icon(if (exercise.id in listed) Icons.Filled.Check else Icons.Filled.Add, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 }
             }
+            if (results.size > limit) {
+                GhostButton(stringResource(Res.string.fitness_workout_show_more), { limit += MAX_MATCHES }, Modifier.fillMaxWidth(), tint = tint)
+            }
             if (!known) {
-                val guess = remember(name, parts) { ExerciseClassifier.shelfFor(name)?.takeIf { it in parts } ?: parts.first() }
+                val guess = remember(name, parts, filter) {
+                    val browsing = if (filter == Muscle.CALVES.name) BodyPart.LEGS else parts.firstOrNull { it.name == filter }
+                    ExerciseClassifier.shelfFor(name)?.takeIf { it in parts } ?: browsing ?: parts.first()
+                }
                 val part = parts.firstOrNull { it.name == chosen } ?: guess
                 if (matches.isEmpty()) {
                     Text(stringResource(Res.string.fitness_workout_find_none), style = type.label, color = colors.textFaint, modifier = Modifier.padding(start = 4.dp, top = 10.dp))
@@ -718,16 +855,17 @@ private fun WorkoutAddCard(
 
 /** An exercise a tap from being added to the workout. */
 @Composable
-private fun PullChip(name: String, onClick: () -> Unit, tint: Color, modifier: Modifier = Modifier) {
+private fun PullChip(name: String, onClick: () -> Unit, tint: Color, modifier: Modifier = Modifier, browse: Boolean = false) {
     val colors = FitnessTheme.colors
     Row(
         modifier
             .height(36.dp)
             .clip(CircleShape)
-            .background(colors.surfaceRaised)
-            .border(1.dp, colors.hairline, CircleShape)
-            .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fitness_workout_pull, name), onClick = onClick)
-            .padding(start = 10.dp, end = 14.dp),
+            .background(if (browse) tint.copy(alpha = 0.16f) else colors.surfaceRaised)
+            .border(1.dp, if (browse) tint.copy(alpha = 0.6f) else colors.hairline, CircleShape)
+            .handCursor()
+            .clickable(role = Role.Button, onClickLabel = if (browse) null else stringResource(Res.string.fitness_workout_pull, name), onClick = onClick)
+            .padding(start = 7.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Add, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
@@ -736,7 +874,7 @@ private fun PullChip(name: String, onClick: () -> Unit, tint: Color, modifier: M
     }
 }
 
-/** How many of the exercises a search finds are listed: enough to pick from, few enough to leave the keyboard room. */
+/** Number of results shown at a time, leaving room for the keyboard. */
 private const val MAX_MATCHES = 5
 
 /**
@@ -748,14 +886,15 @@ internal fun AddExerciseCard(parts: List<BodyPart>, onAdd: (String, BodyPart) ->
     val colors = FitnessTheme.colors
     var adding by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
-    var part by rememberSaveable(parts) { mutableStateOf(parts.first().name) }
+    var selected by rememberSaveable(parts) { mutableStateOf<String?>(null) }
+    val part = parts.firstOrNull { it.name == selected } ?: ExerciseClassifier.shelfFor(name)?.takeIf { it in parts } ?: parts.first()
     if (!adding) {
         GhostButton(stringResource(Res.string.fitness_workout_add), { adding = true }, modifier.fillMaxWidth().testTag("fitness_add_exercise"), icon = Icons.Filled.Add, tint = colors.textMuted)
         return
     }
     val submit = {
-        val chosen = parts.firstOrNull { it.name == part } ?: parts.first()
-        if (name.isNotBlank()) onAdd(name, chosen)
+        if (name.isNotBlank()) onAdd(name, part)
+        selected = null
         name = ""
         adding = false
     }
@@ -773,7 +912,7 @@ internal fun AddExerciseCard(parts: List<BodyPart>, onAdd: (String, BodyPart) ->
         if (parts.size > 1) {
             Spacer(Modifier.height(10.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                parts.forEach { ChoiceChip(stringResource(it.label), it.name == part, { part = it.name }, tint = tint) }
+                parts.forEach { ChoiceChip(stringResource(it.label), it == part, { selected = it.name }, tint = tint) }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -811,4 +950,67 @@ internal fun FitnessTextField(
             }
         },
     )
+}
+
+@Composable
+private fun WorkoutProgress(state: FitnessUiState, workout: ActiveWorkout, completed: Int, actions: FitnessActions, beat: HeartUiState, onOpenHeart: () -> Unit) {
+    val colors = FitnessTheme.colors
+    val session = state.history.firstOrNull { it.workout?.id == workout.workout.id }
+    val volume = state.dashboard.workout == WorkoutMetric.VOLUME
+    FitnessCard(Modifier.testTag("fitness_progress_card"), padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val minutes = ((state.nowEpochSeconds - workout.workout.startedAtEpochSeconds) / 60).coerceAtLeast(0)
+            Stat(minutes.toString(), stringResource(Res.string.fitness_workout_elapsed), Modifier.weight(1f))
+            Stat(workout.setCount.toString(), stringResource(Res.string.fitness_history_stat_sets), Modifier.weight(1f))
+            Stat(workout.recordCount.toString(), stringResource(Res.string.fitness_history_stat_records), Modifier.weight(1.3f), color = if (workout.recordCount > 0) colors.gold else colors.text)
+            if (beat.supported && !beat.wanted) {
+                RoundIconButton(Icons.Filled.MonitorHeart, stringResource(Res.string.fitness_heart_open), onOpenHeart, Modifier.testTag("fitness_heart_open"), tint = colors.textMuted, fill = colors.surfaceRaised)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Stat(completed.toString(), stringResource(Res.string.fitness_dash_completed), Modifier.weight(1f).testTag("fitness_completed"))
+            Row(
+                Modifier.weight(1.5f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceRaised).handCursor()
+                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fitness_dash_metric)) {
+                        actions.onDashboard(null, if (volume) WorkoutMetric.REPS else WorkoutMetric.VOLUME)
+                    }.padding(horizontal = 12.dp, vertical = 6.dp).testTag("fitness_workout_metric"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Stat(
+                    if (volume) FitnessFormat.volume(session?.pounds ?: 0.0).resolve() else workout.entries.sumOf { entry -> entry.sets.sumOf { it.reps } }.toString(),
+                    stringResource(if (volume) Res.string.fitness_history_stat_volume else Res.string.fitness_history_stat_reps),
+                    Modifier.weight(1f),
+                    color = colors.focus(workout.workout.focus).first,
+                )
+                Icon(Icons.Filled.ExpandMore, null, tint = colors.textMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetComparison(exercise: Exercise, previous: List<LoggedSet>, today: List<LoggedSet>) {
+    val type = FitnessTheme.type
+    val colors = FitnessTheme.colors
+    val scroll = rememberScrollState()
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("fitness_comparison"), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Text(stringResource(Res.string.fitness_dash_last), style = type.label, color = colors.textMuted)
+            Text(stringResource(Res.string.fitness_dash_today), style = type.label, color = colors.good)
+        }
+        Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            repeat(maxOf(previous.size, today.size)) { index ->
+                Column {
+                    for (line in listOf(previous, today)) {
+                        val set = line.getOrNull(index)
+                        Text(
+                            if (set == null) stringResource(Res.string.fitness_history_none) else FitnessFormat.set(exercise.loadKind, set.weight, set.reps).resolve(),
+                            style = type.label,
+                            color = if (line === today) colors.good else colors.textMuted,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

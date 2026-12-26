@@ -32,10 +32,11 @@ import kotlinx.coroutines.flow.update
  */
 @Database(
     entities = [FitnessRecordedRunEntity::class, FitnessRunEventEntity::class, FitnessSyncRowEntity::class, FitnessSyncStateEntity::class],
-    version = 2,
+    version = 3,
     autoMigrations = [
         // 1 -> 2: what was last agreed with the server, in new tables.
         AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
     ],
 )
 @ConstructedBy(FitnessRunsDatabaseConstructor::class)
@@ -206,6 +207,7 @@ data class FitnessRunEventEntity(
     val latitude: Double,
     val longitude: Double,
     val accuracyMeters: Double,
+    val altitudeMeters: Double? = null,
 )
 
 @Dao

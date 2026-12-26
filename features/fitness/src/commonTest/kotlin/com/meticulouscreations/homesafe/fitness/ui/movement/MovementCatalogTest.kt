@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.fitness.ui.movement
 
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.MovementKind
 import kotlin.test.Test
@@ -62,8 +63,8 @@ class MovementCatalogTest {
 
     @Test
     fun aKindsFramesAreKeptUnderItsNameInSmallLetters() {
-        assertEquals("files/movement/squat", MovementCatalog.folder(MovementKind.SQUAT))
-        assertEquals("files/movement/bench_press", MovementCatalog.folder(MovementKind.BENCH_PRESS))
+        assertEquals("files/movement/squat/male", MovementCatalog.folder(MovementKind.SQUAT, FigureModel.MALE))
+        assertEquals("files/movement/bench_press/female", MovementCatalog.folder(MovementKind.BENCH_PRESS, FigureModel.FEMALE))
     }
 
     @Test

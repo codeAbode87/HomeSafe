@@ -24,6 +24,30 @@ class RunTrackerTest {
     private fun near(expected: Double, actual: Double, within: Double) = assertTrue(abs(expected - actual) <= within, "expected about $expected, was $actual")
 
     @Test
+    fun goalProgressUsesMovingTimeAndMiles() {
+        assertEquals(0.5f, RunGoal(GoalKind.DISTANCE, 310).fraction(1.55 * METERS_PER_MILE, 0))
+        assertEquals(1f, RunGoal(GoalKind.DURATION, 20).fraction(0.0, 1_200_000))
+        assertEquals(null, RunGoal(GoalKind.PACE, 560).fraction(20.0, 5000))
+    }
+
+    @Test
+    fun replayKeepsAltitudeAndTimeAndScrubbingDoesNotInventMissingSamples() {
+        val events = steady(3.0, 120).map { it.copy(altitudeMeters = 52.0) }
+        val tracker = RunTracker.replay(start, events)
+        val run = Runs.of(tracker.finished("id", start + 120_000, 0))
+        val detail = Runs.detail(run, tracker.track(listOf(HealthSample(start / 1000, 132.0))), null)
+        val timeline = RunTimeline(run, detail)
+        val at = timeline.time(0.5f)
+        assertEquals(start / 1000 + 60, at)
+        assertEquals(52.0, timeline.point(at)?.altitudeMeters)
+        assertEquals(52.0, timeline.value(timeline.elevation, at))
+        assertEquals(null, timeline.value(timeline.heart, at))
+        assertEquals(132.0, timeline.value(timeline.heart, timeline.time(0f)))
+        near(METERS_PER_MILE / 3, requireNotNull(timeline.value(timeline.pace, at)), 12.0)
+        assertEquals(null, RunTimeline(run, RunDetail(run.id, route = listOf(RoutePoint(1.0, 2.0)))).point(at))
+    }
+
+    @Test
     fun aSteadyRunAddsUp() {
         // Ten minutes at 3 m/s is 1,800 m: an 8:56 mile.
         val tracker = RunTracker.replay(start, steady(3.0, 600))
@@ -102,6 +126,10 @@ class RunTrackerTest {
         val second = METERS_PER_MILE / 480
         val events = steady(first, 540) + steady(second, 480, from = 541, fromMeters = METERS_PER_MILE + first)
         val tracker = RunTracker.replay(start, events)
+        val latest = requireNotNull(tracker.recording("a", start + 1_021_000).lastMile)
+        assertEquals(2, latest.number)
+        near(480.0, latest.seconds.toDouble(), 6.0)
+        near(-60.0, requireNotNull(latest.change).toDouble(), 6.0)
         val run = Runs.of(tracker.finished("a", start + 1_021_000, 0))
         val splits = Runs.splits(run, tracker.track())
         assertEquals(listOf(true, true), splits.map { it.whole })
@@ -118,6 +146,7 @@ class RunTrackerTest {
             RunEvent(RunEventKind.RESUME, start + 390_000) +
             steady(speed, 300, from = 390, fromMeters = 270 * speed)
         val tracker = RunTracker.replay(start, events)
+        near(540.0, requireNotNull(tracker.recording("a", start + 690_000).lastMile).seconds.toDouble(), 6.0)
         val run = Runs.of(tracker.finished("a", start + 690_000, 0))
         val splits = Runs.splits(run, tracker.track())
         near(540.0, splits[0].seconds.toDouble(), 6.0)

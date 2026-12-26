@@ -1,12 +1,12 @@
 package com.meticulouscreations.homesafe.fitness.ui.movement
 
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.MovementKind
 
 /**
- * Where a movement's figure comes from, for each way of drawing it: which of the jointed rig's
- * movements performs a [MovementKind] (the stone figure and the forged study), and where its
- * rendered frames are kept (the true-3D one).
+ * Where to find the rendered frames of a [MovementKind] and which movement the jointed rig
+ * performs if those frames are unavailable.
  */
 internal object MovementCatalog {
 
@@ -75,7 +75,7 @@ internal object MovementCatalog {
         MovementKind.CRUNCH -> Movement.SQUAT
     }
 
-    /** How the rig paints a figure of [style]. The true-3D figure isn't the rig's: where it has no frames, the forged study stands in. */
+    /** Fallback for missing sheets. The rig has no True 3D finish, so it uses the forged study. */
     fun rigStyle(style: FigureStyle): MovementStyle = when (style) {
         FigureStyle.STONE -> MovementStyle.MARBLE
         FigureStyle.FORGED, FigureStyle.TRUE_3D -> MovementStyle.FORGE
@@ -84,6 +84,6 @@ internal object MovementCatalog {
     /** The heads the rig calls out by name for [movement]: the ones that do the lift and the ones that help it. */
     fun named(movement: Movement): Set<HeadId> = movement.work().filterValues { it >= SYNERGIST }.keys
 
-    /** The folder a kind's rendered frames are packed into, under the app's resources: `files/movement/squat`. */
-    fun folder(kind: MovementKind): String = "files/movement/${kind.name.lowercase()}"
+    /** The folder a kind's rendered frames are packed into, under the app's resources: `files/movement/squat/male`. */
+    fun folder(kind: MovementKind, model: FigureModel): String = "files/movement/${kind.name.lowercase()}/${model.name.lowercase()}"
 }

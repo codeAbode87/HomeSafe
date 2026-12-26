@@ -12,15 +12,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.meticulouscreations.homesafe.fitness.HealthAccess
 import com.meticulouscreations.homesafe.fitness.HealthUiState
 import com.meticulouscreations.homesafe.fitness.domain.BodyBoards
+import com.meticulouscreations.homesafe.fitness.domain.DashboardPreferences
 import com.meticulouscreations.homesafe.fitness.domain.DistanceSpan
+import com.meticulouscreations.homesafe.fitness.domain.GoalKind
 import com.meticulouscreations.homesafe.fitness.domain.GpsSignal
 import com.meticulouscreations.homesafe.fitness.domain.HealthKind
 import com.meticulouscreations.homesafe.fitness.domain.HealthSample
 import com.meticulouscreations.homesafe.fitness.domain.HeartZones
 import com.meticulouscreations.homesafe.fitness.domain.METERS_PER_MILE
+import com.meticulouscreations.homesafe.fitness.domain.MileMark
 import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RouteAccess
 import com.meticulouscreations.homesafe.fitness.domain.RoutePoint
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
+import com.meticulouscreations.homesafe.fitness.domain.RunMetric
 import com.meticulouscreations.homesafe.fitness.domain.RunRecord
 import com.meticulouscreations.homesafe.fitness.domain.RunTrack
 import com.meticulouscreations.homesafe.fitness.domain.Runs
@@ -143,7 +148,12 @@ object HealthFixtures {
         } else {
             (0..120).map { step ->
                 val turn = 2 * PI * step / 120
-                RoutePoint(45.0 + 0.006 * sin(turn) * (1 + 0.3 * sin(3 * turn)), -93.0 + 0.009 * cos(turn) * (1 + 0.2 * cos(2 * turn)))
+                RoutePoint(
+                    45.0 + 0.006 * sin(turn) * (1 + 0.3 * sin(3 * turn)),
+                    -93.0 + 0.009 * cos(turn) * (1 + 0.2 * cos(2 * turn)),
+                    record.startEpochSeconds + seconds * step / 120,
+                    190.0 + 11 * sin(turn) + 4 * cos(4 * turn),
+                )
             }
         }
         return RunTrack(heart, distance, route)
@@ -201,6 +211,8 @@ object HealthFixtures {
             paceSeconds = if (paused) null else 545,
             signal = GpsSignal.GOOD,
             route = loop,
+            goal = RunGoal(GoalKind.DISTANCE, 310),
+            lastMile = MileMark(2, 1_100_000, 545, -10, NOW * 1000 - 80_000),
         )
     }
 
@@ -262,7 +274,21 @@ private fun FitnessRunsNotSharedPreview() {
 @Preview(widthDp = 412, heightDp = 915)
 @Composable
 private fun FitnessRecordingPreview() {
-    FrigateTheme { FitnessAppContent(FitnessFixtures.state(), FitnessActions(), initialPage = FitnessPage.Recording, health = HealthFixtures.connected().copy(canRecord = true), recording = HealthFixtures.recording()) }
+    FrigateTheme { FitnessAppContent(FitnessFixtures.state(), FitnessActions(), initialPage = FitnessPage.Recording, health = HealthFixtures.connected().copy(canRecord = true), recording = HealthFixtures.recording(), heart = FitnessFixtures.heart()) }
+}
+
+@Preview(widthDp = 360, heightDp = 800)
+@Composable
+private fun FitnessRecordingPacePreview() {
+    FrigateTheme {
+        FitnessAppContent(
+            FitnessFixtures.state().copy(dashboard = DashboardPreferences(run = RunMetric.PACE)),
+            FitnessActions(),
+            initialPage = FitnessPage.Recording,
+            heart = FitnessFixtures.heart(),
+            recording = HealthFixtures.recording().copy(goal = RunGoal(GoalKind.PACE, 540)),
+        )
+    }
 }
 
 @Preview(widthDp = 412, heightDp = 915)

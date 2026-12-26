@@ -47,25 +47,25 @@ class MuscleLeaderTest {
 
     @Test
     fun workingMusclesStayConnectedWithoutCrossingsThroughoutEachRep() {
-        val folders = File("../../resources/src/commonMain/composeResources/files/movement").listFiles().orEmpty().filter { it.isDirectory }
-        assertTrue(folders.isNotEmpty())
         val failures = mutableListOf<String>()
-        for (folder in folders) {
+        for ((kind, folder) in movementFolders) {
             val frames = MovementAnchors.parse(File(folder, "anchors.json").readText())
             for (width in listOf(300f, 360f, 412f, 640f)) {
                 for (labelWidth in listOf(48f, 68f, 90f, null)) {
-                    checkRep(width, frames, labelWidth) { failures.add("${folder.name} $width $labelWidth $it") }
+                    for (gap in listOf(5f, 11f)) { // Plain labels and forged labels with role gauges.
+                        checkRep(width, frames, labelWidth, gap) { failures.add("$kind ${folder.name} $width $labelWidth $gap $it") }
+                    }
                 }
             }
         }
-        assertTrue(failures.isEmpty(), "${failures.size} routing failures, first occurrences ${failures.take(12)}")
+        assertTrue(failures.isEmpty(), "${failures.size} routing failures, first occurrences ${failures.distinctBy { it.substringBefore(" frame") }.take(12)}")
     }
 
-    private fun checkRep(width: Float, frames: List<List<FrameAnchor>>, labelWidth: Float?, fail: (String) -> Unit) {
+    private fun checkRep(width: Float, frames: List<List<FrameAnchor>>, labelWidth: Float?, gap: Float, fail: (String) -> Unit) {
         val left = (width - 300f) / 2
         val at = Rect(left, 0f, left + 300f, 300f)
         val heads = frames.flatten().filter { it.role >= SYNERGIST }.map { it.head }.sortedBy { it.ordinal }.toSet()
-        val labels = setOut(referenceAnchors(frames), heads, at, 300f, 5f) { 22 }
+        val labels = setOut(referenceAnchors(frames), heads, at, 300f, gap) { 22 }
         for ((i, frame) in frames.withIndex()) {
             val next = frames.getOrNull(i + 1) ?: frame
             for (mix in listOf(0f, 0.25f, 0.5f, 0.75f)) {

@@ -79,6 +79,8 @@ kotlin {
         getByName("androidDeviceTest").kotlin.srcDir("src/uiTest/kotlin")
         getByName("androidDeviceTest").dependencies {
             implementation(libs.compose.uiTestManifest)
+            // The older transitive Espresso calls a removed InputManager method on API 36.
+            implementation(libs.androidx.espresso.core)
             implementation(libs.androidx.testExt.junit)
         }
     }

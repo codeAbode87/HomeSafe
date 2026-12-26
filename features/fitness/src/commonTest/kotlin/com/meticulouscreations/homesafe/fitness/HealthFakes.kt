@@ -18,6 +18,7 @@ import com.meticulouscreations.homesafe.fitness.domain.RecorderProblem
 import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RoutePoint
 import com.meticulouscreations.homesafe.fitness.domain.Run
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunRecord
 import com.meticulouscreations.homesafe.fitness.domain.RunRecorder
 import com.meticulouscreations.homesafe.fitness.domain.RunTrack
@@ -190,7 +191,7 @@ internal class FakeRunRecorder(override val isSupported: Boolean = true) : RunRe
     override val problem = MutableStateFlow<RecorderProblem?>(null)
     val asked = mutableListOf<String>()
 
-    override fun start() {
+    override fun start(goal: RunGoal?) {
         asked += "start"
     }
 

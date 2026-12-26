@@ -4,12 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -240,6 +245,37 @@ class FitnessAppUiTest {
     }
 
     @Test
+    fun completingAnExerciseClosesItsLoggerAndCanBeUndone() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        show(FitnessFixtures.state(working = true), calls, page = FitnessPage.Workout, tall = true)
+        tap("fitness_exercise_done")
+        assertNotShown("fitness_logger")
+        onNodeWithTag("fitness_completed").assert(says("1"))
+        tap("fitness_exercise_row_${hackSquat.id}")
+        tap("fitness_exercise_done")
+        onNodeWithTag("fitness_completed").assert(says("0"))
+        assertEquals(emptyList(), calls.logged)
+    }
+
+    @Test
+    fun aSupersetSwitchesBothWaysAndCanBeUnpaired() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        show(FitnessFixtures.state(working = true), calls, page = FitnessPage.Workout, tall = true)
+        val calf = FitnessFixtures.exercise("Calf machine")
+        tap("fitness_pair")
+        tap("fitness_browse_calves")
+        tap("fitness_add_match_${calf.id}")
+        assertShown("fitness_unpair")
+        tap("fitness_logger_log")
+        assertShown("fitness_rest")
+        tap("fitness_logger_log")
+        assertEquals(listOf(hackSquat.id, calf.id), calls.logged.map { it.first })
+        tap("fitness_unpair")
+        tap("fitness_logger_log")
+        assertEquals(hackSquat.id, calls.logged.last().first)
+    }
+
+    @Test
     fun theSteppersChangeWhatIsLogged() = runComposeUiTest(testTimeout = 5.minutes) {
         val calls = Calls()
         val state = FitnessFixtures.state(working = true)
@@ -280,6 +316,42 @@ class FitnessAppUiTest {
         tap("fitness_exercise_edit_${calves.id}")
         tap("fitness_back")
         assertShown("fitness_exercise_${calves.id}")
+    }
+
+    @Test
+    fun chestDayOffersCoreAndCalvesAndCanBrowseBackWithoutChangingFocus() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        val state = FitnessFixtures.chestDay()
+        val crunch = state.boards.single { it.exercise.primary == Muscle.ABS }.exercise
+        val calf = FitnessFixtures.exercise("Calf machine")
+        val row = FitnessFixtures.exercise("High row")
+        show(state, calls, page = FitnessPage.Workout, tall = true)
+        assertShown("fitness_regular_${calf.id}")
+        tap("fitness_regular_${crunch.id}")
+        assertShown("fitness_exercise_${crunch.id}")
+        assertNotShown("fitness_regular_${crunch.id}")
+        tap("fitness_add_exercise")
+        tap("fitness_browse_calves")
+        assertShown("fitness_add_match_${calf.id}")
+        assertNotShown("fitness_add_match_${row.id}")
+        tap("fitness_browse_back")
+        tap("fitness_add_match_${row.id}")
+        assertShown("fitness_exercise_${row.id}")
+        assertShown("fitness_exercise_${crunch.id}")
+        assertShown("fitness_exercise_${FitnessFixtures.exercise("Chest fly machine").id}")
+        assertEquals(emptyList(), calls.added)
+        assertEquals(emptyList(), calls.started)
+    }
+
+    @Test
+    fun aNewCalfExerciseOnChestDayDefaultsToLegs() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        show(FitnessFixtures.chestDay(), calls, page = FitnessPage.Workout, tall = true)
+        tap("fitness_add_exercise")
+        onNodeWithTag("fitness_add_exercise_name").performTextInput("Standing calf raises")
+        settle()
+        tap("fitness_add_exercise_confirm")
+        assertEquals(listOf("Standing calf raises" to BodyPart.LEGS), calls.added)
     }
 
     @Test
@@ -608,11 +680,18 @@ class FitnessAppUiTest {
     fun theOpenExerciseHasItsFigureAndShutItHasOnlyTheStillOnItsRow() = runComposeUiTest(testTimeout = 5.minutes) {
         // The rendered lifter, as the app has it until another is chosen: its frames are read from the app's resources.
         show(FitnessFixtures.state(working = true), Calls(), page = FitnessPage.Workout)
+        assertNotShown("fitness_figure")
+        assertShown("fitness_comparison")
+        tap("fitness_demo_toggle")
         assertShown("fitness_figure")
         tap("fitness_exercise_row_${hackSquat.id}")
         assertNotShown("fitness_figure")
         // Another exercise opened has its own movement's figure in turn.
-        tap("fitness_exercise_row_${FitnessFixtures.exercise("Calf machine").id}")
+        val calf = "fitness_exercise_row_${FitnessFixtures.exercise("Calf machine").id}"
+        onNodeWithTag("fitness_workout").performScrollToKey(FitnessFixtures.exercise("Calf machine").id)
+        settle()
+        onNodeWithTag("fitness_rest").assertIsDisplayed()
+        tap(calf)
         assertShown("fitness_figure")
         assertShown("fitness_logger")
     }
@@ -620,6 +699,7 @@ class FitnessAppUiTest {
     @Test
     fun theFigureDrawnLiveFromTheRigOpensWithItsExerciseToo() = runComposeUiTest(testTimeout = 5.minutes) {
         show(FitnessFixtures.state(working = true).copy(figureStyle = FigureStyle.FORGED), Calls(), page = FitnessPage.Workout)
+        tap("fitness_demo_toggle")
         assertShown("fitness_figure")
         assertShown("fitness_logger")
     }
@@ -738,6 +818,78 @@ class FitnessAppUiTest {
         assertEquals(listOf("x"), calls.importTexts)
         tap("fitness_import_confirm")
         assertEquals(1, calls.importConfirmed)
+    }
+
+    @Test
+    fun aManualPasteKeepsItsTextThroughLoadingAndRefresh() = runComposeUiTest(testTimeout = 5.minutes) {
+        val review = FitnessFixtures.corrections()
+        val state = mutableStateOf(FitnessFixtures.empty.copy(loaded = false))
+        mainClock.autoAdvance = false
+        setContent {
+            FrigatePreview {
+                CompositionLocalProvider(LocalFitnessShaders provides false) {
+                    FitnessAppContent(
+                        state.value,
+                        FitnessActions(onImportText = {
+                            assertEquals(review.import.text, it)
+                            state.value = review.copy(loaded = false)
+                        }),
+                        initialPage = FitnessPage.Import,
+                    )
+                }
+            }
+        }
+        settle()
+        onNodeWithTag("fitness_import_text").performTextInput(review.import.text)
+        settle()
+        assertNotShown("fitness_import_confirm")
+        onNodeWithTag("fitness_import_text").assert(hasText(review.import.text))
+        state.value = review
+        settle()
+        assertShown("fitness_import_confirm")
+        state.value = review.copy(nowEpochSeconds = review.nowEpochSeconds + 1)
+        settle()
+        onNodeWithTag("fitness_import_text").assert(hasText(review.import.text))
+        assertShown("fitness_import_copy")
+        assertNotShown("fitness_import_preview")
+    }
+
+    @Test
+    fun clipboardCorrectionsCanBeReviewedAndConfirmedWithoutOpeningTheKeyboard() = runComposeUiTest(testTimeout = 5.minutes) {
+        val review = FitnessFixtures.corrections()
+        val state = mutableStateOf(FitnessFixtures.empty)
+        val clipboard = object : ClipboardManager {
+            override fun getText() = AnnotatedString(review.import.text)
+            override fun setText(annotatedString: AnnotatedString) = error("Unexpected clipboard write")
+        }
+        val actions = FitnessActions(
+            onImportText = {
+                assertEquals(review.import.text, it)
+                state.value = review
+            },
+            onConfirmImport = {
+                state.value = FitnessFixtures.empty.copy(import = ImportState(importedExercises = 0, changedExercises = 2))
+            },
+        )
+        mainClock.autoAdvance = false
+        setContent {
+            FrigatePreview {
+                CompositionLocalProvider(LocalFitnessShaders provides false, LocalClipboardManager provides clipboard) {
+                    FitnessAppContent(state.value, actions, initialPage = FitnessPage.Import)
+                }
+            }
+        }
+        settle()
+        tap("fitness_import_paste")
+        assertShown("fitness_import_copy")
+        assertNotShown("fitness_import_text")
+        onNode(hasText("Update Chest press machine · Chest")).assertExists()
+        onNode(hasText("Archive Incline press machine and keep its history")).assertExists()
+        tap("fitness_import_original")
+        onNodeWithTag("fitness_import_text").assert(hasText(review.import.text))
+        tap("fitness_import_confirm")
+        onNode(hasText("Updated 2 exercises")).assertExists()
+        assertNotShown("fitness_import_copy")
     }
 
     @Test

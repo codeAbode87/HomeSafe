@@ -164,6 +164,19 @@ data class FitnessLog(
 
 /** Works the screens' [FitnessBoards] out of a [FitnessLog]. Pure, so it can be tested without a view model. */
 object FitnessBoardBuilder {
+    /** Order by first set within each of the last six matching sessions, across all shelves. */
+    fun lineup(history: List<WorkoutSession>, workout: ActiveWorkout, boards: List<ExerciseBoard>): List<ExerciseBoard> {
+        val recent = history.filter { !it.inProgress && it.workout?.id != workout.workout.id && it.focus == workout.workout.focus }
+            .sortedByDescending { it.startedAtEpochSeconds }.take(6)
+        val byId = boards.associateBy { it.exercise.id }
+        return recent.flatMap { session ->
+            session.lifts.sortedBy { lift -> lift.sets.minOfOrNull { it.epochSeconds } }.mapIndexed { index, lift -> lift.exercise.id to index }
+        }.groupBy({ it.first }, { it.second })
+            .filterValues { it.size >= minOf(recent.size, 2) }
+            .entries.sortedWith(compareBy({ it.value.average() }, { -it.value.size }))
+            .mapNotNull { byId[it.key] }
+    }
+
     const val STALE_WORKOUT_SECONDS = Workout.STALE_AFTER_SECONDS
     private const val RECENT_RECORD_DAYS = 30L
     private const val WEEK_SECONDS = 7 * SECONDS_PER_DAY
@@ -375,6 +388,15 @@ object FitnessBoardBuilder {
                 .thenByDescending { it.third }
                 .thenBy { order.getValue(it.first.exercise.id) },
         ).take(MAX_REGULARS).map { it.first.exercise.id }
+    }
+
+    /** Keep an ab and a calf exercise in reach even when the usual accessories fill the list. */
+    fun quickAdds(regulars: List<ExerciseBoard>, boards: List<ExerciseBoard>, listed: Set<String>): List<ExerciseBoard> {
+        val available = boards.filter { it.exercise.id !in listed && it.exercise.primary in ANYTIME_MUSCLES }
+        val ranked = regulars + workoutOrder(available)
+        val abs = ranked.firstOrNull { it.exercise.primary == Muscle.ABS }
+        val calves = ranked.firstOrNull { it.exercise.primary == Muscle.CALVES }
+        return (listOfNotNull(abs, calves) + regulars).distinctBy { it.exercise.id }.take(2)
     }
 
     /**

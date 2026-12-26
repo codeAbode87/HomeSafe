@@ -48,6 +48,8 @@ import com.meticulouscreations.homesafe.finance.domain.BudgetAlertSwitches
 import com.meticulouscreations.homesafe.finance.domain.EconomyTone
 import com.meticulouscreations.homesafe.finance.domain.FinanceDrawerItem
 import com.meticulouscreations.homesafe.finance.domain.FinancePreferencesRepository
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
+import com.meticulouscreations.homesafe.fitness.domain.FigurePreferences
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.FitnessPreferencesRepository
 import com.meticulouscreations.homesafe.maps.BaseMaps
@@ -128,6 +130,7 @@ data class SettingsUiState(
     val financeDrawerItems: List<FinanceDrawerItem> = FinanceDrawerItem.DEFAULT,
     /** How the fitness app draws the figure that performs each exercise. */
     val figureStyle: FigureStyle = FigureStyle.DEFAULT,
+    val figureModel: FigureModel = FigureModel.DEFAULT,
     /** Whether this device lets the app change its home-screen icon; the row isn't shown when not. */
     val appIconsSupported: Boolean = false,
     /** The home-screen icon in use. */
@@ -212,7 +215,7 @@ private data class LocalState(
 private data class AppPreferences(
     val tone: EconomyTone,
     val drawer: List<FinanceDrawerItem>,
-    val figures: FigureStyle,
+    val figures: FigurePreferences,
     val weatherNotices: WeatherNoticeSettings,
     val muted: Boolean,
 )
@@ -306,7 +309,7 @@ class SettingsViewModel(
         combine(
             financePreferences.observeEconomyTone(),
             financePreferences.observeDrawerItems(),
-            fitnessPreferences.observeFigureStyle(),
+            fitnessPreferences.observeFigures(),
             weatherNoticePreferences.observe(),
             notificationMute.muted,
             ::AppPreferences,
@@ -318,7 +321,8 @@ class SettingsViewModel(
             relayPushes = pushed,
             economyTone = apps.tone,
             financeDrawerItems = apps.drawer,
-            figureStyle = apps.figures,
+            figureStyle = apps.figures.style,
+            figureModel = apps.figures.model,
             weatherNotices = apps.weatherNotices,
             notificationsMuted = apps.muted,
         )
@@ -418,6 +422,10 @@ class SettingsViewModel(
 
     fun setFinanceDrawerItems(items: List<FinanceDrawerItem>) {
         viewModelScope.launch { financePreferences.setDrawerItems(items) }
+    }
+
+    fun setFigureModel(model: FigureModel) {
+        viewModelScope.launch { fitnessPreferences.setFigureModel(model) }
     }
 
     fun setFigureStyle(style: FigureStyle) {

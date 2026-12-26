@@ -120,6 +120,9 @@ data class FitnessPreferencesEntity(
     @PrimaryKey val id: Int = 0,
     /** A `FigureStyle` name. Stored as text so an unknown value degrades to the default instead of failing to read. */
     val figureStyle: String,
+    val figureModel: String? = null,
+    val runMetric: String? = null,
+    val workoutMetric: String? = null,
 )
 
 @Dao
@@ -238,6 +241,23 @@ interface FitnessDao {
 
     @Upsert
     suspend fun upsertPreferences(preferences: FitnessPreferencesEntity)
+
+    @Query("SELECT * FROM FitnessPreferencesEntity WHERE id = 0")
+    suspend fun preferences(): FitnessPreferencesEntity?
+
+    // Settings and the exercise page can update separate choices in quick succession.
+    @Transaction
+    suspend fun updateFigure(style: String? = null, model: String? = null, runMetric: String? = null, workoutMetric: String? = null, defaultStyle: String) {
+        val current = preferences()
+        upsertPreferences(
+            FitnessPreferencesEntity(
+                figureStyle = style ?: current?.figureStyle ?: defaultStyle,
+                figureModel = model ?: current?.figureModel,
+                runMetric = runMetric ?: current?.runMetric,
+                workoutMetric = workoutMetric ?: current?.workoutMetric,
+            ),
+        )
+    }
 
     /**
      * Writes everything a copy of a log brings, in one transaction: all of it lands or none of it
@@ -474,6 +494,8 @@ class InMemoryFitnessDao : FitnessDao {
     override suspend fun deleteHeartSummary(workoutId: Long) {
         heartSummaries.update { current -> current.filter { it.workoutId != workoutId } }
     }
+
+    override suspend fun preferences() = preferences.value
 
     override fun observePreferences(): Flow<FitnessPreferencesEntity?> = preferences
 

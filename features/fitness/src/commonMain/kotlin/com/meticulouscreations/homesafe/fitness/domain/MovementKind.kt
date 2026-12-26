@@ -91,12 +91,12 @@ object MovementClassifier {
 
             BodyPart.LEGS -> when {
                 n.has("lunge", "split squat") -> said(MovementKind.LUNGE)
-                n.has("calf") || primary == Muscle.CALVES -> nearest(MovementKind.CALF_RAISE, "calf")
+                n.has("calf", "calves") || primary == Muscle.CALVES -> nearest(MovementKind.CALF_RAISE, "calf", "calves")
                 n.has("leg curl", "hamstring curl") || (primary == Muscle.HAMSTRINGS && n.has("curl")) -> said(MovementKind.LEG_CURL)
                 n.has("extension") && !n.has("back extension", "hip extension") -> said(MovementKind.LEG_EXTENSION)
                 n.has("abductor", "abduction") -> said(MovementKind.HIP_ABDUCTION)
                 n.has("adductor", "adduction") || primary == Muscle.ADDUCTORS -> nearest(MovementKind.HIP_ADDUCTION, "adductor", "adduction")
-                n.has("deadlift", " rdl ", "hip thrust", "good morning", "back extension", "hip extension", "bridge", "kickback") -> said(MovementKind.HIP_HINGE)
+                n.has("deadlift", " rdl ", "hip hinge", "hip thrust", "good morning", "back extension", "hip extension", "bridge", "kickback") -> said(MovementKind.HIP_HINGE)
                 n.has("leg press") -> said(MovementKind.LEG_PRESS)
                 primary == Muscle.HAMSTRINGS -> nearest(MovementKind.HIP_HINGE)
                 else -> nearest(MovementKind.SQUAT, "squat", "step up")

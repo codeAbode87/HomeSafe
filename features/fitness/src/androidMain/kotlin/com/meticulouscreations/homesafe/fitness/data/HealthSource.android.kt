@@ -311,11 +311,11 @@ private class HealthConnectSource(private val context: Context, activities: Acti
                 return@withContext emptyList()
             }
         }
-        request.await()?.route.orEmpty().map { RoutePoint(it.latitude, it.longitude) }
+        request.await()?.route.orEmpty().map { RoutePoint(it.latitude, it.longitude, it.time.epochSecond, it.altitude?.inMeters) }
     }
 
     private fun points(route: ExerciseRouteResult): List<RoutePoint> =
-        (route as? ExerciseRouteResult.Data)?.exerciseRoute?.route.orEmpty().map { RoutePoint(it.latitude, it.longitude) }
+        (route as? ExerciseRouteResult.Data)?.exerciseRoute?.route.orEmpty().map { RoutePoint(it.latitude, it.longitude, it.time.epochSecond, it.altitude?.inMeters) }
 
     /** Every record of [type] in the range, page after page. */
     private suspend fun <T : Record> readAll(type: KClass<T>, fromEpochSeconds: Long, toEpochSeconds: Long, origins: Set<DataOrigin> = emptySet()): List<T> {

@@ -82,7 +82,7 @@ class AutomaticPresenceSwitchDropped : AutoMigrationSpec
         AtlasYearEntity::class,
         AtlasStateEntity::class,
     ],
-    version = 29,
+    version = 31,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5, spec = SettingsPlaceholdersDropped::class),
@@ -154,6 +154,8 @@ class AutomaticPresenceSwitchDropped : AutoMigrationSpec
         // shown).
         AutoMigration(from = 27, to = 28),
         AutoMigration(from = 28, to = 29, spec = AutomaticPresenceSwitchDropped::class),
+        AutoMigration(from = 29, to = 30),
+        AutoMigration(from = 30, to = 31),
     ],
 )
 @ConstructedBy(AppDatabaseConstructor::class)

@@ -12,6 +12,50 @@ class MovementClassifierTest {
     }
 
     @Test
+    fun everyMovementHasAnExpectedCategoryAndResolvesToItsOwnFigure() {
+        val categories = mapOf(
+            BodyPart.CHEST to listOf(MovementKind.BENCH_PRESS, MovementKind.INCLINE_PRESS, MovementKind.CHEST_FLY),
+            BodyPart.BACK to listOf(MovementKind.LAT_PULLDOWN, MovementKind.PULL_UP, MovementKind.SEATED_ROW, MovementKind.SHRUG),
+            BodyPart.LEGS to listOf(
+                MovementKind.SQUAT, MovementKind.LUNGE, MovementKind.LEG_PRESS, MovementKind.LEG_EXTENSION,
+                MovementKind.LEG_CURL, MovementKind.CALF_RAISE, MovementKind.HIP_HINGE, MovementKind.HIP_ABDUCTION, MovementKind.HIP_ADDUCTION,
+            ),
+            BodyPart.SHOULDERS to listOf(MovementKind.OVERHEAD_PRESS, MovementKind.FRONT_RAISE, MovementKind.LATERAL_RAISE, MovementKind.REAR_DELT_FLY),
+            BodyPart.BICEPS to listOf(MovementKind.BICEPS_CURL),
+            BodyPart.TRICEPS to listOf(MovementKind.DIP, MovementKind.TRICEPS_PUSHDOWN),
+            BodyPart.CORE to listOf(MovementKind.CRUNCH),
+        )
+        assertEquals(MovementKind.entries.toSet(), categories.values.flatten().toSet())
+        for ((part, kinds) in categories) {
+            for (kind in kinds) {
+                val name = kind.name.lowercase().replace('_', ' ')
+                assertEquals(part, ExerciseClassifier.shelfFor(name), name)
+                assertEquals(MovementMatch(kind, named = true), matchOf(name), name)
+            }
+        }
+    }
+
+    @Test
+    fun aSupportOrMachineNameDoesNotOverrideTheMovement() {
+        for (name in listOf("Chest-supported row", "Incline bench row", "Hammer Strength high row", "Iso-lateral row")) {
+            assertEquals(BodyPart.BACK, ExerciseClassifier.shelfFor(name))
+            assertEquals(MovementKind.SEATED_ROW, movementOf(name))
+        }
+        assertEquals(BodyPart.CHEST, ExerciseClassifier.shelfFor("Chest dips"))
+        assertEquals(MovementKind.CHEST_FLY, movementOf("Cable crossover"))
+        assertEquals(MovementKind.BENCH_PRESS, movementOf("Hammer Strength chest press"))
+        assertEquals(MovementKind.REAR_DELT_FLY, movementOf("Reverse pec deck"))
+        assertEquals(MovementKind.HIP_HINGE, movementOf("RDL"))
+        assertEquals(Muscle.ADDUCTORS, ExerciseClassifier.classify("Hip adduction").primary)
+        assertEquals(Muscle.GLUTES, ExerciseClassifier.classify("Hip abduction").primary)
+        assertEquals(Muscle.ABS, ExerciseClassifier.classify("Hanging leg raises").primary)
+        for (name in listOf("Calves", "Seated calf raise", "Calfs")) {
+            assertEquals(Muscle.CALVES, ExerciseClassifier.classify(name).primary)
+            assertEquals(MovementKind.CALF_RAISE, movementOf(name))
+        }
+    }
+
+    @Test
     fun theNotesTheAppGrewOutOfAllComeOutAsTheMovementALifterWouldCallThem() {
         val expected = mapOf(
             "Hack squat" to MovementKind.SQUAT,

@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +31,15 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +53,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meticulouscreations.homesafe.fitness.HealthUiState
 import com.meticulouscreations.homesafe.fitness.domain.FEET_PER_METER
+import com.meticulouscreations.homesafe.fitness.domain.HealthSample
 import com.meticulouscreations.homesafe.fitness.domain.HeartZone
 import com.meticulouscreations.homesafe.fitness.domain.METERS_PER_MILE
 import com.meticulouscreations.homesafe.fitness.domain.NotRun
@@ -67,7 +75,9 @@ import com.meticulouscreations.homesafe.fitness.domain.RouteAccess
 import com.meticulouscreations.homesafe.fitness.domain.RoutePoint
 import com.meticulouscreations.homesafe.fitness.domain.Run
 import com.meticulouscreations.homesafe.fitness.domain.RunDetail
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunTime
+import com.meticulouscreations.homesafe.fitness.domain.RunTimeline
 import com.meticulouscreations.homesafe.fitness.domain.RunWeek
 import com.meticulouscreations.homesafe.fitness.domain.Runs
 import com.meticulouscreations.homesafe.fitness.domain.RunsBoard
@@ -83,6 +93,10 @@ import com.meticulouscreations.homesafe.weather.ui.radar.MapPin
 import com.meticulouscreations.homesafe.weather.ui.radar.PinMap
 import com.meticulouscreations.homesafe.weather.ui.radar.mapCredit
 import homesafe.shared.generated.resources.Res
+import homesafe.shared.generated.resources.fitness_dash_elevation
+import homesafe.shared.generated.resources.fitness_dash_heart
+import homesafe.shared.generated.resources.fitness_dash_scrub
+import homesafe.shared.generated.resources.fitness_dash_timeline
 import homesafe.shared.generated.resources.fitness_heart_open
 import homesafe.shared.generated.resources.fitness_history_none
 import homesafe.shared.generated.resources.fitness_history_when
@@ -232,7 +246,7 @@ internal fun RunsScreen(
     onManage: () -> Unit,
     modifier: Modifier = Modifier,
     recording: Recording? = null,
-    onStartRun: () -> Unit = {},
+    onStartRun: (RunGoal?) -> Unit = {},
     onOpenRecording: () -> Unit = {},
 ) {
     val colors = FitnessTheme.colors
@@ -537,16 +551,44 @@ internal fun RunScreen(
             return@Column
         }
 
+        val timeline = remember(run, detail) { RunTimeline(run, detail) }
+        var position by rememberSaveable(run.id) { mutableFloatStateOf(0.5f) }
+        val selected = timeline.time(position)
+        val scrub = Modifier.scrubTime { position = it }
         if (detail.route.size > 1) {
-            FitnessCard(Modifier.testTag("fitness_run_route"), title = stringResource(Res.string.fitness_run_route)) { RouteMap(detail.route, tiles, Modifier.fillMaxWidth().height(240.dp)) }
+            FitnessCard(Modifier.testTag("fitness_run_route"), title = stringResource(Res.string.fitness_run_route)) { RouteMap(detail.route, tiles, Modifier.fillMaxWidth().height(220.dp), selected = timeline.point(selected)) }
         } else if (run.route == RouteAccess.ASK) {
             GhostButton(stringResource(Res.string.fitness_run_route_ask), onAskRoute, Modifier.fillMaxWidth().testTag("fitness_run_route_ask"), icon = Icons.Filled.Route, tint = colors.run.first)
         }
 
+        if (timeline.available) {
+            FitnessCard(Modifier.testTag("fitness_run_timeline")) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    CardLabel(stringResource(Res.string.fitness_dash_timeline))
+                    Text(RunFormat.clock(selected - run.startEpochSeconds), style = type.headline, color = colors.run.first, modifier = Modifier.testTag("fitness_run_selected_time"))
+                }
+                Slider(
+                    value = position,
+                    onValueChange = { position = it },
+                    modifier = Modifier.fillMaxWidth().testTag("fitness_run_scrubber"),
+                    colors = SliderDefaults.colors(thumbColor = colors.run.first, activeTrackColor = colors.run.first, inactiveTrackColor = colors.surfaceRaised),
+                )
+                Text(stringResource(Res.string.fitness_dash_scrub), style = type.label, color = colors.textMuted)
+                if (timeline.pace.size > 1) {
+                    TrackChart(timeline, timeline.pace, position, stringResource(Res.string.fitness_run_stat_pace), RunFormat.pace(timeline.value(timeline.pace, selected)?.roundToInt()).resolve(), colors.run.first, scrub.testTag("fitness_run_pace_chart"), inverted = true)
+                }
+                if (timeline.elevation.size > 1) {
+                    TrackChart(timeline, timeline.elevation, position, stringResource(Res.string.fitness_dash_elevation), timeline.value(timeline.elevation, selected)?.let { RunFormat.feet(it).resolve() } ?: none, colors.gold, scrub.testTag("fitness_run_elevation_chart"))
+                }
+                if (timeline.heart.size > 1) {
+                    TrackHeader(stringResource(Res.string.fitness_dash_heart), timeline.value(timeline.heart, selected)?.let { stringResource(Res.string.fitness_run_bpm, it.roundToInt()) } ?: none, colors.danger)
+                    HeartChart(detail, run.startEpochSeconds, run.endEpochSeconds, bounds, position, scrub.fillMaxWidth().height(92.dp))
+                }
+            }
+        }
+
         if (detail.heart.size > 1) {
             FitnessCard(Modifier.testTag("fitness_run_heart"), title = stringResource(Res.string.fitness_run_heart)) {
-                HeartChart(detail, run.startEpochSeconds, run.endEpochSeconds, bounds, Modifier.fillMaxWidth().height(140.dp))
-                Spacer(Modifier.height(14.dp))
                 val summary = detail.summary
                 if (summary != null) {
                     HeartSummaryBody(summary)
@@ -633,7 +675,7 @@ private const val CHART_POINTS = 160
  * The lowest and highest readings are written at its side.
  */
 @Composable
-private fun HeartChart(detail: RunDetail, startEpochSeconds: Long, endEpochSeconds: Long, bounds: ZoneBounds?, modifier: Modifier = Modifier) {
+private fun HeartChart(detail: RunDetail, startEpochSeconds: Long, endEpochSeconds: Long, bounds: ZoneBounds?, position: Float, modifier: Modifier = Modifier) {
     val colors = FitnessTheme.colors
     val type = FitnessTheme.type
     val heart = detail.heart
@@ -668,6 +710,7 @@ private fun HeartChart(detail: RunDetail, startEpochSeconds: Long, endEpochSecon
                     if (bottom > top) drawRect(zoneColors[zone.ordinal].copy(alpha = 0.14f), Offset(0f, top), Size(size.width, bottom - top))
                 }
             }
+            drawLine(colors.textMuted, Offset(position * size.width, 0f), Offset(position * size.width, size.height), 1.dp.toPx())
             lines.forEach { stretch ->
                 // A reading with none near it either side is still a reading: a dot.
                 if (stretch.size == 1) drawCircle(colors.text, 1.5.dp.toPx(), Offset(stretch[0].x * size.width, y(stretch[0].y)))
@@ -692,7 +735,7 @@ private fun HeartChart(detail: RunDetail, startEpochSeconds: Long, endEpochSecon
  * a run is going.
  */
 @Composable
-internal fun RouteMap(route: List<RoutePoint>, tiles: MapTileSource, modifier: Modifier = Modifier, interactive: Boolean = true) {
+internal fun RouteMap(route: List<RoutePoint>, tiles: MapTileSource, modifier: Modifier = Modifier, interactive: Boolean = true, selected: RoutePoint? = null) {
     val colors = FitnessTheme.colors
     val described = stringResource(Res.string.fitness_run_route_described)
     val baseMap by tiles.baseMap.collectAsStateWithLifecycle()
@@ -701,9 +744,13 @@ internal fun RouteMap(route: List<RoutePoint>, tiles: MapTileSource, modifier: M
     // Edged in black, to stand out from a light map's roads as well as a dark one's.
     val lines = remember(places, colors.run) { listOf(MapLine(places, RouteEdge, 7.dp), MapLine(places, colors.run.first, 4.dp)) }
     Box(modifier.clip(RoundedCornerShape(14.dp)).testTag("fitness_route_map").semantics { contentDescription = described }) {
-        PinMap(ends, tiles, Modifier.fillMaxSize(), animated = false, lines = lines, fit = places, margin = 20.dp, interactive = interactive) { end ->
+        val pins = if (selected == null) ends else ends + MapPin("cursor", selected.latitude, selected.longitude)
+        PinMap(pins, tiles, Modifier.fillMaxSize(), animated = false, lines = lines, fit = places, margin = 20.dp, interactive = interactive) { end ->
             Canvas(Modifier.size(16.dp).testTag("fitness_route_${end.key}")) {
-                if (end.key == ROUTE_START) {
+                if (end.key == "cursor") {
+                    drawCircle(colors.text, 8.dp.toPx())
+                    drawCircle(colors.run.second, 6.dp.toPx())
+                } else if (end.key == ROUTE_START) {
                     drawCircle(RouteEdge, 6.5.dp.toPx())
                     drawCircle(colors.run.second, 5.5.dp.toPx(), style = Stroke(2.5.dp.toPx()))
                 } else {
@@ -720,3 +767,51 @@ internal fun RouteMap(route: List<RoutePoint>, tiles: MapTileSource, modifier: M
 private const val ROUTE_START = "start"
 private const val ROUTE_FINISH = "finish"
 private val RouteEdge = Color(0x99000000)
+
+@Composable
+private fun Modifier.scrubTime(onMove: (Float) -> Unit): Modifier {
+    val move by rememberUpdatedState(onMove)
+    return pointerInput(Unit) {
+        detectTapGestures { move((it.x / size.width).coerceIn(0f, 1f)) }
+    }.pointerInput(Unit) {
+        detectHorizontalDragGestures { change, _ ->
+            change.consume()
+            move((change.position.x / size.width).coerceIn(0f, 1f))
+        }
+    }
+}
+
+@Composable
+private fun TrackHeader(label: String, value: String, tint: Color) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = FitnessTheme.type.bodyStrong, color = FitnessTheme.colors.text)
+        Text(value, style = FitnessTheme.type.bodyStrong, color = tint)
+    }
+}
+
+@Composable
+private fun TrackChart(timeline: RunTimeline, samples: List<HealthSample>, position: Float, label: String, value: String, tint: Color, modifier: Modifier, inverted: Boolean = false) {
+    TrackHeader(label, value, tint)
+    val points = remember(timeline, samples) {
+        val low = samples.minOf { it.value }
+        val high = samples.maxOf { it.value }
+        samples.map {
+            val relative = if (high == low) 0.5f else ((it.value - low) / (high - low)).toFloat()
+            Offset(timeline.fraction(it.epochSeconds), 0.09f + 0.82f * if (inverted) relative else 1f - relative)
+        }
+    }
+    Canvas(modifier.fillMaxWidth().height(72.dp).background(tint.copy(alpha = 0.06f))) {
+        val path = Path()
+        points.forEachIndexed { index, point ->
+            val x = point.x * size.width
+            val y = point.y * size.height
+            if (index == 0 || samples[index].epochSeconds - samples[index - 1].epochSeconds > 90) {
+                path.moveTo(x, y)
+            } else {
+                path.lineTo(x, y)
+            }
+        }
+        drawPath(path, tint, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawLine(Color.White, Offset(position * size.width, 0f), Offset(position * size.width, size.height), 1.dp.toPx())
+    }
+}

@@ -94,11 +94,14 @@
     <string name="fitness_workout_target">Meta: %1$s</string>
     <string name="fitness_workout_expand">Registrar %1$s</string>
     <string name="fitness_workout_history">Escalera e historial</string>
-    <string name="fitness_workout_empty_shelf">Todavía no hay nada en este grupo. Agrega un ejercicio abajo.</string>
+    <string name="fitness_workout_empty_shelf">No hay ejercicios seleccionados. Agrega uno o elige un grupo muscular.</string>
     <string name="fitness_workout_add">Nuevo ejercicio</string>
     <string name="fitness_workout_add_hint">Ponle nombre: Remo sentado en polea</string>
     <string name="fitness_workout_add_confirm">Agregar</string>
-    <string name="fitness_workout_regulars">Se suele agregar el día de %1$s</string>
+    <string name="fitness_workout_abs_core">Abdomen y tronco</string>
+    <string name="fitness_workout_browse">Explorar por grupo muscular</string>
+    <string name="fitness_workout_show_more">Ver más ejercicios</string>
+    <string name="fitness_workout_no_matches">Todavía no hay ejercicios aquí. Escribe un nombre arriba para crear uno.</string>
     <string name="fitness_workout_pull">Agregar %1$s a este entrenamiento</string>
     <string name="fitness_workout_find">Agregar ejercicio</string>
     <string name="fitness_workout_find_hint">Busca uno o ponle nombre a uno nuevo</string>
@@ -207,7 +210,9 @@
     <string name="fitness_progress_board_line">%1$s · mejor %2$s</string>
     <string name="fitness_progress_board_empty">Cuando registres un ejercicio aquí, aparecerá junto a lo mejor que hayas hecho.</string>
 
-    <string name="fitness_import_body">Pega una nota aquí o compártela con esta app desde tus notas. Primero el nombre de un ejercicio en una línea y luego una línea por cada peso con las repeticiones que hiciste. Puedes poner varias notas una tras otra.</string>
+    <string name="fitness_import_body">Pega tus notas o un registro de entrenamiento. En las notas, escribe cada ejercicio en su propia línea, seguido del peso y las repeticiones de cada serie.</string>
+    <string name="fitness_import_paste">Pegar del portapapeles</string>
+    <string name="fitness_import_clipboard_empty">Copia el texto y vuelve a intentarlo.</string>
     <string name="fitness_import_hint">Sentadilla hack\n- 290lbs - 12 reps\n- 320lbs - 10 reps</string>
     <string name="fitness_import_shelf">Estas notas son de</string>
     <string name="fitness_import_auto">Automático</string>
@@ -244,7 +249,15 @@
     <string name="fitness_copy_share_title">Registro de entrenamiento</string>
     <string name="fitness_title_import_copy">Importar un registro</string>
     <string name="fitness_copy_title">Copia de un registro de entrenamiento</string>
-    <string name="fitness_copy_body">Enviado desde esta app en otro teléfono o desde otra versión de ella. Lo que contiene y que tu registro de aquí aún no tiene:</string>
+    <string name="fitness_copy_body">Revisa los cambios antes de importar.</string>
+    <string name="fitness_copy_original">Mostrar el texto pegado</string>
+    <string name="fitness_copy_checking">Comprobando tu registro…</string>
+    <string name="fitness_copy_archiving">Archivar %1$s y conservar su historial</string>
+    <string name="fitness_copy_updating">Actualizar %1$s · %2$s</string>
+    <plurals name="fitness_copy_updated">
+        <item quantity="one">Se actualizó %1$d ejercicio</item>
+        <item quantity="other">Se actualizaron %1$d ejercicios</item>
+    </plurals>
     <string name="fitness_copy_new_exercises">Ejercicios nuevos</string>
     <string name="fitness_copy_changed_exercises">Ejercicios configurados de otra forma</string>
     <string name="fitness_copy_sets">Series</string>
