@@ -107,7 +107,7 @@ class FitnessLogSyncImplTest {
 
     private fun run(id: String, start: Long = 1_000) = FitnessRecordedRunEntity(id, start, start + 600_000, -14_400, 1_609.0, 590_000)
 
-    private fun events(id: String, count: Int = 3) = List(count) { FitnessRunEventEntity(id, it, "POSITION", 1_000L + it, 40.0 + it, -75.0, 5.0) }
+    private fun events(id: String, count: Int = 3) = List(count) { FitnessRunEventEntity(id, it, "POSITION", 1_000L + it, 40.0 + it, -75.0, 5.0, altitudeMeters = if (it == 1) 200.0 else null) }
 
     @Test
     fun signedOutTheLogStaysHereAndNothingIsAsked() = runTest {

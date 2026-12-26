@@ -3,6 +3,7 @@ package com.meticulouscreations.homesafe.fitness.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,11 +19,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,26 +41,34 @@ import com.meticulouscreations.homesafe.fitness.domain.BodyPart
 import com.meticulouscreations.homesafe.fitness.domain.ImportedExercise
 import com.meticulouscreations.homesafe.fitness.domain.LogMerge
 import com.meticulouscreations.homesafe.text.resolve
+import com.meticulouscreations.homesafe.ui.handCursor
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.common_cancel
+import homesafe.shared.generated.resources.fitness_copy_archiving
 import homesafe.shared.generated.resources.fitness_copy_body
 import homesafe.shared.generated.resources.fitness_copy_caption
 import homesafe.shared.generated.resources.fitness_copy_changed_exercises
+import homesafe.shared.generated.resources.fitness_copy_checking
 import homesafe.shared.generated.resources.fitness_copy_new_exercises
+import homesafe.shared.generated.resources.fitness_copy_original
 import homesafe.shared.generated.resources.fitness_copy_phases
 import homesafe.shared.generated.resources.fitness_copy_sets
 import homesafe.shared.generated.resources.fitness_copy_title
 import homesafe.shared.generated.resources.fitness_copy_unreadable
+import homesafe.shared.generated.resources.fitness_copy_updated
+import homesafe.shared.generated.resources.fitness_copy_updating
 import homesafe.shared.generated.resources.fitness_copy_weigh_ins
 import homesafe.shared.generated.resources.fitness_copy_workouts
 import homesafe.shared.generated.resources.fitness_import_auto
 import homesafe.shared.generated.resources.fitness_import_body
+import homesafe.shared.generated.resources.fitness_import_clipboard_empty
 import homesafe.shared.generated.resources.fitness_import_confirm
 import homesafe.shared.generated.resources.fitness_import_done
 import homesafe.shared.generated.resources.fitness_import_done_button
 import homesafe.shared.generated.resources.fitness_import_done_more
 import homesafe.shared.generated.resources.fitness_import_hint
 import homesafe.shared.generated.resources.fitness_import_nothing_new
+import homesafe.shared.generated.resources.fitness_import_paste
 import homesafe.shared.generated.resources.fitness_import_preview
 import homesafe.shared.generated.resources.fitness_import_row_detail
 import homesafe.shared.generated.resources.fitness_import_row_known
@@ -71,11 +89,12 @@ import org.jetbrains.compose.resources.stringResource
  * adds nothing twice.
  *
  * A copy of a whole log, sent from another install of the app, comes in by the same door. The
- * page then shows what the copy would add in place of the box to paste into.
+ * page keeps a manual paste in its editor. Shares and clipboard imports can skip laying out a whole log.
  */
 @Composable
 internal fun ImportScreen(
     import: ImportState,
+    loaded: Boolean,
     padding: PaddingValues,
     onText: (String) -> Unit,
     onPart: (BodyPart?) -> Unit,
@@ -85,8 +104,17 @@ internal fun ImportScreen(
 ) {
     val colors = FitnessTheme.colors
     val type = FitnessTheme.type
+    var editing by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val copy = import.logCopy
+    LaunchedEffect(copy != null, import.importedExercises) {
+        if (copy != null) focus.clearFocus()
+        if (import.importedExercises != null) editing = false
+    }
+    // A scrolled editor must not leave the top of the review or the receipt off screen.
+    val scroll = key(import.logCopy != null, import.importedExercises != null) { rememberScrollState() }
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(horizontal = FitnessGutter).testTag("fitness_import"),
+        modifier.fillMaxSize().verticalScroll(scroll).padding(padding).padding(horizontal = FitnessGutter).testTag("fitness_import"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val imported = import.importedExercises
@@ -94,34 +122,62 @@ internal fun ImportScreen(
             FitnessCard(Modifier.testTag("fitness_import_done")) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colors.good, modifier = Modifier.size(36.dp))
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    stringResource(
-                        Res.string.fitness_import_done,
-                        pluralStringResource(Res.plurals.fitness_import_row_new, imported, imported),
-                        pluralStringResource(Res.plurals.fitness_import_row_sets, import.importedSets, import.importedSets),
-                    ),
-                    style = type.title,
-                    color = colors.text,
-                )
+                if (import.changedExercises > 0) {
+                    Text(pluralStringResource(Res.plurals.fitness_copy_updated, import.changedExercises, import.changedExercises), style = type.title, color = colors.text)
+                }
+                if (import.changedExercises == 0 || imported > 0 || import.importedSets > 0) {
+                    Text(
+                        stringResource(
+                            Res.string.fitness_import_done,
+                            pluralStringResource(Res.plurals.fitness_import_row_new, imported, imported),
+                            pluralStringResource(Res.plurals.fitness_import_row_sets, import.importedSets, import.importedSets),
+                        ),
+                        style = type.title,
+                        color = colors.text,
+                    )
+                }
                 Text(stringResource(Res.string.fitness_import_done_more), style = type.body, color = colors.textMuted, modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.height(14.dp))
                 ForgeButton(stringResource(Res.string.fitness_import_done_button), onDone, Modifier.fillMaxWidth().testTag("fitness_import_done_button"), icon = Icons.Filled.Check)
             }
         }
-        val copy = import.logCopy
+        if (copy == null) {
+            Text(stringResource(Res.string.fitness_import_body), style = type.body, color = colors.textMuted)
+            if (import.text.isBlank() || import.copyUnreadable) {
+                PasteImportButton {
+                    editing = false
+                    onText(it)
+                }
+            }
+        }
+        if (copy == null || editing) {
+            FitnessTextField(
+                import.text,
+                {
+                    editing = true
+                    onText(it)
+                },
+                stringResource(Res.string.fitness_import_hint),
+                Modifier.fillMaxWidth().heightIn(min = 100.dp, max = if (copy == null) 320.dp else 140.dp).testTag("fitness_import_text"),
+                singleLine = false,
+                minLines = if (copy == null) 7 else 3,
+            )
+        } else {
+            GhostButton(
+                stringResource(Res.string.fitness_copy_original),
+                { editing = true },
+                Modifier.fillMaxWidth().handCursor().testTag("fitness_import_original"),
+            )
+        }
         if (copy != null) {
-            CopyCard(copy.merge, onConfirm, onDone)
+            // The first read can still be in flight when Android shares text into a cold app.
+            if (loaded) {
+                CopyCard(copy.merge, onConfirm, onDone)
+            } else {
+                Text(stringResource(Res.string.fitness_copy_checking), style = type.body, color = colors.textMuted)
+            }
             return@Column
         }
-        Text(stringResource(Res.string.fitness_import_body), style = type.body, color = colors.textMuted)
-        FitnessTextField(
-            import.text,
-            onText,
-            stringResource(Res.string.fitness_import_hint),
-            Modifier.fillMaxWidth().heightIn(min = 170.dp, max = 320.dp).testTag("fitness_import_text"),
-            singleLine = false,
-            minLines = 7,
-        )
         if (import.copyUnreadable) {
             FitnessCard(Modifier.testTag("fitness_import_copy_unreadable")) {
                 Text(stringResource(Res.string.fitness_copy_unreadable), style = type.body, color = colors.amber)
@@ -175,6 +231,29 @@ internal fun ImportScreen(
     }
 }
 
+/** Read only on a tap. A full log can go directly to review without starting a keyboard session. */
+@Composable
+private fun ColumnScope.PasteImportButton(onText: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val focus = LocalFocusManager.current
+    var empty by remember { mutableStateOf(false) }
+    GhostButton(
+        stringResource(Res.string.fitness_import_paste),
+        {
+            val text = clipboard.getText()?.text
+            empty = text.isNullOrBlank()
+            if (!text.isNullOrBlank()) {
+                focus.clearFocus()
+                onText(text)
+            }
+        },
+        Modifier.fillMaxWidth().handCursor().testTag("fitness_import_paste"),
+        icon = Icons.Filled.ContentPaste,
+        tint = FitnessTheme.colors.ember,
+    )
+    if (empty) Text(stringResource(Res.string.fitness_import_clipboard_empty), style = FitnessTheme.type.label, color = FitnessTheme.colors.amber)
+}
+
 /**
  * A copy of a log, waiting to be brought in: how much of each thing it holds that the log here
  * hasn't got, a count to a line. Nothing is saved until Import is pressed; Cancel puts it down.
@@ -191,6 +270,16 @@ private fun CopyCard(merge: LogMerge, onConfirm: () -> Unit, onCancel: () -> Uni
             Spacer(Modifier.height(6.dp))
             CopyRow(stringResource(Res.string.fitness_copy_new_exercises), merge.newExercises)
             CopyRow(stringResource(Res.string.fitness_copy_changed_exercises), merge.changedExercises)
+            if (merge.newExercises == 0 && merge.changedExercises in 1..5) {
+                for (exercise in merge.exercises) {
+                    val detail = if (exercise.archived) {
+                        stringResource(Res.string.fitness_copy_archiving, exercise.name)
+                    } else {
+                        stringResource(Res.string.fitness_copy_updating, exercise.name, stringResource(exercise.bodyPart.label))
+                    }
+                    Text(detail, style = type.label, color = colors.textMuted, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
             CopyRow(stringResource(Res.string.fitness_copy_sets), merge.sets.size)
             CopyRow(stringResource(Res.string.fitness_copy_workouts), merge.workouts.size)
             CopyRow(stringResource(Res.string.fitness_copy_phases), merge.phases.size)

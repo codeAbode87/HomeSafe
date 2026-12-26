@@ -73,6 +73,7 @@ import com.meticulouscreations.homesafe.domain.model.formatUptime
 import com.meticulouscreations.homesafe.domain.platform.LocationAccess
 import com.meticulouscreations.homesafe.finance.domain.EconomyTone
 import com.meticulouscreations.homesafe.finance.domain.FinanceDrawerItem
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.maps.MapProvider
 import com.meticulouscreations.homesafe.text.UiText
@@ -90,6 +91,7 @@ import homesafe.shared.generated.resources.common_retry
 import homesafe.shared.generated.resources.doors_settings_summary
 import homesafe.shared.generated.resources.doors_title
 import homesafe.shared.generated.resources.finance_drawer_settings_title
+import homesafe.shared.generated.resources.fitness_figure_settings_summary
 import homesafe.shared.generated.resources.fitness_figure_settings_title
 import homesafe.shared.generated.resources.maps_settings_title
 import homesafe.shared.generated.resources.presence_allow_location
@@ -237,6 +239,7 @@ fun SettingsTabContent(
         onDismissCameraError = viewModel::dismissCameraError,
         onTone = viewModel::setEconomyTone,
         onFinanceDrawerItems = viewModel::setFinanceDrawerItems,
+        onFigureModel = viewModel::setFigureModel,
         onFigureStyle = viewModel::setFigureStyle,
         onAppIcon = viewModel::setAppIcon,
         onPinAppShortcut = viewModel::pinAppShortcut,
@@ -278,6 +281,7 @@ internal fun SettingsHome(
     onDismissCameraError: () -> Unit,
     onTone: (EconomyTone) -> Unit,
     onFinanceDrawerItems: (List<FinanceDrawerItem>) -> Unit,
+    onFigureModel: (FigureModel) -> Unit,
     onFigureStyle: (FigureStyle) -> Unit,
     onAppIcon: (AppIcon) -> Unit,
     modifier: Modifier = Modifier,
@@ -357,11 +361,11 @@ internal fun SettingsHome(
             SettingsExpandableRow(
                 icon = Icons.Filled.FitnessCenter,
                 title = stringResource(Res.string.fitness_figure_settings_title),
-                summary = stringResource(state.figureStyle.label),
+                summary = stringResource(Res.string.fitness_figure_settings_summary, stringResource(state.figureModel.label), stringResource(state.figureStyle.label)),
                 expanded = openFold == SettingsFold.FIGURES,
                 onToggle = { openFold = SettingsFold.FIGURES.takeIf { it != openFold } },
             ) {
-                FigureStyleOptions(style = state.figureStyle, onStyle = onFigureStyle)
+                FigureStyleOptions(model = state.figureModel, onModel = onFigureModel, style = state.figureStyle, onStyle = onFigureStyle)
             }
             SettingsRowDivider()
             SettingsExpandableRow(

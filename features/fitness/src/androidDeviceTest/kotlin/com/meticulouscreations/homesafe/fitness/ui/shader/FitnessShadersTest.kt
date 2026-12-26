@@ -110,5 +110,6 @@ class FitnessShadersTest {
         shader.setFloatUniform("frames", 2f, 1f)
         shader.setFloatUniform("blend", 0.4f)
         shader.setFloatUniform("effort", 0.8f)
+        shader.setFloatUniform("finish", 2f)
     }
 }

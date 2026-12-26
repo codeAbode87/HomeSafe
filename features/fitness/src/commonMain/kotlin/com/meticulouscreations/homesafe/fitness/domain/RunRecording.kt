@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 
 /** A position the phone's GPS gave: where, when, and how far off it may be (the radius it is 68% sure of). */
 @Immutable
-data class GpsFix(val epochMillis: Long, val latitude: Double, val longitude: Double, val accuracyMeters: Double)
+data class GpsFix(val epochMillis: Long, val latitude: Double, val longitude: Double, val accuracyMeters: Double, val altitudeMeters: Double? = null)
 
 /** What happened while a run was recorded. */
 enum class RunEventKind {
@@ -38,11 +38,12 @@ data class RunEvent(
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
     val accuracyMeters: Double = 0.0,
+    val altitudeMeters: Double? = null,
 ) {
-    val fix: GpsFix? get() = if (kind == RunEventKind.FIX) GpsFix(epochMillis, latitude, longitude, accuracyMeters) else null
+    val fix: GpsFix? get() = if (kind == RunEventKind.FIX) GpsFix(epochMillis, latitude, longitude, accuracyMeters, altitudeMeters) else null
 
     companion object {
-        fun of(fix: GpsFix) = RunEvent(RunEventKind.FIX, fix.epochMillis, fix.latitude, fix.longitude, fix.accuracyMeters)
+        fun of(fix: GpsFix) = RunEvent(RunEventKind.FIX, fix.epochMillis, fix.latitude, fix.longitude, fix.accuracyMeters, fix.altitudeMeters)
     }
 }
 
@@ -56,6 +57,29 @@ data class RecordedRun(
     val meters: Double,
     val movingMillis: Long,
 )
+
+@Immutable
+data class MileMark(val number: Int, val movingMillis: Long, val seconds: Int, val change: Int?, val crossedAtMillis: Long)
+
+internal const val METERS_PER_GOAL_UNIT = METERS_PER_MILE / 100
+internal const val MILLIS_PER_SECOND = 1_000L
+private const val MILLIS_PER_MINUTE = 60_000f
+
+enum class GoalKind { DISTANCE, DURATION, PACE }
+
+/** Hundredths of a mile, minutes, or seconds per mile. A goal never ends the recording. */
+@Immutable
+data class RunGoal(val kind: GoalKind, val target: Int) {
+    init {
+        require(target > 0)
+    }
+
+    fun fraction(meters: Double, movingMillis: Long): Float? = when (kind) {
+        GoalKind.DISTANCE -> (meters / METERS_PER_GOAL_UNIT / target).toFloat()
+        GoalKind.DURATION -> movingMillis / (MILLIS_PER_MINUTE * target)
+        GoalKind.PACE -> null
+    }
+}
 
 /** How the GPS is doing for a run being recorded. */
 enum class GpsSignal {
@@ -85,6 +109,8 @@ data class Recording(
     val paceSeconds: Int? = null,
     val signal: GpsSignal = GpsSignal.SEARCHING,
     val route: List<RoutePoint> = emptyList(),
+    val lastMile: MileMark? = null,
+    val goal: RunGoal? = null,
 ) {
     fun movingMillisAt(nowMillis: Long): Long = movingMillis + if (paused) 0 else (nowMillis - asOfMillis).coerceAtLeast(0)
 
@@ -119,6 +145,7 @@ class RunTracker(private val startEpochMillis: Long) {
     var paused: Boolean = false
         private set
 
+    private var lastMile: MileMark? = null
     private var movingBefore = 0L
     private var resumedAt = startEpochMillis
     private var anchor: GpsFix? = null
@@ -220,6 +247,15 @@ class RunTracker(private val startEpochMillis: Long) {
         lastSeen = fix
         val step = metersBetween(from, fix)
         if (step < maxOf(LEAST_STEP_METERS, (from.accuracyMeters + fix.accuracyMeters) / 4)) return
+        val number = (lastMile?.number ?: 0) + 1
+        val remaining = number * METERS_PER_MILE - meters
+        if (step >= remaining) {
+            // Interpolate the actual crossing, including a partial GPS step and excluding pauses.
+            val crossed = from.epochMillis + ((fix.epochMillis - from.epochMillis) * remaining / step).toLong()
+            val moving = movingMillisAt(crossed)
+            val seconds = ((moving - (lastMile?.movingMillis ?: 0)) / 1000.0).roundToInt()
+            lastMile = MileMark(number, moving, seconds, lastMile?.let { seconds - it.seconds }, crossed)
+        }
         meters += step
         if (pendingMeters == 0.0) pendingFrom = from.epochMillis
         pendingTo = fix.epochMillis
@@ -241,7 +277,7 @@ class RunTracker(private val startEpochMillis: Long) {
     private fun addRoutePoint(fix: GpsFix) {
         val last = routePoints.lastOrNull()
         if (last == null || metersBetween(last.latitude, last.longitude, fix.latitude, fix.longitude) >= ROUTE_STEP_METERS) {
-            routePoints += RoutePoint(fix.latitude, fix.longitude)
+            routePoints += RoutePoint(fix.latitude, fix.longitude, fix.epochMillis / MILLIS_PER_SECOND, fix.altitudeMeters)
         }
     }
 
@@ -268,6 +304,7 @@ class RunTracker(private val startEpochMillis: Long) {
         paceSeconds = paceSecondsAt(nowMillis),
         signal = signalAt(nowMillis),
         route = routePoints.toList(),
+        lastMile = lastMile,
     )
 
     /** The run it adds up to, ended at [endMillis]. */
@@ -385,7 +422,7 @@ interface RunRecorder {
     val problem: StateFlow<RecorderProblem?>
 
     /** Asks for the phone's location if it has to, then starts recording. Nothing when a run is already being recorded. */
-    fun start()
+    fun start(goal: RunGoal? = null)
 
     fun pause()
 

@@ -55,7 +55,7 @@ data class SleepSession(
 
 /** A point on a run's route. */
 @Immutable
-data class RoutePoint(val latitude: Double, val longitude: Double)
+data class RoutePoint(val latitude: Double, val longitude: Double, val epochSeconds: Long? = null, val altitudeMeters: Double? = null)
 
 /** Whether a run's route can be drawn. */
 enum class RouteAccess {

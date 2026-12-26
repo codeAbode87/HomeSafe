@@ -1,12 +1,14 @@
 package com.meticulouscreations.homesafe.fitness.data
 
 import com.meticulouscreations.homesafe.data.InMemoryFitnessRunDao
+import com.meticulouscreations.homesafe.fitness.domain.GoalKind
 import com.meticulouscreations.homesafe.fitness.domain.GpsFix
 import com.meticulouscreations.homesafe.fitness.domain.GpsSignal
 import com.meticulouscreations.homesafe.fitness.domain.RecorderProblem
 import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RunEvent
 import com.meticulouscreations.homesafe.fitness.domain.RunEventKind
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunLocation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -75,7 +77,7 @@ class RunRecorderImplTest {
 
         /** A position [meters] north of the start, taken now. */
         fun at(meters: Double) {
-            location.positions.trySend(GpsFix(clock.now().toEpochMilliseconds(), 45.0 + meters / 111_195.0, -93.0, 5.0))
+            location.positions.trySend(GpsFix(clock.now().toEpochMilliseconds(), 45.0 + meters / 111_195.0, -93.0, 5.0, altitudeMeters = 123.0))
         }
     }
 
@@ -136,13 +138,15 @@ class RunRecorderImplTest {
 
     @Test
     fun aRunIsRecordedAndKept() = runRecorderTest { h ->
-        h.recorder.start()
+        val goal = RunGoal(GoalKind.PACE, 520)
+        h.recorder.start(goal)
         runCurrent()
         val started = assertNotNull(h.recorder.recording.value)
         assertEquals(GpsSignal.SEARCHING, started.signal)
         assertTrue(h.location.following)
         run(h, 100)
         val going = assertNotNull(h.recorder.recording.value)
+        assertEquals(goal, going.goal)
         assertEquals(300.0, going.meters, 1.0)
         assertEquals(GpsSignal.GOOD, going.signal)
         assertTrue(h.location.notified.isNotEmpty())
@@ -157,6 +161,7 @@ class RunRecorderImplTest {
         // Every position was written down, to work the run out again from, and then when it was finished.
         val events = h.runs.events(kept.id)
         assertEquals(101, events.count { it.kind == RunEventKind.FIX })
+        assertEquals(123.0, events.first { it.kind == RunEventKind.FIX }.altitudeMeters)
         assertEquals(RunEvent(RunEventKind.FINISH, kept.endEpochMillis), events.last())
     }
 

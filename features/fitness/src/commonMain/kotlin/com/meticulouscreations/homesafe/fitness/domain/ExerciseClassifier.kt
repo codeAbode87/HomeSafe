@@ -67,19 +67,26 @@ object ExerciseClassifier {
      * when nothing in the name says ([classify] then puts it on the core shelf).
      */
     private fun shelf(n: String): BodyPart? = when {
-        n.has(" ab ", " abs ", "crunch", "plank", "hip flexion") -> BodyPart.CORE
+        n.has(" ab ", " abs ", "abdominal", "crunch", "plank", "hip flexion", "sit up", "situp", "leg raise", "knee raise", "ab wheel") -> BodyPart.CORE
 
-        n.has(" leg ", " legs ", "squat", "calf", "hamstring", " quad", "glute", "abductor", "adductor", "lunge", " hip ", "deadlift") -> BodyPart.LEGS
+        n.has(" leg ", " legs ", "squat", "calf", "calves", "hamstring", " quad", "glute", "abductor", "adductor", "lunge", " hip ", "deadlift", " rdl ", "good morning", "step up") -> BodyPart.LEGS
 
-        n.has("delt", "shoulder", "military", " lateral", "rotator", "overhead press") -> BodyPart.SHOULDERS
+        n.has("delt", "shoulder", "military", "lateral raise", "rotator", "overhead press", "front raise", "side raise", "reverse fly", "reverse pec deck", "face pull") -> BodyPart.SHOULDERS
 
-        n.has("tricep", "push down", "pushdown", "skull", " dip") -> BodyPart.TRICEPS
+        n.has("chest dip") -> BodyPart.CHEST
 
-        n.has("curl", "bicep", "hammer", "forearm") -> BodyPart.BICEPS
+        n.has("tricep", "pressdown", "press down", "push down", "pushdown", "skull", " dip") -> BodyPart.TRICEPS
 
-        n.has("chest", " pec ", " pecs ", "pec deck", "bench", "push up", "pushup", " fly") -> BodyPart.CHEST
+        n.has("curl", "bicep", "forearm") -> BodyPart.BICEPS
 
-        n.has(" lat ", " lats ", "pulldown", "pull down", "pull up", "pullup", " row", " trap", "shrug", " chin") -> BodyPart.BACK
+        // A chest-supported row and a row on an incline bench are both pulls.
+        n.has(" lat ", " lats ", "pulldown", "pull down", "pull up", "pullup", " row", " trap", "shrug", " chin", "pullover", "back extension") -> BodyPart.BACK
+
+        n.has("chest", " pec ", " pecs ", "pec deck", "bench", "push up", "pushup", " fly", "crossover") -> BodyPart.CHEST
+
+        n.has(" lateral") -> BodyPart.SHOULDERS
+
+        n.has("hammer") -> BodyPart.BICEPS
 
         // Said of a press with nothing else to go on, it is a chest press.
         n.has("incline", "decline") -> BodyPart.CHEST
@@ -124,12 +131,12 @@ object ExerciseClassifier {
         }
 
         BodyPart.LEGS -> when {
-            n.has("calf") -> Muscle.CALVES to emptyList()
+            n.has("calf", "calves") -> Muscle.CALVES to emptyList()
             n.has("leg curl", "hamstring") -> Muscle.HAMSTRINGS to emptyList()
-            n.has("extension") -> Muscle.QUADS to emptyList()
-            n.has("abductor") -> Muscle.GLUTES to emptyList()
-            n.has("adductor") -> Muscle.ADDUCTORS to emptyList()
-            n.has("deadlift", "hip thrust") -> Muscle.GLUTES to listOf(Muscle.HAMSTRINGS)
+            n.has("leg extension", "quad extension") -> Muscle.QUADS to emptyList()
+            n.has("abductor", "abduction") -> Muscle.GLUTES to emptyList()
+            n.has("adductor", "adduction") -> Muscle.ADDUCTORS to emptyList()
+            n.has("deadlift", "hip thrust", "hip hinge", "hip extension", " rdl ", "good morning") -> Muscle.GLUTES to listOf(Muscle.HAMSTRINGS)
             n.has("glute") -> Muscle.GLUTES to listOf(Muscle.QUADS)
             else -> Muscle.QUADS to listOf(Muscle.GLUTES)
         }
@@ -137,7 +144,7 @@ object ExerciseClassifier {
         BodyPart.SHOULDERS -> when {
             n.has("rear delt") && n.has(" row") -> Muscle.REAR_DELTS to listOf(Muscle.BACK)
 
-            n.has("rear delt", "rotator", "face pull") -> Muscle.REAR_DELTS to emptyList()
+            n.has("rear delt", "rotator", "face pull", "reverse fly", "reverse pec deck") -> Muscle.REAR_DELTS to emptyList()
 
             n.has("middle delt", "side delt", "lateral") -> Muscle.SIDE_DELTS to emptyList()
 

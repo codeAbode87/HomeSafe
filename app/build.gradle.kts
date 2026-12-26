@@ -193,6 +193,8 @@ kotlin {
             // Without it runComposeUiTest has no activity to host the composition and dies at
             // launch rather than at compile time.
             implementation(libs.compose.uiTestManifest)
+            // The older transitive Espresso calls a removed InputManager method on API 36.
+            implementation(libs.androidx.espresso.core)
             implementation(project(":fake-frigate"))
             // InstrumentationRegistry, for the context the journeys build the app graph with.
             implementation(libs.androidx.testExt.junit)

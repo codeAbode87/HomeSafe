@@ -220,7 +220,7 @@
       "id": "modal:SettingsScreen.PresenceDeviceList",
       "kind": "modal",
       "label": "AlertDialog",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:759"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:763"
     },
     {
       "id": "modal:TypedBalancesScreen.BalanceEditor",
@@ -280,7 +280,7 @@
       "id": "overlay:FitnessApp.FitnessAppContent",
       "kind": "overlay",
       "label": "Back-owning surface FitnessAppContent",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:355"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:361"
     },
     {
       "id": "overlay:PackagesApp.PackagesAppContent",
@@ -454,55 +454,55 @@
       "id": "page:FitnessPage.Edit",
       "kind": "page",
       "label": "FitnessPage Edit",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:171"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:175"
     },
     {
       "id": "page:FitnessPage.Heart",
       "kind": "page",
       "label": "FitnessPage Heart",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:176"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:180"
     },
     {
       "id": "page:FitnessPage.Import",
       "kind": "page",
       "label": "FitnessPage Import",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:173"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:177"
     },
     {
       "id": "page:FitnessPage.Lift",
       "kind": "page",
       "label": "FitnessPage Lift",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:169"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:173"
     },
     {
       "id": "page:FitnessPage.Recording",
       "kind": "page",
       "label": "FitnessPage Recording",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:188"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:192"
     },
     {
       "id": "page:FitnessPage.Run",
       "kind": "page",
       "label": "FitnessPage Run",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:185"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:189"
     },
     {
       "id": "page:FitnessPage.Runs",
       "kind": "page",
       "label": "FitnessPage Runs",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:182"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:186"
     },
     {
       "id": "page:FitnessPage.Session",
       "kind": "page",
       "label": "FitnessPage Session",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:179"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:183"
     },
     {
       "id": "page:FitnessPage.Workout",
       "kind": "page",
       "label": "FitnessPage Workout",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:167"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:171"
     },
     {
       "id": "page:PackagesPage.Add",
@@ -532,43 +532,43 @@
       "id": "page:SettingsFold.APP_ICON",
       "kind": "page",
       "label": "SettingsFold APP_ICON",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.CAMERAS",
       "kind": "page",
       "label": "SettingsFold CAMERAS",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.ECONOMY",
       "kind": "page",
       "label": "SettingsFold ECONOMY",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.FIGURES",
       "kind": "page",
       "label": "SettingsFold FIGURES",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.FINANCE_DRAWER",
       "kind": "page",
       "label": "SettingsFold FINANCE_DRAWER",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.MAPS",
       "kind": "page",
       "label": "SettingsFold MAPS",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:SettingsFold.SHORTCUTS",
       "kind": "page",
       "label": "SettingsFold SHORTCUTS",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:256"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/SettingsScreen.kt:259"
     },
     {
       "id": "page:WalletTopic.ACCOUNTS",
@@ -964,7 +964,7 @@
       "id": "screen:ImportScreen",
       "kind": "screen",
       "label": "ImportScreen",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/ImportScreen.kt:77"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/ImportScreen.kt:95"
     },
     {
       "id": "screen:IndicatorDetailScreen",
@@ -1072,7 +1072,7 @@
       "id": "screen:RecordingScreen",
       "kind": "screen",
       "label": "RecordingScreen",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RecordingUi.kt:154"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RecordingUi.kt:186"
     },
     {
       "id": "screen:ReturnsScreen",
@@ -1090,13 +1090,13 @@
       "id": "screen:RunScreen",
       "kind": "screen",
       "label": "RunScreen",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RunsUi.kt:440"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RunsUi.kt:456"
     },
     {
       "id": "screen:RunsScreen",
       "kind": "screen",
       "label": "RunsScreen",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RunsUi.kt:228"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/RunsUi.kt:244"
     },
     {
       "id": "screen:SecureConnectionScreen",
@@ -1228,7 +1228,7 @@
       "id": "screen:WorkoutScreen",
       "kind": "screen",
       "label": "WorkoutScreen",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/WorkoutScreen.kt:158"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/WorkoutScreen.kt:180"
     },
     {
       "id": "screen:rememberOnScreen",
@@ -1516,49 +1516,49 @@
       "id": "state:GpsSignal.GOOD",
       "kind": "state",
       "label": "GpsSignal GOOD",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:66"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:90"
     },
     {
       "id": "state:GpsSignal.LOST",
       "kind": "state",
       "label": "GpsSignal LOST",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:69"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:93"
     },
     {
       "id": "state:GpsSignal.SEARCHING",
       "kind": "state",
       "label": "GpsSignal SEARCHING",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:63"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:87"
     },
     {
       "id": "state:HealthAccess.CHECKING",
       "kind": "state",
       "label": "HealthAccess CHECKING",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:61"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:62"
     },
     {
       "id": "state:HealthAccess.MISSING",
       "kind": "state",
       "label": "HealthAccess MISSING",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:55"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:56"
     },
     {
       "id": "state:HealthAccess.OFF",
       "kind": "state",
       "label": "HealthAccess OFF",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:64"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:65"
     },
     {
       "id": "state:HealthAccess.ON",
       "kind": "state",
       "label": "HealthAccess ON",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:66"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:67"
     },
     {
       "id": "state:HealthAccess.UNSUPPORTED",
       "kind": "state",
       "label": "HealthAccess UNSUPPORTED",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:52"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/HealthViewModel.kt:53"
     },
     {
       "id": "state:HeartSensorState.BluetoothOff",
@@ -1684,7 +1684,7 @@
       "id": "state:RecorderProblem.LOCATION_REFUSED",
       "kind": "state",
       "label": "RecorderProblem LOCATION_REFUSED",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:370"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:407"
     },
     {
       "id": "state:RouteAccess.ASK",
@@ -1840,25 +1840,25 @@
       "id": "tab:FitnessTab.HISTORY",
       "kind": "tab",
       "label": "FitnessTab HISTORY",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:159"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:163"
     },
     {
       "id": "tab:FitnessTab.LIFTS",
       "kind": "tab",
       "label": "FitnessTab LIFTS",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:158"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:162"
     },
     {
       "id": "tab:FitnessTab.PROGRESS",
       "kind": "tab",
       "label": "FitnessTab PROGRESS",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:160"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:164"
     },
     {
       "id": "tab:FitnessTab.TODAY",
       "kind": "tab",
       "label": "FitnessTab TODAY",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:157"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/ui/FitnessApp.kt:161"
     },
     {
       "id": "tab:PackagesTab.ALL",
@@ -1946,7 +1946,7 @@
       "features/car3d/src/commonMain": 0,
       "features/charging/src/commonMain": 36,
       "features/finance/src/commonMain": 66,
-      "features/fitness/src/commonMain": 166,
+      "features/fitness/src/commonMain": 193,
       "features/home/src/commonMain": 15,
       "features/packages/src/commonMain": 28,
       "features/weather/src/commonMain": 80,

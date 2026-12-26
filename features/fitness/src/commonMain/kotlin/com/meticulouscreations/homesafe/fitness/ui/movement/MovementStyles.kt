@@ -9,7 +9,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -599,18 +598,22 @@ internal fun DrawScope.callouts(scene: Scene, style: MovementStyle, callouts: Ca
             // A plate behind the name, so that a limb passing under it doesn't take the words with it.
             if (forged) drawRoundRect(scene.colors.background.copy(alpha = 0.72f), Offset(x - inset, top - inset), Size(layout.size.width + inset * 2, layout.size.height + inset * 2 + 5.dp.toPx()), CornerRadius(4.dp.toPx()))
             drawText(layout, color = scene.colors.text, topLeft = Offset(x, top))
-            if (forged && role > 0f) {
-                // The role as a gauge under the name: one bar lit for what steadies, two for what helps, three for what does the lift.
-                val lit = (role * 3f).roundToInt().coerceIn(1, 3)
-                val bar = Size(9.dp.toPx(), 2.5.dp.toPx())
-                for (k in 0 until 3) {
-                    val at = Offset(if (left) x + k * (bar.width + 2.dp.toPx()) else size.width - inset - (3 - k) * (bar.width + 2.dp.toPx()) + 2.dp.toPx(), top + layout.size.height + 2.dp.toPx())
-                    drawRect(if (k < lit) color else scene.colors.text.copy(alpha = 0.16f), at, bar)
-                }
-            }
+            if (forged && role > 0f) roleGauge(role, color, scene.colors.text, left, inset, top + layout.size.height)
         }
     }
     drawLeaders(lines, scene.colors.background, if (forged) FORGE_LEADER_OPACITY else STONE_LEADER_OPACITY)
+}
+
+internal fun DrawScope.roleGauge(role: Float, color: Color, text: Color, left: Boolean, inset: Float, bottom: Float) {
+    // The role as a gauge under the name: one bar lit for what steadies, two for what helps, three for what does the lift.
+    val lit = (role * 3f).roundToInt().coerceIn(1, 3)
+    val bar = Size(9.dp.toPx(), 2.5.dp.toPx())
+    val gap = 2.dp.toPx()
+    val x = if (left) inset else size.width - inset - 3 * bar.width - 2 * gap
+    for (k in 0 until 3) {
+        val at = Offset(x + k * (bar.width + gap), bottom + gap)
+        drawRect(if (k < lit) color else text.copy(alpha = 0.16f), at, bar)
+    }
 }
 
 private const val FORGE_LEADER_OPACITY = 0.8f

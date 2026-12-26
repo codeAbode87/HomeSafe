@@ -413,12 +413,49 @@ class FitnessBoardBuilderTest {
         FitnessBoardBuilder.regulars(log, build(log).boards, focus)
 
     @Test
+    fun lineupUsesFirstSetOrderAcrossShelvesAndIgnoresTodayAndOtherDays() {
+        val log = FitnessLog(
+            exercises = listOf(bench, calves, plank, curl),
+            workouts = listOf(
+                Workout(1, WorkoutFocus.CHEST, ago(6), ago(6) + 3600),
+                Workout(2, WorkoutFocus.BACK, ago(4), ago(4) + 3600),
+                Workout(3, WorkoutFocus.CHEST, ago(2), ago(2) + 3600),
+                Workout(4, WorkoutFocus.CHEST, hoursAgo(1), null),
+            ),
+            sets = listOf(
+                logged(1, 10.0, 10, ago(6), bench.id, 1),
+                logged(2, 10.0, 10, ago(6) + 300, calves.id, 1),
+                logged(3, 10.0, 10, ago(6) + 600, plank.id, 1),
+                logged(4, 10.0, 10, ago(4), curl.id, 2),
+                logged(5, 10.0, 10, ago(2) + 200, calves.id, 3),
+                logged(6, 10.0, 10, ago(2), bench.id, 3),
+                logged(7, 10.0, 10, ago(2) + 400, plank.id, 3),
+                logged(8, 10.0, 10, ago(2) + 500, curl.id, 3),
+                logged(9, 10.0, 10, hoursAgo(1), curl.id, 4),
+            ),
+        )
+        val built = build(log)
+        val usual = FitnessBoardBuilder.lineup(built.history, assertNotNull(built.workout), built.boards)
+        assertEquals(listOf(bench, calves, plank), usual.map { it.exercise })
+    }
+
+    @Test
     fun coreAndCalvesGoAlongWithAnyWorkoutBeforeThereIsAnyToLearnFrom() {
         val log = FitnessLog(exercises = listOf(bench, squat, row, plank, calves))
         // Not the back day's own row, and not a squat or a bench press, which nothing has put alongside a back day.
         assertEquals(setOf(plank.id, calves.id), regulars(log).toSet())
         // On legs day the calves are on its own shelf already.
         assertEquals(listOf(plank.id), regulars(log, WorkoutFocus.LEGS))
+    }
+
+    @Test
+    fun quickAddsKeepAbsAndCalvesVisibleEvenWhenOtherLiftsAreMoreFrequent() {
+        val boards = build(FitnessLog(exercises = listOf(bench, squat, row, plank, calves, curl))).boards
+        val usual = boards.filter { it.exercise.id in setOf(row.id, curl.id) }
+        fun quick(vararg listed: String) = FitnessBoardBuilder.quickAdds(usual, boards, listed.toSet()).map { it.exercise.id }
+        assertEquals(listOf(plank.id, calves.id), quick(bench.id))
+        assertEquals(listOf(calves.id, usual.first().exercise.id), quick(bench.id, plank.id))
+        assertEquals(usual.map { it.exercise.id }, quick(bench.id, plank.id, calves.id))
     }
 
     @Test

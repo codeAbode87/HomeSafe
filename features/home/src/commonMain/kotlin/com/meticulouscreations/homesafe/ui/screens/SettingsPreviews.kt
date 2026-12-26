@@ -123,6 +123,7 @@ private fun SettingsHomePreviewContent(state: SettingsUiState, initialFold: Sett
             onDismissCameraError = {},
             onTone = {},
             onFinanceDrawerItems = {},
+            onFigureModel = {},
             onFigureStyle = {},
             onAppIcon = {},
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = TAB_CONTENT_HORIZONTAL_PADDING, vertical = 24.dp),
@@ -157,7 +158,7 @@ private fun SettingsHomeEconomyPreview() {
     SettingsHomePreviewContent(previewSettings, initialFold = SettingsFold.ECONOMY)
 }
 
-@Preview(name = "Settings, exercise figures open", widthDp = 412, heightDp = 915)
+@Preview(name = "Settings, exercise figures open", widthDp = 412, heightDp = 1350)
 @Composable
 private fun SettingsHomeFiguresPreview() {
     SettingsHomePreviewContent(previewSettings, initialFold = SettingsFold.FIGURES)
@@ -291,6 +292,7 @@ private fun SettingsTwoPanesPreviewPanes(open: Any?) {
             onDismissCameraError = {},
             onTone = {},
             onFinanceDrawerItems = {},
+            onFigureModel = {},
             onFigureStyle = {},
             onAppIcon = {},
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = contentGutter(), vertical = 24.dp),

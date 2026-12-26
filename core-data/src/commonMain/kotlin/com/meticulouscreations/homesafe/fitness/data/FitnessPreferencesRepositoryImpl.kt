@@ -1,9 +1,13 @@
 package com.meticulouscreations.homesafe.fitness.data
 
 import com.meticulouscreations.homesafe.data.FitnessDao
-import com.meticulouscreations.homesafe.data.FitnessPreferencesEntity
+import com.meticulouscreations.homesafe.fitness.domain.DashboardPreferences
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
+import com.meticulouscreations.homesafe.fitness.domain.FigurePreferences
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.FitnessPreferencesRepository
+import com.meticulouscreations.homesafe.fitness.domain.RunMetric
+import com.meticulouscreations.homesafe.fitness.domain.WorkoutMetric
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -18,9 +22,26 @@ import kotlinx.coroutines.flow.map
 @ContributesBinding(AppScope::class)
 class FitnessPreferencesRepositoryImpl(private val dao: FitnessDao) : FitnessPreferencesRepository {
 
-    override fun observeFigureStyle(): Flow<FigureStyle> = dao.observePreferences().map { FigureStyle.fromName(it?.figureStyle) }.distinctUntilChanged()
+    override fun observeDashboard(): Flow<DashboardPreferences> = dao.observePreferences().map { row ->
+        DashboardPreferences(
+            RunMetric.entries.firstOrNull { it.name == row?.runMetric } ?: RunMetric.TIME,
+            WorkoutMetric.entries.firstOrNull { it.name == row?.workoutMetric } ?: WorkoutMetric.VOLUME,
+        )
+    }.distinctUntilChanged()
+
+    override suspend fun setDashboard(run: RunMetric?, workout: WorkoutMetric?) {
+        dao.updateFigure(runMetric = run?.name, workoutMetric = workout?.name, defaultStyle = FigureStyle.DEFAULT.name)
+    }
+
+    override fun observeFigures(): Flow<FigurePreferences> = dao.observePreferences().map {
+        FigurePreferences(FigureStyle.fromName(it?.figureStyle), FigureModel.fromName(it?.figureModel))
+    }.distinctUntilChanged()
+
+    override suspend fun setFigureModel(model: FigureModel) {
+        dao.updateFigure(model = model.name, defaultStyle = FigureStyle.DEFAULT.name)
+    }
 
     override suspend fun setFigureStyle(style: FigureStyle) {
-        dao.upsertPreferences(FitnessPreferencesEntity(figureStyle = style.name))
+        dao.updateFigure(style = style.name, defaultStyle = FigureStyle.DEFAULT.name)
     }
 }

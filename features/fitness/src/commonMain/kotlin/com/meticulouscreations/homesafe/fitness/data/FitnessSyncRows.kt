@@ -72,7 +72,7 @@ internal object FitnessSyncRows {
 
     /** The same [run] as what is sent: with its positions. */
     fun forSending(run: FitnessRecordedRunEntity, events: List<FitnessRunEventEntity>): JsonObject =
-        parse(text(RunRow.serializer(), run.toRow(events.map { RunEventRow(it.kind, it.epochMillis, it.latitude, it.longitude, it.accuracyMeters) })))
+        parse(text(RunRow.serializer(), run.toRow(events.map { RunEventRow(it.kind, it.epochMillis, it.latitude, it.longitude, it.accuracyMeters, it.altitudeMeters) })))
 
     fun parse(text: String): JsonObject = json.parseToJsonElement(text).jsonObject
 
@@ -135,7 +135,7 @@ internal object FitnessSyncRows {
     fun run(id: String, data: JsonObject): Pair<FitnessRecordedRunEntity, List<FitnessRunEventEntity>> {
         val row = read(RunRow.serializer(), data)
         return FitnessRecordedRunEntity(id, row.start, row.end, row.offset, row.meters, row.moving) to
-            row.events.mapIndexed { seq, event -> FitnessRunEventEntity(id, seq, event.kind, event.at, event.latitude, event.longitude, event.accuracy) }
+            row.events.mapIndexed { seq, event -> FitnessRunEventEntity(id, seq, event.kind, event.at, event.latitude, event.longitude, event.accuracy, event.altitude) }
     }
 
     private fun <T> text(serializer: KSerializer<T>, row: T): String = json.encodeToString(serializer, row)
@@ -227,5 +227,6 @@ internal object FitnessSyncRows {
         @SerialName("a") val latitude: Double = 0.0,
         @SerialName("o") val longitude: Double = 0.0,
         @SerialName("c") val accuracy: Double = 0.0,
+        @SerialName("h") val altitude: Double? = null,
     )
 }

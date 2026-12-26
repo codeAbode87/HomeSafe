@@ -128,6 +128,7 @@ data class RunDetail(
     val route: List<RoutePoint> = emptyList(),
     /** How long the recording went on after the run was over, for one ended where the running stopped ([RunEnds]); 0 otherwise. */
     val recordedOnSeconds: Long = 0,
+    val distance: List<DistanceSpan> = emptyList(),
 )
 
 object Runs {
@@ -367,5 +368,6 @@ object Runs {
         summary = bounds?.let { heartSummary(track.heart, it, run.endEpochSeconds) },
         route = track.route,
         recordedOnSeconds = track.recordedOnSeconds,
+        distance = track.distance,
     )
 }

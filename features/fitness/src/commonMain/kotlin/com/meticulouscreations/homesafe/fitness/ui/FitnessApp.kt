@@ -73,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -105,8 +106,11 @@ import com.meticulouscreations.homesafe.fitness.domain.HeartSensor
 import com.meticulouscreations.homesafe.fitness.domain.PhaseKind
 import com.meticulouscreations.homesafe.fitness.domain.RecordScope
 import com.meticulouscreations.homesafe.fitness.domain.Recording
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
+import com.meticulouscreations.homesafe.fitness.domain.RunMetric
 import com.meticulouscreations.homesafe.fitness.domain.SECONDS_PER_DAY
 import com.meticulouscreations.homesafe.fitness.domain.WorkoutFocus
+import com.meticulouscreations.homesafe.fitness.domain.WorkoutMetric
 import com.meticulouscreations.homesafe.fitness.ui.shader.ForgeBackground
 import com.meticulouscreations.homesafe.fitness.ui.shader.RecordBurst
 import com.meticulouscreations.homesafe.navigation.rememberSavedPages
@@ -193,6 +197,7 @@ sealed interface FitnessPage {
 class FitnessActions(
     val onClose: () -> Unit = {},
     val onStartWorkout: (WorkoutFocus) -> Unit = {},
+    val onDashboard: (RunMetric?, WorkoutMetric?) -> Unit = { _, _ -> },
     val onFinishWorkout: () -> Unit = {},
     /** Throws the workout in progress away, with the sets logged in it. */
     val onCancelWorkout: () -> Unit = {},
@@ -229,7 +234,7 @@ class FitnessActions(
     /** Asks the user for the open run's route. */
     val onAskRunRoute: () -> Unit = {},
     /** Starts recording a run with the phone's GPS. */
-    val onStartRun: () -> Unit = {},
+    val onStartRun: (RunGoal?) -> Unit = {},
     val onPauseRun: () -> Unit = {},
     val onResumeRun: () -> Unit = {},
     /** Ends the run being recorded and keeps it. */
@@ -270,6 +275,7 @@ fun FitnessApp(onClose: () -> Unit, modifier: Modifier = Modifier, active: Boole
     val actions = remember(viewModel, healthViewModel, share) {
         FitnessActions(
             onClose = { close() },
+            onDashboard = viewModel::setDashboard,
             onStartWorkout = viewModel::startWorkout,
             onFinishWorkout = viewModel::finishWorkout,
             onCancelWorkout = viewModel::cancelWorkout,
@@ -355,6 +361,18 @@ fun FitnessAppContent(
     val back = rememberPredictiveBack(enabled = active && pages.isNotEmpty()) { pop() }
 
     // A run asked for opens its page once it is recording: the location may yet be refused, which the runs page says.
+    var runLocked by rememberSaveable(recording?.id) { mutableStateOf(false) }
+    var finishedRun by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(finishedRun, health.runs, pages.lastOrNull()) {
+        val id = finishedRun ?: return@LaunchedEffect
+        if (pages.lastOrNull() != FitnessPage.Runs) {
+            finishedRun = null
+        } else if (health.runs.run(id) != null) {
+            finishedRun = null
+            actions.onOpenRun(id)
+            pages += FitnessPage.Run(id)
+        }
+    }
     var startingRun by remember { mutableStateOf(false) }
     LaunchedEffect(startingRun, recording != null) {
         if (startingRun && recording != null) {
@@ -422,6 +440,8 @@ fun FitnessAppContent(
             if (active && workout != null && awake && !LocalInspectionMode.current) KeepScreenOn()
             // What has been added to the open workout from off its shelves, kept up here above the pages: opening one of
             // those exercises' own pages and coming back must not lose it.
+            var completed by rememberSaveable(workout?.workout?.id) { mutableStateOf(emptyList<String>()) }
+            var pair by rememberSaveable(workout?.workout?.id) { mutableStateOf(emptyList<String>()) }
             var pulled by rememberSaveable(workout?.workout?.id) { mutableStateOf(emptyList<String>()) }
             // The forge takes the colours of what is on screen: the workout's while one is open, the phase's otherwise.
             val heatOf = when {
@@ -435,9 +455,9 @@ fun FitnessAppContent(
             ForgeBackground(
                 tint = heatOf.first,
                 tint2 = heatOf.second,
-                modifier = Modifier.fillMaxWidth().height(420.dp),
+                modifier = Modifier.fillMaxWidth().height(360.dp).graphicsLayer { alpha = BACKGROUND_ALPHA },
                 heat = if (page == FitnessPage.Workout) {
-                    0.85f
+                    0.38f
                 } else if (state.phase.kind == PhaseKind.CUT) {
                     0.3f
                 } else {
@@ -539,6 +559,10 @@ fun FitnessAppContent(
                             initiallyOpen = state.rest?.exerciseId,
                             heart = { latestHeart.value },
                             onOpenHeart = { pages += FitnessPage.Heart },
+                            completed = completed.filter { workout.entry(it)?.sets?.isNotEmpty() == true },
+                            onCompletedChange = { completed = it },
+                            pair = pair,
+                            onPairChange = { pair = it },
                             pulled = pulled,
                             onPulledChange = { pulled = it },
                         )
@@ -608,7 +632,7 @@ fun FitnessAppContent(
                         onManage = actions.onManageHealth,
                         recording = recording,
                         onStartRun = {
-                            actions.onStartRun()
+                            actions.onStartRun(it)
                             startingRun = true
                         },
                         onOpenRecording = { pages += FitnessPage.Recording },
@@ -618,9 +642,15 @@ fun FitnessAppContent(
                         recording = recording,
                         padding = pagePadding,
                         tiles = tiles,
+                        heart = heart,
+                        locked = runLocked,
+                        onLock = { runLocked = it },
+                        metric = state.dashboard.run,
+                        onMetric = { actions.onDashboard(it, null) },
                         onPause = actions.onPauseRun,
                         onResume = actions.onResumeRun,
                         onFinish = {
+                            finishedRun = recording?.id
                             actions.onFinishRun()
                             pages.remove(FitnessPage.Recording)
                         },
@@ -661,6 +691,7 @@ fun FitnessAppContent(
 
                     FitnessPage.Import -> ImportScreen(
                         import = state.import,
+                        loaded = state.loaded,
                         padding = pagePadding,
                         onText = actions.onImportText,
                         onPart = actions.onImportPart,
@@ -703,6 +734,9 @@ fun FitnessAppContent(
                 }
             }
 
+            if (recording != null && active) {
+                RunMilestones(recording, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp))
+            }
             RecordCelebration(state.flash, state.phase.kind, actions.onDismissFlash)
         }
     }
@@ -893,6 +927,8 @@ internal fun nextWorkoutActivity(before: WorkoutActivity?, setsChanged: Boolean,
 /** Until when the screen stays on for a workout in which something last happened at [lastActiveMillis], with a rest ending at [restEndsAtMillis] if one counts. */
 internal fun workoutAwakeUntil(lastActiveMillis: Long, restEndsAtMillis: Long?): Long =
     maxOf(lastActiveMillis, restEndsAtMillis ?: lastActiveMillis) + WORKOUT_AWAKE_MILLIS
+
+private const val BACKGROUND_ALPHA = 0.68f
 
 /** How long the screen stays on through a workout after the last thing that happened in it. Longer than any rest between sets. */
 internal const val WORKOUT_AWAKE_MILLIS = 10 * 60_000L

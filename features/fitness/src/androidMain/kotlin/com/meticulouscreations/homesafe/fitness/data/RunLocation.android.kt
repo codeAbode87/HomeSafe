@@ -126,7 +126,7 @@ private class AndroidRunLocation(private val context: Context, activities: Activ
         val callback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 result.locations.forEach { place ->
-                    trySend(GpsFix(place.time, place.latitude, place.longitude, if (place.hasAccuracy()) place.accuracy.toDouble() else UNKNOWN_ACCURACY_METERS))
+                    trySend(GpsFix(place.time, place.latitude, place.longitude, if (place.hasAccuracy()) place.accuracy.toDouble() else UNKNOWN_ACCURACY_METERS, if (place.hasAltitude()) place.altitude else null))
                 }
             }
         }
@@ -230,6 +230,15 @@ class RunRecordingService : Service() {
             .setContentIntent(open)
         if (recording == null) return builder.setContentTitle(getString(R.string.notif_run_title)).build()
         val distance = getString(R.string.notif_run_distance, RunFormat.miles(recording.meters))
+        val split = recording.lastMile?.let { mile ->
+            val pace = RunFormat.clock(mile.seconds.toLong())
+            val delta = mile.change
+            when {
+                delta == null -> getString(R.string.notif_run_mile, mile.number, pace)
+                delta == 0 -> getString(R.string.notif_run_even, mile.number, pace)
+                else -> getString(if (delta < 0) R.string.notif_run_faster else R.string.notif_run_slower, mile.number, pace, RunFormat.clock(kotlin.math.abs(delta.toLong())))
+            }
+        }
         return if (recording.paused) {
             builder.setContentTitle(getString(R.string.notif_run_paused_title))
                 .setContentText(getString(R.string.notif_run_paused_text, distance, RunFormat.clock(recording.movingMillis / 1_000)))
@@ -237,7 +246,7 @@ class RunRecordingService : Service() {
                 .setShowWhen(false)
                 .build()
         } else {
-            builder.setContentTitle(getString(R.string.notif_run_title))
+            builder.setContentTitle(split ?: getString(R.string.notif_run_title))
                 .setContentText(if (recording.signal == GpsSignal.SEARCHING) getString(R.string.notif_run_searching) else distance)
                 // The stopwatch counts up from when the run would have begun had it never paused.
                 .setWhen(System.currentTimeMillis() - recording.movingMillisAt(System.currentTimeMillis().coerceAtLeast(recording.asOfMillis)))
@@ -255,7 +264,7 @@ class RunRecordingService : Service() {
         private val beganAtSecond = (recording.asOfMillis - recording.movingMillis) / 1_000
 
         override fun equals(other: Any?): Boolean =
-            other is Shown && miles == other.miles && paused == other.paused && searching == other.searching && (paused || beganAtSecond == other.beganAtSecond)
+            other is Shown && recording.lastMile == other.recording.lastMile && miles == other.miles && paused == other.paused && searching == other.searching && (paused || beganAtSecond == other.beganAtSecond)
 
         override fun hashCode(): Int = miles.hashCode()
     }

@@ -1002,10 +1002,12 @@ private fun com.meticulouscreations.homesafe.ui.screens.FeedEnd(hasOlder: kotlin
     - onLoadOlder: STABLE (function type)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.ui.screens.FigureStyleOptions(style: com.meticulouscreations.homesafe.fitness.domain.FigureStyle, onStyle: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureStyle, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun com.meticulouscreations.homesafe.ui.screens.FigureStyleOptions(model: com.meticulouscreations.homesafe.fitness.domain.FigureModel, onModel: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureModel, kotlin.Unit>, style: com.meticulouscreations.homesafe.fitness.domain.FigureStyle, onStyle: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureStyle, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
+    - model: STABLE (class with no mutable properties)
+    - onModel: STABLE (function type)
     - style: STABLE (class with no mutable properties)
     - onStyle: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
@@ -2181,7 +2183,7 @@ internal fun com.meticulouscreations.homesafe.ui.screens.SettingsGroup(modifier:
     - content: STABLE (composable function type)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.ui.screens.SettingsHome(state: com.meticulouscreations.homesafe.viewmodel.SettingsUiState, onOpenNotifications: kotlin.Function0<kotlin.Unit>, onOpenAway: kotlin.Function0<kotlin.Unit>, onOpenClassifier: kotlin.Function1<kotlin.String, kotlin.Unit>, onOpenFaces: kotlin.Function0<kotlin.Unit>, onOpenServer: kotlin.Function0<kotlin.Unit>, onDetection: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onMotion: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onDismissCameraError: kotlin.Function0<kotlin.Unit>, onTone: kotlin.Function1<com.meticulouscreations.homesafe.finance.domain.EconomyTone, kotlin.Unit>, onFinanceDrawerItems: kotlin.Function1<kotlin.collections.List<com.meticulouscreations.homesafe.finance.domain.FinanceDrawerItem>, kotlin.Unit>, onFigureStyle: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureStyle, kotlin.Unit>, onAppIcon: kotlin.Function1<com.meticulouscreations.homesafe.appicon.AppIcon, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, onPinAppShortcut: kotlin.Function1<com.meticulouscreations.homesafe.ui.screens.InnerApp, kotlin.Unit>, onMapProvider: kotlin.Function1<com.meticulouscreations.homesafe.maps.MapProvider, kotlin.Unit>, onGoogleMapsKey: kotlin.Function1<kotlin.String?, kotlin.Unit>, onOpenDoors: kotlin.Function0<kotlin.Unit>?, initialFold: com.meticulouscreations.homesafe.ui.screens.SettingsFold?): kotlin.Unit
+internal fun com.meticulouscreations.homesafe.ui.screens.SettingsHome(state: com.meticulouscreations.homesafe.viewmodel.SettingsUiState, onOpenNotifications: kotlin.Function0<kotlin.Unit>, onOpenAway: kotlin.Function0<kotlin.Unit>, onOpenClassifier: kotlin.Function1<kotlin.String, kotlin.Unit>, onOpenFaces: kotlin.Function0<kotlin.Unit>, onOpenServer: kotlin.Function0<kotlin.Unit>, onDetection: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onMotion: kotlin.Function2<kotlin.String, kotlin.Boolean, kotlin.Unit>, onDismissCameraError: kotlin.Function0<kotlin.Unit>, onTone: kotlin.Function1<com.meticulouscreations.homesafe.finance.domain.EconomyTone, kotlin.Unit>, onFinanceDrawerItems: kotlin.Function1<kotlin.collections.List<com.meticulouscreations.homesafe.finance.domain.FinanceDrawerItem>, kotlin.Unit>, onFigureModel: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureModel, kotlin.Unit>, onFigureStyle: kotlin.Function1<com.meticulouscreations.homesafe.fitness.domain.FigureStyle, kotlin.Unit>, onAppIcon: kotlin.Function1<com.meticulouscreations.homesafe.appicon.AppIcon, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, onPinAppShortcut: kotlin.Function1<com.meticulouscreations.homesafe.ui.screens.InnerApp, kotlin.Unit>, onMapProvider: kotlin.Function1<com.meticulouscreations.homesafe.maps.MapProvider, kotlin.Unit>, onGoogleMapsKey: kotlin.Function1<kotlin.String?, kotlin.Unit>, onOpenDoors: kotlin.Function0<kotlin.Unit>?, initialFold: com.meticulouscreations.homesafe.ui.screens.SettingsFold?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -2196,6 +2198,7 @@ internal fun com.meticulouscreations.homesafe.ui.screens.SettingsHome(state: com
     - onDismissCameraError: STABLE (function type)
     - onTone: STABLE (function type)
     - onFinanceDrawerItems: STABLE (function type)
+    - onFigureModel: STABLE (function type)
     - onFigureStyle: STABLE (function type)
     - onAppIcon: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
