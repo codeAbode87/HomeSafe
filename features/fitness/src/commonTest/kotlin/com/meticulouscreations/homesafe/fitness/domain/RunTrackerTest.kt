@@ -138,6 +138,20 @@ class RunTrackerTest {
     }
 
     @Test
+    fun oneGpsStepTimesEveryMileItCrosses() {
+        // A 20-minute GPS gap at 3 m/s spans two whole miles.
+        val tracker = RunTracker.replay(start, listOf(fix(0, 0.0), fix(1_200, 3_600.0)))
+        val latest = requireNotNull(tracker.recording("a", start + 1_200_000).lastMile)
+        assertEquals(2, latest.number)
+        assertEquals(536, latest.seconds)
+        assertEquals(0, latest.change)
+        near(2 * METERS_PER_MILE / 3, (latest.crossedAtMillis - start) / 1_000.0, 0.01)
+
+        tracker.apply(fix(1_210, 3_620.0))
+        assertEquals(latest, tracker.recording("a", start + 1_210_000).lastMile)
+    }
+
+    @Test
     fun aMileIsTimedWithoutThePauseInIt() {
         // A 9:00 mile with two minutes stood at a crossing halfway through it.
         val speed = METERS_PER_MILE / 540

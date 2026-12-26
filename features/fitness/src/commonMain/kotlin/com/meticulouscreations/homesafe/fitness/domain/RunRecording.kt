@@ -247,15 +247,7 @@ class RunTracker(private val startEpochMillis: Long) {
         lastSeen = fix
         val step = metersBetween(from, fix)
         if (step < maxOf(LEAST_STEP_METERS, (from.accuracyMeters + fix.accuracyMeters) / 4)) return
-        val number = (lastMile?.number ?: 0) + 1
-        val remaining = number * METERS_PER_MILE - meters
-        if (step >= remaining) {
-            // Interpolate the actual crossing, including a partial GPS step and excluding pauses.
-            val crossed = from.epochMillis + ((fix.epochMillis - from.epochMillis) * remaining / step).toLong()
-            val moving = movingMillisAt(crossed)
-            val seconds = ((moving - (lastMile?.movingMillis ?: 0)) / 1000.0).roundToInt()
-            lastMile = MileMark(number, moving, seconds, lastMile?.let { seconds - it.seconds }, crossed)
-        }
+        recordMileCrossings(from, fix, step)
         meters += step
         if (pendingMeters == 0.0) pendingFrom = from.epochMillis
         pendingTo = fix.epochMillis
@@ -265,6 +257,19 @@ class RunTracker(private val startEpochMillis: Long) {
         while (recent.isNotEmpty() && fix.epochMillis - recent.first().first > PACE_WINDOW_MILLIS * 2) recent.removeFirst()
         anchor = fix
         addRoutePoint(fix)
+    }
+
+    private fun recordMileCrossings(from: GpsFix, fix: GpsFix, step: Double) {
+        // A GPS gap can span several miles. Time each crossing from the same starting position.
+        var number = (lastMile?.number ?: 0) + 1
+        while (meters + step >= number * METERS_PER_MILE) {
+            val remaining = number * METERS_PER_MILE - meters
+            val crossed = from.epochMillis + ((fix.epochMillis - from.epochMillis) * remaining / step).toLong()
+            val moving = movingMillisAt(crossed)
+            val seconds = ((moving - (lastMile?.movingMillis ?: 0)) / 1000.0).roundToInt()
+            lastMile = MileMark(number, moving, seconds, lastMile?.let { seconds - it.seconds }, crossed)
+            number++
+        }
     }
 
     private fun start(fix: GpsFix) {
