@@ -181,8 +181,7 @@ jobs:
   #   between main's newest golden store and this tree. It fails closed: a failed compile is never
   #   read as "nothing changed" (axiom's build-status stamp), and a test it can't place fails it.
   # - full (no golden store yet, a change to the build's own files, or a Dependabot branch):
-  #   `./gradlew` runs every test, as before axiom. The golden store records the repository's own
-  #   classes and resources, not the libraries and plugins, so a change there must run everything.
+  #   Gradle runs every test. Changes to the build can also change which tests exist.
   #
   # --continue: one module's failures don't stop the others', so one run reports everything that is
   # broken.
@@ -191,6 +190,9 @@ jobs:
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
+      # Pin the v0.13.0 action with its nested action reference fixed for the repository rename.
+      AXIOM_VERSION: v0.13.0
+      AXIOM_TEST_TASKS: ':fake-frigate:test testAndroidHostTest'
       # What compiles every module's tests (no module's run: axiom runs them).
       AXIOM_COMPILE: >-
         :core-model:compileAndroidHostTest :core-data:compileAndroidHostTest :shared:compileAndroidHostTest
@@ -216,8 +218,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiomatic@v0.4.3
+      - uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
         with:
+          version: ${{ env.AXIOM_VERSION }}
           mode: install
 
       # main's newest golden store: the one of this pull request's base if it has one, else the
@@ -227,8 +230,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-main-${{ github.event.pull_request.base.sha || github.sha }}
-          restore-keys: axiom-golden-main-
+          key: axiom-golden-${{ env.AXIOM_VERSION }}-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-golden-${{ env.AXIOM_VERSION }}-main-
 
       - name: Selected tests, or all of them?
         id: plan
@@ -248,14 +251,14 @@ jobs:
           else
             # The build's own files, compared with the commit the golden store was recorded on
             # (not just this pull request's base: main may have moved since).
-            recorded="${GOLDEN_KEY#axiom-golden-main-}"
+            recorded="${GOLDEN_KEY##*-}"
             if ! git fetch --quiet --no-tags --depth=1 origin "$recorded"; then
               plan=full; echo "::notice::Can't fetch $recorded, the commit main's golden store was recorded on: every unit test runs."
             elif ! changed="$(git diff --name-only "$recorded" HEAD)"; then
               plan=full; echo "::notice::Can't compare this tree with $recorded: every unit test runs."
             # A here-string, not a pipe: grep -q stopping early would make git fail under pipefail.
             elif grep -qE '(^|/)(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties)$|^gradle/|^(build-logic|buildSrc)/' <<< "$changed"; then
-              plan=full; echo "::notice::The build's files changed since $recorded: libraries and plugins aren't in axiom's record, so every unit test runs."
+              plan=full; echo "::notice::The build's files changed since $recorded: every unit test runs."
             fi
           fi
           echo "Plan: $plan"
@@ -264,10 +267,12 @@ jobs:
       - name: Run the tests this change can reach
         env: *android-gradle
         if: steps.plan.outputs.plan == 'select'
-        uses: aglose/axiomatic@v0.4.3
+        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
         with:
+          version: ${{ env.AXIOM_VERSION }}
           mode: pr
           target: android
+          test-tasks: ${{ env.AXIOM_TEST_TASKS }}
           compile-tasks: ${{ env.AXIOM_COMPILE }}
           export-tasks: ${{ env.AXIOM_EXPORT }}
           gradle-args: --stacktrace
@@ -275,39 +280,52 @@ jobs:
       - name: Run every test
         env: *android-gradle
         if: steps.plan.outputs.plan == 'full'
-        run: ./gradlew :fake-frigate:test testAndroidHostTest --continue --stacktrace
+        run: |
+          read -ra tests <<< "$AXIOM_TEST_TASKS"
+          ./gradlew "${tests[@]}" --continue --stacktrace
 
       - name: Run every test, recording what each one runs
         env: *android-gradle
         id: capture
         if: steps.plan.outputs.plan == 'capture'
         run: |
+          read -ra tests <<< "$AXIOM_TEST_TASKS"
+          read -ra exports <<< "$AXIOM_EXPORT"
+          # The export tasks append rows. Start with an empty manifest for this capture.
+          rm -f .axiom/classpaths.tsv .axiom/classpaths.tsv.env
           ./gradlew -Daxiom.home="$AXIOM_HOME" -I "$(axiom path shadow-init)" \
             -Daxiom.witness.dir="$PWD/.axiom/witness" \
-            :fake-frigate:test testAndroidHostTest --continue --stacktrace
+            -I "$(axiom path export-init)" -Daxiom.manifest="$PWD/.axiom/classpaths.tsv" \
+            -Daxiom.export.tasks="$AXIOM_TEST_TASKS" \
+            "${tests[@]}" "${exports[@]}" --continue --stacktrace
       # exit 2: a test the previous golden store would have skipped failed; 1: results are missing.
       - name: Check the previous golden store skipped no failing test
         if: ${{ !cancelled() && steps.plan.outputs.plan == 'capture' && steps.golden.outputs.cache-matched-key != '' }}
-        uses: aglose/axiomatic@v0.4.3
+        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
         with:
+          version: ${{ env.AXIOM_VERSION }}
           mode: shadow
           target: android
           golden: .axiom/golden.axb
           witness-dir: .axiom/witness
+          manifest: .axiom/classpaths.tsv
       - name: Pack the new golden store
+        id: pack
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
-        uses: aglose/axiomatic@v0.4.3
+        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
         with:
+          version: ${{ env.AXIOM_VERSION }}
           mode: update-golden
           target: android
           golden: .axiom/golden.axb
           witness-dir: .axiom/witness
+          manifest: .axiom/classpaths.tsv
       - name: Save it for the pull requests
-        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         uses: actions/cache/save@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-main-${{ github.sha }}
+          key: axiom-golden-${{ env.AXIOM_VERSION }}-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
         if: always()

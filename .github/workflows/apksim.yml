@@ -47,6 +47,8 @@ jobs:
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
     env:
+      # Pin the v0.13.0 action with its nested action reference fixed for the repository rename.
+      AXIOM_VERSION: v0.13.0
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
     steps:
       - uses: actions/checkout@v7
@@ -61,9 +63,10 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - uses: aglose/axiomatic@v0.9.0
+      - uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
         if: inputs.tests == 'record' || inputs.tests == 'select'
         with:
+          version: ${{ env.AXIOM_VERSION }}
           mode: install
       # main's newest record: the one of this pull request's base if it has one, else the newest
       # saved. An older one is still sound: whatever changed since counts as changed.
@@ -73,8 +76,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .axiom/device
-          key: axiom-device-main-${{ github.event.pull_request.base.sha || github.sha }}
-          restore-keys: axiom-device-main-
+          key: axiom-device-${{ env.AXIOM_VERSION }}-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-device-${{ env.AXIOM_VERSION }}-main-
 
       - name: Audit the journey model against the current UI
         if: inputs.tests == 'select' || inputs.tests == 'record'
@@ -103,7 +106,7 @@ jobs:
             exit 0
           }
           [ -n "$GOLDEN_KEY" ] || everything "There is no record from main yet."
-          recorded="${GOLDEN_KEY#axiom-device-main-}"
+          recorded="${GOLDEN_KEY##*-}"
           git fetch --quiet --no-tags --depth=1 origin "$recorded" ||
             everything "Can't fetch $recorded, the commit main's record was made on."
           changed="$(git diff --name-only "$recorded" HEAD)" ||
@@ -151,7 +154,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .axiom/device
-          key: axiom-device-main-${{ github.sha }}
+          key: axiom-device-${{ env.AXIOM_VERSION }}-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
         if: always()
