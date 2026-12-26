@@ -3,6 +3,9 @@ package com.meticulouscreations.homesafe.fitness.domain
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
+private const val HEART_TOLERANCE_SECONDS = 30L
+internal const val TRACK_TOLERANCE_SECONDS = 45L
+
 /** Keep the same wall clock for all tracks. Gaps in GPS or sensor coverage stay gaps. */
 class RunTimeline(private val run: Run, detail: RunDetail) {
     val duration = (run.endEpochSeconds - run.startEpochSeconds).coerceAtLeast(1)
@@ -24,9 +27,9 @@ class RunTimeline(private val run: Run, detail: RunDetail) {
 
     fun time(fraction: Float): Long = run.startEpochSeconds + (fraction.coerceIn(0f, 1f).toDouble() * duration).roundToLong()
 
-    fun point(at: Long): RoutePoint? = nearest(route, at, 45) { requireNotNull(it.epochSeconds) }
+    fun point(at: Long): RoutePoint? = nearest(route, at, TRACK_TOLERANCE_SECONDS) { requireNotNull(it.epochSeconds) }
 
-    fun value(samples: List<HealthSample>, at: Long): Double? = nearest(samples, at, if (samples === heart) 30 else 45) { it.epochSeconds }?.value
+    fun value(samples: List<HealthSample>, at: Long): Double? = nearest(samples, at, if (samples === heart) HEART_TOLERANCE_SECONDS else TRACK_TOLERANCE_SECONDS) { it.epochSeconds }?.value
 
     private fun <T> nearest(samples: List<T>, at: Long, limit: Long, stamp: (T) -> Long): T? {
         val found = samples.binarySearch { stamp(it).compareTo(at) }

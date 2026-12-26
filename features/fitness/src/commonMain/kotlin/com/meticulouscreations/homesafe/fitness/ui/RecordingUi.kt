@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,7 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.meticulouscreations.homesafe.fitness.HeartUiState
 import com.meticulouscreations.homesafe.fitness.domain.GoalKind
 import com.meticulouscreations.homesafe.fitness.domain.GpsSignal
-import com.meticulouscreations.homesafe.fitness.domain.METERS_PER_MILE
+import com.meticulouscreations.homesafe.fitness.domain.METERS_PER_GOAL_UNIT
 import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunMetric
@@ -244,7 +245,7 @@ internal fun RecordingScreen(
             }
         }
         if (locked) {
-            HoldAction(stringResource(Res.string.fitness_dash_unlock), { onLock(false) }, Modifier.fillMaxWidth(), "fitness_run_unlock")
+            HoldAction(stringResource(Res.string.fitness_dash_unlock), { onLock(false) }, "fitness_run_unlock", Modifier.fillMaxWidth())
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (recording.paused) {
@@ -255,7 +256,7 @@ internal fun RecordingScreen(
                 } else {
                     ForgeButton(stringResource(Res.string.fitness_run_pause), onPause, Modifier.weight(1f).testTag("fitness_recording_pause"), colors = colors.run, icon = Icons.Filled.Pause)
                 }
-                HoldAction(stringResource(Res.string.fitness_dash_hold), onFinish, Modifier.weight(1f), "fitness_recording_finish")
+                HoldAction(stringResource(Res.string.fitness_dash_hold), onFinish, "fitness_recording_finish", Modifier.weight(1f))
             }
         }
         if (recording.route.size > 1) {
@@ -275,14 +276,18 @@ internal fun RecordingScreen(
     }
 }
 
+private const val HOLD_HINT_MILLIS = 2_400L
+private const val MILE_FRESHNESS_MILLIS = 12_000L
+private const val MILE_BANNER_MILLIS = 6_000L
+
 @Composable
-private fun HoldAction(label: String, onHold: () -> Unit, modifier: Modifier, tag: String) {
+private fun HoldAction(label: String, onHold: () -> Unit, tag: String, modifier: Modifier = Modifier) {
     val colors = FitnessTheme.colors
     val feedback = LocalHapticFeedback.current
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(hint) {
         if (hint) {
-            delay(2400)
+            delay(HOLD_HINT_MILLIS)
             hint = false
         }
     }
@@ -340,13 +345,13 @@ private fun goalLabel(kind: GoalKind) = when (kind) {
 
 @Composable
 private fun goalText(kind: GoalKind, target: Int): String = when (kind) {
-    GoalKind.DISTANCE -> RunFormat.distance(target * METERS_PER_MILE / 100).resolve()
+    GoalKind.DISTANCE -> RunFormat.distance(target * METERS_PER_GOAL_UNIT).resolve()
     GoalKind.DURATION -> stringResource(Res.string.fitness_dash_minutes, target)
     GoalKind.PACE -> RunFormat.pace(target).resolve()
 }
 
 @Composable
-private fun RunGoalPicker(onStart: (RunGoal?) -> Unit) {
+private fun ColumnScope.RunGoalPicker(onStart: (RunGoal?) -> Unit) {
     val colors = FitnessTheme.colors
     var kind by rememberSaveable { mutableStateOf<GoalKind?>(null) }
     val selected = kind
@@ -434,10 +439,10 @@ internal fun RunMilestones(recording: Recording, modifier: Modifier = Modifier) 
     LaunchedEffect(mile?.number) {
         if (mile != null && mile.number > announced) {
             announced = mile.number
-            if (recording.asOfMillis - mile.crossedAtMillis <= 12_000) {
+            if (recording.asOfMillis - mile.crossedAtMillis <= MILE_FRESHNESS_MILLIS) {
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 showing = true
-                delay(6000)
+                delay(MILE_BANNER_MILLIS)
                 showing = false
             }
         }

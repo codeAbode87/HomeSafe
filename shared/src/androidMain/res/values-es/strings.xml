@@ -11,6 +11,10 @@
     <string name="notif_channel_away_description">Una persona en cualquier cámara, o una puerta que se abre, cuando no hay nadie en casa</string>
     <string name="notif_channel_summaries_name">Resúmenes</string>
     <string name="notif_channel_summaries_description">Algunas veces al día: lo que vieron las cámaras mientras había alguien en casa</string>
+    <string name="notif_run_mile">Milla %1$d · %2$s /mi</string>
+    <string name="notif_run_even">Milla %1$d · %2$s /mi · mismo ritmo</string>
+    <string name="notif_run_faster">Milla %1$d · %2$s /mi · %3$s más rápido</string>
+    <string name="notif_run_slower">Milla %1$d · %2$s /mi · %3$s más lento</string>
     <string name="notif_channel_weather_name">Clima</string>
     <string name="notif_channel_weather_description">Lluvia o nieve en camino, y lo que traen hoy y mañana</string>
     <string name="notif_channel_weather_soon_name">Lluvia en camino</string>

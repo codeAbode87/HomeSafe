@@ -88,6 +88,7 @@ import com.meticulouscreations.homesafe.fitness.domain.BodyPart
 import com.meticulouscreations.homesafe.fitness.domain.Exercise
 import com.meticulouscreations.homesafe.fitness.domain.ExerciseClassifier
 import com.meticulouscreations.homesafe.fitness.domain.LoggedSet
+import com.meticulouscreations.homesafe.fitness.domain.MILLIS_PER_SECOND
 import com.meticulouscreations.homesafe.fitness.domain.MovementClassifier
 import com.meticulouscreations.homesafe.fitness.domain.Muscle
 import com.meticulouscreations.homesafe.fitness.domain.WorkoutMetric
@@ -262,7 +263,7 @@ internal fun WorkoutScreen(
         state.rest?.let { rest ->
             RestBar(
                 rest,
-                state.nowEpochSeconds * 1000,
+                state.nowEpochSeconds * MILLIS_PER_SECOND,
                 tints,
                 actions.onAdjustRest,
                 actions.onSkipRest,
@@ -874,6 +875,9 @@ private fun PullChip(name: String, onClick: () -> Unit, tint: Color, modifier: M
     }
 }
 
+private const val METRIC_WEIGHT = 1.5f
+private const val RECORDS_WEIGHT = 1.3f
+
 /** Number of results shown at a time, leaving room for the keyboard. */
 private const val MAX_MATCHES = 5
 
@@ -962,7 +966,7 @@ private fun WorkoutProgress(state: FitnessUiState, workout: ActiveWorkout, compl
             val minutes = ((state.nowEpochSeconds - workout.workout.startedAtEpochSeconds) / 60).coerceAtLeast(0)
             Stat(minutes.toString(), stringResource(Res.string.fitness_workout_elapsed), Modifier.weight(1f))
             Stat(workout.setCount.toString(), stringResource(Res.string.fitness_history_stat_sets), Modifier.weight(1f))
-            Stat(workout.recordCount.toString(), stringResource(Res.string.fitness_history_stat_records), Modifier.weight(1.3f), color = if (workout.recordCount > 0) colors.gold else colors.text)
+            Stat(workout.recordCount.toString(), stringResource(Res.string.fitness_history_stat_records), Modifier.weight(RECORDS_WEIGHT), color = if (workout.recordCount > 0) colors.gold else colors.text)
             if (beat.supported && !beat.wanted) {
                 RoundIconButton(Icons.Filled.MonitorHeart, stringResource(Res.string.fitness_heart_open), onOpenHeart, Modifier.testTag("fitness_heart_open"), tint = colors.textMuted, fill = colors.surfaceRaised)
             }
@@ -970,7 +974,7 @@ private fun WorkoutProgress(state: FitnessUiState, workout: ActiveWorkout, compl
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Stat(completed.toString(), stringResource(Res.string.fitness_dash_completed), Modifier.weight(1f).testTag("fitness_completed"))
             Row(
-                Modifier.weight(1.5f).clip(RoundedCornerShape(12.dp)).background(colors.surfaceRaised).handCursor()
+                Modifier.weight(METRIC_WEIGHT).clip(RoundedCornerShape(12.dp)).background(colors.surfaceRaised).handCursor()
                     .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.fitness_dash_metric)) {
                         actions.onDashboard(null, if (volume) WorkoutMetric.REPS else WorkoutMetric.VOLUME)
                     }.padding(horizontal = 12.dp, vertical = 6.dp).testTag("fitness_workout_metric"),

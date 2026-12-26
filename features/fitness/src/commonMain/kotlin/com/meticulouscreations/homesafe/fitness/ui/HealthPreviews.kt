@@ -195,6 +195,7 @@ object HealthFixtures {
      * A run being recorded with the phone's GPS: 2.14 miles in 19:40 of moving, most of the way
      * round the loop, [paused] or going at a 9:05 mile just now.
      */
+    @Suppress("MagicNumber") // Sample timings and splits for the preview.
     fun recording(paused: Boolean = false): Recording {
         val loop = (0..96).map { step ->
             val turn = 2 * PI * step / 120
@@ -212,7 +213,7 @@ object HealthFixtures {
             signal = GpsSignal.GOOD,
             route = loop,
             goal = RunGoal(GoalKind.DISTANCE, 310),
-            lastMile = MileMark(2, 1_100_000, 545, -10, NOW * 1000 - 80_000),
+            lastMile = MileMark(2, 1_100_000, 545, -10, NOW * 1_000 - 80_000),
         )
     }
 

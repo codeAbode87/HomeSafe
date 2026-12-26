@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,6 +83,7 @@ import com.meticulouscreations.homesafe.fitness.domain.RunWeek
 import com.meticulouscreations.homesafe.fitness.domain.Runs
 import com.meticulouscreations.homesafe.fitness.domain.RunsBoard
 import com.meticulouscreations.homesafe.fitness.domain.SECONDS_PER_DAY
+import com.meticulouscreations.homesafe.fitness.domain.TRACK_TOLERANCE_SECONDS
 import com.meticulouscreations.homesafe.fitness.domain.ZoneBounds
 import com.meticulouscreations.homesafe.maps.BaseMap
 import com.meticulouscreations.homesafe.text.UiText
@@ -790,7 +792,7 @@ private fun TrackHeader(label: String, value: String, tint: Color) {
 }
 
 @Composable
-private fun TrackChart(timeline: RunTimeline, samples: List<HealthSample>, position: Float, label: String, value: String, tint: Color, modifier: Modifier, inverted: Boolean = false) {
+private fun ColumnScope.TrackChart(timeline: RunTimeline, samples: List<HealthSample>, position: Float, label: String, value: String, tint: Color, modifier: Modifier = Modifier, inverted: Boolean = false) {
     TrackHeader(label, value, tint)
     val points = remember(timeline, samples) {
         val low = samples.minOf { it.value }
@@ -805,7 +807,7 @@ private fun TrackChart(timeline: RunTimeline, samples: List<HealthSample>, posit
         points.forEachIndexed { index, point ->
             val x = point.x * size.width
             val y = point.y * size.height
-            if (index == 0 || samples[index].epochSeconds - samples[index - 1].epochSeconds > 90) {
+            if (index == 0 || samples[index].epochSeconds - samples[index - 1].epochSeconds > 2 * TRACK_TOLERANCE_SECONDS) {
                 path.moveTo(x, y)
             } else {
                 path.lineTo(x, y)

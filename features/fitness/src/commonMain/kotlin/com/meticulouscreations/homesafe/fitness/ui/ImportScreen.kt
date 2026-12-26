@@ -3,6 +3,7 @@ package com.meticulouscreations.homesafe.fitness.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -232,7 +233,7 @@ internal fun ImportScreen(
 
 /** Read only on a tap. A full log can go directly to review without starting a keyboard session. */
 @Composable
-private fun PasteImportButton(onText: (String) -> Unit) {
+private fun ColumnScope.PasteImportButton(onText: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
     var empty by remember { mutableStateOf(false) }

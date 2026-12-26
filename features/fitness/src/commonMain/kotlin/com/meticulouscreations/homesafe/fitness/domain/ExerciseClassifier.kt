@@ -85,6 +85,7 @@ object ExerciseClassifier {
         n.has("chest", " pec ", " pecs ", "pec deck", "bench", "push up", "pushup", " fly", "crossover") -> BodyPart.CHEST
 
         n.has(" lateral") -> BodyPart.SHOULDERS
+
         n.has("hammer") -> BodyPart.BICEPS
 
         // Said of a press with nothing else to go on, it is a chest press.

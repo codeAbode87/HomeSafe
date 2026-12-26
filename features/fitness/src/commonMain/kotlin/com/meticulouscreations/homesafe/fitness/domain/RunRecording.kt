@@ -61,6 +61,10 @@ data class RecordedRun(
 @Immutable
 data class MileMark(val number: Int, val movingMillis: Long, val seconds: Int, val change: Int?, val crossedAtMillis: Long)
 
+internal const val METERS_PER_GOAL_UNIT = METERS_PER_MILE / 100
+internal const val MILLIS_PER_SECOND = 1_000L
+private const val MILLIS_PER_MINUTE = 60_000f
+
 enum class GoalKind { DISTANCE, DURATION, PACE }
 
 /** Hundredths of a mile, minutes, or seconds per mile. A goal never ends the recording. */
@@ -71,8 +75,8 @@ data class RunGoal(val kind: GoalKind, val target: Int) {
     }
 
     fun fraction(meters: Double, movingMillis: Long): Float? = when (kind) {
-        GoalKind.DISTANCE -> (meters / METERS_PER_MILE * 100 / target).toFloat()
-        GoalKind.DURATION -> movingMillis / (60_000f * target)
+        GoalKind.DISTANCE -> (meters / METERS_PER_GOAL_UNIT / target).toFloat()
+        GoalKind.DURATION -> movingMillis / (MILLIS_PER_MINUTE * target)
         GoalKind.PACE -> null
     }
 }
@@ -273,7 +277,7 @@ class RunTracker(private val startEpochMillis: Long) {
     private fun addRoutePoint(fix: GpsFix) {
         val last = routePoints.lastOrNull()
         if (last == null || metersBetween(last.latitude, last.longitude, fix.latitude, fix.longitude) >= ROUTE_STEP_METERS) {
-            routePoints += RoutePoint(fix.latitude, fix.longitude, fix.epochMillis / 1000, fix.altitudeMeters)
+            routePoints += RoutePoint(fix.latitude, fix.longitude, fix.epochMillis / MILLIS_PER_SECOND, fix.altitudeMeters)
         }
     }
 

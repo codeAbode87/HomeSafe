@@ -455,7 +455,7 @@ fun FitnessAppContent(
             ForgeBackground(
                 tint = heatOf.first,
                 tint2 = heatOf.second,
-                modifier = Modifier.fillMaxWidth().height(360.dp).graphicsLayer { alpha = 0.68f },
+                modifier = Modifier.fillMaxWidth().height(360.dp).graphicsLayer { alpha = BACKGROUND_ALPHA },
                 heat = if (page == FitnessPage.Workout) {
                     0.38f
                 } else if (state.phase.kind == PhaseKind.CUT) {
@@ -927,6 +927,8 @@ internal fun nextWorkoutActivity(before: WorkoutActivity?, setsChanged: Boolean,
 /** Until when the screen stays on for a workout in which something last happened at [lastActiveMillis], with a rest ending at [restEndsAtMillis] if one counts. */
 internal fun workoutAwakeUntil(lastActiveMillis: Long, restEndsAtMillis: Long?): Long =
     maxOf(lastActiveMillis, restEndsAtMillis ?: lastActiveMillis) + WORKOUT_AWAKE_MILLIS
+
+private const val BACKGROUND_ALPHA = 0.68f
 
 /** How long the screen stays on through a workout after the last thing that happened in it. Longer than any rest between sets. */
 internal const val WORKOUT_AWAKE_MILLIS = 10 * 60_000L
