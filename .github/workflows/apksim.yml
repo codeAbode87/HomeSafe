@@ -61,7 +61,7 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - uses: aglose/axiom@v0.9.0
+      - uses: aglose/axiomatic@v0.9.0
         if: inputs.tests == 'record' || inputs.tests == 'select'
         with:
           mode: install
