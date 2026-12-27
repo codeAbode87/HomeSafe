@@ -1064,7 +1064,6 @@ private fun AlertsSheetContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DraftSettingsCard(
     on: Boolean,
@@ -1148,6 +1147,7 @@ private fun DraftSettingsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GitHubConnectView(
     busy: Boolean,
