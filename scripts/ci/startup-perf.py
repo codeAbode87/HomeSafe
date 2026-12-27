@@ -126,8 +126,10 @@ def pixel_metrics(found):
 
 def classes_loaded(log):
     """How many of the app's classes were loaded before the first frame, from -Xlog:class+load."""
-    before, frame, _ = log.partition(f"] {FIRST_FRAME} ")
-    return len(set(LOADED.findall(before))) if frame else 0
+    # The JVM can log a class load between "[apksim] " and the timing, leaving the
+    # first-frame timing at the start of the next line. Count that class too.
+    frame = re.search(rf"^(?:\[apksim\] +)?{FIRST_FRAME} +\d+ ms +cpu +\d+ ms ", log, re.MULTILINE)
+    return len(set(LOADED.findall(log, 0, frame.start()))) if frame else 0
 
 
 class Side:

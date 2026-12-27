@@ -93,6 +93,12 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(2, gate.classes_loaded(LOG))
         self.assertEqual(0, gate.classes_loaded(LOG.replace("first-frame", "gone")))
 
+    def test_class_load_between_the_prefix_and_the_first_frame(self):
+        split = LOG.replace("[apksim] first-frame",
+                            "[apksim] [0.6s][info][class,load] a.d source: apksim:/app/\nfirst-frame")
+        self.assertEqual(3, gate.classes_loaded(split))
+        self.assertEqual(0, gate.classes_loaded(split.replace("first-frame", "first-frame missing")))
+
 
 class JudgeTest(unittest.TestCase):
     """The decision, on runs spread as they were on a busy Mac (±8% around 370 ms)."""
