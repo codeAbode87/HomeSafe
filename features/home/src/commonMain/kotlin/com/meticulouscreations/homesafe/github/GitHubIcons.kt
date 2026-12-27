@@ -36,6 +36,9 @@ internal val GitHubIssueIcon: ImageVector by lazy {
     }.build()
 }
 
+/** The purple of the GitHub questions tile in the app launcher and of its notifications. */
+internal val GitHubAccent = Color(0xFF8250DF)
+
 internal val GitHubDiscussionIcon: ImageVector by lazy {
     ImageVector.Builder(
         name = "GitHubDiscussion",

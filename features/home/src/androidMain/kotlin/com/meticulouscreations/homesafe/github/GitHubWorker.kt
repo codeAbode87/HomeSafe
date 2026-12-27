@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.graphics.toArgb
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -17,7 +18,8 @@ import com.meticulouscreations.homesafe.data.ApiKeyStoreName
 import com.meticulouscreations.homesafe.data.NotificationMuteStore
 import com.meticulouscreations.homesafe.data.createApiKeyStore
 import com.meticulouscreations.homesafe.data.createSilentChannel
-import com.meticulouscreations.homesafe.shared.R
+import com.meticulouscreations.homesafe.ui.notification.NotificationGlyph
+import com.meticulouscreations.homesafe.ui.notification.drawableRes
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.github_channel
 import homesafe.shared.generated.resources.github_draft_notice
@@ -173,7 +175,8 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val id = question?.let(::noticeId) ?: 0
         val tap = PendingIntent.getActivity(applicationContext, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notice = Notification.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification_summary)
+            .setSmallIcon(NotificationGlyph.GITHUB.drawableRes)
+            .setColor(GitHubAccent.toArgb())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))

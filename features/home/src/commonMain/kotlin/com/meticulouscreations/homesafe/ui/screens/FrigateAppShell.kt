@@ -101,6 +101,7 @@ import com.meticulouscreations.homesafe.domain.model.ConnectionRoute
 import com.meticulouscreations.homesafe.domain.model.MomentEvent
 import com.meticulouscreations.homesafe.domain.model.VideoFit
 import com.meticulouscreations.homesafe.finance.ui.FinanceTab
+import com.meticulouscreations.homesafe.github.githubLauncher
 import com.meticulouscreations.homesafe.navigation.AppDeepLinks
 import com.meticulouscreations.homesafe.navigation.BackStackViewModelStores
 import com.meticulouscreations.homesafe.navigation.DoorDeepLinks
@@ -1011,6 +1012,7 @@ private fun TabContent(tab: TopLevelRoute, nav: ShellNavigation, cardZoom: Camer
 private fun ShellOverlays(nav: ShellNavigation, cardZoom: CameraCardZoomState, tab: TopLevelRoute) {
     ReturnToAppChip(nav, tab)
     CardZoomOverlay(nav, cardZoom)
+    val openGitHub = githubLauncher()
     QuickAppSwitcher(
         open = nav.quickSwitcherOpen && !nav.appsInSidebar,
         onOpenApp = { app, origin -> nav.openApp(app, origin, tab) },
@@ -1019,6 +1021,12 @@ private fun ShellOverlays(nav: ShellNavigation, cardZoom: CameraCardZoomState, t
             nav.drawerOpen = true
         },
         onClose = { nav.quickSwitcherOpen = false },
+        onOpenGitHub = openGitHub?.let { open ->
+            {
+                nav.quickSwitcherOpen = false
+                open()
+            }
+        },
     )
     LocalShellApps.current(nav, tab)
 }

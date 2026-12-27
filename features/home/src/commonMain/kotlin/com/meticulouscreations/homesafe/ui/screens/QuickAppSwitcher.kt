@@ -54,6 +54,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.meticulouscreations.homesafe.github.GitHubAccent
+import com.meticulouscreations.homesafe.github.GitHubDiscussionIcon
 import com.meticulouscreations.homesafe.navigation.TopLevelRoute
 import com.meticulouscreations.homesafe.ui.WithTooltip
 import com.meticulouscreations.homesafe.ui.handCursor
@@ -61,6 +63,8 @@ import com.meticulouscreations.homesafe.ui.isCompactLandscape
 import com.meticulouscreations.homesafe.ui.preview.FrigatePreview
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import homesafe.shared.generated.resources.Res
+import homesafe.shared.generated.resources.github_summary
+import homesafe.shared.generated.resources.github_title
 import homesafe.shared.generated.resources.shell_apps_button
 import homesafe.shared.generated.resources.shell_drawer_section_apps
 import homesafe.shared.generated.resources.shell_quick_apps_all_cards
@@ -94,6 +98,9 @@ const val BOTTOM_NAV_APPS_TEST_TAG = "bottom_nav_apps"
 
 /** Test tag on the thumb-zone quick app switcher sheet. */
 const val QUICK_APP_SWITCHER_TEST_TAG = "quick_app_switcher"
+
+/** Test tag on the GitHub questions tile under the apps in [QuickAppSwitcher]. */
+const val QUICK_GITHUB_TEST_TAG = "quick_app_github"
 
 /** Test tag on one app's tile inside [QuickAppSwitcher]. */
 fun quickAppTileTestTag(app: InnerApp): String = "quick_app_${app.name.lowercase()}"
@@ -142,7 +149,8 @@ internal fun AppsNavButton(
  * A compact 3×2 app launcher rising right above the bottom nav so every inner app (Weather,
  * Fitness, Finance, Packages, Atlas, Charging) is reachable in one thumb tap without scrolling a
  * drawer. Tapping a tile grows the app from that tile's position; "All cards" opens the full
- * animated drawer for glanceable cards.
+ * animated drawer for glanceable cards. Where the host has GitHub questions ([onOpenGitHub] is not
+ * null), they get a wide tile of their own under the apps.
  */
 // Overlay that fills the scaffold's layer itself.
 @Suppress("ModifierMissing")
@@ -152,6 +160,7 @@ internal fun QuickAppSwitcher(
     onOpenApp: (InnerApp, Offset) -> Unit,
     onOpenDrawer: () -> Unit,
     onClose: () -> Unit,
+    onOpenGitHub: (() -> Unit)? = null,
 ) {
     val back = rememberPredictiveBack(enabled = open) { onClose() }
     val pane = stringResource(Res.string.shell_drawer_section_apps)
@@ -195,6 +204,7 @@ internal fun QuickAppSwitcher(
                 onOpenApp = onOpenApp,
                 onOpenDrawer = onOpenDrawer,
                 onClose = onClose,
+                onOpenGitHub = onOpenGitHub,
             )
         }
     }
@@ -208,6 +218,7 @@ private fun QuickAppSwitcherCard(
     onOpenApp: (InnerApp, Offset) -> Unit,
     onOpenDrawer: () -> Unit,
     onClose: () -> Unit,
+    onOpenGitHub: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(28.dp)
@@ -296,6 +307,54 @@ private fun QuickAppSwitcherCard(
                 }
             }
         }
+        if (onOpenGitHub != null) QuickGitHubTile(onOpenGitHub)
+    }
+}
+
+/** GitHub questions open on their own, not as an [InnerApp], so their tile is a row under the apps. */
+@Composable
+private fun QuickGitHubTile(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val name = stringResource(Res.string.github_title)
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f), shape)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = stringResource(Res.string.shell_quick_apps_open_app, name),
+                onClick = onOpen,
+            )
+            .handCursor()
+            .testTag(QUICK_GITHUB_TEST_TAG)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(GitHubAccent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(GitHubDiscussionIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(Res.string.github_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -341,12 +400,12 @@ private fun QuickAppTile(
     }
 }
 
-@Preview(name = "Quick app switcher", widthDp = 412, heightDp = 420)
-@Preview(name = "Quick app switcher, in Spanish", widthDp = 412, heightDp = 420, locale = "es")
+@Preview(name = "Quick app switcher", widthDp = 412, heightDp = 500)
+@Preview(name = "Quick app switcher, in Spanish", widthDp = 412, heightDp = 500, locale = "es")
 @Composable
 private fun QuickAppSwitcherPreview() {
     FrigatePreview {
-        QuickAppSwitcher(open = true, onOpenApp = { _, _ -> }, onOpenDrawer = {}, onClose = {})
+        QuickAppSwitcher(open = true, onOpenApp = { _, _ -> }, onOpenDrawer = {}, onClose = {}, onOpenGitHub = {})
     }
 }
 

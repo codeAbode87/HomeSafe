@@ -190,7 +190,7 @@
       "id": "modal:FrigateAppShell.TopBarMenu",
       "kind": "modal",
       "label": "DropdownMenu",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1362"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1370"
     },
     {
       "id": "modal:GitHubScreen.GitHubAlertsSheet",
@@ -304,7 +304,7 @@
       "id": "overlay:QuickAppSwitcher.QuickAppSwitcher",
       "kind": "overlay",
       "label": "Back-owning surface QuickAppSwitcher",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt:156"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/QuickAppSwitcher.kt:165"
     },
     {
       "id": "overlay:SettingsTabNav.SettingsTwoPanes",
@@ -670,31 +670,31 @@
       "id": "page:route.CameraDetailRoute",
       "kind": "page",
       "label": "Navigation route CameraDetailRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1400"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1408"
     },
     {
       "id": "page:route.CameraFramingRoute",
       "kind": "page",
       "label": "Navigation route CameraFramingRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1431"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1439"
     },
     {
       "id": "page:route.CameraListRoute",
       "kind": "page",
       "label": "Navigation route CameraListRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1385"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1393"
     },
     {
       "id": "page:route.CarTaggingRoute",
       "kind": "page",
       "label": "Navigation route CarTaggingRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1443"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1451"
     },
     {
       "id": "page:route.CarsHomeRoute",
       "kind": "page",
       "label": "Navigation route CarsHomeRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1449"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1457"
     },
     {
       "id": "page:route.ClassifierRoute",
@@ -706,19 +706,19 @@
       "id": "page:route.ClipEditorRoute",
       "kind": "page",
       "label": "Navigation route ClipEditorRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1457"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1465"
     },
     {
       "id": "page:route.DetectionZonesRoute",
       "kind": "page",
       "label": "Navigation route DetectionZonesRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1442"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1450"
     },
     {
       "id": "page:route.DoorsHomeRoute",
       "kind": "page",
       "label": "Navigation route DoorsHomeRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1446"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1454"
     },
     {
       "id": "page:route.DoorsRoute",
@@ -736,7 +736,7 @@
       "id": "page:route.NestCameraRoute",
       "kind": "page",
       "label": "Navigation route NestCameraRoute",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1414"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1422"
     },
     {
       "id": "page:route.NotificationsRoute",
