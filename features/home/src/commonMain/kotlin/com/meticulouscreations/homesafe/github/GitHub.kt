@@ -1,6 +1,7 @@
 package com.meticulouscreations.homesafe.github
 
 import androidx.compose.runtime.Immutable
+import com.meticulouscreations.homesafe.assistant.listing
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
@@ -15,7 +16,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -102,11 +105,7 @@ internal data class Question(
             return topComments + nestedReplies + reviewBodies + inlineComments
         }
 
-    fun needsReply(viewerLogin: String?): Boolean {
-        if (viewerLogin.isNullOrBlank()) return false
-        val latestHuman = posts.lastOrNull { it.author?.kind != "Bot" } ?: return false
-        return latestHuman.author?.login != viewerLogin
-    }
+    fun needsReply(viewerLogin: String?): Boolean = awaitingReply(viewerLogin) != null
 
     fun latestReviewThread(): ReviewThread? = latestPost.reviewId?.let { reviewId ->
         reviewThreads.nodes.find { it.id == reviewId }
@@ -170,6 +169,23 @@ internal fun Inbox.alertsSince(cursor: Cursor?): List<Pair<Question, Post>> {
     }
 }
 
+private const val LINES_AROUND = 12
+
+/** The lines of [text] near each place [find] turns up, numbered, stretches apart from each other. */
+internal fun linesAround(text: String, find: String): String {
+    val lines = text.lines()
+    val near = lines.indices.filter { lines[it].contains(find, ignoreCase = true) }
+        .flatMap { it - LINES_AROUND..it + LINES_AROUND }
+        .filter { it in lines.indices }
+        .distinct()
+    if (near.isEmpty()) return "\"$find\" isn't in it (${lines.size} lines)."
+    return near.mapIndexed { index, line ->
+        (if (index > 0 && near[index - 1] != line - 1) "…\n" else "") + "${line + 1}: ${lines[line]}"
+    }.joinToString("\n")
+}
+
+private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
+
 internal class GitHubDenied : Exception()
 
 // No Frigate cookies, request logging or relay. All node IDs come from this repository's
@@ -191,6 +207,43 @@ internal class GitHub(private val client: HttpClient, private val token: String)
             buildJsonObject { put("number", number) },
         )
         return json.decodeFromJsonElement(Question.serializer(), data.getValue("repository").jsonObject.getValue(field))
+    }
+
+    /** The pull requests that name thread [number], described for Claude. A search for a number alone matches it anywhere, so each is checked. */
+    suspend fun pullRequestsMentioning(number: Int): String {
+        val mention = Regex("(#|/issues/|/pull/|/discussions/)$number\\b")
+        return search("is:pr $number") { found ->
+            found.text("number") != "$number" && mention.containsMatchIn(found.text("title").orEmpty() + "\n" + found.text("bodyText").orEmpty())
+        }
+    }
+
+    /** The repository's issues and pull requests matching [query] that [keep] lets through, described for Claude. */
+    suspend fun search(query: String, keep: (JsonObject) -> Boolean = { true }): String {
+        val data = execute(SEARCH, buildJsonObject { put("query", "repo:$REPOSITORY $query") })
+        val found = data.getValue("search").jsonObject.getValue("nodes").jsonArray.map { it.jsonObject }
+            // A `repo:` in the query itself would widen the search past this repository.
+            .filter { it["repository"]?.jsonObject?.text("nameWithOwner") == REPOSITORY && keep(it) }
+        return listing(found, SEARCH_LIMIT) {
+            val author = (it["author"] as? JsonObject)?.text("login") ?: "ghost"
+            "${it.text("__typename")} #${it.text("number")} ${it.text("state")}, @$author, ${it.text("createdAt")}: ${it.text("title")}\n  ${collapseSnippet(it.text("bodyText").orEmpty()).take(SEARCH_BODY_CHARS)}"
+        }
+    }
+
+    /** The latest release and what merged lately, described for Claude. */
+    suspend fun news(): String {
+        val repository = execute(NEWS).getValue("repository").jsonObject
+        val release = (repository["latestRelease"] as? JsonObject)?.let { "Latest release: ${it.text("tagName")}, ${it.text("publishedAt")}" } ?: "No release yet"
+        val merged = repository.getValue("pullRequests").jsonObject.getValue("nodes").jsonArray.map { it.jsonObject }
+        return "$release\nMerged lately:\n" + listing(merged, merged.size) { "#${it.text("number")} ${it.text("mergedAt")}: ${it.text("title")}" }
+    }
+
+    /** A file of the main branch, or only its lines around [find]; or what a folder holds. */
+    suspend fun read(path: String, find: String? = null): String {
+        val data = execute(READ, buildJsonObject { put("expression", "HEAD:${path.trim().trim('/')}") })
+        val found = data.getValue("repository").jsonObject["object"] as? JsonObject ?: return "There is no $path."
+        found["entries"]?.let { entries -> return entries.jsonArray.joinToString("\n") { "${it.jsonObject.text("type")} ${it.jsonObject.text("name")}" } }
+        val text = found.text("text") ?: return "$path isn't a text file."
+        return if (find == null) text else linesAround(text, find)
     }
 
     suspend fun reply(question: Question, text: String, reviewId: String? = null): Post {
@@ -239,6 +292,14 @@ internal class GitHub(private val client: HttpClient, private val token: String)
     }
 
     private companion object {
+        const val REPOSITORY = "aglose/apksim"
+        const val SEARCH_LIMIT = 10
+        const val SEARCH_BODY_CHARS = 400
+        const val FOUND = "__typename number title state createdAt bodyText author{login} repository{nameWithOwner}"
+        const val SEARCH = "query(\$query:String!){search(query:\$query,type:ISSUE,first:30){nodes{... on Issue{$FOUND} ... on PullRequest{$FOUND}}}}"
+        const val NEWS = """query{repository(owner:"aglose",name:"apksim"){latestRelease{tagName publishedAt}
+            pullRequests(states:MERGED,first:40,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title mergedAt}}}}"""
+        const val READ = """query(${'$'}expression:String!){repository(owner:"aglose",name:"apksim"){object(expression:${'$'}expression){... on Blob{text} ... on Tree{entries{name type}}}}}"""
         const val POST = "id createdAt author{login __typename}"
         const val POST_BODY = "$POST bodyText"
         const val HEAD = "__typename number title $POST"

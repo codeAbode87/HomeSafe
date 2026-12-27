@@ -34,6 +34,8 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +43,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meticulouscreations.homesafe.text.resolve
 import com.meticulouscreations.homesafe.ui.theme.LocalFrigateExtraColors
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.common_back
@@ -72,6 +77,16 @@ import homesafe.shared.generated.resources.github_badge_you
 import homesafe.shared.generated.resources.github_clear_inline
 import homesafe.shared.generated.resources.github_comment_count
 import homesafe.shared.generated.resources.github_deleted
+import homesafe.shared.generated.resources.github_draft_again
+import homesafe.shared.generated.resources.github_draft_clear
+import homesafe.shared.generated.resources.github_draft_edited
+import homesafe.shared.generated.resources.github_draft_needs_key
+import homesafe.shared.generated.resources.github_draft_none
+import homesafe.shared.generated.resources.github_draft_use
+import homesafe.shared.generated.resources.github_draft_waiting
+import homesafe.shared.generated.resources.github_draft_write
+import homesafe.shared.generated.resources.github_drafted
+import homesafe.shared.generated.resources.github_drafting
 import homesafe.shared.generated.resources.github_handle
 import homesafe.shared.generated.resources.github_pending
 import homesafe.shared.generated.resources.github_post
@@ -101,7 +116,7 @@ private const val RELATIVE_MAX_DAYS = 7L
 private const val MONOGRAM_CHARS = 2
 private val ThreadMaxWidth = 680.dp
 private val ReviewCardHeaderColor = Color(0xFF232528)
-private const val COMPOSER_MAX_LINES = 5
+private const val COMPOSER_MAX_LINES = 9
 
 private sealed interface TimelineItem {
     val sortKey: String
@@ -192,8 +207,25 @@ internal fun GitHubThreadView(
 ) {
     val uri = LocalUriHandler.current
     val viewerLogin = state.resolvedViewerLogin
-    var draft by rememberSaveable(question.id, state.sentId) { mutableStateOf("") }
-    var targetReviewId by rememberSaveable(question.id, state.sentId) { mutableStateOf(initialInlineTarget) }
+    val suggestion = remember(question, viewerLogin, state.drafts, state.draftsOn) {
+        if (state.draftsOn) state.drafts.draftFor(question, viewerLogin) else null
+    }
+    var draft by rememberSaveable(question.id, state.sentId) { mutableStateOf(suggestion?.text.orEmpty()) }
+    var targetReviewId by rememberSaveable(question.id, state.sentId) { mutableStateOf(initialInlineTarget ?: suggestion?.reviewId) }
+    // The suggestion last put in the composer. One that comes later goes in only over that or an
+    // empty box, and not away from a review thread the person picked: otherwise it waits for "Use it".
+    var placed by rememberSaveable(question.id, state.sentId) { mutableStateOf(suggestion?.text) }
+    var pickedTarget by rememberSaveable(question.id, state.sentId) { mutableStateOf(false) }
+    fun place(reply: ReplyDraft) {
+        draft = reply.text
+        targetReviewId = reply.reviewId
+        placed = reply.text
+        pickedTarget = false
+    }
+    LaunchedEffect(suggestion) {
+        val untouched = (draft.isBlank() || draft == placed) && !pickedTarget
+        if (suggestion != null && suggestion.text != placed && untouched) place(suggestion)
+    }
     val activeThread = remember(question.reviewThreads, targetReviewId) {
         targetReviewId?.let { id -> question.reviewThreads.nodes.find { it.id == id } }
     }
@@ -252,6 +284,7 @@ internal fun GitHubThreadView(
                             nowEpochSeconds = nowEpochSeconds,
                             onTarget = {
                                 targetReviewId = if (targetReviewId == item.thread.id) null else item.thread.id
+                                pickedTarget = true
                             },
                         )
                     }
@@ -264,10 +297,35 @@ internal fun GitHubThreadView(
             onDraftChange = { draft = it },
             viewerLogin = viewerLogin,
             targetThread = activeThread,
-            onClearTarget = { targetReviewId = null },
+            onClearTarget = {
+                targetReviewId = null
+                pickedTarget = true
+            },
             busy = state.busy,
             error = state.error?.let { stringResource(it) },
             onSend = { actions.reply(draft, activeThread?.id) },
+            suggestionBar = {
+                if (state.draftsOn && question.awaitingReply(viewerLogin) != null) {
+                    SuggestionBar(
+                        suggested = suggestion != null,
+                        placed = when {
+                            draft.isBlank() || placed == null || suggestion?.text != placed -> Placed.NO
+                            draft == placed -> Placed.AS_WRITTEN
+                            else -> Placed.EDITED
+                        },
+                        drafting = state.drafting,
+                        canDraft = state.canDraft,
+                        error = state.draftError?.resolve(),
+                        enabled = !state.busy,
+                        onUse = { suggestion?.let(::place) },
+                        onClear = {
+                            draft = ""
+                            if (!pickedTarget) targetReviewId = null
+                        },
+                        onRedraft = actions::redraft,
+                    )
+                }
+            },
         )
     }
 }
@@ -608,6 +666,72 @@ private fun ReviewThreadCard(
     }
 }
 
+/** Whether what is in the composer is the current suggestion. */
+private enum class Placed { NO, AS_WRITTEN, EDITED }
+
+/** Over the composer: where Claude's draft stands, and what to do with it. */
+@Composable
+private fun SuggestionBar(
+    suggested: Boolean,
+    placed: Placed,
+    drafting: Boolean,
+    canDraft: Boolean,
+    error: String?,
+    enabled: Boolean,
+    onUse: () -> Unit,
+    onClear: () -> Unit,
+    onRedraft: () -> Unit,
+) {
+    val label = when {
+        drafting -> stringResource(Res.string.github_drafting)
+        error != null -> error
+        placed == Placed.AS_WRITTEN -> stringResource(Res.string.github_drafted)
+        placed == Placed.EDITED -> stringResource(Res.string.github_draft_edited)
+        suggested -> stringResource(Res.string.github_draft_waiting)
+        canDraft -> stringResource(Res.string.github_draft_none)
+        else -> stringResource(Res.string.github_draft_needs_key)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (drafting) {
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (error != null && !drafting) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+        )
+        if (!drafting) {
+            if (placed == Placed.AS_WRITTEN) {
+                SuggestionAction(stringResource(Res.string.github_draft_clear), enabled, onClear)
+            } else if (suggested && placed == Placed.NO) {
+                SuggestionAction(stringResource(Res.string.github_draft_use), enabled, onUse)
+            }
+            if (canDraft) {
+                SuggestionAction(stringResource(if (suggested) Res.string.github_draft_again else Res.string.github_draft_write), enabled, onRedraft)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp)) {
+        Text(text = label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
 @Composable
 private fun DockedReplyComposer(
     draft: String,
@@ -618,6 +742,7 @@ private fun DockedReplyComposer(
     busy: Boolean,
     error: String?,
     onSend: () -> Unit,
+    suggestionBar: @Composable () -> Unit,
 ) {
     val extra = LocalFrigateExtraColors.current
     val blue = extra.vehiclesMarker
@@ -647,6 +772,7 @@ private fun DockedReplyComposer(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
+            suggestionBar()
             AnimatedVisibility(visible = targetThread != null) {
                 targetThread?.let { thread ->
                     Surface(

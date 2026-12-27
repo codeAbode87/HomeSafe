@@ -80,6 +80,22 @@ menu removes it for everyone. A key an older build kept on the phone is moved in
 off the phone, the first time the vault opens. Calls go through their own HTTP client, so Frigate's
 session cookies never ride along.
 
+## Drafting GitHub replies
+
+Android's GitHub screen (`features/home`, package `github`) has Claude draft a reply to each apksim
+thread waiting on one: the newest five when the inbox loads, any other when it is opened, and up to
+three new alerts in each background check, whose notification then gains the draft. `GitHubDrafter`
+runs `AssistantAgent` with a prompt of its own and two tools that only read the public repository
+(search its issues and pull requests; read a file). Nothing it has can post: the draft goes in the
+composer, and sending is the person's tap. One draft is kept per thread for its newest post, so the
+same one isn't paid for twice, and it uses the model picked for the assistant.
+
+The screen is an Activity of its own and its checks run with the app closed, where the vault is
+shut. So it uses the household's key only while the signed-in app is alive in the same process
+(`SignedInKeys`, in memory, never copied), and otherwise a key the person adds for this phone under
+the inbox's alert settings, sealed by the Keystore as the GitHub token is. Disconnecting GitHub
+removes that key and the drafts.
+
 ## The look
 
 The glow is a runtime shader (`ASSISTANT_GLOW_SHADER`): AGSL on Android, the same source as a Skia

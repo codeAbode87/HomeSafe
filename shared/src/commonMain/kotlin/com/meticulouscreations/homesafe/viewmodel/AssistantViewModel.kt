@@ -9,6 +9,10 @@ import com.meticulouscreations.homesafe.assistant.AssistantAgent
 import com.meticulouscreations.homesafe.assistant.AssistantModel
 import com.meticulouscreations.homesafe.assistant.AssistantModelFamily
 import com.meticulouscreations.homesafe.assistant.latestModels
+import com.meticulouscreations.homesafe.assistant.saveFamily
+import com.meticulouscreations.homesafe.assistant.saveModels
+import com.meticulouscreations.homesafe.assistant.savedFamily
+import com.meticulouscreations.homesafe.assistant.savedModels
 import com.meticulouscreations.homesafe.assistant.userMessage
 import com.meticulouscreations.homesafe.data.ASSISTANT_KEYS
 import com.meticulouscreations.homesafe.data.ApiKeyStore
@@ -194,7 +198,7 @@ class AssistantViewModel(
     }
 
     fun selectFamily(family: AssistantModelFamily) {
-        store.saveString(PREF_FAMILY, family.name)
+        store.saveFamily(family)
         _uiState.update { it.copy(family = family) }
     }
 
@@ -230,7 +234,7 @@ class AssistantViewModel(
             val listed = runCatching { api.listModels(key) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@launch
             val latest = latestModels(listed)
             val models = AssistantModelFamily.entries.map { latest.getValue(it) }
-            store.saveString(PREF_MODELS, models.joinToString("\n") { "${it.family.name}\t${it.id}\t${it.displayName.orEmpty()}" })
+            store.saveModels(models)
             store.saveString(PREF_MODELS_AT, clock.now().epochSeconds.toString())
             _uiState.update { it.copy(models = models) }
         }
@@ -239,8 +243,8 @@ class AssistantViewModel(
     /** [state] with what the store holds: whether there is a key, and the settings. */
     private fun stored(state: AssistantUiState): AssistantUiState = state.copy(
         hasKey = keys.current(HouseholdKeys.ANTHROPIC) != null,
-        family = store.string(PREF_FAMILY)?.let { name -> AssistantModelFamily.entries.firstOrNull { it.name == name } } ?: AssistantModelFamily.Default,
-        models = cachedModels() ?: state.models,
+        family = store.savedFamily(),
+        models = store.savedModels() ?: state.models,
         includeScreen = store.string(PREF_INCLUDE_SCREEN) != "false",
     )
 
@@ -257,15 +261,6 @@ class AssistantViewModel(
         }
     }
 
-    private fun cachedModels(): List<AssistantModel>? {
-        val saved = store.string(PREF_MODELS)?.lines()?.mapNotNull { line ->
-            val (family, id, name) = line.split('\t').takeIf { it.size == 3 } ?: return@mapNotNull null
-            val known = AssistantModelFamily.entries.firstOrNull { it.name == family } ?: return@mapNotNull null
-            AssistantModel(known, id, name.ifEmpty { null })
-        }?.associateBy { it.family } ?: return null
-        return AssistantModelFamily.entries.map { saved[it] ?: AssistantModel.fallback(it) }
-    }
-
     private fun updateLastTurn(change: (AssistantTurn) -> AssistantTurn) = _uiState.update { state ->
         state.copy(turns = state.turns.dropLast(1) + listOfNotNull(state.turns.lastOrNull()?.let(change)))
     }
@@ -279,9 +274,7 @@ class AssistantViewModel(
     }
 
     private companion object {
-        const val PREF_FAMILY = "family"
         const val PREF_INCLUDE_SCREEN = "include_screen"
-        const val PREF_MODELS = "models"
         const val PREF_MODELS_AT = "models_checked_at"
         const val MODELS_MAX_AGE_SECONDS = 24 * 3_600L
     }

@@ -19,13 +19,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.lifecycleScope
 import com.meticulouscreations.homesafe.data.NotificationMuteStore
+import com.meticulouscreations.homesafe.text.LocalizedException
+import com.meticulouscreations.homesafe.text.UiText
 import com.meticulouscreations.homesafe.ui.theme.FrigateTheme
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.github_denied
+import homesafe.shared.generated.resources.github_draft_failed
 import homesafe.shared.generated.resources.github_failed
 import homesafe.shared.generated.resources.github_unconfirmed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,11 +40,14 @@ internal actual fun githubLauncher(): (() -> Unit)? {
     return { context.startActivity(Intent(context, GitHubActivity::class.java)) }
 }
 
+private const val MAX_AHEAD = 5
+
 /** A notification can go straight to a thread even with the camera server signed out. */
 class GitHubActivity : ComponentActivity() {
     private val store by lazy { GitHubStore(applicationContext) }
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private var state by mutableStateOf(GitHubState())
+    private var draftJob: Job? = null
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { updatePermission() }
 
     private val actions = object : GitHubActions {
@@ -53,10 +61,12 @@ class GitHubActivity : ComponentActivity() {
                 if (number > 0) {
                     val question = github.thread(number, checkNotNull(intent.getStringExtra(KIND)))
                     state = state.copy(thread = question, viewerLogin = store.viewer ?: state.viewerLogin)
+                    startDrafting(listOf(question))
                 } else {
                     val inbox = github.inbox()
                     withContext(Dispatchers.IO) { store.saveViewer(inbox.viewer.login) }
                     state = state.copy(inbox = inbox, viewerLogin = inbox.viewer.login, alerts = store.enabled)
+                    draftWaiting()
                 }
             }
         }
@@ -65,10 +75,12 @@ class GitHubActivity : ComponentActivity() {
             val inbox = gitHubClient().use { GitHub(it, token).inbox() }
             withContext(Dispatchers.IO) { store.connect(token, inbox) }
             state = state.copy(connected = true, inbox = inbox, viewerLogin = inbox.viewer.login, alerts = true)
+            draftWaiting()
             if (!manager.areNotificationsEnabled()) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
         override fun disconnect() {
+            draftJob?.cancel()
             store.disconnect()
             intent.removeExtra(NUMBER)
             state = GitHubState()
@@ -103,6 +115,22 @@ class GitHubActivity : ComponentActivity() {
             val comment = gitHubClient().use { GitHub(it, token).reply(question, body, reviewId) }
             state = state.copy(thread = question.withReply(comment), sentId = comment.id)
         }
+
+        override fun redraft() = startDrafting(listOfNotNull(state.thread), again = true)
+
+        override fun enableDrafts(on: Boolean) {
+            store.replies.on = on
+            if (!on) draftJob?.cancel()
+            showDrafts()
+            if (on) draftWaiting()
+        }
+
+        override fun saveDraftKey(key: String?) {
+            store.replies.saveKey(key)
+            state = state.copy(draftError = null)
+            showDrafts()
+            draftWaiting()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -118,6 +146,7 @@ class GitHubActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updatePermission()
+        showDrafts()
         if (!store.connected && state.connected) finish()
     }
 
@@ -126,6 +155,48 @@ class GitHubActivity : ComponentActivity() {
             muted = NotificationMuteStore.isMuted(applicationContext),
             allowed = manager.areNotificationsEnabled() && manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE,
         )
+    }
+
+    private fun showDrafts() {
+        state = state.copy(drafts = store.replies.all(), draftsOn = store.replies.on, canDraft = store.replies.key() != null, hasDraftKey = store.replies.hasKey)
+    }
+
+    /** The newest few threads waiting on a reply; an older one is drafted when it is opened. */
+    private fun draftWaiting() {
+        val inbox = state.inbox ?: return
+        startDrafting(inbox.questions.filter { it.needsReply(inbox.viewer.login) }.take(MAX_AHEAD), inbox)
+    }
+
+    private fun startDrafting(questions: List<Question>, inbox: Inbox? = null, again: Boolean = false) {
+        showDrafts()
+        if (!state.draftsOn || !state.canDraft) return
+        val wanted = questions.filter { again || store.replies.isDrafting(it) || state.drafts.draftFor(it, state.resolvedViewerLogin) == null }
+            .filter { it.needsReply(state.resolvedViewerLogin) }
+        if (wanted.isEmpty()) return
+        val before = draftJob
+        draftJob = lifecycleScope.launch {
+            before?.cancelAndJoin()
+            state = state.copy(drafting = true, draftError = null)
+            try {
+                for (question in wanted) {
+                    // One Claude has no reply for doesn't hold up the rest; a bad key or no connection would fail them all.
+                    try {
+                        store.replies.draft(question, inbox, again)
+                    } catch (none: NoDraftException) {
+                        state = state.copy(draftError = none.text)
+                    }
+                    showDrafts()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: LocalizedException) {
+                state = state.copy(draftError = failure.text)
+            } catch (_: Exception) {
+                state = state.copy(draftError = UiText.of(Res.string.github_draft_failed))
+            } finally {
+                state = state.copy(drafting = false)
+            }
+        }
     }
 
     private fun load(posting: Boolean = false, block: suspend () -> Unit) {

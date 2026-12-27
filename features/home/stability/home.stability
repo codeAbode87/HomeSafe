@@ -5,12 +5,14 @@
 //   ./gradlew :home:stabilityDump
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.AlertsSheetContent(state: com.meticulouscreations.homesafe.github.GitHubState, onEnable: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onAllow: kotlin.Function0<kotlin.Unit>, onDisconnect: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.AlertsSheetContent(state: com.meticulouscreations.homesafe.github.GitHubState, onEnable: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onEnableDrafts: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onSaveDraftKey: kotlin.Function1<kotlin.String?, kotlin.Unit>, onAllow: kotlin.Function0<kotlin.Unit>, onDisconnect: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: STABLE (marked @Stable or @Immutable)
     - onEnable: STABLE (function type)
+    - onEnableDrafts: STABLE (function type)
+    - onSaveDraftKey: STABLE (function type)
     - onAllow: STABLE (function type)
     - onDisconnect: STABLE (function type)
 
@@ -37,7 +39,7 @@ private fun com.meticulouscreations.homesafe.github.CommentCard(post: com.meticu
     - nowEpochSeconds: STABLE (class with no mutable properties)
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.DockedReplyComposer(draft: kotlin.String, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, viewerLogin: kotlin.String?, targetThread: com.meticulouscreations.homesafe.github.ReviewThread?, onClearTarget: kotlin.Function0<kotlin.Unit>, busy: kotlin.Boolean, error: kotlin.String?, onSend: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.DockedReplyComposer(draft: kotlin.String, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, viewerLogin: kotlin.String?, targetThread: com.meticulouscreations.homesafe.github.ReviewThread?, onClearTarget: kotlin.Function0<kotlin.Unit>, busy: kotlin.Boolean, error: kotlin.String?, onSend: kotlin.Function0<kotlin.Unit>, suggestionBar: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -49,15 +51,30 @@ private fun com.meticulouscreations.homesafe.github.DockedReplyComposer(draft: k
     - busy: STABLE (primitive type)
     - error: STABLE (class with no mutable properties)
     - onSend: STABLE (function type)
+    - suggestionBar: STABLE (composable function type)
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.GitHubAlertsSheet(state: com.meticulouscreations.homesafe.github.GitHubState, onDismiss: kotlin.Function0<kotlin.Unit>, onEnable: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onAllow: kotlin.Function0<kotlin.Unit>, onDisconnect: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.DraftSettingsCard(on: kotlin.Boolean, canDraft: kotlin.Boolean, hasKey: kotlin.Boolean, error: kotlin.String?, onEnable: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onSaveKey: kotlin.Function1<kotlin.String?, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - on: STABLE (primitive type)
+    - canDraft: STABLE (primitive type)
+    - hasKey: STABLE (primitive type)
+    - error: STABLE (class with no mutable properties)
+    - onEnable: STABLE (function type)
+    - onSaveKey: STABLE (function type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.GitHubAlertsSheet(state: com.meticulouscreations.homesafe.github.GitHubState, onDismiss: kotlin.Function0<kotlin.Unit>, onEnable: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onEnableDrafts: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onSaveDraftKey: kotlin.Function1<kotlin.String?, kotlin.Unit>, onAllow: kotlin.Function0<kotlin.Unit>, onDisconnect: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: STABLE (marked @Stable or @Immutable)
     - onDismiss: STABLE (function type)
     - onEnable: STABLE (function type)
+    - onEnableDrafts: STABLE (function type)
+    - onSaveDraftKey: STABLE (function type)
     - onAllow: STABLE (function type)
     - onDisconnect: STABLE (function type)
 
@@ -130,13 +147,14 @@ private fun com.meticulouscreations.homesafe.github.InboxSectionHeader(title: ko
     - topPadding: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.InboxThreadRow(question: com.meticulouscreations.homesafe.github.Question, viewerLogin: kotlin.String?, needsReply: kotlin.Boolean, shape: androidx.compose.foundation.shape.RoundedCornerShape, nowEpochSeconds: kotlin.Long?, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.InboxThreadRow(question: com.meticulouscreations.homesafe.github.Question, viewerLogin: kotlin.String?, needsReply: kotlin.Boolean, drafted: kotlin.Boolean, shape: androidx.compose.foundation.shape.RoundedCornerShape, nowEpochSeconds: kotlin.Long?, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - question: STABLE (marked @Stable or @Immutable)
     - viewerLogin: STABLE (class with no mutable properties)
     - needsReply: STABLE (primitive type)
+    - drafted: STABLE (primitive type)
     - shape: STABLE (marked @Stable or @Immutable)
     - nowEpochSeconds: STABLE (class with no mutable properties)
     - onClick: STABLE (function type)
@@ -232,6 +250,30 @@ private fun com.meticulouscreations.homesafe.github.StatusBannerCard(message: ko
     - isError: STABLE (primitive type)
     - actionLabel: STABLE (class with no mutable properties)
     - onAction: STABLE (function type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.SuggestionAction(label: kotlin.String, enabled: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - label: STABLE (String is immutable)
+    - enabled: STABLE (primitive type)
+    - onClick: STABLE (function type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.SuggestionBar(suggested: kotlin.Boolean, placed: com.meticulouscreations.homesafe.github.Placed, drafting: kotlin.Boolean, canDraft: kotlin.Boolean, error: kotlin.String?, enabled: kotlin.Boolean, onUse: kotlin.Function0<kotlin.Unit>, onClear: kotlin.Function0<kotlin.Unit>, onRedraft: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - suggested: STABLE (primitive type)
+    - placed: STABLE (class with no mutable properties)
+    - drafting: STABLE (primitive type)
+    - canDraft: STABLE (primitive type)
+    - error: STABLE (class with no mutable properties)
+    - enabled: STABLE (primitive type)
+    - onUse: STABLE (function type)
+    - onClear: STABLE (function type)
+    - onRedraft: STABLE (function type)
 
 @Composable
 private fun com.meticulouscreations.homesafe.github.ThreadTopBar(question: com.meticulouscreations.homesafe.github.Question, busy: kotlin.Boolean, onBack: kotlin.Function0<kotlin.Unit>, onRefresh: kotlin.Function0<kotlin.Unit>, onOpenExternal: kotlin.Function0<kotlin.Unit>): kotlin.Unit

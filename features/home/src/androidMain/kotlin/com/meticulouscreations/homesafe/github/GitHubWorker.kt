@@ -20,6 +20,7 @@ import com.meticulouscreations.homesafe.data.createSilentChannel
 import com.meticulouscreations.homesafe.shared.R
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.github_channel
+import homesafe.shared.generated.resources.github_draft_notice
 import homesafe.shared.generated.resources.github_expired
 import homesafe.shared.generated.resources.github_interval
 import homesafe.shared.generated.resources.github_notice
@@ -27,11 +28,18 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.getString
 import java.util.concurrent.TimeUnit
 
 private const val REQUEST_TIMEOUT_MS = 30_000L
+private const val DRAFT_TIMEOUT_MS = 150_000L
+
+// A worker gets ten minutes; three drafts at their slowest fit.
+private const val MAX_DRAFTED = 3
 internal const val CHANNEL = "github_apksim"
 internal const val NUMBER = "number"
 internal const val KIND = "kind"
@@ -52,6 +60,8 @@ internal class GitHubStore(private val context: Context) {
     val connected get() = prefs.string("connected") == "true"
     val viewer get() = prefs.string("viewer")
     fun token() = prefs.apiKey()
+
+    val replies = GitHubDraftStore(context, this)
 
     fun connect(token: String, inbox: Inbox) {
         prefs.saveApiKey(token)
@@ -82,6 +92,7 @@ internal class GitHubStore(private val context: Context) {
         prefs.saveString("connected", null)
         prefs.saveString("viewer", null)
         prefs.saveString("cursor", null)
+        replies.clear()
     }
 
     private fun stop() {
@@ -108,10 +119,13 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val inbox = gitHubClient().use { GitHub(it, token).inbox() }
             if (isStopped || !store.enabled || store.token() != token) return Result.success()
             val previous = store.cursor()
-            for ((question, post) in inbox.alertsSince(previous)) {
-                show(getString(Res.string.github_notice, question.number, checkNotNull(post.author).login), question.title, question)
+            val alerts = inbox.alertsSince(previous)
+            for ((question, post) in alerts) {
+                show(title(question, post), question.title, question)
             }
             store.saveCursor(Cursor.after(inbox, previous))
+            // The alerts are out and won't be repeated, so a draft that fails costs only itself.
+            alerts.take(MAX_DRAFTED).forEach { (question, post) -> addDraft(question, post, inbox) }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -123,9 +137,32 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private suspend fun show(title: String, body: String, question: Question? = null) {
+    private suspend fun title(question: Question, post: Post) = getString(Res.string.github_notice, question.number, checkNotNull(post.author).login)
+
+    /** Puts Claude's draft in the alert already showing for [question], unless it has been opened or swiped away since. */
+    private suspend fun addDraft(question: Question, post: Post, inbox: Inbox) {
+        if (!store.replies.on || !canNotify()) return
+        val draft = try {
+            withTimeoutOrNull(DRAFT_TIMEOUT_MS) { store.replies.draft(question, inbox) }
+        } catch (_: CancellationException) {
+            // The check itself being stopped, or only the draft: drafts were switched off.
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Exception) {
+            null
+        } ?: return
+        if (manager.activeNotifications.none { it.tag == CHANNEL && it.id == noticeId(question) }) return
+        show(title(question, post), getString(Res.string.github_draft_notice, question.title, draft.text), question, update = true)
+    }
+
+    private fun canNotify() = !NotificationMuteStore.isMuted(applicationContext) && manager.areNotificationsEnabled()
+
+    // Discussions are numbered apart from issues and pull requests, so #5 can exist as both.
+    private fun noticeId(question: Question) = question.number * 2 + if (question.kind == "Discussion") 1 else 0
+
+    private suspend fun show(title: String, body: String, question: Question? = null, update: Boolean = false) {
         if (isStopped || !store.enabled) return
-        if (NotificationMuteStore.isMuted(applicationContext) || !manager.areNotificationsEnabled()) return
+        if (!canNotify()) return
         manager.createSilentChannel(CHANNEL, getString(Res.string.github_channel), getString(Res.string.github_interval), NotificationManager.IMPORTANCE_HIGH)
         val intent = Intent(applicationContext, GitHubActivity::class.java).apply {
             if (question != null) {
@@ -133,8 +170,7 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 putExtra(KIND, question.kind)
             }
         }
-        // Discussions are numbered apart from issues and pull requests, so #5 can exist as both.
-        val id = question?.let { it.number * 2 + if (it.kind == "Discussion") 1 else 0 } ?: 0
+        val id = question?.let(::noticeId) ?: 0
         val tap = PendingIntent.getActivity(applicationContext, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notice = Notification.Builder(applicationContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_summary)
@@ -142,7 +178,7 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(tap)
-            .setOnlyAlertOnce(question == null)
+            .setOnlyAlertOnce(question == null || update)
             .setAutoCancel(true)
             .build()
         manager.notify(CHANNEL, id, notice)
