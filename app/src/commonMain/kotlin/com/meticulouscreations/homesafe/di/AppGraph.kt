@@ -88,6 +88,7 @@ import com.meticulouscreations.homesafe.network.jsonOffMain
 import com.meticulouscreations.homesafe.text.TextLoader
 import com.meticulouscreations.homesafe.ui.components.LivePlayerPrefetch
 import com.meticulouscreations.homesafe.ui.components.createLivePlayerPrefetch
+import com.meticulouscreations.homesafe.vault.HouseholdKeys
 import com.meticulouscreations.homesafe.weather.data.WeatherAlertCheck
 import com.meticulouscreations.homesafe.weather.data.WeatherBackgroundServices
 import com.meticulouscreations.homesafe.weather.data.createWeatherCheckScheduler
@@ -154,6 +155,9 @@ interface AppGraph :
     val connectionRepository: ConnectionRepository
     val settingsRepository: SettingsRepository
     val pushRelayApi: PushRelayApi
+
+    /** The household's API keys, for Android's GitHub screen, which is an Activity of its own (`SignedInKeys`). */
+    val householdKeys: HouseholdKeys
 
     /** Started once by [com.meticulouscreations.homesafe.App]; posts notifications for new detections while the app runs. */
     val detectionAlertService: DetectionAlertService

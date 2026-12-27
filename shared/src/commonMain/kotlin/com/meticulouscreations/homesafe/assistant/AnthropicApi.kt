@@ -51,12 +51,15 @@ interface AssistantProviders {
     @Named(ASSISTANT_CLIENT)
     @SingleIn(AppScope::class)
     @Provides
-    fun provideAssistantHttpClient(): HttpClient = HttpClient {
-        install(HttpTimeout) {
-            requestTimeoutMillis = 15 * 60_000L
-            connectTimeoutMillis = 15_000
-            socketTimeoutMillis = 120_000
-        }
+    fun provideAssistantHttpClient(): HttpClient = assistantHttpClient()
+}
+
+/** A client as [AssistantProviders] describes, for code that calls Claude with no app graph (a background worker). The caller closes it. */
+fun assistantHttpClient(): HttpClient = HttpClient {
+    install(HttpTimeout) {
+        requestTimeoutMillis = 15 * 60_000L
+        connectTimeoutMillis = 15_000
+        socketTimeoutMillis = 120_000
     }
 }
 

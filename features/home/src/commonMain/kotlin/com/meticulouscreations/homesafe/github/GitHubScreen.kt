@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +82,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.meticulouscreations.homesafe.text.UiText
+import com.meticulouscreations.homesafe.text.resolve
 import com.meticulouscreations.homesafe.ui.components.PulsingDot
 import com.meticulouscreations.homesafe.ui.preview.FrigatePreview
 import com.meticulouscreations.homesafe.ui.screens.SettingsGroup
@@ -96,11 +99,20 @@ import homesafe.shared.generated.resources.github_alerts_sheet_sub
 import homesafe.shared.generated.resources.github_alerts_sheet_title
 import homesafe.shared.generated.resources.github_allow
 import homesafe.shared.generated.resources.github_badge_code_review
+import homesafe.shared.generated.resources.github_badge_draft
 import homesafe.shared.generated.resources.github_badge_replied
 import homesafe.shared.generated.resources.github_connect
 import homesafe.shared.generated.resources.github_deleted
 import homesafe.shared.generated.resources.github_disconnect
 import homesafe.shared.generated.resources.github_discussion
+import homesafe.shared.generated.resources.github_draft_key
+import homesafe.shared.generated.resources.github_draft_key_borrowed
+import homesafe.shared.generated.resources.github_draft_key_missing
+import homesafe.shared.generated.resources.github_draft_key_remove
+import homesafe.shared.generated.resources.github_draft_key_save
+import homesafe.shared.generated.resources.github_draft_key_saved
+import homesafe.shared.generated.resources.github_drafts
+import homesafe.shared.generated.resources.github_drafts_summary
 import homesafe.shared.generated.resources.github_empty
 import homesafe.shared.generated.resources.github_empty_filter
 import homesafe.shared.generated.resources.github_filter_all
@@ -192,6 +204,15 @@ internal data class GitHubState(
     val allowed: Boolean = true,
     val error: StringResource? = null,
     val sentId: String? = null,
+    /** Claude's suggested replies, by thread id. */
+    val drafts: Map<String, ReplyDraft> = emptyMap(),
+    val draftsOn: Boolean = true,
+    val drafting: Boolean = false,
+    val draftError: UiText? = null,
+    /** Whether there is a Claude key to draft with, from the signed-in app or kept here. */
+    val canDraft: Boolean = false,
+    /** Whether this phone keeps a Claude key of its own for drafts. */
+    val hasDraftKey: Boolean = false,
 ) {
     val resolvedViewerLogin: String? get() = viewerLogin ?: inbox?.viewer?.login
 }
@@ -205,6 +226,9 @@ internal interface GitHubActions {
     fun allow()
     fun open(question: Question)
     fun reply(body: String, reviewId: String?)
+    fun redraft()
+    fun enableDrafts(on: Boolean)
+    fun saveDraftKey(key: String?)
 }
 
 @Composable
@@ -450,6 +474,7 @@ private fun GitHubInboxView(
                                     question = question,
                                     viewerLogin = viewerLogin,
                                     needsReply = true,
+                                    drafted = state.draftsOn && state.drafts.draftFor(question, viewerLogin) != null,
                                     shape = segmentedCardShape(index, waiting.size),
                                     nowEpochSeconds = nowEpochSeconds,
                                     onClick = { actions.open(question) },
@@ -469,6 +494,7 @@ private fun GitHubInboxView(
                                     question = question,
                                     viewerLogin = viewerLogin,
                                     needsReply = false,
+                                    drafted = false,
                                     shape = segmentedCardShape(index, caughtUp.size),
                                     nowEpochSeconds = nowEpochSeconds,
                                     onClick = { actions.open(question) },
@@ -496,6 +522,8 @@ private fun GitHubInboxView(
                 state = state,
                 onDismiss = { showAlertsSheet = false },
                 onEnable = actions::enable,
+                onEnableDrafts = actions::enableDrafts,
+                onSaveDraftKey = actions::saveDraftKey,
                 onAllow = actions::allow,
                 onDisconnect = {
                     showAlertsSheet = false
@@ -512,6 +540,8 @@ private fun GitHubAlertsSheet(
     state: GitHubState,
     onDismiss: () -> Unit,
     onEnable: (Boolean) -> Unit,
+    onEnableDrafts: (Boolean) -> Unit,
+    onSaveDraftKey: (String?) -> Unit,
     onAllow: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -523,6 +553,8 @@ private fun GitHubAlertsSheet(
         AlertsSheetContent(
             state = state,
             onEnable = onEnable,
+            onEnableDrafts = onEnableDrafts,
+            onSaveDraftKey = onSaveDraftKey,
             onAllow = onAllow,
             onDisconnect = onDisconnect,
         )
@@ -713,6 +745,7 @@ private fun InboxThreadRow(
     question: Question,
     viewerLogin: String?,
     needsReply: Boolean,
+    drafted: Boolean,
     shape: RoundedCornerShape,
     nowEpochSeconds: Long?,
     onClick: () -> Unit,
@@ -843,6 +876,14 @@ private fun InboxThreadRow(
                             leadingIcon = GitHubCommentIcon,
                         )
                     }
+                    if (drafted) {
+                        InlinePill(
+                            text = stringResource(Res.string.github_badge_draft),
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            leadingIcon = Icons.Outlined.AutoAwesome,
+                        )
+                    }
                 }
             }
         }
@@ -906,6 +947,8 @@ private fun StatusBannerCard(
 private fun AlertsSheetContent(
     state: GitHubState,
     onEnable: (Boolean) -> Unit,
+    onEnableDrafts: (Boolean) -> Unit,
+    onSaveDraftKey: (String?) -> Unit,
     onAllow: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
@@ -913,6 +956,8 @@ private fun AlertsSheetContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
             .padding(bottom = 24.dp),
@@ -988,6 +1033,15 @@ private fun AlertsSheetContent(
             }
         }
 
+        DraftSettingsCard(
+            on = state.draftsOn,
+            canDraft = state.canDraft,
+            hasKey = state.hasDraftKey,
+            error = state.draftError?.resolve(),
+            onEnable = onEnableDrafts,
+            onSaveKey = onSaveDraftKey,
+        )
+
         Surface(
             onClick = onDisconnect,
             enabled = !state.busy,
@@ -1011,6 +1065,83 @@ private fun AlertsSheetContent(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DraftSettingsCard(
+    on: Boolean,
+    canDraft: Boolean,
+    hasKey: Boolean,
+    error: String?,
+    onEnable: (Boolean) -> Unit,
+    onSaveKey: (String?) -> Unit,
+) {
+    var key by remember { mutableStateOf("") }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = stringResource(Res.string.github_drafts),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(Res.string.github_drafts_summary),
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = on, onCheckedChange = onEnable)
+            }
+            if (on) {
+                Text(
+                    text = error ?: stringResource(
+                        when {
+                            hasKey -> Res.string.github_draft_key_saved
+                            canDraft -> Res.string.github_draft_key_borrowed
+                            else -> Res.string.github_draft_key_missing
+                        },
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (error != null) DangerTextColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (hasKey) {
+                    OutlinedButton(onClick = { onSaveKey(null) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(Res.string.github_draft_key_remove))
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = key,
+                        onValueChange = { key = it.trim() },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(Res.string.github_draft_key)) },
+                        shape = RoundedCornerShape(14.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        trailingIcon = {
+                            TextButton(onClick = { onSaveKey(key) }, enabled = key.isNotEmpty()) {
+                                Text(stringResource(Res.string.github_draft_key_save))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun GitHubConnectView(
     busy: Boolean,
@@ -1256,6 +1387,9 @@ private object PreviewActions : GitHubActions {
     override fun allow() = Unit
     override fun open(question: Question) = Unit
     override fun reply(body: String, reviewId: String?) = Unit
+    override fun redraft() = Unit
+    override fun enableDrafts(on: Boolean) = Unit
+    override fun saveDraftKey(key: String?) = Unit
 }
 
 private const val PREVIEW_NOW_EPOCH = 1_798_372_800L // 2026-12-27T12:00:00Z
@@ -1360,6 +1494,52 @@ private val samplePr = Question(
     reviewThreads = Nodes(listOf(sampleReviewThread), totalCount = 1),
 )
 
+private val sampleDraft = ReplyDraft(
+    postId = "c1",
+    text = "Great catch, and thanks for the clear trace. Collapsing those to `[0,0,0,0]` and marking them `offscreen` sounds right. I see #1583 is already open for this, so I'll follow up there.",
+)
+
+@Preview(name = "GitHub draft reply", widthDp = 412, heightDp = 915)
+@Composable
+private fun GitHubDraftReplyPreview() {
+    FrigatePreview {
+        GitHubThreadView(
+            question = sampleIssue,
+            state = GitHubState(connected = true, thread = sampleIssue, viewerLogin = "aglose", drafts = mapOf(sampleIssue.id to sampleDraft), canDraft = true),
+            actions = PreviewActions,
+            nowEpochSeconds = PREVIEW_NOW_EPOCH,
+        )
+    }
+}
+
+@Preview(name = "GitHub drafting", widthDp = 412, heightDp = 915)
+@Composable
+private fun GitHubDraftingPreview() {
+    FrigatePreview {
+        GitHubThreadView(
+            question = sampleIssue,
+            state = GitHubState(connected = true, thread = sampleIssue, viewerLogin = "aglose", drafting = true, canDraft = true),
+            actions = PreviewActions,
+            nowEpochSeconds = PREVIEW_NOW_EPOCH,
+        )
+    }
+}
+
+@Preview(name = "GitHub alert settings", widthDp = 412, heightDp = 760)
+@Composable
+private fun GitHubAlertsSheetPreview() {
+    FrigatePreview {
+        AlertsSheetContent(
+            state = GitHubState(connected = true, viewerLogin = "aglose"),
+            onEnable = {},
+            onEnableDrafts = {},
+            onSaveDraftKey = {},
+            onAllow = {},
+            onDisconnect = {},
+        )
+    }
+}
+
 @Preview(name = "GitHub connection", widthDp = 412, heightDp = 915)
 @Composable
 private fun GitHubConnectPreview() {
@@ -1379,7 +1559,7 @@ private fun GitHubInboxPreview() {
     )
     FrigatePreview {
         GitHubInboxView(
-            state = GitHubState(connected = true, inbox = inbox, viewerLogin = "aglose"),
+            state = GitHubState(connected = true, inbox = inbox, viewerLogin = "aglose", drafts = mapOf(sampleIssue.id to sampleDraft), canDraft = true),
             actions = PreviewActions,
             nowEpochSeconds = PREVIEW_NOW_EPOCH,
         )
