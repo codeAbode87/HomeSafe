@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.github
 
+import androidx.compose.ui.graphics.Color
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -165,5 +166,36 @@ class GitHubTest {
             assertEquals("sent", loaded.withReply(inline).reviewThreads.nodes.single().comments.nodes.last().id)
             assertFailsWith<IllegalArgumentException> { github.reply(loaded, "Answer", "not-in-this-pr") }
         }
+    }
+
+    @Test
+    fun inboxTriageAndCountsTrackViewerBotsAndInlineReviews() {
+        assertTrue(original.needsReply(viewer.login))
+        assertFalse(original.needsReply(null))
+        assertEquals(0, original.replyCount)
+
+        val answered = original.withReply(Post("r1", later, viewer, "Use --headless"))
+        assertFalse(answered.needsReply(viewer.login))
+        assertEquals(1, answered.replyCount)
+
+        val withBotAfterAnswer = answered.withReply(Post("b1", "2026-01-01T03:00:00Z", Author("bot", "Bot"), "Labeled"))
+        assertFalse(withBotAfterAnswer.needsReply(viewer.login))
+
+        val thread = ReviewThread("rt1", "runtime/Window.java", 12, Nodes(listOf(Post("rc1", later, author, "Skip window?")), totalCount = 3))
+        val pr = original.copy(kind = "PullRequest", author = viewer, comments = Nodes(totalCount = 2), reviewThreads = Nodes(listOf(thread)))
+        assertTrue(pr.needsReply(viewer.login))
+        assertEquals(5, pr.replyCount)
+        assertEquals("runtime/Window.java:12", pr.latestReviewThread()?.locationLabel())
+    }
+
+    @Test
+    fun snippetAndInlineCodeFormatting() {
+        assertEquals("Line one composeapp line two", collapseSnippet("  Line one\n\n  `composeapp`   line   two  "))
+        val styled = formatInlineCode("Use `--headless` or `top > bottom`", Color.Red, Color.Black)
+        assertEquals("Use  --headless  or  top > bottom ", styled.text)
+        assertEquals(2, styled.spanStyles.size)
+        val unclosed = formatInlineCode("Unclosed `backtick", Color.Red, Color.Black)
+        assertEquals("Unclosed `backtick", unclosed.text)
+        assertTrue(unclosed.spanStyles.isEmpty())
     }
 }

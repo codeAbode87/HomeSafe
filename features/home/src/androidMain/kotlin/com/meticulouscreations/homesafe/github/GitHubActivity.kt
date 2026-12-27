@@ -52,10 +52,11 @@ class GitHubActivity : ComponentActivity() {
                 val number = intent.getIntExtra(NUMBER, 0)
                 if (number > 0) {
                     val question = github.thread(number, checkNotNull(intent.getStringExtra(KIND)))
-                    state = state.copy(thread = question)
+                    state = state.copy(thread = question, viewerLogin = store.viewer ?: state.viewerLogin)
                 } else {
                     val inbox = github.inbox()
-                    state = state.copy(inbox = inbox, alerts = store.enabled)
+                    withContext(Dispatchers.IO) { store.saveViewer(inbox.viewer.login) }
+                    state = state.copy(inbox = inbox, viewerLogin = inbox.viewer.login, alerts = store.enabled)
                 }
             }
         }
@@ -63,7 +64,7 @@ class GitHubActivity : ComponentActivity() {
         override fun connect(token: String) = load {
             val inbox = gitHubClient().use { GitHub(it, token).inbox() }
             withContext(Dispatchers.IO) { store.connect(token, inbox) }
-            state = state.copy(connected = true, inbox = inbox, alerts = true)
+            state = state.copy(connected = true, inbox = inbox, viewerLogin = inbox.viewer.login, alerts = true)
             if (!manager.areNotificationsEnabled()) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
@@ -109,7 +110,7 @@ class GitHubActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The setup view may hold a credential. Keep it out of recent-app snapshots.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        state = GitHubState(connected = store.connected, alerts = store.enabled)
+        state = GitHubState(connected = store.connected, viewerLogin = store.viewer, alerts = store.enabled)
         setContent { FrigateTheme { GitHubScreen(state, actions) } }
         if (state.connected) actions.refresh()
     }

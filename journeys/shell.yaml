@@ -230,7 +230,7 @@ nodes:
     group: github
     match:
       all: [{text: "Connect GitHub"}, {text: "aglose/apksim"}]
-    covers: ["screen:GitHubScreen"]
+    covers: ["screen:GitHubScreen", "modal:GitHubScreen.GitHubAlertsSheet"]
     checks:
       - present: {text: "Create token on GitHub"}
       - present: {text: "Fine-grained token"}
