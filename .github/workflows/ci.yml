@@ -190,8 +190,6 @@ jobs:
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
-      # Pin the v0.13.0 action with its nested action reference fixed for the repository rename.
-      AXIOM_VERSION: v0.13.0
       AXIOM_TEST_TASKS: ':fake-frigate:test testAndroidHostTest'
       # What compiles every module's tests (no module's run: axiom runs them).
       AXIOM_COMPILE: >-
@@ -218,11 +216,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
+      - uses: aglose/axiomatic@v0.14.0
         with:
-          version: ${{ env.AXIOM_VERSION }}
           mode: install
 
+      # Match Axiomatic's axiom-v3 baseline format to exclude incompatible records.
       # main's newest golden store: the one of this pull request's base if it has one, else the
       # newest saved. An older one is still sound: whatever changed since counts as changed.
       - name: Restore main's golden store
@@ -230,8 +228,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-${{ env.AXIOM_VERSION }}-main-${{ github.event.pull_request.base.sha || github.sha }}
-          restore-keys: axiom-golden-${{ env.AXIOM_VERSION }}-main-
+          key: axiom-v3-golden-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-v3-golden-main-
 
       - name: Selected tests, or all of them?
         id: plan
@@ -267,9 +265,8 @@ jobs:
       - name: Run the tests this change can reach
         env: *android-gradle
         if: steps.plan.outputs.plan == 'select'
-        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
+        uses: aglose/axiomatic@v0.14.0
         with:
-          version: ${{ env.AXIOM_VERSION }}
           mode: pr
           target: android
           test-tasks: ${{ env.AXIOM_TEST_TASKS }}
@@ -301,9 +298,8 @@ jobs:
       # exit 2: a test the previous golden store would have skipped failed; 1: results are missing.
       - name: Check the previous golden store skipped no failing test
         if: ${{ !cancelled() && steps.plan.outputs.plan == 'capture' && steps.golden.outputs.cache-matched-key != '' }}
-        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
+        uses: aglose/axiomatic@v0.14.0
         with:
-          version: ${{ env.AXIOM_VERSION }}
           mode: shadow
           target: android
           golden: .axiom/golden.axb
@@ -312,9 +308,8 @@ jobs:
       - name: Pack the new golden store
         id: pack
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
-        uses: aglose/axiomatic@711fc99c5c2f73793f82bff96ac178e9e1c810d3
+        uses: aglose/axiomatic@v0.14.0
         with:
-          version: ${{ env.AXIOM_VERSION }}
           mode: update-golden
           target: android
           golden: .axiom/golden.axb
@@ -325,7 +320,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-${{ env.AXIOM_VERSION }}-main-${{ github.sha }}
+          key: axiom-v3-golden-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
         if: always()
