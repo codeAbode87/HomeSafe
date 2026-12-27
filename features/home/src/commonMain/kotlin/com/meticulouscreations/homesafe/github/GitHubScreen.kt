@@ -220,6 +220,7 @@ internal fun GitHubScreen(
             actions = actions,
             modifier = modifier,
         )
+
         !state.connected -> GitHubConnectView(
             busy = state.busy,
             error = state.error,
@@ -227,6 +228,7 @@ internal fun GitHubScreen(
             onConnect = actions::connect,
             modifier = modifier,
         )
+
         else -> GitHubInboxView(
             state = state,
             actions = actions,
@@ -820,11 +822,13 @@ private fun InboxThreadRow(
                             contentColor = MaterialTheme.colorScheme.secondary,
                             leadingIcon = Icons.Filled.Check,
                         )
+
                         question.kind == "PullRequest" && question.reviewThreads.nodes.isNotEmpty() -> InlinePill(
                             text = stringResource(Res.string.github_badge_code_review),
                             containerColor = extra.vehiclesMarker.copy(alpha = 0.16f),
                             contentColor = extra.vehiclesMarker,
                         )
+
                         else -> InlinePill(
                             text = kindShortLabel(question.kind),
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -859,7 +863,9 @@ private fun inboxSnippet(question: Question, latest: Post, viewerLogin: String?)
             review.locationLabel(),
             clean,
         )
+
         viewerLogin != null && latest.author?.login == viewerLogin -> stringResource(Res.string.github_snippet_you, clean)
+
         else -> clean
     }
 }

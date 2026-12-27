@@ -164,12 +164,8 @@ internal fun formatInlineCode(text: String, codeColor: Color, codeBackground: Co
         var index = 0
         while (index < text.length) {
             val open = text.indexOf('`', index)
-            if (open < 0) {
-                append(text.substring(index))
-                break
-            }
-            val close = text.indexOf('`', open + 1)
-            if (close < 0) {
+            val close = if (open >= 0) text.indexOf('`', open + 1) else -1
+            if (open < 0 || close < 0) {
                 append(text.substring(index))
                 break
             }
@@ -245,6 +241,7 @@ internal fun GitHubThreadView(
                             sentId = state.sentId,
                             nowEpochSeconds = nowEpochSeconds,
                         )
+
                         is TimelineItem.CodeThread -> ReviewThreadCard(
                             thread = item.thread,
                             comments = item.comments,
