@@ -310,13 +310,13 @@
       "id": "overlay:ShellDrawer.InnerAppOverlay",
       "kind": "overlay",
       "label": "Back-owning surface InnerAppOverlay",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:316"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:318"
     },
     {
       "id": "overlay:ShellDrawer.ShellDrawer",
       "kind": "overlay",
       "label": "Back-owning surface ShellDrawer",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:215"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/ShellDrawer.kt:216"
     },
     {
       "id": "overlay:WeatherApp.WeatherAppContent",
@@ -943,6 +943,12 @@
       "source": "features/weather/src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/ForecastScreen.kt:110"
     },
     {
+      "id": "screen:GitHubScreen",
+      "kind": "screen",
+      "label": "GitHubScreen",
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:108"
+    },
+    {
       "id": "screen:GlossaryScreen",
       "kind": "screen",
       "label": "GlossaryScreen",
@@ -1006,7 +1012,7 @@
       "id": "screen:NotificationsSettingsScreen",
       "kind": "screen",
       "label": "NotificationsSettingsScreen",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NotificationsSettingsScreen.kt:81"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/NotificationsSettingsScreen.kt:82"
     },
     {
       "id": "screen:OverviewScreen",
@@ -1934,7 +1940,7 @@
       "modal": 22,
       "overlay": 14,
       "page": 73,
-      "screen": 79,
+      "screen": 80,
       "state": 87,
       "tab": 28
     },

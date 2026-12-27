@@ -1,6 +1,7 @@
 vars:
   # Whether the doors page was opened from Notifications (Back returns there) or from Settings.
   via_notifications: false
+  github_from: {initial: drawer, values: [drawer, sign_in_drawer, notifications]}
   # Which of the three tabs the shell is on, for the menus whose Back returns to it.
   tab: {initial: home, values: [home, moments, settings, sign_in]}
 
@@ -81,7 +82,7 @@ nodes:
       permission:
         granted: {}
         blocked: {observe: {text: "Blocked in system settings. Allow notifications for HomeSafe to turn this on."}}
-    sources: ["shared/src/commonMain/kotlin/**/NotificationsSettingsScreen.kt", "shared/src/commonMain/kotlin/**/AlertRulesSection.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/NotificationsSettingsScreen.kt", "features/home/src/commonMain/kotlin/**/AlertRulesSection.kt"]
   away:
     title: Away mode
     group: shell
@@ -222,7 +223,19 @@ nodes:
       finance_card:
         open: {}
         locked: {observe: {text: "Locked while offline"}}
-    sources: ["shared/src/commonMain/kotlin/**/ShellDrawer.kt", "app/src/commonMain/kotlin/**/ShellApps.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/ShellDrawer.kt", "app/src/commonMain/kotlin/**/ShellApps.kt"]
+  # The offline scene never connects a GitHub account or posts a public reply.
+  github_setup:
+    title: Connect GitHub
+    group: github
+    match:
+      all: [{text: "Connect GitHub"}, {text: "aglose/apksim"}]
+    covers: ["screen:GitHubScreen"]
+    checks:
+      - present: {text: "Create token on GitHub"}
+      - present: {text: "Fine-grained token"}
+      - present: {text: "Connect and check for questions"}
+    sources: ["features/home/src/commonMain/kotlin/**/github/*.kt", "features/home/src/androidMain/kotlin/**/github/*.kt"]
   arrange_menu:
     # A dropdown closes when the Activity is recreated, as any Android menu does: the screen under it must be there.
     resilience: {expect: {recreate: home, fontscale: home, rtl: home}}
@@ -303,7 +316,7 @@ nodes:
     match:
       all: [{id: shell_drawer}, {id: drawer_atlas_locked}]
     # The drawer over the sign-in screen: the same shell_drawer, but no cameras to hop to, and the apps open without a server.
-    sources: ["shared/src/commonMain/kotlin/**/ShellDrawer.kt", "shared/src/commonMain/kotlin/**/SecureConnectionScreen.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/ShellDrawer.kt", "features/home/src/commonMain/kotlin/**/SecureConnectionScreen.kt"]
 
   # ---- Shell: top bar menus, assistant, wide windows ----
   version_menu:
@@ -712,6 +725,12 @@ edges:
   - {id: moments.open_event_filter, from: moments, to: event_filter, do: [{tap: {text: All events}}]}
   - {id: camera_filter.close, from: camera_filter, to: moments, do: [back]}
   - {id: event_filter.close, from: event_filter, to: moments, do: [back]}
+  - {id: drawer.open_github, from: drawer, to: github_setup, set: {github_from: drawer}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_drawer, from: github_setup, to: drawer, when: "github_from == 'drawer'", set: {github_from: drawer}, do: [back]}
+  - {id: sign_in_drawer.open_github, from: sign_in_drawer, to: github_setup, set: {github_from: sign_in_drawer}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_sign_in_drawer, from: github_setup, to: sign_in_drawer, when: "github_from == 'sign_in_drawer'", set: {github_from: drawer}, do: [back]}
+  - {id: notifications.open_github, from: notifications, to: github_setup, set: {github_from: notifications}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_notifications, from: github_setup, to: notifications, when: "github_from == 'notifications'", set: {github_from: drawer}, do: [back]}
   - {id: drawer.open_fitness, from: drawer, to: fitness_today, do: [{tap: {id: drawer_fitness}}]}
   - {id: drawer.open_weather, from: drawer, to: weather_welcome, when: "not weather_place", do: [{tap: {id: drawer_weather}}]}
   - {id: drawer.open_weather_place, from: drawer, to: weather_today, when: "weather_place", do: [{tap: {id: drawer_weather}}]}
