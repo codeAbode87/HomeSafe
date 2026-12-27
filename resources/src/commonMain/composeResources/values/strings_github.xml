@@ -83,6 +83,7 @@
     <string name="github_drafts_summary">Claude reads the thread and the apksim repository and suggests a reply. Nothing is posted until you send it.</string>
     <string name="github_drafting">Claude is drafting a reply…</string>
     <string name="github_drafted">Drafted by Claude. Check it before you post.</string>
+    <string name="github_draft_edited">Your edit of Claude’s draft.</string>
     <string name="github_draft_waiting">Claude has a draft for this.</string>
     <string name="github_draft_none">No draft yet.</string>
     <string name="github_draft_needs_key">For a drafted reply, sign in to HomeSafe or add a Claude key in the inbox’s alert settings.</string>

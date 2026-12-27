@@ -119,14 +119,14 @@ class GitHubActivity : ComponentActivity() {
         override fun redraft() = startDrafting(listOfNotNull(state.thread), again = true)
 
         override fun enableDrafts(on: Boolean) {
-            store.draftsOn = on
+            store.replies.on = on
             if (!on) draftJob?.cancel()
             showDrafts()
             if (on) draftWaiting()
         }
 
         override fun saveDraftKey(key: String?) {
-            store.saveDraftKey(key)
+            store.replies.saveKey(key)
             state = state.copy(draftError = null)
             showDrafts()
             draftWaiting()
@@ -158,7 +158,7 @@ class GitHubActivity : ComponentActivity() {
     }
 
     private fun showDrafts() {
-        state = state.copy(drafts = store.drafts(), draftsOn = store.draftsOn, canDraft = store.claudeKey() != null, hasDraftKey = store.hasDraftKey)
+        state = state.copy(drafts = store.replies.all(), draftsOn = store.replies.on, canDraft = store.replies.key() != null, hasDraftKey = store.replies.hasKey)
     }
 
     /** The newest few threads waiting on a reply; an older one is drafted when it is opened. */
@@ -170,7 +170,7 @@ class GitHubActivity : ComponentActivity() {
     private fun startDrafting(questions: List<Question>, inbox: Inbox? = null, again: Boolean = false) {
         showDrafts()
         if (!state.draftsOn || !state.canDraft) return
-        val wanted = questions.filter { again || state.drafts.draftFor(it, state.resolvedViewerLogin) == null }
+        val wanted = questions.filter { again || store.replies.isDrafting(it) || state.drafts.draftFor(it, state.resolvedViewerLogin) == null }
             .filter { it.needsReply(state.resolvedViewerLogin) }
         if (wanted.isEmpty()) return
         val before = draftJob
@@ -179,7 +179,12 @@ class GitHubActivity : ComponentActivity() {
             state = state.copy(drafting = true, draftError = null)
             try {
                 for (question in wanted) {
-                    store.draft(question, inbox, again)
+                    // One Claude has no reply for doesn't hold up the rest; a bad key or no connection would fail them all.
+                    try {
+                        store.replies.draft(question, inbox, again)
+                    } catch (none: NoDraftException) {
+                        state = state.copy(draftError = none.text)
+                    }
                     showDrafts()
                 }
             } catch (cancelled: CancellationException) {

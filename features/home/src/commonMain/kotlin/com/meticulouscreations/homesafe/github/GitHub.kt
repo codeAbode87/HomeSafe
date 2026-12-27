@@ -209,12 +209,20 @@ internal class GitHub(private val client: HttpClient, private val token: String)
         return json.decodeFromJsonElement(Question.serializer(), data.getValue("repository").jsonObject.getValue(field))
     }
 
-    /** The repository's issues and pull requests matching [query], described for Claude. */
-    suspend fun search(query: String): String {
+    /** The pull requests that name thread [number], described for Claude. A search for a number alone matches it anywhere, so each is checked. */
+    suspend fun pullRequestsMentioning(number: Int): String {
+        val mention = Regex("(#|/issues/|/pull/|/discussions/)$number\\b")
+        return search("is:pr $number") { found ->
+            found.text("number") != "$number" && mention.containsMatchIn(found.text("title").orEmpty() + "\n" + found.text("bodyText").orEmpty())
+        }
+    }
+
+    /** The repository's issues and pull requests matching [query] that [keep] lets through, described for Claude. */
+    suspend fun search(query: String, keep: (JsonObject) -> Boolean = { true }): String {
         val data = execute(SEARCH, buildJsonObject { put("query", "repo:$REPOSITORY $query") })
         val found = data.getValue("search").jsonObject.getValue("nodes").jsonArray.map { it.jsonObject }
             // A `repo:` in the query itself would widen the search past this repository.
-            .filter { it["repository"]?.jsonObject?.text("nameWithOwner") == REPOSITORY }
+            .filter { it["repository"]?.jsonObject?.text("nameWithOwner") == REPOSITORY && keep(it) }
         return listing(found, SEARCH_LIMIT) {
             val author = (it["author"] as? JsonObject)?.text("login") ?: "ghost"
             "${it.text("__typename")} #${it.text("number")} ${it.text("state")}, @$author, ${it.text("createdAt")}: ${it.text("title")}\n  ${collapseSnippet(it.text("bodyText").orEmpty()).take(SEARCH_BODY_CHARS)}"
@@ -288,7 +296,7 @@ internal class GitHub(private val client: HttpClient, private val token: String)
         const val SEARCH_LIMIT = 10
         const val SEARCH_BODY_CHARS = 400
         const val FOUND = "__typename number title state createdAt bodyText author{login} repository{nameWithOwner}"
-        const val SEARCH = "query(\$query:String!){search(query:\$query,type:ISSUE,first:$SEARCH_LIMIT){nodes{... on Issue{$FOUND} ... on PullRequest{$FOUND}}}}"
+        const val SEARCH = "query(\$query:String!){search(query:\$query,type:ISSUE,first:30){nodes{... on Issue{$FOUND} ... on PullRequest{$FOUND}}}}"
         const val NEWS = """query{repository(owner:"aglose",name:"apksim"){latestRelease{tagName publishedAt}
             pullRequests(states:MERGED,first:40,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title mergedAt}}}}"""
         const val READ = """query(${'$'}expression:String!){repository(owner:"aglose",name:"apksim"){object(expression:${'$'}expression){... on Blob{text} ... on Tree{entries{name type}}}}}"""

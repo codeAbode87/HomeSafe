@@ -3,7 +3,6 @@ package com.meticulouscreations.homesafe.github
 import com.meticulouscreations.homesafe.assistant.AnthropicApi
 import com.meticulouscreations.homesafe.assistant.AssistantModel
 import com.meticulouscreations.homesafe.assistant.AssistantModelFamily
-import com.meticulouscreations.homesafe.text.LocalizedException
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -89,7 +88,7 @@ class GitHubDraftsTest {
         assertTrue("Runs on Linux" in sent.last())
         assertTrue("PullRequest #13 MERGED" in sent.first())
         // A result from another repository is left out, and the GitHub token stays with GitHub.
-        assertFalse("elsewhere" in sent.first())
+        assertFalse("elsewhere" in sent.first() || "unrelated" in sent.first())
         assertFalse(sent.any { "Bearer" in it || "sk-test" in it })
         assertTrue(claude.requestHistory.none { HttpHeaders.Authorization in it.headers })
         // Reading is all it did there.
@@ -105,7 +104,10 @@ class GitHubDraftsTest {
         val model = AssistantModel.fallback(AssistantModelFamily.Opus)
         assertNull(drafter(now).draft("sk-test", model, question, inbox))
         assertTrue(claude.requestHistory.isEmpty())
-        assertFailsWith<LocalizedException> { drafter(question).draft("sk-test", model, question, inbox) }
+        // A draft kept for the post GitHub shows now is used before Claude is asked.
+        assertEquals(draft, drafter(question).draft("sk-test", model, question, inbox) { post -> draft.takeIf { it.postId == post.id } })
+        assertTrue(claude.requestHistory.isEmpty())
+        assertFailsWith<NoDraftException> { drafter(question).draft("sk-test", model, question, inbox) }
     }
 
     @Test
@@ -120,10 +122,10 @@ class GitHubDraftsTest {
     private fun gitHubAnswer(body: String, thread: Question): String {
         val payload = Json.parseToJsonElement(body).jsonObject
         val query = payload.getValue("query").jsonPrimitive.content
-        fun pr(repository: String, title: String) =
-            """{"__typename":"PullRequest","number":13,"title":"$title","state":"MERGED","createdAt":"2026","bodyText":"","author":null,"repository":{"nameWithOwner":"$repository"}}"""
+        fun pr(repository: String, title: String, body: String = "Fixes #12.") =
+            """{"__typename":"PullRequest","number":13,"title":"$title","state":"MERGED","createdAt":"2026","bodyText":"$body","author":null,"repository":{"nameWithOwner":"$repository"}}"""
         return when {
-            "search(" in query -> """{"data":{"search":{"nodes":[${pr("aglose/apksim", "Linux")},${pr("other/repo", "elsewhere")}]}}}"""
+            "search(" in query -> """{"data":{"search":{"nodes":[${pr("aglose/apksim", "Linux")},${pr("other/repo", "elsewhere")},${pr("aglose/apksim", "unrelated", "12 frames, see #123")}]}}}"""
             "latestRelease" in query -> """{"data":{"repository":{"latestRelease":null,"pullRequests":{"nodes":[]}}}}"""
             "object(" in query -> """{"data":{"repository":{"object":{"text":"Runs on Linux"}}}}"""
             else -> """{"data":{"repository":{"issue":${Json.encodeToString(thread)}}}}"""

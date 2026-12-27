@@ -1131,7 +1131,13 @@ private fun DraftSettingsCard(
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         trailingIcon = {
-                            TextButton(onClick = { onSaveKey(key) }, enabled = key.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    onSaveKey(key)
+                                    key = ""
+                                },
+                                enabled = key.isNotEmpty(),
+                            ) {
                                 Text(stringResource(Res.string.github_draft_key_save))
                             }
                         },

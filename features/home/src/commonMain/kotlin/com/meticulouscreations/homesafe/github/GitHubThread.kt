@@ -79,6 +79,7 @@ import homesafe.shared.generated.resources.github_comment_count
 import homesafe.shared.generated.resources.github_deleted
 import homesafe.shared.generated.resources.github_draft_again
 import homesafe.shared.generated.resources.github_draft_clear
+import homesafe.shared.generated.resources.github_draft_edited
 import homesafe.shared.generated.resources.github_draft_needs_key
 import homesafe.shared.generated.resources.github_draft_none
 import homesafe.shared.generated.resources.github_draft_use
@@ -206,21 +207,23 @@ internal fun GitHubThreadView(
 ) {
     val uri = LocalUriHandler.current
     val viewerLogin = state.resolvedViewerLogin
-    val suggestion = remember(question, viewerLogin, state.drafts) { state.drafts.draftFor(question, viewerLogin) }
+    val suggestion = remember(question, viewerLogin, state.drafts, state.draftsOn) {
+        if (state.draftsOn) state.drafts.draftFor(question, viewerLogin) else null
+    }
     var draft by rememberSaveable(question.id, state.sentId) { mutableStateOf(suggestion?.text.orEmpty()) }
     var targetReviewId by rememberSaveable(question.id, state.sentId) { mutableStateOf(initialInlineTarget ?: suggestion?.reviewId) }
     // The suggestion last put in the composer. One that comes later goes in only over that or an
-    // empty box, or when it was asked for: never over words the person wrote.
+    // empty box, and not away from a review thread the person picked: otherwise it waits for "Use it".
     var placed by rememberSaveable(question.id, state.sentId) { mutableStateOf(suggestion?.text) }
-    var replace by rememberSaveable(question.id, state.sentId) { mutableStateOf(false) }
+    var pickedTarget by rememberSaveable(question.id, state.sentId) { mutableStateOf(false) }
     fun place(reply: ReplyDraft) {
         draft = reply.text
         targetReviewId = reply.reviewId
         placed = reply.text
-        replace = false
+        pickedTarget = false
     }
     LaunchedEffect(suggestion) {
-        val untouched = replace || draft.isBlank() || draft == placed
+        val untouched = (draft.isBlank() || draft == placed) && !pickedTarget
         if (suggestion != null && suggestion.text != placed && untouched) place(suggestion)
     }
     val activeThread = remember(question.reviewThreads, targetReviewId) {
@@ -281,6 +284,7 @@ internal fun GitHubThreadView(
                             nowEpochSeconds = nowEpochSeconds,
                             onTarget = {
                                 targetReviewId = if (targetReviewId == item.thread.id) null else item.thread.id
+                                pickedTarget = true
                             },
                         )
                     }
@@ -290,13 +294,13 @@ internal fun GitHubThreadView(
         }
         DockedReplyComposer(
             draft = draft,
-            onDraftChange = {
-                draft = it
-                replace = false
-            },
+            onDraftChange = { draft = it },
             viewerLogin = viewerLogin,
             targetThread = activeThread,
-            onClearTarget = { targetReviewId = null },
+            onClearTarget = {
+                targetReviewId = null
+                pickedTarget = true
+            },
             busy = state.busy,
             error = state.error?.let { stringResource(it) },
             onSend = { actions.reply(draft, activeThread?.id) },
@@ -304,17 +308,21 @@ internal fun GitHubThreadView(
                 if (state.draftsOn && question.awaitingReply(viewerLogin) != null) {
                     SuggestionBar(
                         suggested = suggestion != null,
-                        placed = draft.isNotBlank() && placed != null,
+                        placed = when {
+                            draft.isBlank() || placed == null || suggestion?.text != placed -> Placed.NO
+                            draft == placed -> Placed.AS_WRITTEN
+                            else -> Placed.EDITED
+                        },
                         drafting = state.drafting,
                         canDraft = state.canDraft,
                         error = state.draftError?.resolve(),
                         enabled = !state.busy,
                         onUse = { suggestion?.let(::place) },
-                        onClear = { draft = "" },
-                        onRedraft = {
-                            replace = true
-                            actions.redraft()
+                        onClear = {
+                            draft = ""
+                            if (!pickedTarget) targetReviewId = null
                         },
+                        onRedraft = actions::redraft,
                     )
                 }
             },
@@ -658,11 +666,14 @@ private fun ReviewThreadCard(
     }
 }
 
+/** Whether what is in the composer is the current suggestion. */
+private enum class Placed { NO, AS_WRITTEN, EDITED }
+
 /** Over the composer: where Claude's draft stands, and what to do with it. */
 @Composable
 private fun SuggestionBar(
     suggested: Boolean,
-    placed: Boolean,
+    placed: Placed,
     drafting: Boolean,
     canDraft: Boolean,
     error: String?,
@@ -674,7 +685,8 @@ private fun SuggestionBar(
     val label = when {
         drafting -> stringResource(Res.string.github_drafting)
         error != null -> error
-        placed -> stringResource(Res.string.github_drafted)
+        placed == Placed.AS_WRITTEN -> stringResource(Res.string.github_drafted)
+        placed == Placed.EDITED -> stringResource(Res.string.github_draft_edited)
         suggested -> stringResource(Res.string.github_draft_waiting)
         canDraft -> stringResource(Res.string.github_draft_none)
         else -> stringResource(Res.string.github_draft_needs_key)
@@ -701,9 +713,9 @@ private fun SuggestionBar(
             modifier = Modifier.weight(1f).padding(vertical = 6.dp),
         )
         if (!drafting) {
-            if (placed) {
+            if (placed == Placed.AS_WRITTEN) {
                 SuggestionAction(stringResource(Res.string.github_draft_clear), enabled, onClear)
-            } else if (suggested) {
+            } else if (suggested && placed == Placed.NO) {
                 SuggestionAction(stringResource(Res.string.github_draft_use), enabled, onUse)
             }
             if (canDraft) {

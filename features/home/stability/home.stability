@@ -261,12 +261,12 @@ private fun com.meticulouscreations.homesafe.github.SuggestionAction(label: kotl
     - onClick: STABLE (function type)
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.SuggestionBar(suggested: kotlin.Boolean, placed: kotlin.Boolean, drafting: kotlin.Boolean, canDraft: kotlin.Boolean, error: kotlin.String?, enabled: kotlin.Boolean, onUse: kotlin.Function0<kotlin.Unit>, onClear: kotlin.Function0<kotlin.Unit>, onRedraft: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.SuggestionBar(suggested: kotlin.Boolean, placed: com.meticulouscreations.homesafe.github.Placed, drafting: kotlin.Boolean, canDraft: kotlin.Boolean, error: kotlin.String?, enabled: kotlin.Boolean, onUse: kotlin.Function0<kotlin.Unit>, onClear: kotlin.Function0<kotlin.Unit>, onRedraft: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - suggested: STABLE (primitive type)
-    - placed: STABLE (primitive type)
+    - placed: STABLE (class with no mutable properties)
     - drafting: STABLE (primitive type)
     - canDraft: STABLE (primitive type)
     - error: STABLE (class with no mutable properties)

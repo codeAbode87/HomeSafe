@@ -14,6 +14,7 @@ import com.meticulouscreations.homesafe.text.UiText
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.github_draft_failed
 import homesafe.shared.generated.resources.github_drafting
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -56,23 +57,40 @@ internal fun Map<String, ReplyDraft>.with(questionId: String, draft: ReplyDraft)
 internal class GitHubDrafter(private val github: GitHub, api: AnthropicApi) {
     private val agent = AssistantAgent(api, setOf(SearchTool(github), ReadTool(github)))
 
-    /** A reply to [question] as it stands on GitHub now, or null when none is owed any more. */
-    suspend fun draft(apiKey: String, model: AssistantModel, question: Question, inbox: Inbox): ReplyDraft? {
+    /**
+     * A reply to [question] as it stands on GitHub now, or null when none is owed any more. The
+     * inbox reads less of a thread than this does and may be older, so [kept] is asked again here,
+     * before Claude is, for a draft already written for the post this finds.
+     */
+    suspend fun draft(apiKey: String, model: AssistantModel, question: Question, inbox: Inbox, kept: (Post) -> ReplyDraft? = { null }): ReplyDraft? {
         val thread = github.thread(question.number, question.kind)
         val post = thread.awaitingReply(inbox.viewer.login) ?: return null
+        kept(post)?.let { return it }
         val request = draftRequest(
             thread = thread,
             post = post,
             inbox = inbox,
-            related = github.search("is:pr ${thread.number}"),
-            news = github.news(),
+            related = orUnavailable { github.pullRequestsMentioning(thread.number) },
+            news = orUnavailable { github.news() },
         )
         val answer = agent.answer(apiKey, model, emptyList(), userMessage(request, screenJpegBase64 = null), DRAFT_PROMPT) {}
         val text = answer.takeIf { it.ending == AssistantAgent.Ending.Done }?.messages?.lastOrNull()?.let(::replyIn)
-            ?: throw LocalizedException(UiText.of(Res.string.github_draft_failed), technical = "No reply: ${answer.ending}")
+            ?: throw NoDraftException(post.id, answer.ending)
         return ReplyDraft(post.id, text, post.reviewId)
     }
+
+    /** Background that helps a draft but isn't worth failing it for. */
+    private suspend fun orUnavailable(read: suspend () -> String): String = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        "(couldn't be read)"
+    }
 }
+
+/** Claude answered, and was paid, but gave no reply to [postId]: asking again by itself would likely go the same way. */
+internal class NoDraftException(val postId: String, ending: AssistantAgent.Ending) : LocalizedException(UiText.of(Res.string.github_draft_failed), technical = "No reply: $ending")
 
 /** What is between the reply tags of Claude's last [message]; anything it said around them isn't meant for GitHub. */
 internal fun replyIn(message: JsonObject): String? {
