@@ -50,14 +50,18 @@ internal class GitHubStore(private val context: Context) {
     private val work get() = WorkManager.getInstance(context)
     val enabled get() = prefs.string("enabled") == "true"
     val connected get() = prefs.string("connected") == "true"
+    val viewer get() = prefs.string("viewer")
     fun token() = prefs.apiKey()
 
     fun connect(token: String, inbox: Inbox) {
         prefs.saveApiKey(token)
         check(prefs.apiKey() == token)
         prefs.saveString("connected", "true")
+        prefs.saveString("viewer", inbox.viewer.login)
         setAlerts(true, inbox)
     }
+
+    fun saveViewer(login: String) = prefs.saveString("viewer", login)
 
     fun setAlerts(on: Boolean, inbox: Inbox) {
         if (on) {
@@ -76,6 +80,7 @@ internal class GitHubStore(private val context: Context) {
         stop()
         prefs.saveApiKey(null)
         prefs.saveString("connected", null)
+        prefs.saveString("viewer", null)
         prefs.saveString("cursor", null)
     }
 

@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.github
 
+import androidx.compose.runtime.Immutable
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.header
@@ -22,12 +23,15 @@ import kotlinx.serialization.json.put
 
 internal const val TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=HomeSafe+apksim&target_name=aglose&expires_in=90&issues=write&discussions=write&pull_requests=write"
 
+@Immutable
 @Serializable
 internal data class Author(val login: String, @SerialName("__typename") val kind: String = "User")
 
+@Immutable
 @Serializable
-internal data class Nodes<T>(val nodes: List<T> = emptyList())
+internal data class Nodes<T>(val nodes: List<T> = emptyList(), val totalCount: Int = 0)
 
+@Immutable
 @Serializable
 internal data class Post(
     val id: String,
@@ -41,6 +45,7 @@ internal data class Post(
     val state: String? = null,
 )
 
+@Immutable
 @Serializable
 internal data class ReviewThread(
     val id: String,
@@ -49,6 +54,7 @@ internal data class ReviewThread(
     val comments: Nodes<Post>,
 )
 
+@Immutable
 @Serializable
 internal data class Question(
     val id: String,
@@ -82,12 +88,44 @@ internal data class Question(
         }.sortedBy { it.createdAt }
     }
 
-    fun withReply(post: Post): Question {
-        if (post.reviewId == null) return copy(comments = Nodes(comments.nodes + post))
-        val threads = reviewThreads.nodes.map {
-            if (it.id == post.reviewId) it.copy(comments = Nodes(it.comments.nodes + post)) else it
+    val latestPost: Post get() = posts.last()
+
+    val replyCount: Int
+        get() {
+            val topComments = maxOf(comments.totalCount, comments.nodes.size)
+            val nestedReplies = comments.nodes.sumOf { maxOf(it.replies.totalCount, it.replies.nodes.size) }
+            val reviewBodies = reviews?.nodes?.count { it.bodyText.isNotBlank() && it.state != "PENDING" } ?: 0
+            val inlineComments = reviewThreads.nodes.sumOf { thread ->
+                val visible = thread.comments.nodes.count { it.state != "PENDING" || it.reviewId != null }
+                maxOf(thread.comments.totalCount, visible)
+            }
+            return topComments + nestedReplies + reviewBodies + inlineComments
         }
-        return copy(reviewThreads = Nodes(threads))
+
+    fun needsReply(viewerLogin: String?): Boolean {
+        if (viewerLogin.isNullOrBlank()) return false
+        val latestHuman = posts.lastOrNull { it.author?.kind != "Bot" } ?: return false
+        return latestHuman.author?.login != viewerLogin
+    }
+
+    fun latestReviewThread(): ReviewThread? = latestPost.reviewId?.let { reviewId ->
+        reviewThreads.nodes.find { it.id == reviewId }
+    }
+
+    fun withReply(post: Post): Question {
+        if (post.reviewId == null) {
+            val next = comments.nodes + post
+            return copy(comments = Nodes(next, maxOf(comments.totalCount + 1, next.size)))
+        }
+        val threads = reviewThreads.nodes.map {
+            if (it.id == post.reviewId) {
+                val next = it.comments.nodes + post
+                it.copy(comments = Nodes(next, maxOf(it.comments.totalCount + 1, next.size)))
+            } else {
+                it
+            }
+        }
+        return copy(reviewThreads = Nodes(threads, maxOf(reviewThreads.totalCount, threads.size)))
     }
 }
 
@@ -97,11 +135,13 @@ private fun pathFor(kind: String) = when (kind) {
     else -> "issues"
 }
 
+@Immutable
 @Serializable
 internal data class Inbox(val viewer: Author, val repository: Repository) {
     val questions get() = (repository.issues.nodes + repository.discussions.nodes + repository.pullRequests.nodes).sortedByDescending { it.posts.last().createdAt }
 }
 
+@Immutable
 @Serializable
 internal data class Repository(val issues: Nodes<Question>, val discussions: Nodes<Question>, val pullRequests: Nodes<Question> = Nodes())
 
@@ -200,21 +240,23 @@ internal class GitHub(private val client: HttpClient, private val token: String)
 
     private companion object {
         const val POST = "id createdAt author{login __typename}"
+        const val POST_BODY = "$POST bodyText"
         const val HEAD = "__typename number title $POST"
-        const val ISSUE_DETAIL = "$HEAD bodyText comments(last:50){nodes{$POST bodyText}}"
-        const val DISCUSSION_DETAIL = "$HEAD bodyText comments(last:50){nodes{$POST bodyText replies(last:20){nodes{$POST bodyText}}}}"
-        const val REVIEWS = "reviews(last:20){nodes{$POST bodyText submittedAt state}}"
-        const val PR_DETAIL = "$ISSUE_DETAIL $REVIEWS reviewThreads(last:50){nodes{id path line comments(last:20){nodes{$POST bodyText publishedAt state}}}}"
+        const val HEAD_BODY = "$HEAD bodyText"
+        const val ISSUE_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY}}"
+        const val DISCUSSION_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY replies(last:20){totalCount nodes{$POST_BODY}}}}"
+        const val REVIEWS = "reviews(last:20){nodes{$POST_BODY submittedAt state}}"
+        const val PR_DETAIL = "$ISSUE_DETAIL $REVIEWS reviewThreads(last:50){totalCount nodes{id path line comments(last:20){totalCount nodes{$POST_BODY publishedAt state}}}}"
         const val RECENT = "first:30,orderBy:{field:UPDATED_AT,direction:DESC}"
         const val INBOX = """query {
             viewer { login }
             repository(owner:"aglose",name:"apksim") {
-                issues($RECENT) { nodes { $HEAD comments(last:5){nodes{$POST}} } }
+                issues($RECENT) { nodes { $HEAD_BODY comments(last:5){totalCount nodes{$POST_BODY}} } }
                 pullRequests($RECENT) { nodes {
-                    $HEAD comments(last:5){nodes{$POST}} $REVIEWS
-                    reviewThreads(last:20){nodes{id path line comments(last:5){nodes{$POST publishedAt state}}}}
+                    $HEAD_BODY comments(last:5){totalCount nodes{$POST_BODY}} $REVIEWS
+                    reviewThreads(last:20){totalCount nodes{id path line comments(last:5){totalCount nodes{$POST_BODY publishedAt state}}}}
                 } }
-                discussions($RECENT) { nodes { $HEAD comments(last:20){nodes{$POST replies(last:5){nodes{$POST}}}} } }
+                discussions($RECENT) { nodes { $HEAD_BODY comments(last:20){totalCount nodes{$POST_BODY replies(last:5){totalCount nodes{$POST_BODY}}}} } }
             }
         }"""
         const val REVIEW_REPLY = "mutation(\$id:ID!,\$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:\$id,body:\$body}){comment{$POST bodyText state}}}"

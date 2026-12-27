@@ -193,6 +193,12 @@
       "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/FrigateAppShell.kt:1362"
     },
     {
+      "id": "modal:GitHubScreen.GitHubAlertsSheet",
+      "kind": "modal",
+      "label": "ModalBottomSheet",
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:518"
+    },
+    {
       "id": "modal:MomentCarTagging.TagCarDialog",
       "kind": "modal",
       "label": "AlertDialog",
@@ -946,7 +952,7 @@
       "id": "screen:GitHubScreen",
       "kind": "screen",
       "label": "GitHubScreen",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:108"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:211"
     },
     {
       "id": "screen:GlossaryScreen",
@@ -1937,7 +1943,7 @@
     "items_per_kind": {
       "app": 6,
       "deeplink": 12,
-      "modal": 22,
+      "modal": 23,
       "overlay": 14,
       "page": 73,
       "screen": 80,
