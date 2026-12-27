@@ -65,6 +65,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import com.meticulouscreations.homesafe.github.GitHubEntry
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.shell_app_title
@@ -265,6 +266,7 @@ fun ShellDrawer(
                     modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 16.dp),
                 )
                 quickStrip(open || pulling)
+                GitHubEntry(Modifier.padding(bottom = 16.dp))
                 DrawerLabel(stringResource(Res.string.shell_drawer_section_apps))
                 apps(open || pulling)
             }

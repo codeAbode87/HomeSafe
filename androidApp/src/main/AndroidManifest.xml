@@ -27,6 +27,10 @@
         android:theme="@style/Theme.HomeSafe">
         <!-- Lets Macrobenchmark (the :baselineprofile module) profile release builds from the shell. -->
         <profileable android:shell="true" />
+        <activity
+            android:name=".github.GitHubActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <!-- singleTask: a notification tap (or any relaunch) resumes the running instance instead of
              stacking a second MainActivity — and a second app graph, poller, and sign-in screen — on top. -->
         <!-- configChanges: the UI is all Compose, which re-lays itself out when the window changes,
