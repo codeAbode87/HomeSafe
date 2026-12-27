@@ -74,6 +74,8 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.work.runtime)
+            implementation(libs.ktor.client.okhttp)
         }
         getByName("iosSimulatorArm64Test").kotlin.srcDir("src/uiTest/kotlin")
         getByName("androidDeviceTest").kotlin.srcDir("src/uiTest/kotlin")

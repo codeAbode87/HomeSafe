@@ -34,6 +34,31 @@ app's own choices are kept for when it is turned off. Below it, one card for eac
 All of them share the phone's one notification permission, which the Cameras card asks for. The
 main Settings page's row sums up the cameras' choices and adds "weather" while those are on too.
 
+## GitHub questions on Android
+
+Open **GitHub questions** in the drawer (also under Settings → Notifications). You can do this
+before signing in to the camera server. **Create token on GitHub** opens GitHub’s fine-grained
+token form for 90 days with Issues, Discussions and Pull requests set to read and write. Choose **Only select
+repositories** and pick **aglose/apksim**. Generate the token, paste it into HomeSafe, connect
+and allow notifications. The token is encrypted with Android Keystore on this phone. It is never
+uploaded to the relay or shared through the household vault. Disconnect deletes the local copy and
+cancels the job. [Revoke it on GitHub](https://github.com/settings/personal-access-tokens) to
+invalidate the token itself.
+
+The first check fills the inbox quietly. Android schedules a network-connected WorkManager check
+every 15 minutes and can defer it for battery or connectivity. The check uses GitHub’s GraphQL
+API directly, independently of GitHub’s email/watch settings and Firebase. It groups new posts by
+thread, ignores your own and bot posts, and respects **Mute all notifications**. It covers issues,
+Discussions and pull requests regardless of labels or punctuation. A tap opens the thread.
+**Post to GitHub** adds a public top-level comment as the connected account. **Reply in this review thread** keeps an inline reply on the same code thread. If the result is
+uncertain, check the thread before sending again.
+
+The inbox checks the 30 most recently updated threads of each kind. It checks the last five issue and pull request
+comments, the last 20 reviews and 20 code threads with five comments each, the last 20 discussion comments and their last five replies. Bursts beyond those limits
+and replies to older discussion comments can be missed. The thread shows the opening post, up to
+50 recent comments and up to 20 replies per discussion comment. **View on GitHub** opens the full
+conversation. This integration is Android-only.
+
 ## Why
 
 2026-09-26 to 29: **802 pushes in three days.** Two thirds were "… in the driveway" on the Front

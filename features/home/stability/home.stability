@@ -5,6 +5,62 @@
 //   ./gradlew :home:stabilityDump
 
 @Composable
+private fun com.meticulouscreations.homesafe.github.ConnectGitHub(busy: kotlin.Boolean, onConnect: kotlin.Function1<kotlin.String, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - busy: STABLE (primitive type)
+    - onConnect: STABLE (function type)
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.Conversation(question: com.meticulouscreations.homesafe.github.Question, state: com.meticulouscreations.homesafe.github.GitHubState, actions: com.meticulouscreations.homesafe.github.GitHubActions): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - question: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - actions: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
+internal fun com.meticulouscreations.homesafe.github.GitHubEntry(modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+internal fun com.meticulouscreations.homesafe.github.GitHubScreen(state: com.meticulouscreations.homesafe.github.GitHubState, actions: com.meticulouscreations.homesafe.github.GitHubActions, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - actions: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.ReplyEditor(draft: kotlin.String, onChange: kotlin.Function1<kotlin.String, kotlin.Unit>, state: com.meticulouscreations.homesafe.github.GitHubState, onSend: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - draft: STABLE (String is immutable)
+    - onChange: STABLE (function type)
+    - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
+    - onSend: STABLE (function type)
+
+@Composable
+internal fun com.meticulouscreations.homesafe.github.githubLauncher(): kotlin.Function0<kotlin.Unit>?
+  skippable: false
+  restartable: false
+  params:
+
+@Composable
+private fun com.meticulouscreations.homesafe.github.questionLabel(question: com.meticulouscreations.homesafe.github.Question): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - question: UNKNOWN (interface or non-final class; concrete implementation unknown)
+
+@Composable
 public fun com.meticulouscreations.homesafe.ui.components.ClipTrimmer(window: com.meticulouscreations.homesafe.domain.model.ClipWindow, range: com.meticulouscreations.homesafe.domain.model.ClipRange, playheadEpochSeconds: kotlin.Double?, recorded: com.meticulouscreations.homesafe.viewmodel.RecordedSpans, activeHandle: com.meticulouscreations.homesafe.viewmodel.TrimHandle?, isScrubbing: kotlin.Boolean, thumbnailUrl: kotlin.Function1<@[ParameterName(name = \, onTrimStart: kotlin.Function1<com.meticulouscreations.homesafe.viewmodel.TrimHandle, kotlin.Unit>, onTrim: kotlin.Function2<com.meticulouscreations.homesafe.viewmodel.TrimHandle, kotlin.Double, kotlin.Boolean>, onTrimEnd: kotlin.Function0<kotlin.Unit>, onScrubStart: kotlin.Function0<kotlin.Unit>, onScrub: kotlin.Function1<kotlin.Double, kotlin.Unit>, onScrubEnd: kotlin.Function0<kotlin.Unit>, onTap: kotlin.Function1<kotlin.Double, kotlin.Boolean>, onPan: kotlin.Function1<kotlin.Double, kotlin.Unit>, onZoom: kotlin.Function2<@[ParameterName(name = \, modifier: androidx.compose.ui.Modifier, moments: kotlin.collections.List<com.meticulouscreations.homesafe.viewmodel.ClipMoment>): kotlin.Unit
   skippable: true
   restartable: true

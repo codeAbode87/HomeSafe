@@ -1,0 +1,169 @@
+package com.meticulouscreations.homesafe.github
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class GitHubTest {
+    private val viewer = Author("owner")
+    private val author = Author("reader")
+    private val original = Question("q", 12, "Help", "2026-01-01T01:00:00Z", author, comments = Nodes(), kind = "Issue")
+    private val later = "2026-01-01T02:00:00Z"
+
+    private fun inbox(vararg posts: Post) = Inbox(viewer, Repository(Nodes(listOf(original.copy(comments = Nodes(posts.toList())))), Nodes()))
+
+    @Test
+    fun quietFirstRunAndNoRepeatAfterRestart() {
+        assertTrue(inbox().alertsSince(null).isEmpty())
+        val next = inbox(Post("1", later, author))
+        val cursor = Cursor.after(inbox())
+        assertEquals("1", next.alertsSince(cursor).single().second.id)
+        val saved = Json.encodeToString(Cursor.after(next, cursor))
+        assertTrue(next.alertsSince(Json.decodeFromString<Cursor>(saved)).isEmpty())
+        val simultaneous = inbox(Post("1", later, author), Post("2", later, author))
+        assertEquals("2", simultaneous.alertsSince(Cursor.after(next)).single().second.id)
+    }
+
+    @Test
+    fun ignoresSelfAndBotsAndFindsNestedReplies() {
+        val cursor = Cursor.after(inbox())
+        val self = Post("1", later, viewer)
+        val bot = Post("2", later, Author("robot", "Bot"))
+        assertTrue(inbox(self, bot).alertsSince(cursor).isEmpty())
+        val nested = self.copy(replies = Nodes(listOf(Post("3", later, author))))
+        assertEquals("3", inbox(nested, bot).alertsSince(cursor).single().second.id)
+    }
+
+    @Test
+    fun newThreadsAndCommentsGroupByThreadAndDoNotRollBack() {
+        val cursor = Cursor.after(inbox())
+        val discussion = original.copy(id = "d", number = 13, kind = "Discussion", createdAt = later)
+        val both = Inbox(viewer, Repository(inbox(Post("1", later, author), Post("2", later, author)).repository.issues, Nodes(listOf(discussion))))
+        assertEquals(setOf("q", "d"), both.alertsSince(cursor).map { it.first.id }.toSet())
+        val next = Cursor.after(both, cursor)
+        assertEquals(next, Cursor.after(inbox(), next))
+    }
+
+    @Test
+    fun readsIssueAndDiscussionAndUsesDistinctMutationsWithVariables() = runTest {
+        val text = "Try \"--headless\"\nwith a second line"
+        val issue = Json.encodeToString(original)
+        val discussion = Json.encodeToString(original.copy(id = "d", kind = "Discussion", number = 13))
+        val posted = Json.encodeToString(Post("sent", later, viewer, text))
+        val engine = MockEngine { request ->
+            assertEquals("https://api.github.com/graphql", request.url.toString())
+            assertEquals("Bearer test", request.headers[HttpHeaders.Authorization])
+            val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+            val query = payload.getValue("query").jsonPrimitive.content
+            val vars = payload.getValue("variables").jsonObject
+            if (query.startsWith("mutation")) {
+                assertFalse(query.contains(text))
+                assertEquals(text, vars.getValue("body").jsonPrimitive.content)
+                if (query.contains("addDiscussionComment")) {
+                    assertEquals("d", vars.getValue("id").jsonPrimitive.content)
+                    respond("""{"data":{"addDiscussionComment":{"comment":$posted}}}""")
+                } else {
+                    assertTrue(query.contains("addComment"))
+                    assertEquals("q", vars.getValue("id").jsonPrimitive.content)
+                    respond("""{"data":{"addComment":{"commentEdge":{"node":$posted}}}}""")
+                }
+            } else {
+                assertTrue(query.contains("owner:\"aglose\",name:\"apksim\""))
+                when (vars["number"]?.jsonPrimitive?.content) {
+                    "12" -> respond("""{"data":{"repository":{"issue":$issue}}}""")
+                    "13" -> respond("""{"data":{"repository":{"discussion":$discussion}}}""")
+                    else -> respond("""{"data":{"viewer":{"login":"owner"},"repository":{"issues":{"nodes":[$issue]},"discussions":{"nodes":[$discussion]}}}}""")
+                }
+            }
+        }
+        HttpClient(engine).use { client ->
+            val github = GitHub(client, "test")
+            val questions = github.inbox().questions
+            assertEquals(2, questions.size)
+            for (q in questions) {
+                val thread = github.thread(q.number, q.kind)
+                assertEquals(q, thread)
+                assertEquals(text, github.reply(thread, text).bodyText)
+            }
+            assertFailsWith<IllegalArgumentException> { github.reply(original, "  ") }
+        }
+    }
+
+    @Test
+    fun rejectsExpiredCredentialsAndPartialData() = runTest {
+        val engine = MockEngine.create {
+            addHandler { respond("{}", HttpStatusCode.Unauthorized) }
+            addHandler { respond("""{"errors":[{"type":"FORBIDDEN"}],"data":{"repository":null}}""") }
+        }
+        HttpClient(engine).use { client ->
+            val github = GitHub(client, "test")
+            repeat(2) { assertFailsWith<GitHubDenied> { github.inbox() } }
+        }
+    }
+
+    @Test
+    fun reviewsNotifyWhenPublishedAndSkipDraftsAndEmptyApprovals() {
+        val cursor = Cursor.after(inbox())
+        val approval = Post("review", later, author, state = "APPROVED")
+        val draft = Post("inline", original.createdAt, author, "Why?", state = "PENDING")
+        fun activity(comment: Post, review: Post): Inbox {
+            val thread = ReviewThread("thread", "Example.kt", 12, Nodes(listOf(comment)))
+            val pr = original.copy(kind = "PullRequest", reviews = Nodes(listOf(review)), reviewThreads = Nodes(listOf(thread)))
+            return Inbox(viewer, Repository(Nodes(), Nodes(), Nodes(listOf(pr))))
+        }
+        assertTrue(activity(draft, approval).alertsSince(cursor).isEmpty())
+        val posted = draft.copy(state = "SUBMITTED", publishedAt = later)
+        val alert = activity(posted, approval).alertsSince(cursor).single()
+        assertEquals("thread", alert.second.reviewId)
+        assertEquals("https://github.com/aglose/apksim/pull/12", alert.first.url)
+        val review = approval.copy(createdAt = original.createdAt, submittedAt = later, bodyText = "What about Android?")
+        assertEquals("review", activity(draft, review).alertsSince(cursor).single().second.id)
+    }
+
+    @Test
+    fun inlineAndGeneralPullRequestRepliesUseDifferentTargets() = runTest {
+        val thread = ReviewThread("thread", "Example.kt", 12, Nodes(listOf(Post("comment", later, author, "Why?"))))
+        val pr = original.copy(kind = "PullRequest", reviewThreads = Nodes(listOf(thread)))
+        val post = Json.encodeToString(Post("sent", later, viewer, "Answer"))
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+            val query = payload.getValue("query").jsonPrimitive.content
+            val vars = payload.getValue("variables").jsonObject
+            when {
+                query.contains("pullRequest(number:") -> respond("""{"data":{"repository":{"pullRequest":${Json.encodeToString(pr)}}}}""")
+
+                query.contains("addPullRequestReviewThreadReply") -> {
+                    assertEquals("thread", vars.getValue("id").jsonPrimitive.content)
+                    respond("""{"data":{"addPullRequestReviewThreadReply":{"comment":$post}}}""")
+                }
+
+                else -> {
+                    assertTrue(query.contains("addComment"))
+                    assertEquals("q", vars.getValue("id").jsonPrimitive.content)
+                    respond("""{"data":{"addComment":{"commentEdge":{"node":$post}}}}""")
+                }
+            }
+        }
+        HttpClient(engine).use { client ->
+            val github = GitHub(client, "test")
+            val loaded = github.thread(12, "PullRequest")
+            assertEquals(pr, loaded)
+            assertEquals("sent", github.reply(loaded, "Answer").id)
+            val inline = github.reply(loaded, "Answer", "thread")
+            assertEquals("sent", loaded.withReply(inline).reviewThreads.nodes.single().comments.nodes.last().id)
+            assertFailsWith<IllegalArgumentException> { github.reply(loaded, "Answer", "not-in-this-pr") }
+        }
+    }
+}
