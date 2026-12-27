@@ -128,7 +128,8 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 putExtra(KIND, question.kind)
             }
         }
-        val id = question?.number ?: 0
+        // Discussions are numbered apart from issues and pull requests, so #5 can exist as both.
+        val id = question?.let { it.number * 2 + if (it.kind == "Discussion") 1 else 0 } ?: 0
         val tap = PendingIntent.getActivity(applicationContext, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notice = Notification.Builder(applicationContext, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification_summary)
