@@ -12,6 +12,7 @@ import com.meticulouscreations.homesafe.ui.preview.FrigatePreview
 import com.meticulouscreations.homesafe.ui.screens.DrawerQuickStrip
 import com.meticulouscreations.homesafe.ui.screens.InnerApp
 import com.meticulouscreations.homesafe.ui.screens.QUICK_APP_SWITCHER_TEST_TAG
+import com.meticulouscreations.homesafe.ui.screens.QUICK_GITHUB_TEST_TAG
 import com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcher
 import com.meticulouscreations.homesafe.ui.screens.drawerQuickAppTestTag
 import com.meticulouscreations.homesafe.ui.screens.quickAppTileTestTag
@@ -40,6 +41,30 @@ class QuickAppSwitcherUiTest {
         onNodeWithTag(quickAppTileTestTag(InnerApp.FITNESS)).performClick()
 
         assertEquals(listOf(InnerApp.WEATHER, InnerApp.FITNESS), opened)
+    }
+
+    @Test
+    fun gitHubQuestionsHaveATileOnlyWhereTheHostHasThem() = runComposeUiTest {
+        var opened = 0
+        var here by mutableStateOf(true)
+        setContent {
+            FrigatePreview {
+                QuickAppSwitcher(
+                    open = true,
+                    onOpenApp = { _, _ -> },
+                    onOpenDrawer = {},
+                    onClose = {},
+                    onOpenGitHub = if (here) ({ opened++ }) else null,
+                )
+            }
+        }
+
+        onNodeWithTag(QUICK_GITHUB_TEST_TAG).assertIsDisplayed().performClick()
+        assertEquals(1, opened)
+
+        here = false
+        waitForIdle()
+        onNodeWithTag(QUICK_GITHUB_TEST_TAG).assertDoesNotExist()
     }
 
     @Test

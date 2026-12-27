@@ -2273,7 +2273,7 @@ internal fun com.meticulouscreations.homesafe.ui.screens.QuickActionsRow(cameraN
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcher(open: kotlin.Boolean, onOpenApp: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onOpenDrawer: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+internal fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcher(open: kotlin.Boolean, onOpenApp: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onOpenDrawer: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>, onOpenGitHub: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -2281,9 +2281,10 @@ internal fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcher(open: 
     - onOpenApp: STABLE (function type)
     - onOpenDrawer: STABLE (function type)
     - onClose: STABLE (function type)
+    - onOpenGitHub: STABLE (function type)
 
 @Composable
-private fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcherCard(paneTitle: kotlin.String, closeLabel: kotlin.String, backProgress: kotlin.Float, onOpenApp: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onOpenDrawer: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcherCard(paneTitle: kotlin.String, closeLabel: kotlin.String, backProgress: kotlin.Float, onOpenApp: kotlin.Function2<com.meticulouscreations.homesafe.ui.screens.InnerApp, androidx.compose.ui.geometry.Offset, kotlin.Unit>, onOpenDrawer: kotlin.Function0<kotlin.Unit>, onClose: kotlin.Function0<kotlin.Unit>, onOpenGitHub: kotlin.Function0<kotlin.Unit>?, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -2293,6 +2294,7 @@ private fun com.meticulouscreations.homesafe.ui.screens.QuickAppSwitcherCard(pan
     - onOpenApp: STABLE (function type)
     - onOpenDrawer: STABLE (function type)
     - onClose: STABLE (function type)
+    - onOpenGitHub: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
@@ -2301,6 +2303,14 @@ private fun com.meticulouscreations.homesafe.ui.screens.QuickAppTile(app: com.me
   restartable: true
   params:
     - app: STABLE (class with no mutable properties)
+    - onOpen: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.ui.screens.QuickGitHubTile(onOpen: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
     - onOpen: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
 

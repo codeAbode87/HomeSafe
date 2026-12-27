@@ -36,8 +36,8 @@ main Settings page's row sums up the cameras' choices and adds "weather" while t
 
 ## GitHub questions on Android
 
-Open **GitHub questions** in the drawer (also under Settings → Notifications). You can do this
-before signing in to the camera server. **Create token on GitHub** opens GitHub’s fine-grained
+Open **GitHub questions** from the Apps button beside the bottom bar (also in the drawer, and under
+Settings → Notifications). You can do this before signing in to the camera server. **Create token on GitHub** opens GitHub’s fine-grained
 token form for 90 days with Issues, Discussions and Pull requests set to read and write. Choose **Only select
 repositories** and pick **aglose/apksim**. Generate the token, paste it into HomeSafe, connect
 and allow notifications. The token is encrypted with Android Keystore on this phone. It is never
@@ -190,6 +190,7 @@ On Android each notification says what it is from the status bar, before the sha
 | A summary | A list | The app's orange |
 | "Marked not a person" | A tick | The app's orange |
 | A budget alert | A card | Amber close to a limit, red past one |
+| A question on GitHub | A speech bubble with a question mark | Purple |
 | The weather | One per kind: see [weather.md](weather.md#what-one-looks-like) | The kind's own |
 
 A push says what it is about only as far as the relay already lets on: `car_unnamed`,
