@@ -320,12 +320,11 @@ val googleServicesPackages: Set<String> = run {
         .mapNotNull { it["package_name"] as? String }
         .toSet()
 }
+// Keep the preview overlay visible to tools reading the release source set.
+if (previewBuild) {
+    android.sourceSets.getByName("release").res.srcDir("src/preview/res")
+}
 androidComponents {
-    if (previewBuild) {
-        onVariants(selector().withBuildType("release")) { variant ->
-            variant.sources.res?.addStaticSourceDirectory("src/preview/res")
-        }
-    }
     onVariants { variant ->
         val appId = variant.applicationId.get()
         if (googleServicesPackages.isNotEmpty() && appId !in googleServicesPackages) {
