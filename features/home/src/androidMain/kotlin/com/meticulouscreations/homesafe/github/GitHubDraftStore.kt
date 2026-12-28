@@ -47,15 +47,14 @@ internal class GitHubDraftStore(private val context: Context, private val gitHub
     }
 
     /**
-     * Drafts a reply to [question] and keeps it, unless one is kept already and it isn't wanted
-     * [again]. It runs for the app rather than for whoever asked, one at a time: the inbox, an open
-     * thread and the background check can all want the same one, a rotation or a refresh asks anew,
-     * and each is paid for. Asking for one being written waits for it.
+     * Drafts a reply to [question] and keeps it, reusing a saved draft unless this is a [manual] request.
+     * It runs for the app one at a time. The inbox, an open thread and the background check
+     * can all want the same reply, so they share any request already in progress.
      */
-    suspend fun draft(question: Question, inbox: Inbox?, again: Boolean = false): ReplyDraft? {
+    suspend fun draft(question: Question, inbox: Inbox?, manual: Boolean = false): ReplyDraft? {
         val writing = synchronized(running) {
             running[question.id]?.takeIf { it.isActive }
-                ?: background.async { oneAtATime.withLock { write(question, inbox, again) } }.also { running[question.id] = it }
+                ?: background.async { oneAtATime.withLock { write(question, inbox, manual) } }.also { running[question.id] = it }
         }
         return writing.await()
     }
@@ -67,7 +66,7 @@ internal class GitHubDraftStore(private val context: Context, private val gitHub
         running.clear()
     }
 
-    private suspend fun write(question: Question, inbox: Inbox?, again: Boolean): ReplyDraft? {
+    private suspend fun write(question: Question, inbox: Inbox?, manual: Boolean): ReplyDraft? {
         val key = key()
         val token = gitHub.token()
         if (!on || key == null || token == null) return null
@@ -76,8 +75,8 @@ internal class GitHubDraftStore(private val context: Context, private val gitHub
             assistantHttpClient().use { claude ->
                 val api = GitHub(client, token)
                 try {
-                    GitHubDrafter(api, AnthropicApi(claude)).draft(key, model, question, inbox ?: api.inbox()) { post ->
-                        if (again) null else keptFor(question, post)
+                    GitHubDrafter(api, AnthropicApi(claude)).draft(key, model, question, inbox ?: api.inbox(), manual) { post ->
+                        if (manual) null else keptFor(question, post)
                     }
                 } catch (none: NoDraftException) {
                     failed += none.postId

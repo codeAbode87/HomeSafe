@@ -127,7 +127,9 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             }
             store.saveCursor(Cursor.after(inbox, previous))
             // The alerts are out and won't be repeated, so a draft that fails costs only itself.
-            alerts.take(MAX_DRAFTED).forEach { (question, post) -> addDraft(question, post, inbox) }
+            alerts.filter { (question, post) -> question.draftTarget(inbox.viewer.login)?.id == post.id }
+                .take(MAX_DRAFTED)
+                .forEach { (question, post) -> addDraft(question, post, inbox) }
             Result.success()
         } catch (cancelled: CancellationException) {
             throw cancelled

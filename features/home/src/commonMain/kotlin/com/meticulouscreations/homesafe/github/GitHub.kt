@@ -46,6 +46,7 @@ internal data class Post(
     val publishedAt: String? = null,
     val submittedAt: String? = null,
     val state: String? = null,
+    val body: String? = null,
 )
 
 @Immutable
@@ -70,11 +71,12 @@ internal data class Question(
     @SerialName("__typename") val kind: String,
     val reviews: Nodes<Post>? = null,
     val reviewThreads: Nodes<ReviewThread> = Nodes(),
+    val body: String? = null,
 ) {
     val url get() = "https://github.com/aglose/apksim/${pathFor(kind)}/$number"
     val posts: List<Post> by lazy {
         buildList {
-            add(Post(id, createdAt, author, bodyText))
+            add(Post(id, createdAt, author, bodyText, body = body))
             comments.nodes.forEach {
                 add(it)
                 addAll(it.replies.nodes)
@@ -304,8 +306,9 @@ internal class GitHub(private val client: HttpClient, private val token: String)
         const val POST_BODY = "$POST bodyText"
         const val HEAD = "__typename number title $POST"
         const val HEAD_BODY = "$HEAD bodyText"
-        const val ISSUE_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY}}"
-        const val DISCUSSION_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY replies(last:20){totalCount nodes{$POST_BODY}}}}"
+        // Only detail needs the original Markdown to distinguish a direct question from a quote or code.
+        const val ISSUE_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY body}}"
+        const val DISCUSSION_DETAIL = "$HEAD_BODY body comments(last:50){totalCount nodes{$POST_BODY body replies(last:20){totalCount nodes{$POST_BODY body}}}}"
         const val REVIEWS = "reviews(last:20){nodes{$POST_BODY submittedAt state}}"
         const val PR_DETAIL = "$ISSUE_DETAIL $REVIEWS reviewThreads(last:50){totalCount nodes{id path line comments(last:20){totalCount nodes{$POST_BODY publishedAt state}}}}"
         const val RECENT = "first:30,orderBy:{field:UPDATED_AT,direction:DESC}"

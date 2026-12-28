@@ -36,7 +36,35 @@ internal data class ReplyDraft(val postId: String, val text: String, val reviewI
 /** The post a reply is owed to: the last a person wrote, when that wasn't the viewer. */
 internal fun Question.awaitingReply(viewerLogin: String?): Post? {
     if (viewerLogin.isNullOrBlank()) return null
-    return posts.lastOrNull { it.author?.kind != "Bot" }?.takeIf { it.author?.login != viewerLogin }
+    return posts.lastOrNull { it.author?.kind != "Bot" }?.takeIf { !it.author?.login.equals(viewerLogin, ignoreCase = true) }
+}
+
+/** A tap can request any outstanding reply. Automatic drafts are only for direct questions. */
+internal fun Question.draftTarget(viewerLogin: String?, manual: Boolean = false): Post? {
+    if (viewerLogin == null) return null
+    val post = awaitingReply(viewerLogin) ?: return null
+    if (manual) return post
+    if (post.author == null || (post.id == id && kind != "Discussion")) return null
+    if (post.reviewId != null || reviews?.nodes?.any { it.id == post.id } == true) return null
+    return post.takeIf { asksViewer(it.body ?: it.bodyText, viewerLogin) }
+}
+
+// The inbox has plain text. Check again with the original Markdown before spending a Claude call.
+private val nonProse = Regex(
+    """(?ms)^ {0,3}(```|~~~).*?(?:^ {0,3}\1|\z)""" + // fenced code
+        """|^(?:[ \t]*>| {4}|\t)[^\n]*""" + // quotes and indented code
+        """|<!--.*?(?:-->|\z)|`[^`]*`|https?://\S+""", // comments, inline code and links
+)
+private val sentenceBreak = Regex("""[.!。！](?:\s|$)|\n\s*\n""")
+private val mention = Regex("""(?:^|[\s(,])@([a-zA-Z0-9_-]+)(?![\w/-])""")
+
+private fun asksViewer(body: String, viewer: String): Boolean {
+    if ('@' !in body || ('?' !in body && '？' !in body)) return false
+    val prose = nonProse.replace(body, " ")
+    return prose.split('?', '？').dropLast(1).any { beforeQuestionMark ->
+        val sentence = beforeQuestionMark.split(sentenceBreak).last()
+        mention.findAll(sentence).any { it.groupValues[1].equals(viewer, ignoreCase = true) }
+    }
 }
 
 /** The draft for this thread as it stands: one written before a newer post came is out of date. */
@@ -62,9 +90,16 @@ internal class GitHubDrafter(private val github: GitHub, api: AnthropicApi) {
      * inbox reads less of a thread than this does and may be older, so [kept] is asked again here,
      * before Claude is, for a draft already written for the post this finds.
      */
-    suspend fun draft(apiKey: String, model: AssistantModel, question: Question, inbox: Inbox, kept: (Post) -> ReplyDraft? = { null }): ReplyDraft? {
+    suspend fun draft(
+        apiKey: String,
+        model: AssistantModel,
+        question: Question,
+        inbox: Inbox,
+        manual: Boolean = false,
+        kept: (Post) -> ReplyDraft? = { null },
+    ): ReplyDraft? {
         val thread = github.thread(question.number, question.kind)
-        val post = thread.awaitingReply(inbox.viewer.login) ?: return null
+        val post = thread.draftTarget(inbox.viewer.login, manual) ?: return null
         kept(post)?.let { return it }
         val request = draftRequest(
             thread = thread,
