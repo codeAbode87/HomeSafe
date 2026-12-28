@@ -306,6 +306,7 @@ internal class GitHub(private val client: HttpClient, private val token: String)
         const val POST_BODY = "$POST bodyText"
         const val HEAD = "__typename number title $POST"
         const val HEAD_BODY = "$HEAD bodyText"
+
         // Only detail needs the original Markdown to distinguish a direct question from a quote or code.
         const val ISSUE_DETAIL = "$HEAD_BODY comments(last:50){totalCount nodes{$POST_BODY body}}"
         const val DISCUSSION_DETAIL = "$HEAD_BODY body comments(last:50){totalCount nodes{$POST_BODY body replies(last:20){totalCount nodes{$POST_BODY body}}}}"
