@@ -2,15 +2,10 @@ name: Tandoor Android debug
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '**/tandoor.xdl'
-      - 'tandoor.lock'
-      - '**/*.gradle.kts'
-      - 'gradle/libs.versions.toml'
-      - 'scripts/ci/*tandoor*.py'
-      - '.github/workflows/tandoor-native.yml'
-      - '.github/workflows/build-runner.yml'
+  workflow_call:
+    secrets:
+      RUNNER_STATUS_TOKEN:
+        required: false
   push:
     branches: [main]
 

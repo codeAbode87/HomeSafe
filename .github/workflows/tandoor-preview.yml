@@ -2,12 +2,7 @@ name: Tandoor preview APK comparison
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/tandoor-preview.yml'
-      - 'scripts/ci/*tandoor_preview.py'
-      - 'androidApp/build.gradle.kts'
-      - 'androidApp/src/preview/**'
+  workflow_call:
 
 permissions:
   contents: read

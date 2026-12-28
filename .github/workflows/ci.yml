@@ -335,7 +335,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -363,7 +363,18 @@ jobs:
     outputs:
       skip: ${{ steps.decide.outputs.skip }}
       pr: ${{ steps.decide.outputs.pr }}
+      native: ${{ steps.tandoor.outputs.native }}
+      preview: ${{ steps.tandoor.outputs.preview }}
     steps:
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - id: tandoor
+        if: github.event_name == 'pull_request'
+        run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
@@ -785,13 +796,25 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-tests-and-build
 
+  tandoor-native:
+    needs: already-tested
+    if: needs.already-tested.outputs.native == 'true'
+    uses: ./.github/workflows/tandoor-native.yml
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
+  tandoor-preview:
+    needs: already-tested
+    if: needs.already-tested.outputs.preview == 'true'
+    uses: ./.github/workflows/tandoor-preview.yml
+
   ci-green:
     name: ci-green
     # The single required status check. Jobs can be added or renamed without touching
     # branch protection, as long as they are listed here.
     if: always()
     # Not the ios job itself: ios-watch stands for it, and ios-hosted when the Mac couldn't finish.
-    needs: [already-tested, gradle, unit-tests, greenlight, relay, android-ui, startup-perf, ios-runner, ios-watch, ios-hosted]
+    needs: [already-tested, tandoor-native, tandoor-preview, gradle, unit-tests, greenlight, relay, android-ui, startup-perf, ios-runner, ios-watch, ios-hosted]
     runs-on: ubuntu-24.04
     # statuses: write is for recording the tree a pull request passed on (the last step).
     permissions:
@@ -812,7 +835,16 @@ jobs:
           else
             not_run='["ios-hosted"]'
           fi
-          failed=$(jq -r --argjson not_run "$not_run" 'to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
+          # Every selected job must succeed. Only a deliberate skip is allowed.
+          for kind in native preview; do
+            selected=$(jq -r --arg kind "$kind" '.["already-tested"].outputs[$kind] // ""' <<< "$NEEDS")
+            result=$(jq -r --arg job "tandoor-$kind" '.[$job].result' <<< "$NEEDS")
+            case "$GITHUB_EVENT_NAME/$selected/$result" in
+              pull_request/true/success|pull_request/false/skipped|push//skipped|workflow_dispatch//skipped) ;;
+              *) echo "::error::Tandoor $kind selection '$selected' ended $result"; exit 1 ;;
+            esac
+          done
+          failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::Not every job succeeded: $failed"
             exit 1
