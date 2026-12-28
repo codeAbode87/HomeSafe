@@ -8,7 +8,7 @@ permissions:
 jobs:
   compare:
     name: Kiln / ${{ matrix.check }}
-    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -18,17 +18,50 @@ jobs:
         # release-import checks the model and lock only, without signing.
         check: [debug-lint, device, release-import]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          path: app
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/kiln
+          ref: af0087f9635bf13af630724f1fc8ea7470e93b2d
+          path: kiln
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
 
-      # No production Firebase configuration, signing keys or artifact uploads.
-      - uses: aglose/kiln/homesafe@293cd434beaeb5652fb99bb38476ed8a458f9094
-        with:
-          check: ${{ matrix.check }}
+      - name: Prepare pinned tooling without credentials
+        working-directory: kiln/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = af0087f9635bf13af630724f1fc8ea7470e93b2d
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p kiln
+
+      # Use the comparison drivers directly. The composite action is private-only.
+      - name: Compare committed Android builds without release credentials
+        working-directory: kiln/engine
+        env:
+          MODE: ${{ matrix.check }}
+          KILN_CMDLINE_TOOLS: '24.0'
+        run: |
+          set -euo pipefail
+          app="$GITHUB_WORKSPACE/app"
+          test "$(git -C "$app" rev-parse HEAD)" = "$GITHUB_SHA"
+          export PATH="$PWD/target/release:$PATH"
+          scratch="$(mktemp -d "$RUNNER_TEMP/kiln-android.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          export HOME="$scratch/home" TMPDIR="$scratch/tmp"
+          mkdir -m 700 "$HOME" "$TMPDIR"
+          case "$MODE" in
+            debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
+            device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;
+            release-import) python3 -B tests/homesafe.py "$app" --variant release --import-only ;;
+            *) exit 1 ;;
+          esac
