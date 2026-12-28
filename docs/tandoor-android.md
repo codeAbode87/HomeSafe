@@ -24,11 +24,11 @@ scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results -
 ```
 
 On pull requests, `ci-green` requires the native job for changes to the build
-model, version catalog, Tandoor CI scripts, the device test runner or native
-runner configuration.
-Changes to the preview overlay or its comparison workflow require the preview
-APK comparison. Changes to the Android app build script, preview comparison
-script or CI selector require both. A selected job that fails, is cancelled or
+model, lint baselines, Greenlight configuration, Tandoor CI scripts, device
+test runner or native runner configuration. Changes to the preview overlay,
+R8 rules or preview workflow require the preview APK comparison. Changes to
+the version catalog, Android app build script, preview comparison script or
+CI selector require both. A selected job that fails, is cancelled or
 gets skipped blocks the merge. Runs started by hand on a branch other than
 `main` follow the same rules against its merge base with `main`, because the
 PR autopilot and dependency updates merge on them. See [the path rules](../scripts/ci/tandoor_checks.py).

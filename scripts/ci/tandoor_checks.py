@@ -9,15 +9,18 @@ def checks(paths):
     for path in paths:
         name = PurePosixPath(path).name
         if path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
-                    "scripts/ci/test_tandoor_checks.py", "androidApp/build.gradle.kts"):
+                    "scripts/ci/test_tandoor_checks.py", "androidApp/build.gradle.kts",
+                    "gradle/libs.versions.toml"):
             native = preview = True
         if (name == "tandoor.xdl" or name.endswith(".gradle.kts")
-                or path in ("tandoor.lock", "gradle/libs.versions.toml",
+                or path.startswith("config/greenlight/")
+                or path in ("tandoor.lock", "androidApp/lint-baseline.xml", "greenlight.toml",
                             ".github/workflows/tandoor-native.yml", ".github/workflows/build-runner.yml",
                             "scripts/ci/apksim-device-tests.py")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
-        if (path == ".github/workflows/tandoor-preview.yml" or path.startswith("androidApp/src/preview/")
+        if (path in (".github/workflows/tandoor-preview.yml", "androidApp/proguard-rules.pro")
+                or path.startswith("androidApp/src/preview/")
                 or (path.startswith("scripts/ci/") and name.endswith("tandoor_preview.py"))):
             preview = True
     return native, preview
