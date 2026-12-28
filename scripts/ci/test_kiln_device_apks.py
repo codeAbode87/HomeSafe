@@ -1,5 +1,6 @@
 """Exercise Kiln assembly and HomeSafe's apksim layout without an Android SDK."""
 import contextlib
+import hashlib
 import io
 import json
 import re
@@ -28,6 +29,12 @@ class DeviceApksTest(unittest.TestCase):
             module.mkdir(parents=True)
             (module / "kiln.xdl").touch()
         (self.root / "features/home/build.gradle.kts").write_text("withDeviceTestBuilder {}")
+        self.helpers = list(driver.ORCHESTRATOR_PAIR)
+        for name in self.helpers:
+            (self.root / name).write_bytes(name.encode())
+        self.enterContext(patch.object(driver, "ORCHESTRATOR_PAIR", {
+            name: hashlib.sha256(name.encode()).hexdigest() for name in self.helpers
+        }))
         self.commands = []
 
     def build(self, command, **kwargs):
@@ -44,7 +51,7 @@ class DeviceApksTest(unittest.TestCase):
 
         report = dict(ok=True, testApk=make(name + "@androidTest"))
         if name == "androidApp":
-            report["apk"] = make(name)
+            report.update(apk=make(name), orchestrator=True, helperApks=self.helpers)
         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(report))
 
     def run_driver(self, build=None):
@@ -80,6 +87,18 @@ class DeviceApksTest(unittest.TestCase):
         ]:
             with ZipFile(self.root / dest) as apk:
                 self.assertEqual(apk.read("AndroidManifest.xml").decode(), name)
+
+    def test_only_the_known_app_orchestrator_pair_is_supported(self):
+        first, second = self.helpers
+        for helpers in ([], [first], [first, first], [first, "unknown.apk"], [first, second, first]):
+            with self.assertRaises(ValueError):
+                driver.check_instrumentation(self.root, "androidApp", dict(orchestrator=True, helperApks=helpers))
+        report = dict(orchestrator=True, helperApks=self.helpers)
+        with self.assertRaises(ValueError):
+            driver.check_instrumentation(self.root, "app", report)
+        (self.root / first).write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            driver.check_instrumentation(self.root, "androidApp", report)
 
     def test_stale_lock_omitting_feature_is_rejected(self):
         self.lock.write_text(self.lock.read_text().replace(":home@", ":old@"))

@@ -20,7 +20,7 @@ for the same headless runner CI uses. It refuses to overwrite existing APKs.
 ```sh
 KILN_CMDLINE_TOOLS=24.0 python3 -B scripts/ci/kiln_greenlight.py
 python3 -B scripts/ci/kiln_device_apks.py
-scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results
+scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
 ```
 
 The native job runs full suites. Keep the existing required Gradle CI jobs

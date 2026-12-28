@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --selected FILE --suites FILE | --one-process]
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --selected FILE --suites FILE | --one-process | --isolate-e2e]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
@@ -83,6 +83,14 @@ def has_device_tests(feature):
     return False
 
 
+def isolation_args(orchestrated):
+    # Match the Android Test Orchestrator comparison: fresh JVM per test,
+    # no standby pool and no silent loss of classes that fail initialization.
+    if orchestrated:
+        return ["--isolate", "-j", "1", "--prewarm", "off", "--keep-class-errors"]
+    return ["--isolate", "-j", "4"]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Device tests on apksim; see the module doc.")
     if sys.argv[1:2] == ["--check"]:
@@ -98,7 +106,10 @@ def main():
     parser.add_argument("--selected", metavar="FILE")
     parser.add_argument("--suites", metavar="FILE")
     parser.add_argument("--one-process", action="store_true")
+    parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Kiln")
     options = parser.parse_args()
+    if options.isolate_e2e and (options.one_process or options.selected or options.record):
+        parser.error("--isolate-e2e requires a full unrecorded run")
     if options.record and (options.selected or not options.axiom_home):
         parser.error("--record runs every test and needs --axiom-home")
     if bool(options.selected) != bool(options.suites):
@@ -184,6 +195,9 @@ def main():
     def run_suite(suite):
         """A suite and the rerun of its failures: (results, rerun, seconds). Runs beside other suites."""
         name, app, test, args = suite
+        orchestrated = options.isolate_e2e and name == "e2e"
+        if orchestrated:
+            args = [*args, *isolation_args(True)]
         results, seconds = instrument(name, app, test, args)
         if not results:
             results = {("(run)", name): ("failed", "no results: see " + name + ".log")}
@@ -193,7 +207,7 @@ def main():
         if failed and not crashed and len(failed) <= MAX_RERUNS:
             # By name, so the suite's package filter and isolation give way to these alone.
             only = ",".join(f"{c}#{m}" for c, m in failed)
-            rerun, more = instrument(f"{name}-rerun", app, test, ["--isolate", "-j", "4", "-e", "class", only])
+            rerun, more = instrument(f"{name}-rerun", app, test, [*isolation_args(orchestrated), "-e", "class", only])
             seconds += more
             # A rerun that crashed (instrument.py's "(listing)"/"(run)" entries, or no results at all)
             # proves nothing: keep its crash as a failure of its own and count no test as flaky.

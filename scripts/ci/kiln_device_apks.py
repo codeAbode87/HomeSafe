@@ -3,6 +3,7 @@
 Run before apksim-device-tests.py, without Axiom selection (which also
 requires Gradle's compiled class directories). Never invoke Gradle here.
 """
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -46,6 +47,32 @@ def apk(root, report, key, module):
     return source
 
 
+# Only this AndroidX pair can be replaced by apksim's --isolate-e2e mode.
+# Other helper APKs may provide runtime functionality that apksim cannot emulate.
+ORCHESTRATOR_PAIR = {
+    "orchestrator-1.6.1.apk": "0a8aa1f18da0613d863be7be26e2a5c8de2f6892660b86577848a122ff7df6c5",
+    "test-services-1.6.0.apk": "3369693a0d79965888e674f0d05a3474d647ff46c4a62a5c8ea410a0126a20bf",
+}
+
+
+def check_instrumentation(root, name, report):
+    helpers = report.get("helperApks", [])
+    if name != "androidApp":
+        if helpers or report.get("orchestrator"):
+            raise ValueError(f"unsupported instrumentation for {name}")
+        return
+    if report.get("orchestrator") is not True or not isinstance(helpers, list) or len(helpers) != 2:
+        raise ValueError("expected the Android Test Orchestrator pair for androidApp")
+    expected = ORCHESTRATOR_PAIR.copy()
+    for path in helpers:
+        if not isinstance(path, str):
+            raise ValueError("invalid helper path")
+        file = root / path
+        digest = expected.pop(file.name, None)
+        if not digest or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise ValueError("unexpected Android Test Orchestrator helper")
+
+
 def assemble(root):
     root = root.resolve()
     lock = root / "kiln.lock"
@@ -67,8 +94,7 @@ def assemble(root):
         report = json.loads(result.stdout)
         if not isinstance(report, dict) or report.get("ok") is not True:
             raise ValueError(f"assembly failed for {name}")
-        if report.get("helperApks") or report.get("orchestrator"):
-            raise ValueError(f"unsupported instrumentation for {name}")
+        check_instrumentation(root, name, report)
         test = apk(root, report, "testApk", name + "@androidTest")
         out = module / "build/outputs/apk"
         if name == "androidApp":
