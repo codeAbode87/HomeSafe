@@ -98,10 +98,9 @@ fun turningDetectionOffIsSavedOnTheServer() = runAppJourney {
 editor preview, checks a ten-second selection looping and plays a detection to the end in Moments.
 It also checks that the app requests the selected interval and the detection’s MP4 from the server.
 
-apksim 0.95.0 cannot publish the resulting files to Android’s Downloads collection. The two tests
-that read saved files back and decode every frame run in the [clip workflow](../.github/workflows/clip-tests.yml)
-on an API 34 emulator for relevant pull requests. The workflow fails if either test is missing or skipped.
-The nightly device tests skip them too.
+apksim 0.104.0 also publishes both clips to Downloads and decodes the saved files.
+The [clip workflow](../.github/workflows/clip-tests.yml) repeats these checks on an API 34
+emulator for relevant pull requests and fails if either test is missing or skipped.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only test source sets depend on.

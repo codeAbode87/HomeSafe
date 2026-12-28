@@ -1823,48 +1823,4 @@
             column="20"/>
     </issue>
 
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="129"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="130"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedeco)"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="166"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedeco)"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="167"
-            column="25"/>
-    </issue>
-
 </issues>

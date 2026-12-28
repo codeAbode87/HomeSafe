@@ -1,0 +1,120 @@
+"""Private manual CI only. Compare committed release bundles without publishing."""
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("comparison blocked")
+
+
+def decode(name):
+    raw = base64.b64decode("".join(os.environ.pop(name).split()), validate=True)
+    require(raw)
+    return raw
+
+
+def compare(work):
+    workspace = Path(os.environ["GITHUB_WORKSPACE"])
+    app = workspace / "app"
+    engine = workspace / "kiln/engine"
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
+    require(event["repository"]["private"] is True)
+    require(os.environ["GITHUB_REF"] == "refs/heads/" + event["repository"]["default_branch"])
+    sys.path.insert(0, str(engine / "tests"))
+    import homesafe_release as driver
+
+    env = driver.sanitized_env(work)
+    for var in ("HOME", "TMPDIR"):
+        path = work / var.lower()
+        path.mkdir()
+        env[var] = str(path)
+    env["PATH"] = str(engine / "target/release") + os.pathsep + env["PATH"]
+    env["KILN_CMDLINE_TOOLS"] = "24.0"
+    require(shutil.which("kiln", path=env["PATH"]) == str(engine / "target/release/kiln"))
+    require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
+            == os.environ["GITHUB_SHA"])
+
+    print("Checking upload certificate", flush=True)
+    pin = driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
+    alias = os.environ.pop("ANDROID_KEY_ALIAS")
+    password = os.environ.pop("ANDROID_KEYSTORE_PASSWORD")
+    key_password = os.environ.pop("ANDROID_KEY_PASSWORD")
+    require(all(value.strip() and "\r" not in value and "\n" not in value
+                for value in (alias, password, key_password)))
+    store = work / "upload.jks"
+    store.write_bytes(decode("ANDROID_KEYSTORE_BASE64"))
+    cert = driver.run(work, dict(env, STORE_PASS=password), [
+        str(Path(env["JAVA_HOME"]) / "bin/keytool"), "-exportcert", "-alias", alias,
+        "-keystore", str(store), "-storepass:env", "STORE_PASS",
+    ], "certificate")
+    require(cert and hmac.compare_digest(hashlib.sha256(cert).hexdigest(), pin))
+    services = work / "google-services.json"
+    services.write_bytes(decode("GOOGLE_SERVICES_JSON"))
+    package = "com.meticulouscreations.homesafe"
+    require(any(client["client_info"].get("android_client_info", {}).get("package_name") == package
+                for client in json.loads(services.read_bytes())["client"]))
+
+    print("Checking strict Android release import", flush=True)
+    project, reference = work / "project", work / "reference"
+    driver.checkout(app, project, env, services)
+    shutil.copytree(project, reference, symlinks=True)
+    # Import only needs the signing configuration and alias. Keep the actual
+    # passwords out of Gradle model extraction and offline checks.
+    model = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
+                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
+                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
+    driver.kiln(project, model, "import", "release", "--android-only")
+    lock = project / "kiln.lock"
+    original = lock.read_bytes()
+    require(b"[import scope]\nandroid\n" in original and not (project / ".kiln/import-pending").exists())
+    driver.kiln(project, model, "check", "release", "--android-only", "--offline",
+                "--model", ".kiln/gradle.json")
+    require(lock.read_bytes() == original)
+
+    print("Building Gradle reference", flush=True)
+    gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+                  ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=key_password)
+    driver.run(reference, gradle, [
+        "./gradlew", "--no-daemon", "--no-scan", "--no-build-cache", "--no-configuration-cache",
+        "-Dorg.gradle.isolated-projects=false", "-Dorg.gradle.unsafe.isolated-projects=false",
+        "-PrequireReleaseSigning=true", ":androidApp:bundleRelease",
+    ], "reference")
+    outputs = reference / "androidApp/build/outputs"
+    reference_aab, = (outputs / "bundle/release").glob("*.aab")
+
+    print("Building locked Kiln candidate", flush=True)
+    signing = dict(env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
+                   RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
+    report = driver.kiln(project, signing, "build", "release", ":androidApp",
+                         "--bundle", "--once", "--locked")
+    require(report.get("signed") is True and lock.read_bytes() == original)
+    candidate = (project / report["bundle"]).resolve(strict=True)
+    require(candidate.is_file() and candidate.is_relative_to(project.resolve()))
+    store.unlink()
+    print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
+    result = driver.qualify(
+        reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
+        reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
+    )
+    require(result["ok"] is True and result["checks"]["signing_verified_and_pinned"] is True)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
+            compare(Path(scratch))
+    except Exception:
+        # Never echo child output, exception text, paths or private identities.
+        sys.exit("Release comparison blocked at the last reported stage.")
+    print("Static signed bundle comparison passed. No distribution or device testing performed.")

@@ -216,7 +216,7 @@ GitHub-hosted runner, two builds of the same code launched in 685 ms each and dr
 1758 ms, so the limits there are 68 and 176 ms. No slowdown has been tried on one.
 
 To run it by hand, with Docker, adb, ffmpeg, the fake Frigate and go2rtc running as the job starts them:
-`scripts/ci/startup-perf.py ghcr.io/aglose/apksim:0.95.0 BASE.apk HEAD.apk`. On a phone (ask first),
+`scripts/ci/startup-perf.py ghcr.io/aglose/apksim:0.104.0 BASE.apk HEAD.apk`. On a phone (ask first),
 `python3 scripts/bench-first-live-pixel.py --gate A B` compares any two labels recorded on it.
 
 ## How far behind live ("stats for nerds")

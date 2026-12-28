@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       NINES_JOBS: '2'
     steps:
       - uses: actions/checkout@v7
