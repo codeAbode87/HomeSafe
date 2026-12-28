@@ -49,6 +49,12 @@ class HealthRelayApiImplTest {
     }
 
     @Test
+    fun routeTimesAndAltitudeRoundTripAlongsideLegacyPoints() {
+        val rows = HealthTrackRows(route = listOf(RoutePointRow(1.0, 2.0), RoutePointRow(1.1, 2.1, 125L, 34.5)))
+        assertEquals(rows, rows.toTrack().toRows())
+    }
+
+    @Test
     fun aTrackIsPutByItsId() = runTest {
         assertTrue(api(answer = """{"kept":true}""").sendTrack(URL, HealthTrackRequest("r1", "print", HealthTrackRows(route = listOf(RoutePointRow(1.0, 2.0))))))
         assertEquals("/fitness/health/track", seen!!.url.encodedPath)

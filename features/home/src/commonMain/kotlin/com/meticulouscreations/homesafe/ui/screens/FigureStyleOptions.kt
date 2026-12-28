@@ -9,15 +9,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
+import com.meticulouscreations.homesafe.ui.handCursor
 import homesafe.shared.generated.resources.Res
-import homesafe.shared.generated.resources.fitness_figure_settings_caption
+import homesafe.shared.generated.resources.fitness_figure_finish
+import homesafe.shared.generated.resources.fitness_figure_model
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -27,14 +33,26 @@ import org.jetbrains.compose.resources.stringResource
  * what the "Exercise figures" row opens out to, the row itself naming the one in use.
  */
 @Composable
-internal fun FigureStyleOptions(style: FigureStyle, onStyle: (FigureStyle) -> Unit, modifier: Modifier = Modifier) {
+internal fun FigureStyleOptions(model: FigureModel, onModel: (FigureModel) -> Unit, style: FigureStyle, onStyle: (FigureStyle) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsCaption(stringResource(Res.string.fitness_figure_settings_caption))
+        SettingsCaption(stringResource(Res.string.fitness_figure_model))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            FigureModel.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == model,
+                    onClick = { onModel(option) },
+                    shape = SegmentedButtonDefaults.itemShape(index, FigureModel.entries.size),
+                    modifier = Modifier.handCursor(),
+                ) { Text(stringResource(option.label)) }
+            }
+        }
+        SettingsCaption(stringResource(Res.string.fitness_figure_finish))
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FigureStyle.entries.forEach { option ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .handCursor()
                         .selectable(selected = option == style, onClick = { onStyle(option) }, role = Role.RadioButton)
                         .padding(vertical = 6.dp),
                     verticalAlignment = Alignment.Top,

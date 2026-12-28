@@ -35,6 +35,7 @@ import com.meticulouscreations.homesafe.domain.model.StorageUsage
 import com.meticulouscreations.homesafe.domain.platform.NotificationPermission
 import com.meticulouscreations.homesafe.finance.domain.EconomyTone
 import com.meticulouscreations.homesafe.finance.domain.FinanceDrawerItem
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.ui.preview.FrigatePreview
 import com.meticulouscreations.homesafe.ui.screens.InnerApp
@@ -106,6 +107,7 @@ class SettingsHomeUiTest {
         onDetection: (String, Boolean) -> Unit = { _, _ -> },
         onTone: (EconomyTone) -> Unit = {},
         onFinanceDrawerItems: (List<FinanceDrawerItem>) -> Unit = {},
+        onFigureModel: (FigureModel) -> Unit = {},
         onFigureStyle: (FigureStyle) -> Unit = {},
         onAppIcon: (AppIcon) -> Unit = {},
         onPinAppShortcut: (InnerApp) -> Unit = {},
@@ -126,6 +128,7 @@ class SettingsHomeUiTest {
                     onDismissCameraError = {},
                     onTone = onTone,
                     onFinanceDrawerItems = onFinanceDrawerItems,
+                    onFigureModel = onFigureModel,
                     onFigureStyle = onFigureStyle,
                     onAppIcon = onAppIcon,
                     onPinAppShortcut = onPinAppShortcut,
@@ -263,11 +266,14 @@ class SettingsHomeUiTest {
     @Test
     fun theFiguresRowNamesTheStyleInUseAndItsFoldPicksAnother() {
         val asked = mutableListOf<FigureStyle>()
-        runHome(state = loaded.copy(figureStyle = FigureStyle.STONE), initialFold = SettingsFold.FIGURES, onFigureStyle = { asked += it }) {
-            onNode(hasText("Exercise figures") and hasText("Stone")).assertExists()
+        val models = mutableListOf<FigureModel>()
+        runHome(state = loaded.copy(figureStyle = FigureStyle.STONE), initialFold = SettingsFold.FIGURES, onFigureModel = { models += it }, onFigureStyle = { asked += it }) {
+            onNode(hasText("Exercise figures") and hasText("Male · Stone")).assertExists()
             onNode(hasText("Exercise figures") and hasClickAction()).assert(openedOut)
 
             // All three are offered; "Forged study" is only on its own choice while another is the one in use.
+            scrollIntoView(onNodeWithText("Female")).performClick()
+            assertEquals(listOf(FigureModel.FEMALE), models)
             onNodeWithText("True 3D").assertExists()
             scrollIntoView(onNodeWithText("Forged study")).performClick()
             mainClock.advanceTimeBy(SETTLE_MS)

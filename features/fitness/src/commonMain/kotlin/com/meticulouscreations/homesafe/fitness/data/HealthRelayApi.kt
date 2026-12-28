@@ -93,7 +93,7 @@ data class HealthTrackRows(
 data class DistanceRow(val start: Long, val end: Long, val meters: Double)
 
 @Serializable
-data class RoutePointRow(val lat: Double, val lng: Double)
+data class RoutePointRow(val lat: Double, val lng: Double, val at: Long? = null, val altitude: Double? = null)
 
 @Serializable
 data class PauseRow(val start: Long, val end: Long)
@@ -149,14 +149,14 @@ internal fun HealthSnapshot.toReadings() = HealthReadings(
 internal fun RunTrack.toRows() = HealthTrackRows(
     heart = heart.map { it.toRow() },
     distance = distance.map { DistanceRow(it.startEpochSeconds, it.endEpochSeconds, it.meters) },
-    route = route.map { RoutePointRow(it.latitude, it.longitude) },
+    route = route.map { RoutePointRow(it.latitude, it.longitude, it.epochSeconds, it.altitudeMeters) },
     pauses = pauses.map { PauseRow(it.startEpochSeconds, it.endEpochSeconds) },
 )
 
 internal fun HealthTrackRows.toTrack() = RunTrack(
     heart = heart.map { it.toSample() },
     distance = distance.map { DistanceSpan(it.start, it.end, it.meters) },
-    route = route.map { RoutePoint(it.lat, it.lng) },
+    route = route.map { RoutePoint(it.lat, it.lng, it.at, it.altitude) },
     pauses = pauses.map { Pause(it.start, it.end) },
 )
 

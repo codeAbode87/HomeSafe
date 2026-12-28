@@ -8,11 +8,11 @@
 <resources>
     <!-- The three figures -->
     <string name="fitness_figure_true_3d_label">True 3D</string>
-    <string name="fitness_figure_true_3d_blurb">A modelled lifter, rendered ahead of time and played back, the working muscles glowing through the skin.</string>
+    <string name="fitness_figure_true_3d_blurb">A lifter in studio lighting. Working muscles glow brighter as the effort increases.</string>
     <string name="fitness_figure_stone_label">Stone</string>
-    <string name="fitness_figure_stone_blurb">A figure of pale stone, drawn as you watch, the working muscles lit from inside.</string>
+    <string name="fitness_figure_stone_blurb">A figure carved from pale, veined marble with the working muscles lit from within.</string>
     <string name="fitness_figure_forged_label">Forged study</string>
-    <string name="fitness_figure_forged_blurb">An anatomy study in dark iron, drawn as you watch, with every working muscle traced and gauged.</string>
+    <string name="fitness_figure_forged_blurb">A dark iron figure with a gauge beside each muscle name. Three bars mark the main muscles and two mark the ones that help.</string>
 
     <!-- What a screen reader says of the large figure, whose labels are painted and not text: the names of the muscles it calls out, head to toe, with commas between -->
     <string name="fitness_figure_working_muscles">Working muscles: %1$s</string>
@@ -51,7 +51,11 @@
 
     <!-- The Settings row, and the caption over its choices once it's opened out -->
     <string name="fitness_figure_settings_title">Exercise figures</string>
-    <string name="fitness_figure_settings_caption">How Fitness draws the movement on each exercise. The lift and the muscles it works are the same in all three.</string>
+    <string name="fitness_figure_male">Male</string>
+    <string name="fitness_figure_female">Female</string>
+    <string name="fitness_figure_model">Model</string>
+    <string name="fitness_figure_finish">Finish</string>
+    <string name="fitness_figure_settings_summary">%1$s · %2$s</string>
     <!-- The small capital label over the same choice on an exercise's own page -->
     <string name="fitness_figure_style_label">Figure</string>
 

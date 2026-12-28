@@ -155,8 +155,9 @@ class RigTest(unittest.TestCase):
 class PackedTargetsTest(unittest.TestCase):
     def test_every_callout_points_to_its_roles_highlight(self):
         root = Path(__file__).resolve().parents[2] / "resources/src/commonMain/composeResources/files/movement"
-        paths = sorted(root.glob("*/anchors.json"))
-        self.assertTrue(paths, root)
+        clips = json.loads((Path(__file__).parent / "talktofit/lifts.json").read_text())
+        paths = [root / kind / model / "anchors.json" for kind in clips for model in ("male", "female")]
+        self.assertEqual(set(root.glob("*/*/anchors.json")), set(paths))
         for path in paths:
             sheet = pictures.load(str(path.with_name("muscle.webp")))
             size = len(sheet) // lifts.SHEET_COLUMNS
@@ -170,7 +171,7 @@ class PackedTargetsTest(unittest.TestCase):
                     x, y = int(target["x"] * size), int(target["y"] * size)
                     # Allow one pixel for coordinate rounding and some loss from WebP compression.
                     patch = tile[max(0, y - 1):y + 2, max(0, x - 1):x + 2, channel]
-                    self.assertGreaterEqual(patch.max(), 0.15, (path.parent.name, i, target))
+                    self.assertGreaterEqual(patch.max(), 0.15, (path.relative_to(root), i, target))
 
 
 @unittest.skipUnless(sculpted.available(), "Needs the Blender Studio sculpt")

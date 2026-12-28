@@ -36,7 +36,7 @@ class RecordedRunsImpl(private val dao: FitnessRunDao) : RecordedRuns {
         if (events.isEmpty()) return
         appending.withLock {
             val from = (dao.lastSeq(id) ?: -1) + 1
-            dao.upsertEvents(events.mapIndexed { index, event -> FitnessRunEventEntity(id, from + index, event.kind.name, event.epochMillis, event.latitude, event.longitude, event.accuracyMeters) })
+            dao.upsertEvents(events.mapIndexed { index, event -> FitnessRunEventEntity(id, from + index, event.kind.name, event.epochMillis, event.latitude, event.longitude, event.accuracyMeters, event.altitudeMeters) })
         }
     }
 
@@ -49,7 +49,7 @@ class RecordedRunsImpl(private val dao: FitnessRunDao) : RecordedRuns {
     override suspend fun events(id: String): List<RunEvent> = dao.events(id).mapNotNull { row ->
         // A kind this build doesn't know is passed over.
         val kind = RunEventKind.entries.firstOrNull { it.name == row.kind } ?: return@mapNotNull null
-        RunEvent(kind, row.epochMillis, row.latitude, row.longitude, row.accuracyMeters)
+        RunEvent(kind, row.epochMillis, row.latitude, row.longitude, row.accuracyMeters, row.altitudeMeters)
     }
 
     override suspend fun delete(id: String) = dao.removeRun(id)

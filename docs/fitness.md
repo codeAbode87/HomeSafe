@@ -15,7 +15,28 @@ in a notes app, and it reads those notes as its starting point.
 
 A **workout** lists the exercises on its shelves with last time's peak set and today's target,
 each with a still of [the movement](#the-figure-on-an-exercise) at the start of its row. A
-tap opens one into its logger, in place, with the figure performing it above. Before the day's
+tap opens its logger. The demo and ladder collapse after the first set. **Show demo**
+brings them back. **Last time** and **Today** line up the sets in order, and the rest timer
+stays above the list as you scroll. Use **Done** to mark a lift complete or **Reopen** to
+undo that choice. Tap **Volume** to switch the dashboard between pounds moved and reps.
+
+**Your usual order** uses up to six recent finished workouts of the same kind. It orders
+exercises by their average first appearance, including lifts from other muscle groups. With
+two or more sessions to learn from, a lift must appear at least twice. Tap any suggestion
+to open its logger.
+
+**Superset** opens a picker for the other exercise. Logging a set opens the other logger
+until you choose **Unpair**, finish one of the two exercises, or pair another lift.
+Pairing and completion marks belong to the current workout screen. The log keeps each
+set under the exercise it was performed on.
+
+**Add exercise** at the top lets you browse every muscle group or search by name.
+When available, the two shortcuts beside it prioritize your usual ab and calf exercises.
+Choosing an exercise opens its logger without changing the day or moving it to another
+category. A chest day can include a crunch from Core and a calf raise from Legs.
+For a new exercise, check the category suggested by its name before adding it.
+
+Before the day's
 first set the logger offers warm-ups up to the target as chips (`Progression.warmups`: half of it
 for 8, 70% for 4, 85% for 2, in the exercise's own jumps and never under the bar), a tap loading
 one without logging it; on a barbell it writes the plates a side under the weight (`Plates`, in
@@ -484,6 +505,9 @@ has synced: this week's miles and the last run in a line on the door, and behind
   - **Heart rate** through the run as a line over bands of the [zones](#zones)' colours, and the
     time in each zone. The zones are the ones set on the heart-rate page; with none set the page
     says so and links there. A reading stands until the next one, for up to five minutes.
+  - **Explore your run** ties pace, GPS elevation, heart rate and a route marker to the same
+    instant. Drag across a chart or move the slider. Each chart needs its own samples.
+    Routes saved without timestamps still draw on the map. A missing altitude is left blank.
   - **Splits**, mile by mile: the pace, a bar that is longer the quicker the mile, and the
     heart's average through it, with the part of a mile the run ended on as its own row. A mile
     mark that falls inside a stretch of recorded distance is taken as that far through it.
@@ -522,11 +546,19 @@ on iOS the button isn't there). The first time, Android asks for the phone's loc
 using the app") and, from Android 13, to show notifications; the live page opens once that is
 allowed, and the runs page says so where it isn't. A run is then:
 
-- **The live page**: how long it has been moving, large, as a stopwatch; the distance, the pace
-  of the last half minute and the average; the route so far; **Pause** and **Resume**, and
-  **Finish run**. **Throw this run away** is only there while it is paused, and takes a second
-  tap. Back leaves the page and the run goes on; the runs page and the door on Today say a run is
-  being recorded and lead back to it.
+- **Goals** are optional. Choose distance, duration or target pace before starting.
+  Distance and duration show progress, and target pace shows the difference from your current
+  pace. Reaching a goal leaves the run recording.
+- **The live page** shows moving time, distance, current and average pace, heart rate from
+  a connected sensor, and the route. A configured heart rate zone sets the accent color.
+  Tap a metric to make it the large number. The dashboard choices for runs and workouts
+  stay on this device.
+- **Lock controls** prevents accidental taps. Hold to unlock or finish. Finishing opens
+  the saved run when it is ready. Only a paused run offers discard, which takes a second
+  tap. Back leaves the run going, accessible from Runs or Today.
+- **Each mile** shows its pace and the difference from the previous mile, with a haptic
+  while Fitness is open. The Android recording notification also shows the latest split.
+  The crossing time is interpolated between accepted GPS fixes and excludes pauses.
 - **With the screen off**: a foreground service of the location type keeps the app running,
   with an ongoing notification of the time (ticking by itself) and the distance. A tap on it
   brings the app back. Only the location "while using the app" is asked for: a foreground
@@ -742,10 +774,14 @@ somewhere that isn't signed in to your server, or kept as a file. The log is car
 
 **Lifts → Send a copy of your log** (Android) opens the share sheet on the whole log. Choosing
 the other install there (its *Import workout notes*) opens its import page, the door notes come
-in by, which sees that this is a copy and not notes and shows what it would add: a count each
-of new exercises, sets, workouts, phases and weigh-ins. Nothing is saved until Import is
-pressed. The same text can be sent anywhere else text goes (a file in Drive, a note) and pasted
-into **Bring in notes** later, on any platform.
+in by. You can also copy the text and choose **Lifts → Bring in notes → Paste from clipboard**
+to review it without opening the keyboard. **Show pasted text** brings up the original text.
+If you paste directly into the text box, the text stays there above the preview.
+
+The preview waits for your local log to load, then counts new and changed exercises, sets,
+workouts, phases and weigh-ins. For up to five exercise changes with no new exercises, it also
+names each exercise and shows its destination or whether it will be archived. Nothing is saved
+until you press **Import**. The result counts changes even when no new sets were added.
 
 What a copy brings (`LogCopies.merge`):
 
@@ -796,47 +832,33 @@ muscle by muscle, the numbers in the logger rolling to their new value.
 
 Every exercise uses one of twenty-four movements. `MovementClassifier` reads the `MovementKind`
 from its name, shelf and muscle. Hack and goblet squats share the squat figure. Lunges and
-split squats use a stationary dumbbell lunge with the front leg highlighted.
+split squats use a stationary goblet split squat with the front leg highlighted.
 Each workout row shows a still of the hard end of the rep, with today's set count on its
 corner. The open card and the exercise page loop the rep and name the muscles that do the
 lift and the ones that help it.
 
-There are three figures to choose between, under **Settings → Exercise figures** or with the
-chips under the figure on an exercise's page (the same choice, kept in the same place):
+All three finishes use the same [TalktoFit](https://github.com/cihataykas/talktofit-3d-exercises)
+motion and equipment for a given lift. In **Settings → Exercise figures**, choose Male
+(the default) or Female for every movement. You can also change the finish there or on
+the exercise page. This device remembers both choices independently.
 
-| Figure | What it is |
+| Figure | Finish |
 |---|---|
-| **True 3D** (the default) | A modelled lifter rendered ahead of time (`tools/movement-render`): a rep as twenty-five frames, each faded into the next as the rep moves so that it runs smoothly, with the working muscles laid over it in their roles' colours, brighter as the rep nears its hard end |
-| **Stone** | The jointed rig (`ui/movement/MovementRig.kt`) drawn live as a figure of pale stone |
-| **Forged study** | The same rig as an anatomy study in dark iron, each working head gauged |
+| **True 3D** (the default) | Textured anatomy under a warm key light and a cool rim light |
+| **Stone** | Pale marble with veins that move with the skin |
+| **Forged study** | Dark iron with a gauge beside each label showing the muscle’s role |
 
-The rendered frames are packed per movement under `composeResources/files/movement/<kind>/`:
-`body.webp` and `muscle.webp` (five-by-five sheets of the rep, the second holding prime movers,
-synergists and stabilizers in its red, green and blue), `badge.webp` (the still) and
-`anchors.json` (where each working head is, frame by frame, for the names). A badge is small
-and all of them are kept once read; the two sheets are some twenty megabytes decoded, so only a
-figure drawn large holds them, one movement's at a time, and lets them go when it leaves the
-screen (`MovementPictures`).
+Each model has four files per movement under `composeResources/files/movement/<kind>/<model>/`.
+`body.webp` holds the lit figure and equipment in a five-by-five grid. `muscle.webp` holds
+the prime movers in red, helpers in green and a marble texture in blue. `badge.webp` is
+the still for lists. `anchors.json` locates visible muscle heads in each frame.
+`MovementPictures` caches badges and keeps one movement's sheets (about 31 MiB decoded)
+while a large figure is on screen. No network or 3D engine is needed during a workout.
 
-The lifter in those frames is Blender Studio's realistic male, a sculpted body from its Human
-Base Meshes bundle (CC0, so the renders carry no licence of their own). The model's file is too
-large for the repository: `tools/movement-render/sculpted.py` says where to get it, gives it a
-skeleton and skins it, and without the file the renderer falls back to a MakeHuman body. The
-forty-nine muscle heads are laid on its skin by the body's own landmarks
-(`tools/movement-render/muscles.py`), so the same map follows either body.
-
-On the sculpt, `shoulder_weights` follows the connected skin up from the elbows to separate
-each arm from the nearby ribs. The collarbone carries the upper chest. A corrective shape on
-each side lifts the underarm fold and rounds the deltoid as the upper arm swings away from
-rest. The correction follows the bone relative to its parent, so new poses get it automatically
-and leaning the torso or twisting the arm in place doesn't trigger it. Contact checks and
-muscle labels sample the same deformed surface as the render.
-
-For each frame, the renderer traces the camera's view of each muscle against the posed body
-and equipment. It picks a visible point within the muscle highlight, favouring points that
-stay visible in nearby frames. The name stays in place throughout the rep. If a limb or pad
-covers the target, the line can point to the same muscle on the other working side. If both
-are hidden, the line and dot fade out and the name dims until the muscle comes back into view.
+The app blends adjacent frames and increases the glow with effort. Names stay in place
+throughout the rep. If a limb or pad covers a target, the line can point to the same
+muscle on the other working side. If both are hidden, the line and dot fade out and the
+name dims until the muscle comes back into view.
 
 All three figures route their lines together on each draw. A line can bend around another
 muscle's dot when the targets change order. The labels stay in their rows. If two targets
@@ -844,12 +866,9 @@ coincide and the lines cannot be separated, the figure keeps both names and draw
 connector to the shared point. `MuscleLeaderTest` checks the packed reps and transitions at
 several figure and label widths.
 
-**Every exercise has a figure.** All twenty-four movements have their frames packed
-(`MovementPicturesTest` holds the folder to that); one whose frames can't be read all the same
-is drawn as the forged study instead. The rig performs a kind with its movement of the
-same name (`Movement`); a kind it has none for is performed by the nearest it has
-(`MovementCatalog.standIn`, a figure doing the wrong lift, there only so that a kind added
-before the rig has learnt it is never left without a figure).
+If assets are missing or unreadable, the jointed rig draws the movement in stone or
+as a forged study. The latter also covers True 3D. `MovementCatalog.standIn` provides
+the closest rig movement for a new kind that has no pose yet.
 
 ### A new exercise, and a new movement
 
@@ -862,52 +881,14 @@ it is (`MovementMatch.named` is false, the movement having come from the shelf o
 alone), a line under the large figure reads "Nearest figure: Squat" (`NearestFigureNote`). That
 line is the list of exercises still wanting a movement of their own, or a clearer name.
 
-A movement of its own is four things, and the tests name whichever is still missing:
-
-1. **The kind.** An entry in `MovementKind` with its name (`fitness_movement_…` in
-   `strings_fitness_movement.xml`), and the words that mean it in `MovementClassifier`
-   (`MovementClassifierTest`).
-2. **The rig**, for the stone figure and the forged study: an entry of the same name in
-   `Movement` (`MovementRig.kt`: the pose at each end of the rep, and what it is done on) and
-   which heads work in it (`MovementAnatomy.kt`). `MovementCatalogTest` fails until it is there.
-3. **The frames**, for True 3D, which are rendered on a Mac with Blender and the model:
-   - In `tools/movement-render/lifts.py`, register the pose function, equipment builder and
-     cameras in `LIFTS`. The batch renderer discovers every view here. The first camera is the
-     one `pack.py` ships.
-   - Reuse `stand`, `sit`, `hold_bar`, `hang` and `rest_hands` for common poses. For a split
-     stance, `pose.plant` solves one leg at a time. Give it the ball of the foot in rig space,
-     the direction the knee bends and the heel angle in degrees. See `lunge` for a fixed
-     front foot and a rear heel that rises without sliding the toes. On the side-view rig,
-     specify `Movement.rearToe` and each pose's `rearHeel` for the same pivot.
-   - For a raise, `dumbbell_raise` takes the plane in degrees (0 sideways, 90 forward), top
-     angle from hanging, trunk lean at both ends and reach as a fraction of arm length.
-     `raise_arm` poses one side independently. `until_clear` checks the weights against the
-     posed skin, the same surface the label anchors follow.
-   - In `muscles.py`, add the muscle roles to `WORK`. Set `WORKING_SIDE` for a unilateral lift
-     so the overlay and callouts follow the same side. Leave it out for both sides.
-4. Nothing to write for the names: the heads are already named, unless the movement works one
-   that none before it did.
-
-From the repository root, check the rig, inspect a few frames and pack just the movement
-being worked on. The rig tests run with the skeleton alone. With the Blender Studio mesh
-installed they also check rib movement and independent shoulder deformation on the sculpt.
-Rendering needs the mesh described in `sculpted.py` or the MakeHuman add-on.
-`MovementPicturesTest` checks the packed files.
-
-```bash
-tools=tools/movement-render
-out="$PWD/build/lift-review"
-blender -b --factory-startup --python-exit-code 1 -P "$tools/test_pose.py"
-blender -b --python-exit-code 1 -P "$tools/clip.py" -- lunge
-"$tools/frames.sh" "$out" lunge front 0 12 24
-"$tools/render.sh" "$out" lunge:front
-blender -b --python-exit-code 1 -P "$tools/pack.py" -- "$out" "$PWD/resources/src/commonMain/composeResources/files/movement"
-```
-
-To update just the targets for an existing render, run `"$tools/render.sh" "$out" lunge:front:labels`
-and repeat the packing step. Use the original render directory with its crop (`cut.json`) and
-`muscle.webp` before packing adds the glow. Render the frames again if the pose, model,
-equipment or camera changed.
+To add a movement, give it a `MovementKind`, a localized label and a rule in
+`MovementClassifier`. Check the category inferred by `ExerciseClassifier` and add it to
+`MovementClassifierTest`. Add its fallback pose to `MovementRig.kt` and its muscle roles to
+`MovementAnatomy.kt`. Then select the clip and camera, assign the matching muscle heads
+and [render the pictures](../tools/movement-render/talktofit/README.md).
+The renderer builds both models from the same clip. `MovementPicturesTest` checks the
+files and muscle roles for every movement and model. `MuscleLeaderTest` checks their labels. The two licence notices
+in the movement folder ship with the pictures.
 
 ## How it's built
 

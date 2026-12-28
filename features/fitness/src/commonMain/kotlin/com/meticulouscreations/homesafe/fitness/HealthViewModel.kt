@@ -21,6 +21,7 @@ import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.Run
 import com.meticulouscreations.homesafe.fitness.domain.RunDetail
 import com.meticulouscreations.homesafe.fitness.domain.RunEnds
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunRecord
 import com.meticulouscreations.homesafe.fitness.domain.RunRecorder
 import com.meticulouscreations.homesafe.fitness.domain.RunTrack
@@ -219,7 +220,7 @@ class HealthViewModel(
     }
 
     /** Starts recording a run with the phone's GPS, asking for its location first where it has to. */
-    fun startRun() = recorder.start()
+    fun startRun(goal: RunGoal? = null) = recorder.start(goal)
 
     fun pauseRun() = recorder.pause()
 

@@ -12,6 +12,7 @@ import com.meticulouscreations.homesafe.fitness.domain.BodyweightEntry
 import com.meticulouscreations.homesafe.fitness.domain.BodyweightTrend
 import com.meticulouscreations.homesafe.fitness.domain.Exercise
 import com.meticulouscreations.homesafe.fitness.domain.ExerciseClassifier
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.HeartProfile
 import com.meticulouscreations.homesafe.fitness.domain.LoadKind
@@ -19,6 +20,7 @@ import com.meticulouscreations.homesafe.fitness.domain.LogCopy
 import com.meticulouscreations.homesafe.fitness.domain.LogCopyRead
 import com.meticulouscreations.homesafe.fitness.domain.LogCopyText
 import com.meticulouscreations.homesafe.fitness.domain.LoggedSet
+import com.meticulouscreations.homesafe.fitness.domain.Muscle
 import com.meticulouscreations.homesafe.fitness.domain.NotesParser
 import com.meticulouscreations.homesafe.fitness.domain.Phase
 import com.meticulouscreations.homesafe.fitness.domain.PhaseKind
@@ -422,6 +424,42 @@ class FitnessViewModelTest {
         assertEquals(ImportState(importedExercises = 2, importedSets = 2), vm.uiState.value.import)
         assertEquals(2, vm.uiState.value.boards.size)
         assertEquals(PhaseKind.CUT, vm.uiState.value.phase.kind)
+    }
+
+    @Test
+    fun correctingAShelfAndArchivingADuplicateReportsBothAndKeepsTheHistory() = runFitnessTest { h ->
+        val press = exercise(id = "back/chest-press-machine", name = "Chest press machine")
+        val old = exercise(id = "back/incline-press-machine", name = "Incline press machine")
+        val incline = old.copy(id = "chest/incline-press-machine")
+        h.repository.bringIn(
+            otherLog.copy(
+                exercises = listOf(press.copy(bodyPart = BodyPart.BACK, primary = Muscle.BACK), old, incline),
+                sets = listOf(
+                    LoggedSet(1, old.id, 90.0, 12, 0, imported = true),
+                    LoggedSet(2, incline.id, 90.0, 12, 0, imported = true),
+                    LoggedSet(3, incline.id, 160.0, 9, NOW - DAY, workoutId = 4),
+                    LoggedSet(4, press.id, 140.0, 10, NOW - DAY, workoutId = 4),
+                ),
+            ),
+        )
+        val before = h.repository.logCopy()
+        val vm = h.viewModel()
+        vm.setActive(true)
+        runCurrent()
+        val text = LogCopyText.encode(LogCopy(exercises = listOf(press, old.copy(archived = true))))
+        vm.setImportText(text)
+        assertEquals(2, assertNotNull(vm.uiState.value.import.logCopy).merge.changedExercises)
+        assertEquals(before, h.repository.logCopy())
+
+        vm.confirmImport()
+        runCurrent()
+        assertEquals(ImportState(importedExercises = 0, changedExercises = 2), vm.uiState.value.import)
+        val after = h.repository.logCopy()
+        assertEquals(before.copy(exercises = after.exercises), after)
+        assertEquals(setOf(press, incline, old.copy(archived = true)), after.exercises.toSet())
+
+        vm.setImportText(text)
+        assertTrue(assertNotNull(vm.uiState.value.import.logCopy).merge.isEmpty)
     }
 
     @Test
@@ -1355,7 +1393,7 @@ class FitnessViewModelTest {
         vm.setFigureStyle(FigureStyle.STONE)
         assertEquals(FigureStyle.STONE, vm.uiState.value.figureStyle, "the screen has it at once")
         runCurrent()
-        assertEquals(FigureStyle.STONE, h.preferences.observeFigureStyle().first(), "the choice is saved")
+        assertEquals(FigureStyle.STONE, h.preferences.observeFigures().first().style, "the choice is saved")
 
         // The app opened again: another view model over the same database.
         val again = h.viewModel()
@@ -1370,10 +1408,12 @@ class FitnessViewModelTest {
         vm.setActive(true)
         runCurrent()
 
+        h.preferences.setFigureModel(FigureModel.FEMALE)
         h.preferences.setFigureStyle(FigureStyle.FORGED)
         runCurrent()
 
         assertEquals(FigureStyle.FORGED, vm.uiState.value.figureStyle)
+        assertEquals(FigureModel.FEMALE, vm.uiState.value.figureModel)
     }
 
     // ---- Two taps, and things asked for at once ------------------------------------------------

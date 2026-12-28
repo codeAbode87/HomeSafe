@@ -315,7 +315,7 @@ internal fun ExerciseScreen(
         }
 
         // The movement, performed; and under it, which of the three figures performs it (the Settings tab has the same choice).
-        ExerciseFigure(match.kind, state.figureStyle, tints)
+        ExerciseFigure(match.kind, state.figureModel, state.figureStyle, tints)
         NearestFigureNote(match, Modifier.padding(start = 4.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             CardLabel(stringResource(Res.string.fitness_figure_style_label), Modifier.padding(start = 4.dp, end = 4.dp))

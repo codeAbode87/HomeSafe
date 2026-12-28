@@ -8,6 +8,7 @@ import com.meticulouscreations.homesafe.fitness.domain.Recording
 import com.meticulouscreations.homesafe.fitness.domain.RunEnds
 import com.meticulouscreations.homesafe.fitness.domain.RunEvent
 import com.meticulouscreations.homesafe.fitness.domain.RunEventKind
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
 import com.meticulouscreations.homesafe.fitness.domain.RunLocation
 import com.meticulouscreations.homesafe.fitness.domain.RunRecorder
 import com.meticulouscreations.homesafe.fitness.domain.RunTracker
@@ -89,7 +90,7 @@ class RunRecorderImpl internal constructor(
 
     private fun now(): Long = clock.now().toEpochMilliseconds()
 
-    override fun start() {
+    override fun start(goal: RunGoal?) {
         if (!isSupported || session != null || starting?.isActive == true) return
         starting = appScope.launch {
             if (!location.hasPermission() && !location.requestPermission()) {
@@ -103,7 +104,7 @@ class RunRecorderImpl internal constructor(
                 val id = "app-$at"
                 val offset = localUtcOffsetSeconds(at / 1_000.0)
                 runs.begin(id, at, offset)
-                val started = Session(id, RunTracker(at), offset, lastFlushAt = at, lastTravelAt = at)
+                val started = Session(id, RunTracker(at), goal, offset, lastFlushAt = at, lastTravelAt = at)
                 session = started
                 publish(started, at)
                 started.job = appScope.launch { follow(started) }
@@ -203,7 +204,7 @@ class RunRecorderImpl internal constructor(
     }
 
     private fun publish(current: Session, at: Long) {
-        val shown = current.tracker.recording(current.id, at)
+        val shown = current.tracker.recording(current.id, at).copy(goal = current.goal)
         live.recording.value = shown
         location.notify(shown)
     }
@@ -255,6 +256,7 @@ internal class LiveRun {
     class Session(
         val id: String,
         val tracker: RunTracker,
+        val goal: RunGoal?,
         val utcOffsetSeconds: Int,
         var lastFlushAt: Long,
         /** When the phone was last going somewhere. */

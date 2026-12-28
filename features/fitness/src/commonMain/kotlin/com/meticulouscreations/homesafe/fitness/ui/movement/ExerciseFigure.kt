@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.MovementKind
 import com.meticulouscreations.homesafe.fitness.domain.MovementMatch
@@ -66,20 +68,20 @@ internal enum class FigureSize { BADGE, LARGE }
 
 /**
  * The figure that performs an exercise, [kind] being the way the body moves in it, drawn the way
- * [style] says: the rendered lifter played back frame by frame, or the jointed rig as stone or
- * as a forged study, in the workout's [tints].
+ * [style] says, in the workout's [tints]. All finishes use the same rendered rep.
  *
  * As a [FigureSize.BADGE] it is a small still of the hard end of the rep, for the start of a
  * row. [FigureSize.LARGE] it is the rep itself, over and over while [running], with the muscles
  * that do the lift and the ones that help it called out by name; it fills the width it is given.
  *
  * Every kind has a figure. Where the rendered frames of one aren't to be had (not packed with
- * this build, or unreadable), the forged study is drawn instead; where the rig can't perform a
+ * this build, or unreadable), the jointed rig is drawn instead; where the rig can't perform a
  * kind yet, its nearest movement stands in ([MovementCatalog.standIn]).
  */
 @Composable
 internal fun ExerciseFigure(
     kind: MovementKind,
+    model: FigureModel,
     style: FigureStyle,
     tints: Pair<Color, Color>,
     modifier: Modifier = Modifier,
@@ -87,11 +89,11 @@ internal fun ExerciseFigure(
     running: Boolean = true,
 ) {
     val colors = FitnessTheme.colors
+    val key = MovementKey(kind, model)
     when (size) {
         FigureSize.BADGE -> Box(modifier.size(BADGE_SIZE).clip(BADGE_SHAPE).background(STAGE).border(1.dp, colors.hairline, BADGE_SHAPE)) {
-            val rendered = if (style == FigureStyle.TRUE_3D) rememberMovementBadge(kind) else Loaded.Missing
-            when (rendered) {
-                is Loaded.Ready -> Image(rendered.value, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, filterQuality = FilterQuality.Medium)
+            when (val rendered = rememberMovementBadge(key)) {
+                is Loaded.Ready -> Image(rendered.value, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = style.surfaceFilter(), filterQuality = FilterQuality.Medium)
 
                 // Its own layer, kept as a picture: the rig is a lot of drawing to do again for every frame a list scrolls.
                 Loaded.Missing -> MovementFigure(
@@ -107,9 +109,8 @@ internal fun ExerciseFigure(
         }
 
         FigureSize.LARGE -> Box(modifier.fillMaxWidth().height(LARGE_HEIGHT).clip(LARGE_SHAPE).background(STAGE).testTag("fitness_figure")) {
-            val rendered = if (style == FigureStyle.TRUE_3D) rememberMovementSheets(kind) else Loaded.Missing
-            when (rendered) {
-                is Loaded.Ready -> RenderedFigure(rendered.value, tints, running, Modifier.fillMaxSize())
+            when (val rendered = rememberMovementSheets(key)) {
+                is Loaded.Ready -> RenderedFigure(rendered.value, style, tints, running, Modifier.fillMaxSize())
                 Loaded.Missing -> RigFigure(MovementCatalog.rig(kind), MovementCatalog.rigStyle(style), tints, running, Modifier.fillMaxSize().padding(6.dp))
                 Loaded.Loading -> Unit
             }
@@ -161,7 +162,7 @@ private fun workingMuscles(heads: Set<HeadId>, names: HeadNames): String =
  * held, and nothing is drawn again for a beat.
  */
 @Composable
-private fun RenderedFigure(sheets: MovementSheets, tints: Pair<Color, Color>, running: Boolean, modifier: Modifier = Modifier) {
+private fun RenderedFigure(sheets: MovementSheets, style: FigureStyle, tints: Pair<Color, Color>, running: Boolean, modifier: Modifier = Modifier) {
     val colors = FitnessTheme.colors
     val clock = rememberFitnessClock(running)
     // How far through the frames the rep is: a whole number is that frame, anything between is a blend of the two either side.
@@ -171,24 +172,25 @@ private fun RenderedFigure(sheets: MovementSheets, tints: Pair<Color, Color>, ru
     val measurer = rememberTextMeasurer()
     val lights = remember { MuscleLights() }
     val heat = remember { fitnessShaderOrNull(HEAT_SHADER) }
+    val forged = style == FigureStyle.FORGED
     Spacer(
         // A layer of its own to blend in: one frame is added to another, and a muscle's colour is stained into the lifter alone.
         modifier.semantics { contentDescription = spoken }.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-            val texts = sheets.named.associateWith { measurer.measure(names.of(it), names.style) }
+            val texts = sheets.named.associateWith { measurer.measure(if (forged) names.of(it).uppercase() else names.of(it), names.style) }
             // The frame is square, and is given all the height: the names go over its edges, where a lifter leaves room.
             val side = min(size.width, size.height)
             val at = Rect(Offset((size.width - side) / 2f, (size.height - side) / 2f), Size(side, side))
-            val callouts = setOut(referenceAnchors(sheets.anchors), sheets.named, at, size.height, 5.dp.toPx()) { texts.getValue(it).size.height }
+            val callouts = setOut(referenceAnchors(sheets.anchors), sheets.named, at, size.height, (if (forged) 11.dp else 5.dp).toPx()) { texts.getValue(it).size.height }
             val floor = Brush.radialGradient(listOf(tints.first.copy(alpha = 0.2f), Color.Transparent), Offset(size.width / 2f, at.top + side * FLOOR_AT), side * 0.46f)
             onDrawBehind {
                 val along = place.value
                 val frame = along.toInt().coerceIn(0, SHEET_FRAMES - 1)
                 val next = min(frame + 1, SHEET_FRAMES - 1)
                 val blend = if (next == frame) 0f else along - frame
-                rendered(sheets, frame, next, blend, along / (SHEET_FRAMES - 1f), at, lights, heat)
+                rendered(sheets, frame, next, blend, along / (SHEET_FRAMES - 1f), at, lights, heat, style)
                 // The workout's own light, pooled on the floor under the lifter: behind what has been drawn.
                 scale(1f, 0.16f, Offset(size.width / 2f, at.top + side * FLOOR_AT)) { drawRect(floor, blendMode = BlendMode.DstOver) }
-                named(sheets.anchors[frame], sheets.anchors[next], blend, callouts, texts, at, colors)
+                named(sheets.anchors[frame], sheets.anchors[next], blend, callouts, texts, at, colors, forged)
             }
         },
     )
@@ -200,9 +202,9 @@ private fun RenderedFigure(sheets: MovementSheets, tints: Pair<Color, Color>, ru
  * share, which is a true cross-fade (laying one over the other would leave the first showing
  * whole wherever the lifter has just moved away from).
  */
-private fun DrawScope.rendered(sheets: MovementSheets, frame: Int, next: Int, blend: Float, effort: Float, at: Rect, lights: MuscleLights, heat: FitnessShader?) {
+private fun DrawScope.rendered(sheets: MovementSheets, frame: Int, next: Int, blend: Float, effort: Float, at: Rect, lights: MuscleLights, heat: FitnessShader?, style: FigureStyle) {
     if (heat != null) {
-        // One shader does the whole of it, the way the renderer's own previews are made (HEAT_SHADER).
+        // The two sheets stay bound when switching finishes.
         val first = sheets.body.cell(frame, sheets.bodyFrame)
         val second = sheets.body.cell(next, sheets.bodyFrame)
         val light = sheets.muscle.cell(frame, sheets.muscleFrame)
@@ -216,6 +218,12 @@ private fun DrawScope.rendered(sheets: MovementSheets, frame: Int, next: Int, bl
         heat.setUniform("frames", sheets.bodyFrame.toFloat(), sheets.muscleFrame.toFloat())
         heat.setUniform("blend", blend)
         heat.setUniform("effort", effort)
+        val finish = when (style) {
+            FigureStyle.TRUE_3D -> 0f
+            FigureStyle.STONE -> 1f
+            FigureStyle.FORGED -> 2f
+        }
+        heat.setUniform("finish", finish)
         drawRect(heat.brush(), at.topLeft, at.size)
         return
     }
@@ -223,17 +231,14 @@ private fun DrawScope.rendered(sheets: MovementSheets, frame: Int, next: Int, bl
     val to = IntOffset(at.left.roundToInt(), at.top.roundToInt())
     val size = IntSize(at.width.roundToInt(), at.height.roundToInt())
     val body = IntSize(sheets.bodyFrame, sheets.bodyFrame)
-    drawImage(sheets.body, sheets.body.cell(frame, sheets.bodyFrame), body, to, size, alpha = 1f - blend, filterQuality = FilterQuality.Medium)
-    if (blend > 0f) drawImage(sheets.body, sheets.body.cell(next, sheets.bodyFrame), body, to, size, alpha = blend, blendMode = BlendMode.Plus, filterQuality = FilterQuality.Medium)
+    drawImage(sheets.body, sheets.body.cell(frame, sheets.bodyFrame), body, to, size, colorFilter = style.surfaceFilter(), alpha = 1f - blend, filterQuality = FilterQuality.Medium)
+    if (blend > 0f) drawImage(sheets.body, sheets.body.cell(next, sheets.bodyFrame), body, to, size, colorFilter = style.surfaceFilter(), alpha = blend, blendMode = BlendMode.Plus, filterQuality = FilterQuality.Medium)
 
     val cell = IntSize(sheets.muscleFrame, sheets.muscleFrame)
-    // What steadies first, what does the lift last and over the rest. Each is laid on twice: once as a stain, which keeps
+    // Lay helpers down first and prime movers over them. Each is laid on twice: once as a stain, which keeps
     // the body's light and shade under it (and on pale stone doesn't wash out to white, as light alone would) and touches
     // nothing but the lifter; and once, fainter, as light of its own, which is also what it throws on the ground around them.
     for (role in MuscleLights.ROLES.indices.reversed()) {
-        // What only steadies the lift is left as stone: lit too, it puts a stain over half the body and the muscles the
-        // lift is for are lost in it.
-        if (MuscleLights.ROLES[role] < SYNERGIST) continue
         val strength = (0.4f + 0.6f * MuscleLights.ROLES[role]) * (0.45f + 0.55f * effort)
         for (second in listOf(false, true)) {
             val share = strength * if (second) blend else 1f - blend
@@ -242,6 +247,27 @@ private fun DrawScope.rendered(sheets: MovementSheets, frame: Int, next: Int, bl
             lights.glow(role, share)?.let { drawImage(sheets.muscle, from, cell, to, size, colorFilter = it, blendMode = BlendMode.Plus, filterQuality = FilterQuality.Medium) }
         }
     }
+}
+
+/** A lightweight finish for badges and for devices without runtime shaders. */
+private fun FigureStyle.surfaceFilter(): ColorFilter? = when (this) {
+    FigureStyle.TRUE_3D -> null
+    FigureStyle.STONE -> SurfaceFilters.stone
+    FigureStyle.FORGED -> SurfaceFilters.iron
+}
+
+private object SurfaceFilters {
+    val stone = ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(1.28f, 1.12f, 0.96f, 1f) })
+    val iron = ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                1.05f, -0.46f, 0f, 0f, 0f,
+                0f, 0.94f, -0.34f, 0f, 0f,
+                0f, 0f, 0.77f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        ),
+    )
 }
 
 /** Where frame [index] is in a sheet of frames [frame] pixels a side. */
@@ -288,17 +314,17 @@ private class MuscleLights {
     }
 
     companion object {
-        /** The roles in the order the muscle sheet's channels hold them: red, green, blue. */
-        val ROLES = floatArrayOf(PRIME_MOVER, SYNERGIST, STABILIZER)
+        /** Red and green. The blue channel holds the marble texture. */
+        val ROLES = floatArrayOf(PRIME_MOVER, SYNERGIST)
 
         /**
          * What a working muscle is stained on the stone, by role: heat, as in a forge, the hotter the harder it works.
          * (The study's own role colours are for a diagram; its yellow, stained into pale stone, is hardly a colour at all.)
          */
-        val HEAT = listOf(Color(0xFFFF6A14), Color(0xFFE2381A), Color(0xFF9A3A6E))
+        val HEAT = listOf(Color(0xFFFF6A14), Color(0xFFE2381A))
 
         /** And the light it gives off besides, brightest at its core. */
-        val CORE = listOf(Color(0xFFFFC454), Color(0xFFFF8A2E), Color(0xFFB04C7E))
+        val CORE = listOf(Color(0xFFFFC454), Color(0xFFFF8A2E))
 
         /** How far a muscle at full strength is stained its colour, and how much light it gives besides. */
         const val STAIN = 1f
@@ -371,7 +397,7 @@ internal fun setOut(reference: List<FrameAnchor>, named: Set<HeadId>, at: Rect, 
 }
 
 /** The names, each with a line in its role's colour to where its head is now: [blend] of the way from where [anchors] has it to where [next] does. */
-private fun DrawScope.named(anchors: List<FrameAnchor>, next: List<FrameAnchor>, blend: Float, callouts: List<Callout>, texts: Map<HeadId, TextLayoutResult>, at: Rect, colors: FitnessPalette) {
+private fun DrawScope.named(anchors: List<FrameAnchor>, next: List<FrameAnchor>, blend: Float, callouts: List<Callout>, texts: Map<HeadId, TextLayoutResult>, at: Rect, colors: FitnessPalette, forged: Boolean) {
     val inset = 6.dp.toPx()
     val lines = ArrayList<MuscleLeader>(callouts.size)
     for (callout in callouts) {
@@ -387,6 +413,11 @@ private fun DrawScope.named(anchors: List<FrameAnchor>, next: List<FrameAnchor>,
             lines.add(MuscleLeader(from, target, color, alpha))
         }
         val covered = (if (blend < HALF_FRAME) first else second) == null
+        // A plate keeps labels readable over a passing weight or the frame of a machine.
+        val padding = 3.dp.toPx()
+        val plate = Size(text.size.width + 2 * padding, text.size.height + 2 * padding + if (forged) 5.dp.toPx() else 0f)
+        drawRoundRect(STAGE.copy(alpha = 0.82f), Offset(x - padding, top - padding), plate, CornerRadius(4.dp.toPx()))
+        if (forged) roleGauge(callout.role, color, colors.text, callout.left, inset, top + text.size.height)
         drawText(text, color = if (covered) colors.text.copy(alpha = 0.65f) else colors.text, topLeft = Offset(x, top))
     }
     drawLeaders(lines, STAGE, LEADER_OPACITY)

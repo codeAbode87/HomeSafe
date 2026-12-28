@@ -108,11 +108,14 @@
     <string name="fitness_workout_target">Aim for %1$s</string>
     <string name="fitness_workout_expand">Log %1$s</string>
     <string name="fitness_workout_history">Ladder and history</string>
-    <string name="fitness_workout_empty_shelf">Nothing on these shelves yet. Add an exercise below.</string>
+    <string name="fitness_workout_empty_shelf">No exercises selected. Add one or choose a muscle group.</string>
     <string name="fitness_workout_add">New exercise</string>
     <string name="fitness_workout_add_hint">Name it: Seated cable row</string>
     <string name="fitness_workout_add_confirm">Add</string>
-    <string name="fitness_workout_regulars">Often added on %1$s day</string>
+    <string name="fitness_workout_abs_core">Abs &amp; core</string>
+    <string name="fitness_workout_browse">Browse by muscle group</string>
+    <string name="fitness_workout_show_more">Show more exercises</string>
+    <string name="fitness_workout_no_matches">No exercises here yet. Type a name above to create one.</string>
     <string name="fitness_workout_pull">Add %1$s to this workout</string>
     <string name="fitness_workout_find">Add exercise</string>
     <string name="fitness_workout_find_hint">Find one, or name a new one</string>
@@ -252,7 +255,9 @@
     <string name="fitness_progress_board_empty">Once you've logged a lift here, it shows against the best you've ever done.</string>
 
     <!-- Bringing notes in -->
-    <string name="fitness_import_body">Paste a note here, or share it to this app from your notes. One exercise name on a line, then a line for each weight with the reps you did. Several notes can go in one after another.</string>
+    <string name="fitness_import_body">Paste workout notes or a training log. For notes, put each exercise on its own line, followed by the weight and reps for each set.</string>
+    <string name="fitness_import_paste">Paste from clipboard</string>
+    <string name="fitness_import_clipboard_empty">Copy some text first, then try again.</string>
     <string name="fitness_import_hint">Hack squat\n- 290lbs - 12 reps\n- 320lbs - 10 reps</string>
     <string name="fitness_import_shelf">These notes are for</string>
     <string name="fitness_import_auto">Work it out</string>
@@ -297,7 +302,15 @@
     <!-- The import page's title while it holds such a copy and not notes -->
     <string name="fitness_title_import_copy">Bring in a log</string>
     <string name="fitness_copy_title">A copy of a training log</string>
-    <string name="fitness_copy_body">Sent from this app on another phone, or from another build of it. What it holds that your log here hasn't got yet:</string>
+    <string name="fitness_copy_body">Review the changes before importing.</string>
+    <string name="fitness_copy_original">Show pasted text</string>
+    <string name="fitness_copy_checking">Checking your log…</string>
+    <string name="fitness_copy_archiving">Archive %1$s and keep its history</string>
+    <string name="fitness_copy_updating">Update %1$s · %2$s</string>
+    <plurals name="fitness_copy_updated">
+        <item quantity="one">Updated %1$d exercise</item>
+        <item quantity="other">Updated %1$d exercises</item>
+    </plurals>
     <string name="fitness_copy_new_exercises">New exercises</string>
     <string name="fitness_copy_changed_exercises">Exercises set up differently</string>
     <string name="fitness_copy_sets">Sets</string>

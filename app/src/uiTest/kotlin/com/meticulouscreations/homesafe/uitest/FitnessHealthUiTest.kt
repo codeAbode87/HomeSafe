@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -18,7 +19,11 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.meticulouscreations.homesafe.fitness.HealthUiState
 import com.meticulouscreations.homesafe.fitness.HeartUiState
+import com.meticulouscreations.homesafe.fitness.domain.GoalKind
 import com.meticulouscreations.homesafe.fitness.domain.HealthKind
+import com.meticulouscreations.homesafe.fitness.domain.Recording
+import com.meticulouscreations.homesafe.fitness.domain.RunGoal
+import com.meticulouscreations.homesafe.fitness.domain.RunMetric
 import com.meticulouscreations.homesafe.fitness.domain.RunsBoard
 import com.meticulouscreations.homesafe.fitness.ui.FitnessActions
 import com.meticulouscreations.homesafe.fitness.ui.FitnessAppContent
@@ -45,12 +50,18 @@ class FitnessHealthUiTest {
 
     /** What the screens asked of the app. */
     private class Calls {
+        var finishes = 0
+        var goal: RunGoal? = null
+        var metric: RunMetric? = null
         var connects = 0
         var manages = 0
         var routesAsked = 0
         val opened = mutableListOf<String>()
 
         fun actions() = FitnessActions(
+            onStartRun = { goal = it },
+            onFinishRun = { finishes++ },
+            onDashboard = { run, _ -> metric = run },
             onConnectHealth = { connects++ },
             onManageHealth = { manages++ },
             onOpenRun = { opened += it },
@@ -58,14 +69,14 @@ class FitnessHealthUiTest {
         )
     }
 
-    private fun ComposeUiTest.show(health: HealthUiState, calls: Calls = Calls(), page: FitnessPage? = null, heart: HeartUiState = HeartUiState(), empty: Boolean = false) {
+    private fun ComposeUiTest.show(health: HealthUiState, calls: Calls = Calls(), page: FitnessPage? = null, heart: HeartUiState = HeartUiState(), empty: Boolean = false, recording: Recording? = null) {
         mainClock.autoAdvance = false
         setContent {
             FrigatePreview {
                 CompositionLocalProvider(LocalFitnessShaders provides false) {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.requiredSize(360.dp, 720.dp)) {
-                            FitnessAppContent(if (empty) FitnessFixtures.empty else FitnessFixtures.state(), calls.actions(), initialPage = page, heart = heart, health = health)
+                            FitnessAppContent(if (empty) FitnessFixtures.empty else FitnessFixtures.state(), calls.actions(), initialPage = page, heart = heart, health = health, recording = recording)
                         }
                     }
                 }
@@ -231,10 +242,91 @@ class FitnessHealthUiTest {
     }
 
     @Test
+    fun aGoalIsChosenBeforeRecording() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        show(HealthFixtures.connected().copy(canRecord = true), calls, page = FitnessPage.Runs)
+        tap("fitness_goal_DURATION")
+        tap("fitness_goal_more")
+        onNodeWithTag("fitness_goal_target").assertTextEquals("31 min")
+        tap("fitness_goal_DISTANCE")
+        tap("fitness_goal_more")
+        tap("fitness_run_start")
+        assertEquals(RunGoal(GoalKind.DISTANCE, 310), calls.goal)
+    }
+
+    @Test
+    fun runControlsLockAndFinishingRequiresAHold() = runComposeUiTest(testTimeout = 5.minutes) {
+        val calls = Calls()
+        show(HealthFixtures.connected().copy(canRecord = true), calls, FitnessPage.Recording, FitnessFixtures.heart(), recording = HealthFixtures.recording())
+        assertShown("fitness_run_goal_status")
+        assertShown("fitness_run_mile")
+        tap("fitness_recording_pace")
+        assertEquals(RunMetric.PACE, calls.metric)
+        tap("fitness_run_lock")
+        assertNotShown("fitness_recording_pause")
+        assertNotShown("fitness_recording_finish")
+        tap("fitness_run_unlock")
+        assertNotShown("fitness_recording_pause")
+        onNodeWithTag("fitness_run_unlock").performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        tap("fitness_recording_finish")
+        assertEquals(0, calls.finishes)
+        onNodeWithTag("fitness_recording_finish").performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        assertEquals(1, calls.finishes)
+    }
+
+    @Test
+    fun crossingAMileAnnouncesItOnceAndFinishingWaitsForTheSavedTrack() = runComposeUiTest(testTimeout = 5.minutes) {
+        val saved = HealthFixtures.connected(opened = "run-1").copy(canRecord = true)
+        val health = mutableStateOf(saved.copy(runs = RunsBoard(), detail = null))
+        val live = mutableStateOf<Recording?>(null)
+        val sample = HealthFixtures.recording().copy(id = "run-1")
+        val opened = mutableListOf<String>()
+        val actions = FitnessActions(
+            onStartRun = { live.value = sample.copy(lastMile = null) },
+            onFinishRun = { live.value = null },
+            onOpenRun = { opened += it },
+        )
+        mainClock.autoAdvance = false
+        setContent {
+            FrigatePreview {
+                CompositionLocalProvider(LocalFitnessShaders provides false) {
+                    FitnessAppContent(FitnessFixtures.empty, actions, initialPage = FitnessPage.Runs, health = health.value, recording = live.value)
+                }
+            }
+        }
+        settle()
+        tap("fitness_run_start")
+        assertShown("fitness_recording")
+        assertNotShown("fitness_mile_notice")
+        live.value = sample.copy(lastMile = requireNotNull(sample.lastMile).copy(crossedAtMillis = sample.asOfMillis))
+        settle()
+        assertShown("fitness_mile_notice")
+        mainClock.advanceTimeBy(7500)
+        live.value = live.value?.copy(asOfMillis = sample.asOfMillis + 8000)
+        settle()
+        assertNotShown("fitness_mile_notice")
+        onNodeWithTag("fitness_recording_finish").performSemanticsAction(SemanticsActions.OnLongClick)
+        settle()
+        assertEquals(emptyList(), opened)
+        health.value = saved
+        settle()
+        assertEquals(listOf("run-1"), opened)
+        assertShown("fitness_run_timeline")
+    }
+
+    @Test
     fun aRunWithItsTrackShowsItsRouteHeartAndSplits() = runComposeUiTest(testTimeout = 5.minutes) {
         show(HealthFixtures.connected(opened = "run-1"), page = FitnessPage.Run("run-1"), heart = FitnessFixtures.heartAtRest())
         assertNotShown("fitness_run_reading")
         assertShown("fitness_run_route")
+        assertShown("fitness_run_pace_chart")
+        assertShown("fitness_run_elevation_chart")
+        assertShown("fitness_route_cursor")
+        onNodeWithTag("fitness_run_scrubber").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        settle()
+        onNodeWithTag("fitness_run_selected_time").assertTextEquals("0:00")
         assertShown("fitness_run_heart_chart")
         // Zones are set, so the time in each is there and the nudge to set them isn't.
         assertShown("fitness_run_heart")

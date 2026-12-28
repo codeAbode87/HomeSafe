@@ -8,8 +8,10 @@ import com.meticulouscreations.homesafe.domain.platform.NotificationPermission
 import com.meticulouscreations.homesafe.fitness.domain.BodyPart
 import com.meticulouscreations.homesafe.fitness.domain.BodyweightEntry
 import com.meticulouscreations.homesafe.fitness.domain.BodyweightTrend
+import com.meticulouscreations.homesafe.fitness.domain.DashboardPreferences
 import com.meticulouscreations.homesafe.fitness.domain.Exercise
 import com.meticulouscreations.homesafe.fitness.domain.ExerciseClassifier
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.FitnessLogSync
 import com.meticulouscreations.homesafe.fitness.domain.FitnessPreferencesRepository
@@ -37,11 +39,13 @@ import com.meticulouscreations.homesafe.fitness.domain.NotesParser
 import com.meticulouscreations.homesafe.fitness.domain.Phase
 import com.meticulouscreations.homesafe.fitness.domain.PhaseKind
 import com.meticulouscreations.homesafe.fitness.domain.Record
+import com.meticulouscreations.homesafe.fitness.domain.RunMetric
 import com.meticulouscreations.homesafe.fitness.domain.SECONDS_PER_DAY
 import com.meticulouscreations.homesafe.fitness.domain.SetDraft
 import com.meticulouscreations.homesafe.fitness.domain.Strength
 import com.meticulouscreations.homesafe.fitness.domain.Workout
 import com.meticulouscreations.homesafe.fitness.domain.WorkoutFocus
+import com.meticulouscreations.homesafe.fitness.domain.WorkoutMetric
 import com.meticulouscreations.homesafe.fitness.domain.ZoneBounds
 import com.meticulouscreations.homesafe.fitness.domain.ZoneTracker
 import com.meticulouscreations.homesafe.fitness.live.LiveWorkout
@@ -98,6 +102,7 @@ data class ImportState(
     /** How many exercises and sets the last import added, until the page is left. */
     val importedExercises: Int? = null,
     val importedSets: Int = 0,
+    val changedExercises: Int = 0,
 )
 
 /** The heart settling into another zone, to be noticed once. [token] tells one notice from the next; a zone is null under zone 1. */
@@ -166,6 +171,8 @@ data class FitnessUiState(
     val copyUnsent: Boolean = false,
     /** How the figure that performs each exercise is drawn. */
     val figureStyle: FigureStyle = FigureStyle.DEFAULT,
+    val dashboard: DashboardPreferences = DashboardPreferences(),
+    val figureModel: FigureModel = FigureModel.DEFAULT,
     /** The set deleted last, offered back for a few seconds under its exercise's logger. */
     val deletedSet: LoggedSet? = null,
     /** Where the log stands with the server. */
@@ -322,8 +329,15 @@ class FitnessViewModel(
     private fun followLog() {
         if (follow != null) return
         followHeart()
+        viewModelScope.launch {
+            preferences.observeDashboard().collect { dashboard -> _uiState.update { it.copy(dashboard = dashboard) } }
+        }
         viewModelScope.launch { logSync.status.collect { status -> _uiState.update { it.copy(syncStatus = status) } } }
-        viewModelScope.launch { preferences.observeFigureStyle().collect { style -> _uiState.update { it.copy(figureStyle = style) } } }
+        viewModelScope.launch {
+            preferences.observeFigures().collect { figure ->
+                _uiState.update { it.copy(figureStyle = figure.style, figureModel = figure.model) }
+            }
+        }
         follow = viewModelScope.launch {
             combine(repository.exercises, repository.sets, repository.workouts, repository.phases, repository.bodyweights, ::FitnessLog).collect { latest ->
                 log = latest
@@ -331,6 +345,10 @@ class FitnessViewModel(
                 publish(loaded = true)
             }
         }
+    }
+
+    fun setDashboard(run: RunMetric?, workout: WorkoutMetric?) {
+        viewModelScope.launch { preferences.setDashboard(run, workout) }
     }
 
     fun startWorkout(focus: WorkoutFocus) {
@@ -527,7 +545,7 @@ class FitnessViewModel(
             LogCopyRead.Unreadable -> state.import.copy(text = text, plan = null, logCopy = null, copyUnreadable = true)
             LogCopyRead.NotACopy -> state.import.copy(text = text, plan = planFor(text, state.import.part), logCopy = null, copyUnreadable = false)
         }
-        state.copy(import = import.copy(importedExercises = null))
+        state.copy(import = import.copy(importedExercises = null, importedSets = 0, changedExercises = 0))
     }
 
     /** The shelf the pasted notes are for, when they don't say themselves; null to go by each exercise's name. */
@@ -542,7 +560,7 @@ class FitnessViewModel(
             if (copy.merge.isEmpty || importing?.isActive == true) return
             importing = viewModelScope.launch {
                 val added = repository.bringIn(copy.log)
-                _uiState.update { it.copy(import = ImportState(importedExercises = added.newExercises, importedSets = added.sets.size)) }
+                _uiState.update { it.copy(import = ImportState(importedExercises = added.newExercises, importedSets = added.sets.size, changedExercises = added.changedExercises)) }
             }
             return
         }

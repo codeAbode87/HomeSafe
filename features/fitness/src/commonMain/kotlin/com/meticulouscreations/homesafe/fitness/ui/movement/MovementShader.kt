@@ -22,11 +22,8 @@ half4 main(float2 c) {
 """
 
 /**
- * The rendered lifter with its working muscles hot, as the renderer's own previews show it
- * (`tools/movement-render/pictures.py`, `glowing`): the stone takes the colour of heat where a
- * muscle works, deep red where it works a little and through orange to yellow where it works
- * hard, keeping the stone's own light and shade under it, and the heat throws a little light
- * on what is around it.
+ * All three finishes share the posed mesh and the same muscle masks. Blue carries
+ * a marble pattern computed in the mesh's rest pose, so veins follow the limbs.
  *
  * [body] and [muscle] are the two sheets of frames; [cells] and [lights] say where in each the
  * two frames being blended start (in the sheet's pixels: the first frame's corner, then the
@@ -44,6 +41,7 @@ uniform float4 lights;
 uniform float2 frames;
 uniform float blend;
 uniform float effort;
+uniform float finish;
 
 float3 ramp(float heat) {
     float3 color = mix(float3(0.78, 0.07, 0.05), float3(1.0, 0.42, 0.08), smoothstep(0.1, 0.5, heat));
@@ -51,11 +49,14 @@ float3 ramp(float heat) {
     return mix(color, float3(1.0, 0.97, 0.88), smoothstep(0.8, 1.05, heat));
 }
 
-// How hot the skin is at a place in the frame (0 to 1 across and down it): the prime movers fully, the synergists
-// less, what only steadies the lift not at all.
-float heatAt(float2 place) {
+// Keep samples within the current cells, particularly at the edges of the glow.
+float3 materialAt(float2 place) {
     float2 at = clamp(place, 0.0, 1.0) * (frames.y - 1.0) + 0.5;
-    float3 held = mix(muscle.eval(lights.xy + at).rgb, muscle.eval(lights.zw + at).rgb, blend);
+    return mix(muscle.eval(lights.xy + at).rgb, muscle.eval(lights.zw + at).rgb, blend);
+}
+
+float heatAt(float2 place) {
+    float3 held = materialAt(place);
     return (pow(max(held.r, 0.0), 1.2) + 0.6 * pow(max(held.g, 0.0), 1.2)) * (0.4 + 0.6 * effort);
 }
 
@@ -78,10 +79,24 @@ half4 main(float2 fragCoord) {
 
     float there = lifter.a;
     float3 stone = there > 0.001 ? lifter.rgb / there : float3(0.0);
-    // Never as far as white: on pale stone, white heat would look like no heat at all.
-    float shade = 0.55 + 0.45 * clamp(dot(stone, float3(0.3333)) * 1.6, 0.0, 1.0);
-    float cover = clamp(heat * 1.3, 0.0, 0.92);
-    float3 lit = stone * (1.0 - cover) + ramp(heat * 0.74) * shade * cover + ramp(0.45) * spread * 0.12;
+    float3 material = materialAt(place);
+    float skin = smoothstep(0.04, 0.31, material.b);
+    float value = dot(stone, float3(0.25, 0.65, 0.10));
+    float3 hot = ramp(heat * 0.74);
+    if (finish > 1.5) {
+        // Tempered iron. Bright reflections on the ridges, dark recesses.
+        float3 iron = float3(0.34, 0.42, 0.56) * value + pow(value, 5.0) * 0.60;
+        stone = mix(stone, iron, skin);
+        hot = mix(float3(0.94, 0.26, 0.13), float3(1.0, 0.82, 0.29), material.r);
+    } else if (finish > 0.5) {
+        float vein = smoothstep(0.36, 0.91, material.b);
+        float3 marble = float3(1.0, 0.93, 0.80) * (0.23 + 0.87 * value - 0.22 * vein);
+        stone = mix(stone, marble, skin);
+    }
+    // Retain the mesh's fine relief even at full contraction.
+    float shade = 0.34 + 0.78 * value;
+    float cover = clamp(heat * 1.24, 0.0, 0.84);
+    float3 lit = mix(stone, hot * shade, cover) + ramp(0.45) * spread * 0.09;
     float3 thrown = ramp(0.5) * spread * 0.55 * (1.0 - there);
     float3 color = clamp(lit, 0.0, 1.0) * there + thrown;
     return half4(half3(color), there + (1.0 - there) * clamp(max(thrown.r, max(thrown.g, thrown.b)), 0.0, 1.0));

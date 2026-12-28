@@ -3,6 +3,7 @@ package com.meticulouscreations.homesafe.fitness.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.meticulouscreations.homesafe.fitness.CopyImport
 import com.meticulouscreations.homesafe.fitness.FitnessBoardBuilder
 import com.meticulouscreations.homesafe.fitness.FitnessLog
@@ -13,9 +14,11 @@ import com.meticulouscreations.homesafe.fitness.RecordFlash
 import com.meticulouscreations.homesafe.fitness.RestTimer
 import com.meticulouscreations.homesafe.fitness.WorkoutHeart
 import com.meticulouscreations.homesafe.fitness.ZoneNotice
+import com.meticulouscreations.homesafe.fitness.domain.BodyPart
 import com.meticulouscreations.homesafe.fitness.domain.BodyweightEntry
 import com.meticulouscreations.homesafe.fitness.domain.Equipment
 import com.meticulouscreations.homesafe.fitness.domain.Exercise
+import com.meticulouscreations.homesafe.fitness.domain.FigureModel
 import com.meticulouscreations.homesafe.fitness.domain.FigureStyle
 import com.meticulouscreations.homesafe.fitness.domain.FitnessSyncStatus
 import com.meticulouscreations.homesafe.fitness.domain.HeartProfile
@@ -32,6 +35,7 @@ import com.meticulouscreations.homesafe.fitness.domain.LogCopy
 import com.meticulouscreations.homesafe.fitness.domain.LogCopyText
 import com.meticulouscreations.homesafe.fitness.domain.LoggedSet
 import com.meticulouscreations.homesafe.fitness.domain.MovementKind
+import com.meticulouscreations.homesafe.fitness.domain.Muscle
 import com.meticulouscreations.homesafe.fitness.domain.NotesImport
 import com.meticulouscreations.homesafe.fitness.domain.NotesParser
 import com.meticulouscreations.homesafe.fitness.domain.Phase
@@ -156,6 +160,14 @@ Hammer curls
     private val workingLog: FitnessLog by lazy { build(working = true) }
     private val backDayLog: FitnessLog by lazy { build(working = true, focus = WorkoutFocus.BACK) }
 
+    fun chestDay(): FitnessUiState {
+        val crunch = Exercise("core/cable-crunch", "Cable crunch", BodyPart.CORE, primary = Muscle.ABS)
+        val session = Workout(100, WorkoutFocus.CHEST, NOW - 300, null)
+        val active = log.copy(exercises = log.exercises + crunch, workouts = log.workouts + session)
+        val boards = FitnessBoardBuilder.build(active, NOW, 0)
+        return state().copy(boards = boards.boards, workout = boards.workout, figureModel = FigureModel.FEMALE)
+    }
+
     val empty = FitnessUiState(loaded = true, nowEpochSeconds = NOW)
 
     /** The app as it stands on an ordinary evening; with [working], twenty-five minutes into a legs day ([backDay]: a back day). */
@@ -196,6 +208,14 @@ Hammer curls
     fun copying(): FitnessUiState {
         val copy = LogCopy(log.exercises, log.sets, log.workouts, log.phases, log.bodyweights)
         val here = LogCopy(exercises = log.exercises.take(3).mapIndexed { index, it -> if (index == 0) it.copy(restSeconds = it.restSeconds + 30) else it }, sets = log.sets.take(12))
+        return empty.copy(import = ImportState(text = LogCopyText.encode(copy), logCopy = CopyImport(copy, LogCopies.merge(copy, here))))
+    }
+
+    fun corrections(): FitnessUiState {
+        val press = exercise("Chest fly machine").copy(name = "Chest press machine", id = "back/chest-press-machine")
+        val incline = exercise("Incline press machine").copy(id = "back/incline-press-machine")
+        val here = LogCopy(exercises = listOf(press.copy(bodyPart = BodyPart.BACK), incline))
+        val copy = LogCopy(exercises = listOf(press, incline.copy(archived = true)))
         return empty.copy(import = ImportState(text = LogCopyText.encode(copy), logCopy = CopyImport(copy, LogCopies.merge(copy, here))))
     }
 
@@ -366,14 +386,56 @@ private fun FitnessWorkoutBackDayPreview() {
     FrigateTheme { FitnessAppContent(FitnessFixtures.state(working = true, resting = false, backDay = true), FitnessActions(), initialPage = FitnessPage.Workout) }
 }
 
-@Preview(name = "Lunge figures", widthDp = 412, heightDp = 900)
+@Preview(name = "Chest day with abs and calves", widthDp = 412, heightDp = 915)
+@Composable
+private fun FitnessWorkoutChestPreview() {
+    FrigateTheme { FitnessAppContent(FitnessFixtures.chestDay(), FitnessActions(), initialPage = FitnessPage.Workout) }
+}
+
+@Preview(name = "Browse exercises on chest day", widthDp = 380, heightDp = 800)
+@Composable
+private fun FitnessWorkoutPickerPreview() {
+    FrigateTheme {
+        val state = FitnessFixtures.chestDay()
+        WorkoutAddCard(
+            regulars = emptyList(),
+            boards = state.boards,
+            listed = state.boards.filter { it.exercise.bodyPart == BodyPart.CHEST }.map { it.exercise.id }.toSet(),
+            parts = BodyPart.entries,
+            onPull = {},
+            onCreate = { _, _ -> },
+            tint = FitnessTheme.colors.focus(WorkoutFocus.CHEST).first,
+            clearAbove = 0.dp,
+            initiallyOpen = true,
+        )
+    }
+}
+
+@Preview(name = "Lunge figures", widthDp = 412, heightDp = 1800)
 @Composable
 private fun FitnessLungeFiguresPreview() {
     FrigateTheme {
         Column {
-            for (style in FigureStyle.entries) {
-                ExerciseFigure(MovementKind.LUNGE, style, FitnessTheme.colors.focus(WorkoutFocus.LEGS), running = false)
+            for (model in FigureModel.entries) {
+                for (style in FigureStyle.entries) {
+                    ExerciseFigure(MovementKind.LUNGE, model, style, FitnessTheme.colors.focus(WorkoutFocus.LEGS), running = false)
+                }
             }
+        }
+    }
+}
+
+@Preview(name = "Exercise equipment", widthDp = 360, heightDp = 1500)
+@Composable
+private fun FitnessExerciseEquipmentPreview() {
+    FrigateTheme {
+        Column {
+            val legs = FitnessTheme.colors.focus(WorkoutFocus.LEGS)
+            ExerciseFigure(MovementKind.SQUAT, FigureModel.MALE, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.LEG_PRESS, FigureModel.MALE, FigureStyle.STONE, legs, running = false)
+            ExerciseFigure(MovementKind.LEG_EXTENSION, FigureModel.FEMALE, FigureStyle.FORGED, legs, running = false)
+            ExerciseFigure(MovementKind.HIP_ABDUCTION, FigureModel.MALE, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.INCLINE_PRESS, FigureModel.FEMALE, FigureStyle.TRUE_3D, FitnessTheme.colors.focus(WorkoutFocus.CHEST), running = false)
         }
     }
 }
@@ -384,8 +446,8 @@ private fun FitnessDumbbellRaisesPreview() {
     FrigateTheme {
         Column {
             val tints = FitnessTheme.colors.focus(WorkoutFocus.SHOULDERS)
-            ExerciseFigure(MovementKind.LATERAL_RAISE, FigureStyle.TRUE_3D, tints, running = false)
-            ExerciseFigure(MovementKind.FRONT_RAISE, FigureStyle.TRUE_3D, tints, running = false)
+            ExerciseFigure(MovementKind.LATERAL_RAISE, FigureModel.FEMALE, FigureStyle.TRUE_3D, tints, running = false)
+            ExerciseFigure(MovementKind.FRONT_RAISE, FigureModel.MALE, FigureStyle.TRUE_3D, tints, running = false)
         }
     }
 }
@@ -396,9 +458,9 @@ private fun FitnessMuscleTargetsPreview() {
     FrigateTheme {
         Column {
             val legs = FitnessTheme.colors.focus(WorkoutFocus.LEGS)
-            ExerciseFigure(MovementKind.HIP_ADDUCTION, FigureStyle.TRUE_3D, legs, running = false)
-            ExerciseFigure(MovementKind.LEG_CURL, FigureStyle.TRUE_3D, legs, running = false)
-            ExerciseFigure(MovementKind.BICEPS_CURL, FigureStyle.TRUE_3D, FitnessTheme.colors.focus(WorkoutFocus.ARMS), running = false)
+            ExerciseFigure(MovementKind.HIP_ADDUCTION, FigureModel.FEMALE, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.LEG_CURL, FigureModel.MALE, FigureStyle.TRUE_3D, legs, running = false)
+            ExerciseFigure(MovementKind.BICEPS_CURL, FigureModel.FEMALE, FigureStyle.TRUE_3D, FitnessTheme.colors.focus(WorkoutFocus.ARMS), running = false)
         }
     }
 }
@@ -409,31 +471,36 @@ private fun FitnessMuscleLeadersPreview() {
     FrigateTheme {
         Column {
             val back = FitnessTheme.colors.focus(WorkoutFocus.BACK)
-            ExerciseFigure(MovementKind.LAT_PULLDOWN, FigureStyle.TRUE_3D, back, running = false)
-            ExerciseFigure(MovementKind.PULL_UP, FigureStyle.TRUE_3D, back, running = false)
-            ExerciseFigure(MovementKind.SEATED_ROW, FigureStyle.TRUE_3D, back, running = false)
+            ExerciseFigure(MovementKind.LAT_PULLDOWN, FigureModel.FEMALE, FigureStyle.TRUE_3D, back, running = false)
+            ExerciseFigure(MovementKind.PULL_UP, FigureModel.MALE, FigureStyle.TRUE_3D, back, running = false)
+            ExerciseFigure(MovementKind.SEATED_ROW, FigureModel.MALE, FigureStyle.TRUE_3D, back, running = false)
         }
     }
 }
 
+private fun firstSetPreview(): FitnessUiState {
+    val state = FitnessFixtures.state(working = true)
+    return state.copy(rest = state.rest?.copy(exerciseId = FitnessFixtures.exercise("Leg curl").id))
+}
+
 // The figure that performs each exercise, each of the three ways it can be drawn: a still on every row, and on the open
 // card the movement itself with its muscles named.
-@Preview(widthDp = 412, heightDp = 1500)
+@Preview(widthDp = 412, heightDp = 2000)
 @Composable
 private fun FitnessWorkoutFigureTrue3dPreview() {
-    FrigateTheme { FitnessAppContent(FitnessFixtures.state(working = true).copy(figureStyle = FigureStyle.TRUE_3D), FitnessActions(), initialPage = FitnessPage.Workout) }
+    FrigateTheme { FitnessAppContent(firstSetPreview().copy(figureStyle = FigureStyle.TRUE_3D), FitnessActions(), initialPage = FitnessPage.Workout) }
 }
 
-@Preview(widthDp = 412, heightDp = 1500)
+@Preview(widthDp = 412, heightDp = 2000)
 @Composable
 private fun FitnessWorkoutFigureStonePreview() {
-    FrigateTheme { FitnessAppContent(FitnessFixtures.state(working = true).copy(figureStyle = FigureStyle.STONE), FitnessActions(), initialPage = FitnessPage.Workout) }
+    FrigateTheme { FitnessAppContent(firstSetPreview().copy(figureStyle = FigureStyle.STONE, figureModel = FigureModel.FEMALE), FitnessActions(), initialPage = FitnessPage.Workout) }
 }
 
-@Preview(widthDp = 412, heightDp = 1500)
+@Preview(widthDp = 412, heightDp = 2000)
 @Composable
 private fun FitnessWorkoutFigureForgedPreview() {
-    FrigateTheme { FitnessAppContent(FitnessFixtures.state(working = true).copy(figureStyle = FigureStyle.FORGED), FitnessActions(), initialPage = FitnessPage.Workout) }
+    FrigateTheme { FitnessAppContent(firstSetPreview().copy(figureStyle = FigureStyle.FORGED), FitnessActions(), initialPage = FitnessPage.Workout) }
 }
 
 // The heart rate, where there is a sensor: the workout with it live and a rest counting, the moment a zone changes,
@@ -584,6 +651,25 @@ private fun FitnessSessionPreview() {
 @Composable
 private fun FitnessProgressPreview() {
     FrigateTheme { FitnessAppContent(FitnessFixtures.state(), FitnessActions(), initialTab = FitnessTab.PROGRESS) }
+}
+
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+private fun FitnessImportPastePreview() {
+    FrigateTheme { FitnessAppContent(FitnessFixtures.empty, FitnessActions(), initialPage = FitnessPage.Import) }
+}
+
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+private fun FitnessImportChangesPreview() {
+    FrigateTheme { FitnessAppContent(FitnessFixtures.corrections(), FitnessActions(), initialPage = FitnessPage.Import) }
+}
+
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+private fun FitnessImportUpdatedPreview() {
+    val updated = FitnessFixtures.empty.copy(import = ImportState(importedExercises = 0, changedExercises = 2))
+    FrigateTheme { FitnessAppContent(updated, FitnessActions(), initialPage = FitnessPage.Import) }
 }
 
 @Preview(widthDp = 412, heightDp = 1500)

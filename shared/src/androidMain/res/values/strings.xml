@@ -16,6 +16,10 @@
     <string name="notif_channel_summaries_description">A few times a day: what the cameras saw while someone was home</string>
     <string name="notif_channel_run_name">Run recording</string>
     <string name="notif_channel_run_description">While a run is being recorded: how long and how far</string>
+    <string name="notif_run_mile">Mile %1$d · %2$s /mi</string>
+    <string name="notif_run_even">Mile %1$d · %2$s /mi · even pace</string>
+    <string name="notif_run_faster">Mile %1$d · %2$s /mi · %3$s faster</string>
+    <string name="notif_run_slower">Mile %1$d · %2$s /mi · %3$s slower</string>
     <string name="notif_run_title">Recording a run</string>
     <string name="notif_run_searching">Finding GPS…</string>
     <!-- %1$s miles already written, like "3.10" -->

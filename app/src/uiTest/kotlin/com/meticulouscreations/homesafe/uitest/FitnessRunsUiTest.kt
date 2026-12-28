@@ -2,11 +2,13 @@ package com.meticulouscreations.homesafe.uitest
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import com.meticulouscreations.homesafe.fitness.HealthUiState
 import com.meticulouscreations.homesafe.fitness.domain.GpsSignal
@@ -115,10 +117,10 @@ class FitnessRunsUiTest {
         show()
         tapAndSettle(onNodeWithText("Start a run"))
         assertEquals(listOf("start"), commands)
-        onNodeWithText("Finish run").assertDoesNotExist()
+        onNodeWithText("Hold to finish").assertDoesNotExist()
         runOnIdle { recording.value = live }
         settleScreen()
-        onNodeWithText("Finish run").assertHasClickAction()
+        onNodeWithText("Hold to finish").assertHasClickAction()
     }
 
     @Test
@@ -157,9 +159,12 @@ class FitnessRunsUiTest {
     fun movingRunCannotBeDiscarded() = runComposeUiTest {
         record(live)
         onNodeWithText("Throw this run away").assertDoesNotExist()
-        tapAndSettle(onNodeWithText("Finish run"))
+        tapAndSettle(onNodeWithText("Hold to finish"))
+        assertEquals(emptyList(), commands)
+        onNodeWithText("Hold to finish").performSemanticsAction(SemanticsActions.OnLongClick)
+        settleScreen()
         assertEquals(listOf("finish"), commands)
-        onNodeWithText("Finish run").assertDoesNotExist()
+        onNodeWithText("Hold to finish").assertDoesNotExist()
     }
 
     @Test
@@ -197,9 +202,10 @@ class FitnessRunsUiTest {
     fun finishFromPausedHistoryReturnsToRuns() = runComposeUiTest {
         show(current = paused)
         tapAndSettle(onNodeWithText("Run paused"))
-        tapAndSettle(onNodeWithText("Finish run"))
+        onNodeWithText("Hold to finish").performSemanticsAction(SemanticsActions.OnLongClick)
+        settleScreen()
         onNodeWithText("Run paused").assertExists()
-        onNodeWithText("Finish run").assertDoesNotExist()
+        onNodeWithText("Hold to finish").assertDoesNotExist()
         assertEquals(listOf("finish"), commands)
     }
 

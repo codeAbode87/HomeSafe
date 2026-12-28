@@ -44,7 +44,11 @@
     <string name="fitness_movement_crunch">Crunch abdominal</string>
 
     <string name="fitness_figure_settings_title">Figuras de ejercicio</string>
-    <string name="fitness_figure_settings_caption">Cómo dibuja Fitness el movimiento en cada ejercicio. El levantamiento y los músculos que trabaja son los mismos en las tres.</string>
+    <string name="fitness_figure_male">Masculino</string>
+    <string name="fitness_figure_female">Femenino</string>
+    <string name="fitness_figure_model">Modelo</string>
+    <string name="fitness_figure_finish">Acabado</string>
+    <string name="fitness_figure_settings_summary">%1$s · %2$s</string>
     <string name="fitness_figure_style_label">Figura</string>
 
     <string name="fitness_head_sternocleidomastoid">Esternocleidomastoideo</string>

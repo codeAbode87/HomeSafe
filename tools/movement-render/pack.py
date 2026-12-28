@@ -1,5 +1,6 @@
 """
-Packs rendered lifts into what the app ships, under resources/src/commonMain/composeResources/files/movement/<lift>/:
+Legacy Blender packer for the original figures. For the app use talktofit/render.py.
+The old blue mask channel stores stabilizers instead of the current marble texture.
 
     blender --background --python tools/movement-render/pack.py -- <rendered lifts directory> <composeResources/files/movement>
 
