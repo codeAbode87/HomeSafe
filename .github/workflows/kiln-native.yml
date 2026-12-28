@@ -58,7 +58,7 @@ jobs:
 
       - name: Test CI adapters
         working-directory: app
-        run: python3 -B -m unittest scripts.ci.test_kiln_greenlight scripts.ci.test_kiln_device_apks
+        run: python3 -B -m unittest scripts.ci.test_kiln_greenlight scripts.ci.test_kiln_device_apks scripts.ci.test_kiln_downloads
 
       - name: Install Greenlight
         uses: aglose/greenlight@v0.6.0
@@ -68,14 +68,28 @@ jobs:
       - name: Use the pinned Kiln engine
         run: echo "$GITHUB_WORKSPACE/kiln/engine/target/release" >> "$GITHUB_PATH"
 
+      # Only dependency downloads cross runs. Never restore compiled outputs.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: downloads
+        with:
+          path: ${{ runner.temp }}/kiln-store/files
+          key: homesafe-kiln-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/kiln.lock') }}
+          restore-keys: homesafe-kiln-files-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Verify downloads against the current lock
+        working-directory: app
+        run: |
+          python3 -B scripts/ci/kiln_downloads.py "$RUNNER_TEMP/kiln-store/files"
+          echo "KILN_STORE=$RUNNER_TEMP/kiln-store" >> "$GITHUB_ENV"
+
       - name: Build and run all Android host and JVM server tests
         working-directory: app
         run: |
           set -euo pipefail
+          python3 -B -m unittest scripts.ci.test_kiln_hosts
           kiln build :androidApp --variant debug --locked --once
           kiln test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
-          jq -e '.ok and .passed > 0 and .failed == 0 and .skipped == 0' "$RUNNER_TEMP/host.json"
-          jq '{passed, failed, skipped}' "$RUNNER_TEMP/host.json"
+          python3 -B scripts/ci/kiln_hosts.py "$RUNNER_TEMP/host.json"
 
       - name: Gate locked lint reports with Greenlight
         working-directory: app
@@ -88,3 +102,9 @@ jobs:
           python3 -B scripts/ci/kiln_device_apks.py
           git diff --exit-code HEAD -- kiln.lock '**/kiln.xdl' kiln.xdl
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
+
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/kiln-store/files
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
