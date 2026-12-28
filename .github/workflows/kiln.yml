@@ -29,6 +29,6 @@ jobs:
           java-version: '21'
 
       # No production Firebase configuration, signing keys or artifact uploads.
-      - uses: aglose/kiln/homesafe@852389c7b968a9933ecf6f55b1bb622a1bcc20cd
+      - uses: aglose/kiln/homesafe@3648039d21e544c8ae974be71e8b1780984e12be
         with:
           check: ${{ matrix.check }}
