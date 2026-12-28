@@ -1413,7 +1413,7 @@ private val sampleIssue = Question(
                 id = "c1",
                 createdAt = "2026-12-27T11:49:00Z",
                 author = Author("uiliugang"),
-                bodyText = "Reproduces on `composeapp` right after scrolling past item 8 in headless mode too.",
+                bodyText = "@aglose, should clipped rows be marked offscreen in headless mode too?",
             ),
         ),
         totalCount = 1,
@@ -1536,7 +1536,7 @@ private fun GitHubDraftingPreview() {
 private fun GitHubAlertsSheetPreview() {
     FrigatePreview {
         AlertsSheetContent(
-            state = GitHubState(connected = true, viewerLogin = "aglose"),
+            state = GitHubState(connected = true, viewerLogin = "aglose", canDraft = true, hasDraftKey = true),
             onEnable = {},
             onEnableDrafts = {},
             onSaveDraftKey = {},
@@ -1604,7 +1604,7 @@ private fun GitHubReviewPreview() {
     FrigatePreview {
         GitHubThreadView(
             question = samplePr,
-            state = GitHubState(connected = true, thread = samplePr, viewerLogin = "aglose"),
+            state = GitHubState(connected = true, thread = samplePr, viewerLogin = "aglose", canDraft = true),
             actions = PreviewActions,
             nowEpochSeconds = PREVIEW_NOW_EPOCH,
             initialInlineTarget = sampleReviewThread.id,

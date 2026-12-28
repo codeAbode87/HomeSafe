@@ -110,7 +110,7 @@ jobs:
       # The lint leg: the release of greenlight the greenlight job runs, and the hand-off of the
       # checks it makes itself, written before Gradle starts.
       - if: ${{ matrix.greenlight-gate }}
-        uses: aglose/greenlight@v0.5.1
+        uses: aglose/greenlight@v0.6.0
         with:
           args: ''
       - name: Lint checks greenlight makes itself, turned off for Gradle's lint
@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: aglose/greenlight@v0.5.1
+      - uses: aglose/greenlight@v0.6.0
 
   # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
   # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
@@ -431,7 +431,7 @@ jobs:
     timeout-minutes: 60
     env:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
-      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:

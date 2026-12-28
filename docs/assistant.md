@@ -82,13 +82,20 @@ session cookies never ride along.
 
 ## Drafting GitHub replies
 
-Android's GitHub screen (`features/home`, package `github`) has Claude draft a reply to each apksim
-thread waiting on one: the newest five when the inbox loads, any other when it is opened, and up to
-three new alerts in each background check, whose notification then gains the draft. `GitHubDrafter`
-runs `AssistantAgent` with a prompt of its own and two tools that only read the public repository
-(search its issues and pull requests; read a file). Nothing it has can post: the draft goes in the
-composer, and sending is the person's tap. One draft is kept per thread for its newest post, so the
-same one isn't paid for twice, and it uses the model picked for the assistant.
+Android's GitHub screen (`features/home`, package `github`) asks Claude for an automatic draft only
+when the latest human post asks the connected account a question. The app looks for an exact
+`@login` in the same sentence before a question mark. Opening an issue or pull request, submitting
+a review or commenting inline never triggers a draft. Tap **Draft** to request one on those posts
+or any other thread awaiting a reply. Alerts and the **Needs reply** filter work independently.
+
+The inbox checks up to five qualifying threads, and each background check can add drafts to
+three qualifying alerts. Opening a thread uses the same rule. Before calling Claude, the app
+checks the latest post again using the original Markdown to skip quoted questions and code.
+
+`GitHubDrafter` runs `AssistantAgent` with its own prompt and the model selected for the assistant.
+Its two tools can search issues and pull requests and read files in the public repository. Only the
+person can send the reply from the composer. The app keeps one draft per thread for the latest post
+so refreshing the inbox or opening the thread can reuse it without another Claude request.
 
 The screen is an Activity of its own and its checks run with the app closed, where the vault is
 shut. So it uses the household's key only while the signed-in app is alive in the same process

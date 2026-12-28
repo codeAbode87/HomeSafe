@@ -1,0 +1,17 @@
+kmpLibrary {
+  android {
+    androidResources false
+    namespace "com.meticulouscreations.homesafe.testing"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api [:projects.shared]
+    implementation [
+      :libs.compose.components.resources,
+      :libs.ktor.client.core,
+      :libs.ktor.client.mock,
+      :libs.kotlinx.serialization.json,
+    ]
+  }
+}

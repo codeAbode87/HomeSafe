@@ -1,0 +1,17 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  android {
+    androidResources false
+    namespace "com.meticulouscreations.homesafe.database"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain { api [:libs.room.runtime, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"] }
+  androidMain {
+    api [:libs.androidx.activity.compose, :libs.androidx.fragment]
+    implementation [:libs.sqlite.bundled]
+    ksp [:libs.room.compiler]
+  }
+
+  room { schemaDirectory "schemas", version 3 }
+}

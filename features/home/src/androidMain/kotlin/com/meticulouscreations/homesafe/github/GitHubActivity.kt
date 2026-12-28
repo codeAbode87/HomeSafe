@@ -116,7 +116,7 @@ class GitHubActivity : ComponentActivity() {
             state = state.copy(thread = question.withReply(comment), sentId = comment.id)
         }
 
-        override fun redraft() = startDrafting(listOfNotNull(state.thread), again = true)
+        override fun redraft() = startDrafting(listOfNotNull(state.thread), manual = true)
 
         override fun enableDrafts(on: Boolean) {
             store.replies.on = on
@@ -161,17 +161,21 @@ class GitHubActivity : ComponentActivity() {
         state = state.copy(drafts = store.replies.all(), draftsOn = store.replies.on, canDraft = store.replies.key() != null, hasDraftKey = store.replies.hasKey)
     }
 
-    /** The newest few threads waiting on a reply; an older one is drafted when it is opened. */
+    /** Only tagged questions count towards the inbox limit. */
     private fun draftWaiting() {
         val inbox = state.inbox ?: return
-        startDrafting(inbox.questions.filter { it.needsReply(inbox.viewer.login) }.take(MAX_AHEAD), inbox)
+        startDrafting(inbox.questions, inbox)
     }
 
-    private fun startDrafting(questions: List<Question>, inbox: Inbox? = null, again: Boolean = false) {
+    private fun startDrafting(questions: List<Question>, inbox: Inbox? = null, manual: Boolean = false) {
         showDrafts()
         if (!state.draftsOn || !state.canDraft) return
-        val wanted = questions.filter { again || store.replies.isDrafting(it) || state.drafts.draftFor(it, state.resolvedViewerLogin) == null }
-            .filter { it.needsReply(state.resolvedViewerLogin) }
+        val viewer = state.resolvedViewerLogin
+        val wanted = questions.asSequence()
+            .filter { it.draftTarget(viewer, manual) != null }
+            .take(MAX_AHEAD)
+            .filter { manual || store.replies.isDrafting(it) || state.drafts.draftFor(it, viewer) == null }
+            .toList()
         if (wanted.isEmpty()) return
         val before = draftJob
         draftJob = lifecycleScope.launch {
@@ -181,7 +185,7 @@ class GitHubActivity : ComponentActivity() {
                 for (question in wanted) {
                     // One Claude has no reply for doesn't hold up the rest; a bad key or no connection would fail them all.
                     try {
-                        store.replies.draft(question, inbox, again)
+                        store.replies.draft(question, inbox, manual)
                     } catch (none: NoDraftException) {
                         state = state.copy(draftError = none.text)
                     }

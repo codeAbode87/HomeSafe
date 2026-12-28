@@ -1,0 +1,12 @@
+kmpLibrary {
+  android {
+    androidResources false
+    namespace "com.meticulouscreations.homesafe.icons"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api [:libs.compose.icons.core, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [:libs.compose.ui]
+  }
+}

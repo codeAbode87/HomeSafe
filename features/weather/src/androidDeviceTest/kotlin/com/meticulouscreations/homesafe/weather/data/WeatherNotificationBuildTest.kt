@@ -86,8 +86,16 @@ class WeatherNotificationBuildTest {
     fun rainOnTheWayOpensOutIntoThePictureOfTheNextTwoHours() {
         val picture = assertNotNull(build(rain).picture())
         val width = min(context.resources.displayMetrics.widthPixels, MAX_CARD_WIDTH_PX)
-        assertEquals(width, picture.width)
-        assertEquals(WeatherNoticePainter.cardHeight(rain.art, width), picture.height, "the card's own shape")
+        val height = WeatherNoticePainter.cardHeight(rain.art, width)
+        // Android can shrink a big picture while building the notification. Ask this device
+        // what it delivers for a bitmap of the intended size, including its rounding.
+        val reference = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_weather_rain)
+            .setStyle(Notification.BigPictureStyle().bigPicture(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)))
+            .build()
+        val expected = assertNotNull(reference.picture())
+        assertEquals(expected.width, picture.width)
+        assertEquals(expected.height, picture.height, "the card's own shape")
     }
 
     @Test

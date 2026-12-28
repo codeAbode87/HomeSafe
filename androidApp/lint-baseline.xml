@@ -79,17 +79,6 @@
     </issue>
 
     <issue
-        id="StartActivityAndCollapseDeprecated"
-        message="TileService#startActivityAndCollapse(Intent) is deprecated. Use TileService#startActivityAndCollapse(PendingIntent) instead."
-        errorLine1="            startActivityAndCollapse(intent)"
-        errorLine2="                                     ~~~~~~">
-        <location
-            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/tile/DoorsTileService.kt"
-            line="109"
-            column="38"/>
-    </issue>
-
-    <issue
         id="ForegroundServicePermission"
         message="foregroundServiceType:health requires permission:[android.permission.FOREGROUND_SERVICE_HEALTH] AND any permission in list:[android.permission.ACTIVITY_RECOGNITION, android.permission.BODY_SENSORS, android.permission.HIGH_SAMPLING_RATE_SENSORS]"
         errorLine1="        &lt;service"
@@ -1197,17 +1186,6 @@
     </issue>
 
     <issue
-        id="ReturnFromAwaitPointerEventScope"
-        message="Returning from awaitPointerEventScope may cause some input events to be dropped"
-        errorLine1="    private suspend fun PointerInputScope.takeAwayLifts() = awaitPointerEventScope {"
-        errorLine2="                                                            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/FinanceDetailPillUiTest.kt"
-            line="65"
-            column="61"/>
-    </issue>
-
-    <issue
         id="UnusedContentLambdaTargetStateParameter"
         message="Target state parameter `it` is not used"
         errorLine1="        AnimatedContent(targetState = Unit, label = &quot;preview&quot;) {"
@@ -1821,50 +1799,6 @@
             file="src/main/kotlin/com/meticulouscreations/homesafe/push/PushOrder.kt"
             line="34"
             column="20"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="129"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedecoHostPlatform())"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="130"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.ffmpeg.get().toString() + &quot;:&quot; + bytedeco)"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="166"
-            column="25"/>
-    </issue>
-
-    <issue
-        id="UseTomlInstead"
-        message="Use version catalog instead"
-        errorLine1="            runtimeOnly(libs.javacpp.get().toString() + &quot;:&quot; + bytedeco)"
-        errorLine2="                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="build.gradle.kts"
-            line="167"
-            column="25"/>
     </issue>
 
 </issues>

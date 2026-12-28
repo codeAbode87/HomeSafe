@@ -1,0 +1,26 @@
+androidTest {
+  app :projects.androidApp
+  selfInstrumenting true
+  namespace "com.meticulouscreations.homesafe.baselineprofile"
+
+  baselineProfile {}
+
+  dependencies {
+    implementation [
+      :libs.androidx.benchmark.macro.junit4,
+      :libs.androidx.testExt.junit,
+      :libs.androidx.test.uiautomator,
+      :libs.androidx.espresso.core,
+    ]
+  }
+  testing {
+    device {
+      runnerArguments [
+        "androidx.benchmark.suppressErrors": "EMULATOR,LOW-BATTERY,UNLOCKED",
+        targetAppId: "com.meticulouscreations.homesafe",
+      ]
+      runner "androidx.test.runner.AndroidJUnitRunner"
+    }
+  }
+  lint { checkReleaseBuilds true, xmlReport true, sarifReport true }
+}

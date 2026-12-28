@@ -1,0 +1,38 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  android {
+    hostTest true
+    deviceTest true
+    deviceRunner "androidx.test.runner.AndroidJUnitRunner"
+    namespace "com.meticulouscreations.homesafe.car3d"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api ["org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :projects.shared,
+      :libs.compose.runtime,
+      :libs.compose.foundation,
+      :libs.compose.material3,
+      :projects.icons,
+      :libs.compose.ui,
+      :libs.compose.components.resources,
+      :libs.compose.uiToolingPreview,
+      :libs.navigationevent.compose,
+      :libs.androidx.lifecycle.runtimeCompose,
+      "com.github.skydoves:compose-stability-runtime:0.15.0",
+    ]
+  }
+  commonTest {
+    implementation [
+      :projects.testing,
+      :libs.kotlin.test,
+      :libs.kotlinx.coroutinesTest,
+      :libs.compose.uiTest,
+    ]
+  }
+  androidDeviceTest { implementation [:libs.androidx.testExt.junit] }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+}
