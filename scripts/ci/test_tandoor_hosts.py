@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.ci.kiln_hosts import verify
+from scripts.ci.tandoor_hosts import verify
 
 
 class HostCoverage(unittest.TestCase):
@@ -10,10 +10,10 @@ class HostCoverage(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        (self.root / "kiln.lock").write_text("[compile :shared@test debug]\n[compile :fake-frigate@test]\n")
+        (self.root / "tandoor.lock").write_text("[compile :shared@test debug]\n[compile :fake-frigate@test]\n")
         modules = []
         for name in ("shared", "fake-frigate"):
-            folder = self.root / ".kiln/debug" / (name + "@test") / "results"
+            folder = self.root / ".tandoor/debug" / (name + "@test") / "results"
             folder.mkdir(parents=True)
             case = '<testcase classname="Example" name="parameterized"/>'
             (folder / "TEST-A.xml").write_text(

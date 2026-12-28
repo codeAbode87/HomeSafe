@@ -1,4 +1,4 @@
-name: Kiln signed Android bundle comparison
+name: Tandoor signed Android bundle comparison
 
 on: workflow_dispatch
 
@@ -8,7 +8,7 @@ permissions:
   deployments: read
 
 concurrency:
-  group: kiln-release-comparison
+  group: tandoor-release-comparison
   cancel-in-progress: false
 
 env:
@@ -89,9 +89,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: aglose/kiln
-          ref: 8a3bbe30b994d073676e457403525f4382ed48cd
-          path: kiln
+          repository: aglose/tandoor
+          ref: 1834df2d3bcc7361f77d6dd764313b1fc17d9122
+          path: tandoor
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -100,12 +100,12 @@ jobs:
           java-version: '21'
 
       - name: Prepare pinned tooling without credentials
-        working-directory: kiln/engine
+        working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8a3bbe30b994d073676e457403525f4382ed48cd
+          test "$(git rev-parse HEAD)" = 1834df2d3bcc7361f77d6dd764313b1fc17d9122
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p kiln
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - *verify-policy
       - name: Check upload identity and compare signed AABs without publishing
@@ -115,4 +115,4 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: python3 -I -B app/scripts/ci/kiln_release.py
+        run: python3 -I -B app/scripts/ci/tandoor_release.py

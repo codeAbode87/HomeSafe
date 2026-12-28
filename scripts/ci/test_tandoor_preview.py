@@ -1,6 +1,6 @@
-"""Offline synthetic tests for scripts/ci/kiln_preview.py.
+"""Offline synthetic tests for scripts/ci/tandoor_preview.py.
 
-Runs completely offline with no real Gradle build, Kiln binary, Android SDK,
+Runs completely offline with no real Gradle build, Tandoor binary, Android SDK,
 JDK keytool, keystore access, device launch, or network.
 """
 
@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.ci import kiln_preview as kp  # noqa: E402
+from scripts.ci import tandoor_preview as kp  # noqa: E402
 
 SYNTHETIC_DEBUG_FP = "1122334455667788" * 4
 OTHER_FP = "8877665544332211" * 4
@@ -90,7 +90,7 @@ def make_binary_xml(line_number):
 def make_r8_dir(
     directory,
     *,
-    kiln_layout=False,
+    tandoor_layout=False,
     mapping_text=None,
     config_text="-keep class com.meticulouscreations.homesafe.MainActivity\n-keep class org.webrtc.** { *; }\n",
     seeds_text="com.meticulouscreations.homesafe.MainActivity\n",
@@ -108,7 +108,7 @@ def make_r8_dir(
             "    1:1:void Screen():10:10 -> $m$0\n"
         )
     (directory / "mapping.txt").write_text(mapping_text, encoding="utf-8")
-    cfg_dir = directory / "r8" if kiln_layout else directory
+    cfg_dir = directory / "r8" if tandoor_layout else directory
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "configuration.txt").write_text(config_text, encoding="utf-8")
     if seeds_text is not None:
@@ -368,8 +368,8 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
             env = kp.sanitized_env(work, base_env=ambient)
             self.assertEqual(env["ANDROID_HOME"], "/opt/sdk")
             self.assertTrue(env["PATH"].startswith("/opt/jdk/bin" + os.pathsep))
-            self.assertEqual(env["KILN_STRICT_IMPORT"], "1")
-            self.assertEqual(env["KILN_CACHE"], "off")
+            self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "1")
+            self.assertEqual(env["TANDOOR_CACHE"], "off")
             for forbidden in (
                 "ANDROID_KEYSTORE_BASE64",
                 "ANDROID_KEYSTORE_PASSWORD",
@@ -386,7 +386,7 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
                 kp.sanitized_env(work, base_env=ambient, preview_env={"ORG_GRADLE_PROJECT_requireReleaseSigning": "true"})
 
 
-class CheckoutAndKilnTests(unittest.TestCase):
+class CheckoutAndTandoorTests(unittest.TestCase):
     def _init_repo(self, root, files):
         root.mkdir(parents=True, exist_ok=True)
         for rel, content in files.items():
@@ -408,26 +408,26 @@ class CheckoutAndKilnTests(unittest.TestCase):
             dest = work / "dest"
             self._init_repo(src, {
                 "gradle.properties": "appVersionBase=1.0\n",
-                "kiln.xdl": 'project { name "HomeSafe" }\n',
-                "androidApp/kiln.xdl": "androidApplication {}\n",
-                "kiln.lock": "[libraries]\n\n[import]\ndebug\nabc\n\n[import scope]\nandroid\n",
+                "tandoor.xdl": 'project { name "HomeSafe" }\n',
+                "androidApp/tandoor.xdl": "androidApplication {}\n",
+                "tandoor.lock": "[libraries]\n\n[import]\ndebug\nabc\n\n[import scope]\nandroid\n",
             })
             kp.checkout(src, dest, dict(os.environ))
-            self.assertFalse((dest / "kiln.xdl").exists())
-            self.assertFalse((dest / "androidApp/kiln.xdl").exists())
-            self.assertFalse((dest / "kiln.lock").exists())
+            self.assertFalse((dest / "tandoor.xdl").exists())
+            self.assertFalse((dest / "androidApp/tandoor.xdl").exists())
+            self.assertFalse((dest / "tandoor.lock").exists())
             # Source checkout stays untouched.
-            self.assertTrue((src / "kiln.lock").is_file())
+            self.assertTrue((src / "tandoor.lock").is_file())
 
-    def test_checkout_rejects_secrets_and_non_debug_kiln_lock(self):
+    def test_checkout_rejects_secrets_and_non_debug_tandoor_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for idx, extra in enumerate((
                 {"keystore.properties": "storeFile=x\n"},
                 {"androidApp/google-services.json": "{}\n"},
                 {"local.credentials.properties": "test.password=x\n"},
-                {"kiln.xdl": "project {}\n", "kiln.lock": "[import]\nrelease\nabc\n\n[import scope]\nandroid\n"},
-                {"androidApp/kiln.xdl": "androidApplication {}\n"},
+                {"tandoor.xdl": "project {}\n", "tandoor.lock": "[import]\nrelease\nabc\n\n[import scope]\nandroid\n"},
+                {"androidApp/tandoor.xdl": "androidApplication {}\n"},
             )):
                 src = work / f"src{idx}"
                 dest = work / f"dest{idx}"
@@ -435,18 +435,18 @@ class CheckoutAndKilnTests(unittest.TestCase):
                 with self.assertRaises(kp.Blocked):
                     kp.checkout(src, dest, dict(os.environ))
 
-    def test_run_kiln_fails_closed_on_variant_api_preview_overlay_gap(self):
+    def test_run_tandoor_fails_closed_on_variant_api_preview_overlay_gap(self):
         report = {
             "ok": False,
             "errors": [
                 {"message": "Android-only import differs from Gradle:"},
-                {"message": ":androidApp: Gradle adds a source or generated directory that Kiln does not supply: androidApp/src/preview/res"},
+                {"message": ":androidApp: Gradle adds a source or generated directory that Tandoor does not supply: androidApp/src/preview/res"},
             ],
         }
-        proc = subprocess.CompletedProcess(["kiln"], 1, stdout=json.dumps(report).encode("utf-8"))
+        proc = subprocess.CompletedProcess(["tandoor"], 1, stdout=json.dumps(report).encode("utf-8"))
         with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run", return_value=proc):
             with self.assertRaises(kp.Blocked) as ctx:
-                kp.run_kiln(Path(tmp), dict(os.environ), "import", "release", "--android-only")
+                kp.run_tandoor(Path(tmp), dict(os.environ), "import", "release", "--android-only")
             self.assertIn("variant-source-overlay", str(ctx.exception))
             self.assertIn("unsupported_preview_overlay=androidApp/src/preview/res", str(ctx.exception))
 
@@ -472,8 +472,8 @@ class CheckoutAndKilnTests(unittest.TestCase):
                     },
                 }],
             }
-            (project / ".kiln").mkdir()
-            (project / ".kiln/gradle.json").write_text(json.dumps(model), encoding="utf-8")
+            (project / ".tandoor").mkdir()
+            (project / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
             (project / "androidApp").mkdir()
             good_xdl = (
                 'androidApplication {\n'
@@ -490,32 +490,32 @@ class CheckoutAndKilnTests(unittest.TestCase):
                 '  } ]\n'
                 '}\n'
             )
-            (project / "androidApp/kiln.xdl").write_text(good_xdl, encoding="utf-8")
+            (project / "androidApp/tandoor.xdl").write_text(good_xdl, encoding="utf-8")
             kp.verify_imported_preview_model(project, spec)
 
-            (project / "androidApp/kiln.xdl").write_text(good_xdl.replace("src/preview/res", "src/main/res"))
-            with self.assertRaisesRegex(kp.Blocked, "kiln.xdl"):
+            (project / "androidApp/tandoor.xdl").write_text(good_xdl.replace("src/preview/res", "src/main/res"))
+            with self.assertRaisesRegex(kp.Blocked, "tandoor.xdl"):
                 kp.verify_imported_preview_model(project, spec)
-            (project / "androidApp/kiln.xdl").write_text(good_xdl)
+            (project / "androidApp/tandoor.xdl").write_text(good_xdl)
 
             # Dropping preview overlay from variantSources must fail closed.
             bad_model = json.loads(json.dumps(model))
             bad_model["modules"][0]["variantSources"]["res"] = []
-            (project / ".kiln/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
+            (project / ".tandoor/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
             with self.assertRaisesRegex(kp.Blocked, "src/preview/res"):
                 kp.verify_imported_preview_model(project, spec)
 
             # Wrong versionName in gradle.json must fail closed.
             bad_model = json.loads(json.dumps(model))
             bad_model["modules"][0]["effective"]["versionName"] = "1.0"
-            (project / ".kiln/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
+            (project / ".tandoor/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
             with self.assertRaisesRegex(kp.Blocked, "versionName"):
                 kp.verify_imported_preview_model(project, spec)
 
             # Missing preview suffix in generated XDL must fail closed.
-            (project / ".kiln/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-            (project / "androidApp/kiln.xdl").write_text(good_xdl.replace('applicationIdSuffix ".preview"', ""), encoding="utf-8")
-            with self.assertRaisesRegex(kp.Blocked, "kiln.xdl"):
+            (project / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
+            (project / "androidApp/tandoor.xdl").write_text(good_xdl.replace('applicationIdSuffix ".preview"', ""), encoding="utf-8")
+            with self.assertRaisesRegex(kp.Blocked, "tandoor.xdl"):
                 kp.verify_imported_preview_model(project, spec)
 
 
@@ -526,12 +526,12 @@ class ComparePreviewApksTests(unittest.TestCase):
         self.root = Path(td.name)
         self.env = make_fake_sdk(self.root)
         self.ref_apk = self.root / "gradle/androidApp-release.apk"
-        self.cand_apk = self.root / "kiln/androidApp-release.apk"
+        self.cand_apk = self.root / "tandoor/androidApp-release.apk"
         self.ref_r8 = self.root / "gradle/mapping"
-        self.cand_r8 = self.root / "kiln"
+        self.cand_r8 = self.root / "tandoor"
 
     def _build_matching_pair(self):
-        make_r8_dir(self.ref_r8, kiln_layout=False)
+        make_r8_dir(self.ref_r8, tandoor_layout=False)
         # Candidate uses different obfuscated names for service loader to prove deobfuscated parity.
         cand_map = (
             "# compiler: R8\n"
@@ -543,7 +543,7 @@ class ComparePreviewApksTests(unittest.TestCase):
             "ComposeStackTrace -> $$compose:\n"
             "    1:1:void Screen():10:10 -> $m$0\n"
         )
-        make_r8_dir(self.cand_r8, kiln_layout=True, mapping_text=cand_map)
+        make_r8_dir(self.cand_r8, tandoor_layout=True, mapping_text=cand_map)
         make_preview_apk(self.ref_apk, res_xml_line=10)
         make_preview_apk(
             self.cand_apk,
@@ -777,21 +777,21 @@ class GateOrchestrationTests(unittest.TestCase):
         subprocess.run([*git, "commit", "-qm", "init"], cwd=src, check=True)
         return src
 
-    def test_gate_fails_closed_before_gradle_when_kiln_import_lacks_preview_overlay(self):
+    def test_gate_fails_closed_before_gradle_when_tandoor_import_lacks_preview_overlay(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = self._make_source_repo(root)
             env = make_fake_sdk(root)
-            fake_kiln = root / "kiln"
-            fake_kiln.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            fake_kiln.chmod(0o755)
+            fake_tandoor = root / "tandoor"
+            fake_tandoor.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            fake_tandoor.chmod(0o755)
             work = root / "work"
             work.mkdir()
 
             seen_import_env = {}
             gradle_called = []
 
-            def fake_run_kiln(proj, kenv, stage, variant, *args, kiln_bin="kiln"):
+            def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
                 seen_import_env.update(kenv)
                 raise kp.Blocked(
                     "import: gaps=0 order=0 errors={'variant-source-overlay': 1} "
@@ -807,11 +807,11 @@ class GateOrchestrationTests(unittest.TestCase):
 
             with (
                 patch.object(kp, "export_debug_keystore_sha256", return_value=SYNTHETIC_DEBUG_FP),
-                patch.object(kp, "run_kiln", side_effect=fake_run_kiln),
+                patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
                 patch.object(kp, "run", side_effect=spy_run),
             ):
                 with self.assertRaisesRegex(kp.Blocked, "unsupported_preview_overlay=androidApp/src/preview/res"):
-                    kp.gate(src, work, version_code=42, release_pr=357, kiln_bin=fake_kiln, base_env=env)
+                    kp.gate(src, work, version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
 
             self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_previewBuild"], "true")
             self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_versionCode"], "42")
@@ -823,18 +823,18 @@ class GateOrchestrationTests(unittest.TestCase):
             root = Path(tmp)
             src = self._make_source_repo(root)
             env = make_fake_sdk(root)
-            fake_kiln = root / "kiln"
-            fake_kiln.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            fake_kiln.chmod(0o755)
+            fake_tandoor = root / "tandoor"
+            fake_tandoor.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            fake_tandoor.chmod(0o755)
             work = root / "work"
             work.mkdir()
 
-            recorded = {"kiln": [], "gradle": None, "compare": None}
+            recorded = {"tandoor": [], "gradle": None, "compare": None}
 
-            def fake_run_kiln(proj, kenv, stage, variant, *args, kiln_bin="kiln"):
-                recorded["kiln"].append((stage, variant, args, dict(kenv)))
+            def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
+                recorded["tandoor"].append((stage, variant, args, dict(kenv)))
                 if stage == "import":
-                    (proj / ".kiln").mkdir(exist_ok=True)
+                    (proj / ".tandoor").mkdir(exist_ok=True)
                     model = {
                         "modules": [{
                             "path": ":androidApp",
@@ -848,10 +848,10 @@ class GateOrchestrationTests(unittest.TestCase):
                             "variantSources": {"res": [str(proj / kp.PREVIEW_RES_REL)]},
                         }],
                     }
-                    (proj / ".kiln/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-                    (proj / "kiln.xdl").write_text('project { name "HomeSafe" }\n', encoding="utf-8")
-                    (proj / "kiln.lock").write_text("[import]\nrelease\nabc\n\n[import scope]\nandroid\n", encoding="utf-8")
-                    (proj / "androidApp/kiln.xdl").write_text(
+                    (proj / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
+                    (proj / "tandoor.xdl").write_text('project { name "HomeSafe" }\n', encoding="utf-8")
+                    (proj / "tandoor.lock").write_text("[import]\nrelease\nabc\n\n[import scope]\nandroid\n", encoding="utf-8")
+                    (proj / "androidApp/tandoor.xdl").write_text(
                         'androidApplication {\n'
                         '  debugKeystore "debug-signing.ks"\n'
                         '  sources [ release: { res ["src/preview/res"] } ]\n'
@@ -871,8 +871,8 @@ class GateOrchestrationTests(unittest.TestCase):
                 if stage == "check":
                     return {"ok": True, "variant": "release", "gaps": [], "order": []}
                 if stage == "build":
-                    out_dir = proj / ".kiln/release/androidApp"
-                    make_r8_dir(out_dir, kiln_layout=True)
+                    out_dir = proj / ".tandoor/release/androidApp"
+                    make_r8_dir(out_dir, tandoor_layout=True)
                     apk = out_dir / "androidApp-release.apk"
                     make_preview_apk(apk)
                     return {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
@@ -884,7 +884,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 if str(args[0]) == "./gradlew":
                     recorded["gradle"] = (list(args), dict(renv))
                     out = Path(cwd) / "androidApp/build/outputs"
-                    make_r8_dir(out / "mapping/release", kiln_layout=False)
+                    make_r8_dir(out / "mapping/release", tandoor_layout=False)
                     make_preview_apk(out / "apk/release/androidApp-release.apk")
                     return b""
                 return real_run(cwd, renv, args, stage)
@@ -895,16 +895,16 @@ class GateOrchestrationTests(unittest.TestCase):
 
             with (
                 patch.object(kp, "export_debug_keystore_sha256", return_value=SYNTHETIC_DEBUG_FP),
-                patch.object(kp, "run_kiln", side_effect=fake_run_kiln),
+                patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
                 patch.object(kp, "run", side_effect=fake_run),
                 patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
             ):
-                res = kp.gate(src, work, version_code=42, release_pr=357, kiln_bin=fake_kiln, base_env=env)
+                res = kp.gate(src, work, version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
 
             self.assertTrue(res["ok"])
-            self.assertEqual([c[0] for c in recorded["kiln"]], ["import", "check", "build"])
-            # Kiln build builds an APK (never --bundle) and is locked.
-            build_args = recorded["kiln"][2][2]
+            self.assertEqual([c[0] for c in recorded["tandoor"]], ["import", "check", "build"])
+            # Tandoor build builds an APK (never --bundle) and is locked.
+            build_args = recorded["tandoor"][2][2]
             self.assertIn("--locked", build_args)
             self.assertNotIn("--bundle", build_args)
             # Gradle receives exact preview properties and never requireReleaseSigning.

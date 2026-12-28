@@ -106,7 +106,7 @@ def main():
     parser.add_argument("--selected", metavar="FILE")
     parser.add_argument("--suites", metavar="FILE")
     parser.add_argument("--one-process", action="store_true")
-    parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Kiln")
+    parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Tandoor")
     options = parser.parse_args()
     if options.isolate_e2e and (options.one_process or options.selected or options.record):
         parser.error("--isolate-e2e requires a full unrecorded run")

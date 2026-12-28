@@ -125,7 +125,7 @@ class OneProcessTest(unittest.TestCase):
             with open(f"{root}/out/results.json") as f:
                 return done, calls, json.load(f)
 
-    def test_kiln_orchestration_isolates_app_tests_and_retries_only(self):
+    def test_tandoor_orchestration_isolates_app_tests_and_retries_only(self):
         done, calls, _ = self.run_script("--isolate-e2e", mode="E2E_RETRY FAILS_ALONE")
         self.assertNotEqual(0, done.returncode)
         self.assertEqual(2, sum(call[0] != call[1] for call in calls))

@@ -1,15 +1,15 @@
-name: Kiln Android debug
+name: Tandoor Android debug
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - '**/kiln.xdl'
-      - 'kiln.lock'
+      - '**/tandoor.xdl'
+      - 'tandoor.lock'
       - '**/*.gradle.kts'
       - 'gradle/libs.versions.toml'
-      - 'scripts/ci/*kiln*.py'
-      - '.github/workflows/kiln-native.yml'
+      - 'scripts/ci/*tandoor*.py'
+      - '.github/workflows/tandoor-native.yml'
       - '.github/workflows/build-runner.yml'
   push:
     branches: [main]
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kiln-native-${{ github.ref }}
+  group: tandoor-native-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,9 +35,9 @@ jobs:
     runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 120
     env:
-      KILN_CMDLINE_TOOLS: '24.0'
-      KILN_THREADS: '2'
-      KILN_HEAP: 3g
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+      TANDOOR_THREADS: '2'
+      TANDOOR_HEAP: 3g
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -47,9 +47,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: aglose/kiln
-          ref: 8a3bbe30b994d073676e457403525f4382ed48cd
-          path: kiln
+          repository: aglose/tandoor
+          ref: 1834df2d3bcc7361f77d6dd764313b1fc17d9122
+          path: tandoor
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -58,62 +58,62 @@ jobs:
           java-version: '21'
 
       - name: Prepare pinned tooling without credentials
-        working-directory: kiln/engine
+        working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8a3bbe30b994d073676e457403525f4382ed48cd
+          test "$(git rev-parse HEAD)" = 1834df2d3bcc7361f77d6dd764313b1fc17d9122
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p kiln
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Test CI adapters
         working-directory: app
-        run: python3 -B -m unittest scripts.ci.test_kiln_greenlight scripts.ci.test_kiln_device_apks scripts.ci.test_kiln_downloads
+        run: python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
 
       - name: Install Greenlight
         uses: aglose/greenlight@v0.6.0
         with:
           args: ''
 
-      - name: Use the pinned Kiln engine
-        run: echo "$GITHUB_WORKSPACE/kiln/engine/target/release" >> "$GITHUB_PATH"
+      - name: Use the pinned Tandoor engine
+        run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
       # Only dependency downloads cross runs. Never restore compiled outputs.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: downloads
         with:
-          path: ${{ runner.temp }}/kiln-store/files
-          key: homesafe-kiln-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/kiln.lock') }}
-          restore-keys: homesafe-kiln-files-v1-${{ runner.os }}-${{ runner.arch }}-
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}
+          restore-keys: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Verify downloads against the current lock
         working-directory: app
         run: |
-          python3 -B scripts/ci/kiln_downloads.py "$RUNNER_TEMP/kiln-store/files"
-          echo "KILN_STORE=$RUNNER_TEMP/kiln-store" >> "$GITHUB_ENV"
+          python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
+          echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
 
       - name: Build and run all Android host and JVM server tests
         working-directory: app
         run: |
           set -euo pipefail
-          python3 -B -m unittest scripts.ci.test_kiln_hosts
-          kiln build :androidApp --variant debug --locked --once
-          kiln test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
-          python3 -B scripts/ci/kiln_hosts.py "$RUNNER_TEMP/host.json"
+          python3 -B -m unittest scripts.ci.test_tandoor_hosts
+          tandoor build :androidApp --variant debug --locked --once
+          tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
+          python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"
 
       - name: Gate locked lint reports with Greenlight
         working-directory: app
-        run: python3 -B scripts/ci/kiln_greenlight.py
+        run: python3 -B scripts/ci/tandoor_greenlight.py
 
-      - name: Run every device suite with Kiln APKs
+      - name: Run every device suite with Tandoor APKs
         working-directory: app
         run: |
           set -euo pipefail
-          python3 -B scripts/ci/kiln_device_apks.py
-          git diff --exit-code HEAD -- kiln.lock '**/kiln.xdl' kiln.xdl
+          python3 -B scripts/ci/tandoor_device_apks.py
+          git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         with:
-          path: ${{ runner.temp }}/kiln-store/files
+          path: ${{ runner.temp }}/tandoor-store/files
           key: ${{ steps.downloads.outputs.cache-primary-key }}

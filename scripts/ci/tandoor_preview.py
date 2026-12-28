@@ -1,6 +1,6 @@
-"""Credential-free HomeSafe preview release APK Gradle vs Kiln parity driver.
+"""Credential-free HomeSafe preview release APK Gradle vs Tandoor parity driver.
 
-Drives and qualifies a Kiln-built preview release APK against the Gradle
+Drives and qualifies a Tandoor-built preview release APK against the Gradle
 reference preview release APK (`:androidApp:assembleRelease -PpreviewBuild=true`)
 without accessing any release signing keys, Play credentials, or Firebase
 configs, and without publishing, uploading, or launching on devices.
@@ -18,7 +18,7 @@ Respects HomeSafe's actual preview build properties from
   -> `versionName` = `<appVersionBase>.<PR>-preview` (or `<appVersionBase>-preview`)
 - credential-free signing via committed public `androidApp/debug-signing.ks`
 
-Fails closed on unsupported Kiln behavior (such as unmodeled AGP Variant API
+Fails closed on unsupported Tandoor behavior (such as unmodeled AGP Variant API
 static resource overlays, import gaps, classpath order drift, missing preview
 overlay resources, missing R8/profile evidence, or wrong signer identity).
 
@@ -50,7 +50,7 @@ import zlib
 DEFAULT_PREVIEW_PACKAGE = "com.meticulouscreations.homesafe.preview"
 DEFAULT_PREVIEW_LABEL = "HomeSafe Preview"
 DEFAULT_PREVIEW_COLORS = ("7b4fd6", "2a1458")
-# Public Play upload certificate fingerprint from .github/workflows/kiln-release.yml.
+# Public Play upload certificate fingerprint from .github/workflows/tandoor-release.yml.
 # Preview builds are credential-free and must NEVER be signed with this upload key.
 PLAY_UPLOAD_CERT_SHA256 = "f2fe3d2ca80efeb11dcb1bc82dc3e014c84272e411f4863949423f5287cdcfa0"
 
@@ -69,7 +69,7 @@ FORBIDDEN_CHECKOUT_ENTRIES = (
     "local.properties",
     "androidApp/google-services.json",
     "androidApp/keystore",
-    ".kiln",
+    ".tandoor",
 )
 ALLOWED_PREVIEW_ENV_KEYS = frozenset({
     "ORG_GRADLE_PROJECT_previewBuild",
@@ -82,7 +82,7 @@ SAFE_BASE_ENV_KEYS = (
     "ANDROID_HOME",
     "ANDROID_SDK_ROOT",
     "LANG",
-    "KILN_CMDLINE_TOOLS",
+    "TANDOOR_CMDLINE_TOOLS",
 )
 
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$")
@@ -384,15 +384,15 @@ def sanitized_env(work, *, base_env=None, preview_env=None):
         ("tmp", "TMPDIR"),
         ("android-home", "ANDROID_USER_HOME"),
         ("gradle-home", "GRADLE_USER_HOME"),
-        ("store", "KILN_STORE"),
+        ("store", "TANDOOR_STORE"),
     ):
         path = work / dirname
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         env[var] = str(path)
 
     env.update(
-        KILN_STRICT_IMPORT="1",
-        KILN_CACHE="off",
+        TANDOOR_STRICT_IMPORT="1",
+        TANDOOR_CACHE="off",
         GRADLE_OPTS="-Dorg.gradle.daemon=false",
     )
     if preview_env is not None:
@@ -470,7 +470,7 @@ def export_debug_keystore_sha256(keystore_path, env):
     return digest
 
 
-# ---- Disposable checkout & Kiln model execution ----
+# ---- Disposable checkout & Tandoor model execution ----
 
 def checkout(source, dest, env):
     if not source.is_dir():
@@ -482,15 +482,15 @@ def checkout(source, dest, env):
         if entry.exists() or entry.is_symlink():
             raise Blocked("unexpected credential or local configuration file in checkout")
 
-    # HomeSafe may carry a committed Android debug Kiln model alongside Gradle.
-    # Mirror Kiln's own homesafe.py: unlink the disposable copy of that debug
+    # HomeSafe may carry a committed Android debug Tandoor model alongside Gradle.
+    # Mirror Tandoor's own homesafe.py: unlink the disposable copy of that debug
     # model in this scratch clone so preview release imports independently.
-    lock = dest / "kiln.lock"
-    model = dest / "kiln.xdl"
+    lock = dest / "tandoor.lock"
+    model = dest / "tandoor.xdl"
     if lock.is_file() and model.is_file() and not lock.is_symlink() and not model.is_symlink():
         data = lock.read_bytes()
         if b"\n[import]\ndebug\n" in data and b"\n[import scope]\nandroid\n" in data:
-            files = list(dest.rglob("kiln.xdl"))
+            files = list(dest.rglob("tandoor.xdl"))
             if any(path.is_symlink() or not path.is_file() for path in files):
                 raise Blocked("expected regular Android debug model files")
             for path in files:
@@ -498,11 +498,11 @@ def checkout(source, dest, env):
             lock.unlink()
 
     if (
-        (dest / "kiln.lock").exists()
-        or (dest / "kiln.lock").is_symlink()
-        or (dest / "kiln.xdl").exists()
-        or (dest / "kiln.xdl").is_symlink()
-        or any(dest.rglob("kiln.xdl"))
+        (dest / "tandoor.lock").exists()
+        or (dest / "tandoor.lock").is_symlink()
+        or (dest / "tandoor.xdl").exists()
+        or (dest / "tandoor.xdl").is_symlink()
+        or any(dest.rglob("tandoor.xdl"))
     ):
         raise Blocked("expected a fresh Gradle checkout or committed Android debug model")
 
@@ -524,15 +524,15 @@ def classify_message(message):
         ("KSP", "processor"),
         ("kapt", "processor"),
         ("processor", "processor"),
-        ("Kiln cannot verify Gradle's", "gradle-task"),
+        ("Tandoor cannot verify Gradle's", "gradle-task"),
         ("source or generated directory", "sources"),
         ("source set", "sources"),
         ("signing", "signing"),
         ("keystore", "signing"),
         ("plugin", "plugin"),
         ("class path", "classpath"),
-        ("kiln.lock", "lock"),
-        ("KILN_STRICT_IMPORT", "strict-import"),
+        ("tandoor.lock", "lock"),
+        ("TANDOOR_STRICT_IMPORT", "strict-import"),
         ("Gradle failed", "gradle"),
         ("repository", "repository"),
         ("dependency", "dependency"),
@@ -566,10 +566,10 @@ def classify_step(step):
     return "other"
 
 
-def run_kiln(root, env, stage, variant, *args, kiln_bin="kiln"):
+def run_tandoor(root, env, stage, variant, *args, tandoor_bin="tandoor"):
     try:
         result = subprocess.run(
-            [str(kiln_bin), stage, *args, "--variant", variant, "--json"],
+            [str(tandoor_bin), stage, *args, "--variant", variant, "--json"],
             cwd=root,
             env=env,
             stdin=subprocess.DEVNULL,
@@ -577,7 +577,7 @@ def run_kiln(root, env, stage, variant, *args, kiln_bin="kiln"):
             stderr=subprocess.DEVNULL,
         )
     except FileNotFoundError:
-        raise Blocked(f"{stage}: kiln executable not found") from None
+        raise Blocked(f"{stage}: tandoor executable not found") from None
     try:
         report = json.loads(result.stdout)
     except ValueError:
@@ -593,9 +593,9 @@ def run_kiln(root, env, stage, variant, *args, kiln_bin="kiln"):
         for item in report.get("errors") or ():
             message = item.get("message", "") if isinstance(item, dict) else ""
             if message.startswith((
-                "Kiln would build",
+                "Tandoor would build",
                 "Say it in",
-                "Kiln differs from",
+                "Tandoor differs from",
                 "Android-only import differs from",
             )):
                 continue
@@ -635,13 +635,13 @@ def run_kiln(root, env, stage, variant, *args, kiln_bin="kiln"):
 
 def verify_imported_preview_model(project, spec):
     """Fail closed if the imported Gradle model or XDL dropped preview properties."""
-    model_path = project / ".kiln/gradle.json"
+    model_path = project / ".tandoor/gradle.json"
     if not model_path.is_file():
-        raise Blocked("import: missing .kiln/gradle.json")
+        raise Blocked("import: missing .tandoor/gradle.json")
     try:
         model = json.loads(model_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise Blocked("import: unreadable .kiln/gradle.json") from None
+        raise Blocked("import: unreadable .tandoor/gradle.json") from None
     modules = model.get("modules")
     if not isinstance(modules, list):
         raise Blocked("import: missing modules in gradle.json")
@@ -674,9 +674,9 @@ def verify_imported_preview_model(project, spec):
     ):
         raise Blocked("import: Gradle preview model is missing androidApp/src/preview/res overlay")
 
-    xdl_path = project / "androidApp/kiln.xdl"
+    xdl_path = project / "androidApp/tandoor.xdl"
     if not xdl_path.is_file():
-        raise Blocked("import: missing androidApp/kiln.xdl")
+        raise Blocked("import: missing androidApp/tandoor.xdl")
     xdl_text = xdl_path.read_text(encoding="utf-8")
     base_version_name = spec["version_name"].removesuffix("-preview")
     for required in (
@@ -691,7 +691,7 @@ def verify_imported_preview_model(project, spec):
         "signing :debug",
     ):
         if required not in xdl_text:
-            raise Blocked("import: generated androidApp/kiln.xdl does not match preview release settings")
+            raise Blocked("import: generated androidApp/tandoor.xdl does not match preview release settings")
 
 
 # ---- Pure-Python DEX, binary XML, baseline profile, and R8 parsers ----
@@ -1359,7 +1359,7 @@ def _format_r8_class_diff(ref_pg, cand_pg):
     unmerged_ref = len(real_ref - cand_pg["inlined_classes"])
     unmerged_cand = len(real_cand - ref_pg["inlined_classes"])
     return (
-        f"R8 mapping classes differ (only_gradle={len(only_ref)} only_kiln={len(only_cand)}; "
+        f"R8 mapping classes differ (only_gradle={len(only_ref)} only_tandoor={len(only_cand)}; "
         f"synth={synth_ref}/{synth_cand} merged={merged_ref}/{merged_cand} "
         f"unmerged={unmerged_ref}/{unmerged_cand})"
     )
@@ -1637,7 +1637,7 @@ def compare_preview_apks(
     if ref["abis"] != cand["abis"]:
         raise Blocked(
             f"preview APK ABIs differ (only_gradle={sorted(ref['abis'] - cand['abis'])} "
-            f"only_kiln={sorted(cand['abis'] - ref['abis'])})"
+            f"only_tandoor={sorted(cand['abis'] - ref['abis'])})"
         )
     if expected_abi_set is not None and ref["abis"] != expected_abi_set:
         raise Blocked(
@@ -1648,7 +1648,7 @@ def compare_preview_apks(
         raise Blocked(
             f"preview APK native library inventory differs ("
             f"only_gradle={len(ref['native_hashes'].keys() - cand['native_hashes'].keys())} "
-            f"only_kiln={len(cand['native_hashes'].keys() - ref['native_hashes'].keys())})"
+            f"only_tandoor={len(cand['native_hashes'].keys() - ref['native_hashes'].keys())})"
         )
     native_diffs = sum(1 for k, v in ref["native_hashes"].items() if cand["native_hashes"][k] != v)
     if native_diffs:
@@ -1656,7 +1656,7 @@ def compare_preview_apks(
 
     # .dm sidecars
     if ref["dm_apis"] != cand["dm_apis"]:
-        raise Blocked(f"preview APK .dm sidecar API levels differ (gradle={list(ref['dm_apis'])} kiln={list(cand['dm_apis'])})")
+        raise Blocked(f"preview APK .dm sidecar API levels differ (gradle={list(ref['dm_apis'])} tandoor={list(cand['dm_apis'])})")
 
     # app-metadata.properties
     if ref["has_app_metadata"] != cand["has_app_metadata"]:
@@ -1669,7 +1669,7 @@ def compare_preview_apks(
     only_cand_svcs = cand["services"].keys() - ref["services"].keys()
     if only_ref_svcs or only_cand_svcs:
         raise Blocked(
-            f"preview APK service loader inventory differs (only_gradle={len(only_ref_svcs)} only_kiln={len(only_cand_svcs)})"
+            f"preview APK service loader inventory differs (only_gradle={len(only_ref_svcs)} only_tandoor={len(only_cand_svcs)})"
         )
     svc_diffs = sum(1 for k, v in ref["services"].items() if cand["services"][k] != v)
     if svc_diffs:
@@ -1682,7 +1682,7 @@ def compare_preview_apks(
         raise Blocked(
             f"preview APK entry inventory differs ("
             f"only_gradle={dict(Counter(_entry_bucket(n) for n in only_ref_entries))} "
-            f"only_kiln={dict(Counter(_entry_bucket(n) for n in only_cand_entries))})"
+            f"only_tandoor={dict(Counter(_entry_bucket(n) for n in only_cand_entries))})"
         )
     comp_diffs = Counter()
     for key in ref["compress_types"].keys() & cand["compress_types"].keys():
@@ -1712,7 +1712,7 @@ def compare_preview_apks(
     # R8 configuration, seeds, Compose stack trace, kept classes, and class set
     if ref_rules != cand_rules:
         only_ref, only_cand = _compare_counter(ref_rules, cand_rules)
-        raise Blocked(f"R8 configuration rules differ (only_gradle={only_ref} only_kiln={only_cand})")
+        raise Blocked(f"R8 configuration rules differ (only_gradle={only_ref} only_tandoor={only_cand})")
     if (ref_seeds_path is None) != (cand_seeds_path is None):
         raise Blocked("R8 seeds.txt presence differs")
     seeds_count = 0
@@ -1721,16 +1721,16 @@ def compare_preview_apks(
         cand_seeds = parse_r8_seeds(cand_seeds_path, "candidate")
         if ref_seeds != cand_seeds:
             only_ref, only_cand = _compare_counter(ref_seeds, cand_seeds)
-            raise Blocked(f"R8 seeds differ (only_gradle={only_ref} only_kiln={only_cand})")
+            raise Blocked(f"R8 seeds differ (only_gradle={only_ref} only_tandoor={only_cand})")
         seeds_count = sum(ref_seeds.values())
     if ref_pg["compose"] != cand_pg["compose"]:
         only_ref, only_cand = _compare_counter(ref_pg["compose"], cand_pg["compose"])
-        raise Blocked(f"R8 Compose stack trace entries differ (only_gradle={only_ref} only_kiln={only_cand})")
+        raise Blocked(f"R8 Compose stack trace entries differ (only_gradle={only_ref} only_tandoor={only_cand})")
     only_ref_kept = ref_pg["kept_classes"] - cand_pg["kept_classes"]
     only_cand_kept = cand_pg["kept_classes"] - ref_pg["kept_classes"]
     if only_ref_kept or only_cand_kept:
         raise Blocked(
-            f"R8 kept unobfuscated classes differ (only_gradle={len(only_ref_kept)} only_kiln={len(only_cand_kept)})"
+            f"R8 kept unobfuscated classes differ (only_gradle={len(only_ref_kept)} only_tandoor={len(only_cand_kept)})"
         )
     if ref_pg["classes"] != cand_pg["classes"]:
         raise Blocked(_format_r8_class_diff(ref_pg, cand_pg))
@@ -1754,7 +1754,7 @@ def compare_preview_apks(
             "services": len(ref["services"]),
             "dex_version": ref["dex_version"],
             "gradle_dex_files": ref["dex_files"],
-            "kiln_dex_files": cand["dex_files"],
+            "tandoor_dex_files": cand["dex_files"],
             "baseline_profile_verified": True,
             "dm_sidecar_apis": list(ref["dm_apis"]),
             "r8_rules": sum(ref_rules.values()),
@@ -1767,7 +1767,7 @@ def compare_preview_apks(
     }
 
 
-# ---- End-to-end Gradle vs Kiln preview release APK parity gate ----
+# ---- End-to-end Gradle vs Tandoor preview release APK parity gate ----
 
 def gate(
     source,
@@ -1775,21 +1775,21 @@ def gate(
     *,
     version_code=1,
     release_pr=None,
-    kiln_bin="kiln",
+    tandoor_bin="tandoor",
     build_tools_version=None,
     expected_abis=None,
     base_env=None,
 ):
-    """Clone committed HEAD, import/build preview release APK with Gradle & Kiln, and compare."""
+    """Clone committed HEAD, import/build preview release APK with Gradle & Tandoor, and compare."""
     version_code, release_pr = validate_version_inputs(version_code, release_pr)
     expected_abi_set = normalize_expected_abis(expected_abis)
 
     base = sanitized_env(work, base_env=base_env)
-    # Fail fast if SDK build-tools or kiln executable is unavailable.
+    # Fail fast if SDK build-tools or tandoor executable is unavailable.
     find_build_tools(base, preferred=build_tools_version)
-    resolved_kiln = str(kiln_bin) if Path(str(kiln_bin)).is_file() else shutil.which(str(kiln_bin), path=base.get("PATH"))
-    if not resolved_kiln:
-        raise Blocked("kiln executable not found")
+    resolved_tandoor = str(tandoor_bin) if Path(str(tandoor_bin)).is_file() else shutil.which(str(tandoor_bin), path=base.get("PATH"))
+    if not resolved_tandoor:
+        raise Blocked("tandoor executable not found")
 
     project, reference = work / "project", work / "reference"
     checkout(Path(source), project, base)
@@ -1797,27 +1797,27 @@ def gate(
     debug_cert_sha256 = export_debug_keystore_sha256(spec["debug_keystore"], base)
     shutil.copytree(project, reference, symlinks=True)
 
-    # 1. Strict Android-only Kiln import under the actual preview Gradle properties.
-    #    Fail closed BEFORE spending time on Gradle if Kiln cannot strictly model
+    # 1. Strict Android-only Tandoor import under the actual preview Gradle properties.
+    #    Fail closed BEFORE spending time on Gradle if Tandoor cannot strictly model
     #    the preview release build (e.g., AGP Variant API src/preview/res overlay).
     preview_env = sanitized_env(work, base_env=base_env, preview_env=spec["org_gradle_project_env"])
-    run_kiln(project, preview_env, "import", "release", "--android-only", kiln_bin=resolved_kiln)
+    run_tandoor(project, preview_env, "import", "release", "--android-only", tandoor_bin=resolved_tandoor)
 
-    lock_file = project / "kiln.lock"
+    lock_file = project / "tandoor.lock"
     if (
-        not (project / "kiln.xdl").is_file()
+        not (project / "tandoor.xdl").is_file()
         or not lock_file.is_file()
-        or not (project / ".kiln/gradle.json").is_file()
-        or (project / ".kiln/import-pending").exists()
+        or not (project / ".tandoor/gradle.json").is_file()
+        or (project / ".tandoor/import-pending").exists()
     ):
         raise Blocked("import: missing generated files or pending import marker")
     lock_bytes = lock_file.read_bytes()
     if b"[import scope]\nandroid\n" not in lock_bytes:
-        raise Blocked("import: missing android-only scope in kiln.lock")
+        raise Blocked("import: missing android-only scope in tandoor.lock")
 
     verify_imported_preview_model(project, spec)
 
-    run_kiln(
+    run_tandoor(
         project,
         preview_env,
         "check",
@@ -1825,11 +1825,11 @@ def gate(
         "--android-only",
         "--offline",
         "--model",
-        ".kiln/gradle.json",
-        kiln_bin=resolved_kiln,
+        ".tandoor/gradle.json",
+        tandoor_bin=resolved_tandoor,
     )
     if not lock_file.is_file() or lock_file.read_bytes() != lock_bytes:
-        raise Blocked("check: kiln.lock changed")
+        raise Blocked("check: tandoor.lock changed")
 
     # 2. Build Gradle reference preview release APK (credential-free).
     gradle_cmd = [
@@ -1849,8 +1849,8 @@ def gate(
     if len(apks) != 1:
         raise Blocked(f"expected one Gradle preview release APK (found {len(apks)})")
 
-    # 3. Build locked Kiln candidate preview release APK (no --bundle, no release secrets).
-    report = run_kiln(
+    # 3. Build locked Tandoor candidate preview release APK (no --bundle, no release secrets).
+    report = run_tandoor(
         project,
         base,
         "build",
@@ -1858,19 +1858,19 @@ def gate(
         ":androidApp",
         "--once",
         "--locked",
-        kiln_bin=resolved_kiln,
+        tandoor_bin=resolved_tandoor,
     )
     if not lock_file.is_file() or lock_file.read_bytes() != lock_bytes:
-        raise Blocked("build: kiln.lock changed")
+        raise Blocked("build: tandoor.lock changed")
     apk_rel = report.get("apk")
     if report.get("signed") is not True or not isinstance(apk_rel, str):
-        raise Blocked("invalid Kiln preview APK output")
+        raise Blocked("invalid Tandoor preview APK output")
     try:
         candidate_apk = (project / apk_rel).resolve(strict=True)
     except OSError:
-        raise Blocked("invalid Kiln preview APK output") from None
+        raise Blocked("invalid Tandoor preview APK output") from None
     if not candidate_apk.is_file() or not candidate_apk.is_relative_to(project.resolve()):
-        raise Blocked("invalid Kiln preview APK output")
+        raise Blocked("invalid Tandoor preview APK output")
 
     # 4. Strict fail-closed static APK parity comparison.
     return compare_preview_apks(
@@ -1893,13 +1893,13 @@ def gate(
 def _format_human_summary(result):
     checks = result["checks"]
     lines = [
-        "Credential-free preview release APK parity passed (Gradle vs Kiln)",
+        "Credential-free preview release APK parity passed (Gradle vs Tandoor)",
         (
             f"Verified: versionCode={checks['version_code']} versionName={checks['version_name']} "
             f"signing=public-debug-matched overlay=ok abis={','.join(checks['abis']) or 'none'} "
             f"native_libs={checks['native_libraries']} payload={checks['payload_entries']} "
             f"services={checks['services']} dex_ver={checks['dex_version']} "
-            f"dex_files=(gradle={checks['gradle_dex_files']},kiln={checks['kiln_dex_files']}) "
+            f"dex_files=(gradle={checks['gradle_dex_files']},tandoor={checks['tandoor_dex_files']}) "
             f"r8_rules={checks['r8_rules']} r8_classes={checks['r8_mapped_classes']} "
             f"r8_kept={checks['r8_kept_classes']} r8_compose={checks['r8_compose_entries']} "
             f"r8_seeds={checks['r8_seeds']}"
@@ -1921,7 +1921,7 @@ def main(argv=None):
 
     gate_parser = subparsers.add_parser(
         "gate",
-        help="Clone committed HEAD, import/build preview release APKs with Gradle and Kiln, and verify parity.",
+        help="Clone committed HEAD, import/build preview release APKs with Gradle and Tandoor, and verify parity.",
     )
     gate_parser.add_argument(
         "source",
@@ -1943,9 +1943,9 @@ def main(argv=None):
         help="Optional PR number for -PreleasePr=<N> (as set by preview-apk.yml).",
     )
     gate_parser.add_argument(
-        "--kiln",
-        default="kiln",
-        help="Kiln engine executable name or path (default: kiln from PATH).",
+        "--tandoor",
+        default="tandoor",
+        help="Tandoor engine executable name or path (default: tandoor from PATH).",
     )
     gate_parser.add_argument(
         "--build-tools",
@@ -1961,10 +1961,10 @@ def main(argv=None):
 
     cmp_parser = subparsers.add_parser(
         "compare",
-        help="Verify parity between a pre-built Gradle preview release APK and a Kiln candidate APK.",
+        help="Verify parity between a pre-built Gradle preview release APK and a Tandoor candidate APK.",
     )
     cmp_parser.add_argument("--reference", type=Path, required=True, help="Gradle reference preview release .apk")
-    cmp_parser.add_argument("--candidate", type=Path, required=True, help="Kiln candidate preview release .apk")
+    cmp_parser.add_argument("--candidate", type=Path, required=True, help="Tandoor candidate preview release .apk")
     cmp_parser.add_argument(
         "--reference-r8",
         type=Path,
@@ -1975,7 +1975,7 @@ def main(argv=None):
         "--candidate-r8",
         type=Path,
         required=True,
-        help="Kiln release output directory (mapping.txt, r8/configuration.txt, optional r8/seeds.txt).",
+        help="Tandoor release output directory (mapping.txt, r8/configuration.txt, optional r8/seeds.txt).",
     )
     cmp_parser.add_argument(
         "--expected-package",
@@ -2038,7 +2038,7 @@ def main(argv=None):
                     Path(tmp).resolve(),
                     version_code=args.version_code,
                     release_pr=args.release_pr,
-                    kiln_bin=args.kiln,
+                    tandoor_bin=args.tandoor,
                     build_tools_version=args.build_tools,
                     expected_abis=args.expected_abis,
                 )

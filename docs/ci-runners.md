@@ -4,9 +4,9 @@
 | --- | --- | --- |
 | iOS tests and build | homesafe-ios on the ARM MacBook Pro | macos-latest |
 | Mac DMG | homesafe-dmg on the ARM MacBook Air | macos-15 |
-| Kiln Android debug and apksim | homesafe-android inside an isolated Linux x64 guest | ubuntu-24.04 |
+| Tandoor Android debug and apksim | homesafe-android inside an isolated Linux x64 guest | ubuntu-24.04 |
 
-The Mac DMG and Kiln jobs use the hosted selector in build-runner.yml.
+The Mac DMG and Tandoor jobs use the hosted selector in build-runner.yml.
 It checks the existing RUNNER_STATUS_TOKEN inventory before queuing a job.
 Only the two configured maintainers' same-repository pull requests and protected main builds qualify.
 An unavailable inventory, busy machine or missing label selects hosted infrastructure.

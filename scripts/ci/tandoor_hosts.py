@@ -14,7 +14,7 @@ def check_counts(entry, total):
 
 def verify(root, report):
     root = root.resolve()
-    lock = (root / "kiln.lock").read_text()
+    lock = (root / "tandoor.lock").read_text()
     expected = set(re.findall(r"^\[compile (:[^ ]+)@test(?: debug)?\]$", lock, re.M))
     # Detect tests added to a module before the lock has been refreshed.
     sources = {":fake-frigate"}
@@ -36,7 +36,7 @@ def verify(root, report):
         name = entry["module"]
         folder = (root / entry["xml"]).resolve(strict=True)
         if (name not in expected or entry.get("same") is not False
-                or folder != root / ".kiln/debug" / (name[1:] + "@test") / "results"):
+                or folder != root / ".tandoor/debug" / (name[1:] + "@test") / "results"):
             raise ValueError(f"Unexpected, duplicate or stale host results for {name}")
         expected.remove(name)
         count = 0
