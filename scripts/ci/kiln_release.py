@@ -1,4 +1,4 @@
-"""Private manual CI only. Compare committed release bundles without publishing."""
+"""Protected manual CI only. Compare committed release bundles without publishing."""
 import base64
 import hashlib
 import hmac
@@ -27,7 +27,9 @@ def compare(work):
     engine = workspace / "kiln/engine"
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
-    require(event["repository"]["private"] is True)
+    require(event["repository"]["id"] == 1353053709)
+    require(os.environ["GITHUB_REF_PROTECTED"] == "true")
+    require(os.environ["GITHUB_REF"] == "refs/heads/main")
     require(os.environ["GITHUB_REF"] == "refs/heads/" + event["repository"]["default_branch"])
     sys.path.insert(0, str(engine / "tests"))
     import homesafe_release as driver
