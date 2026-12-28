@@ -72,10 +72,10 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
+          python3 -B -m unittest scripts.ci.test_kiln_hosts
           kiln build :androidApp --variant debug --locked --once
           kiln test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
-          jq -e '.ok and .passed > 0 and .failed == 0 and .skipped == 0' "$RUNNER_TEMP/host.json"
-          jq '{passed, failed, skipped}' "$RUNNER_TEMP/host.json"
+          python3 -B scripts/ci/kiln_hosts.py "$RUNNER_TEMP/host.json"
 
       - name: Gate locked lint reports with Greenlight
         working-directory: app
