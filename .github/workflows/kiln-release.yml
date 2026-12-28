@@ -1,0 +1,56 @@
+name: Kiln signed Android bundle comparison
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiln-release-comparison
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Verify before dispatch. Restrict deployments to main, require independent
+    # review, prevent self-review, and keep these values environment-only.
+    environment: play-internal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/kiln
+          ref: 293cd434beaeb5652fb99bb38476ed8a458f9094
+          path: kiln
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Prepare pinned tooling without credentials
+        working-directory: kiln/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 293cd434beaeb5652fb99bb38476ed8a458f9094
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p kiln
+
+      - name: Check upload identity and compare signed AABs without publishing
+        env:
+          # Independently recorded from the Play Console upload certificate.
+          UPLOAD_CERT_SHA256: ${{ vars.KILN_UPLOAD_CERT_SHA256 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 -I -B app/scripts/ci/kiln_release.py

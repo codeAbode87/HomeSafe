@@ -1,6 +1,4 @@
-# apksim runs both playback journeys and checks both download requests. Only the two tests
-# that publish to Android's Downloads collection and decode the saved file need the emulator.
-# The nightly device tests run on apksim and skip those two.
+# Keep a second check on an Android emulator for publishing and decoding both downloads.
 #
 # Not part of ci-green, like the Android CLI journeys: it runs only for the paths below, or by hand.
 name: Clip journeys on an emulator

@@ -122,6 +122,8 @@ kotlin {
             // Without it runComposeUiTest has no activity to host the composition and dies at
             // launch rather than at compile time.
             implementation(libs.compose.uiTestManifest)
+            // Older transitive Espresso calls InputManager.getInstance(), removed on recent Android.
+            implementation(libs.androidx.espresso.core)
             // InstrumentationRegistry, for the context the device tests build with.
             implementation(libs.androidx.testExt.junit)
         }
@@ -145,8 +147,8 @@ kotlin {
                 "win" in os -> "windows-x64"
                 else -> if (arm) "linux-arm64" else "linux-x64"
             }
-            runtimeOnly(libs.ffmpeg.get().toString() + ":" + bytedeco)
-            runtimeOnly(libs.javacpp.get().toString() + ":" + bytedeco)
+            runtimeOnly(project.dependencies.variantOf(libs.ffmpeg) { classifier(bytedeco) })
+            runtimeOnly(project.dependencies.variantOf(libs.javacpp) { classifier(bytedeco) })
             implementation("org.jetbrains.compose.desktop:desktop-jvm-$skiko:" + libs.versions.composeMultiplatform.get())
         }
         getByName("desktopMain").dependencies {

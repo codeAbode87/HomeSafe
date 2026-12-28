@@ -164,6 +164,11 @@ def main():
         # An earlier run's report in a reused OUT must not stand in for one this run never wrote.
         if os.path.exists(f"{out}/{name}.xml"):
             os.remove(f"{out}/{name}.xml")
+        # The installed app connects to the local fake server at sign-in.
+        # Match adb install -g on first runs and retries. Self-instrumenting
+        # library tests keep their own permission defaults.
+        if app != test:
+            args = [*args, "--grant-permissions"]
         if recording:
             args = [*args, "--", "--jvm", agent(f"{seen_root}/{recording}", witness, name)]
         with open(f"{out}/{name}.log", "w") as log:

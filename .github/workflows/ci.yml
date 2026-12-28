@@ -431,7 +431,7 @@ jobs:
     timeout-minutes: 60
     env:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
-      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.95.0
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
