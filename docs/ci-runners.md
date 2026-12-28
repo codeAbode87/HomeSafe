@@ -1,0 +1,23 @@
+# HomeSafe build runners
+
+| Job | Required label | Hosted fallback |
+| --- | --- | --- |
+| iOS tests and build | homesafe-ios on the ARM MacBook Pro | macos-latest |
+| Mac DMG | homesafe-dmg on the ARM MacBook Air | macos-15 |
+| Kiln Android debug and apksim | homesafe-android inside an isolated Linux x64 guest | ubuntu-24.04 |
+
+The Mac DMG and Kiln jobs use the hosted selector in build-runner.yml.
+It checks the existing RUNNER_STATUS_TOKEN inventory before queuing a job.
+Only the two configured maintainers' same-repository pull requests and protected main builds qualify.
+An unavailable inventory, busy machine or missing label selects hosted infrastructure.
+The selector is a snapshot. If a runner disappears after selection, cancel the run,
+set the repository variable HOMESAFE_HOSTED_ONLY to true and rerun **all** jobs.
+Remove the variable after recovery. The existing IOS_RUNNER override and iOS watchdog operate independently.
+
+Use dedicated, unprivileged build environments with no personal files, deployment credentials or signing keys.
+Register the Air and Linux guest without default runner labels and add only their role label after a smoke test.
+The Air requires Apple silicon, initialized Xcode and working disk image tools.
+The Linux guest needs Rust, the Android SDK, and Docker inside the guest for apksim.
+Both jobs provision JDK 21. Keep the Linux guest isolated from host mounts and Windows interop.
+Runner labels route jobs and do not enforce access control. Review workflow changes before
+authorizing any external contributor workflow. Keep release comparison and Play publishing on hosted runners.

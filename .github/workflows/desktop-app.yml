@@ -21,13 +21,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  runner:
+    uses: ./.github/workflows/build-runner.yml
+    with:
+      target: dmg
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   dmg:
     name: Mac app (.dmg)
     # Apple silicon: jpackage packages the JDK it runs on, so the app is for the Mac it is built on.
-    runs-on: macos-15
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -48,6 +58,7 @@ jobs:
           dmg="$(ls desktopApp/build/compose/binaries/main/dmg/*.dmg)"
           echo "Built $dmg ($(du -h "$dmg" | cut -f1))"
           mount="$(hdiutil attach -nobrowse -readonly "$dmg" | tail -1 | awk -F'\t' '{print $NF}')"
+          trap 'hdiutil detach "$mount"' EXIT
           app="$mount/HomeSafe.app"
           test -x "$app/Contents/MacOS/HomeSafe"
           test -x "$app/Contents/app/resources/HomeSafe" || { echo "::error::The Touch ID helper is missing from the app"; exit 1; }
@@ -55,7 +66,6 @@ jobs:
           test -x "$app/Contents/app/resources/HomeSafeBrowser" || { echo "::error::The Ski tab's browser is missing from the app"; exit 1; }
           codesign --verify --deep --verbose=2 "$app" || echo "::warning::The app's signature doesn't verify; macOS will refuse to open it until it is allowed (docs/desktop.md)."
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist"
-          hdiutil detach "$mount"
 
       - uses: actions/upload-artifact@v7
         with:
