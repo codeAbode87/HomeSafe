@@ -1,0 +1,104 @@
+androidApplication {
+  debugKeystore "debug-signing.ks"
+  applicationId "com.meticulouscreations.homesafe"
+  versionCode 1
+  versionName "1.0"
+  namespace "com.meticulouscreations.homesafe"
+  buildConfig [IN_PROCESS_TRACING: false]
+  buildTypes [
+    debug: {
+      applicationIdSuffix ".debug"
+      versionNameSuffix "-debug"
+      buildConfig [TEST_PASSWORD: "", TEST_SERVER_URL: "", TEST_USERNAME: ""]
+      dependencies { implementation [:libs.compose.uiTooling] }
+    },
+    release: {
+      minify true
+      shrinkResources true
+      keepRules [:androidOptimize, "proguard-rules.pro"]
+      signing :debug
+      buildConfig [TEST_PASSWORD: "", TEST_SERVER_URL: "", TEST_USERNAME: ""]
+    },
+  ]
+  packaging {
+    resources {
+      exclude [
+        "/META-INF/{AL2.0,LGPL2.1}",
+        "/META-INF/INDEX.LIST",
+        "/META-INF/io.netty.versions.properties",
+      ]
+    }
+    nativeLibraries { ndk "28.2.13676358" }
+  }
+  sources [
+    benchmarkRelease: {
+      kotlin ["src/release/java", "src/release/kotlin"]
+      resources ["src/release/resources"]
+      assets ["src/release/assets"]
+      res ["src/release/res"]
+      jniLibs ["src/release/jniLibs"]
+      aidl ["src/release/aidl"]
+    },
+    nonMinifiedRelease: {
+      kotlin ["src/release/java", "src/release/kotlin"]
+      resources ["src/release/resources"]
+      assets ["src/release/assets"]
+      res ["src/release/res"]
+      jniLibs ["src/release/jniLibs"]
+      aidl ["src/release/aidl"]
+    },
+  ]
+
+  compose {}
+  baselineProfile { from :projects.baselineprofile }
+
+  dependencies {
+    implementation [
+      :projects.app,
+      :libs.androidx.activity.compose,
+      :libs.androidx.fragment,
+      :libs.compose.foundation,
+      :libs.compose.ui,
+      :libs.compose.uiToolingPreview,
+      { platform :libs.firebase.bom },
+      :libs.firebase.messaging,
+      :libs.androidx.work.runtime,
+      :libs.androidx.tracing.wire,
+      :libs.androidx.profileinstaller,
+    ]
+  }
+  testDependencies {
+    device {
+      implementation [
+        :projects.fake-frigate,
+        :libs.compose.uiTestJunit4,
+        :libs.androidx.testExt.junit,
+        :libs.androidx.test.runner,
+        :libs.androidx.espresso.core,
+        :libs.androidx.test.uiautomator,
+      ]
+    }
+  }
+  testing {
+    unit { includeAndroidResources true }
+    device {
+      runnerArguments [clearPackageData: "true"]
+      runner "androidx.test.runner.AndroidJUnitRunner"
+      orchestrator true
+      helpers [:libs.androidx.test.orchestrator]
+    }
+  }
+  lint {
+    baseline "lint-baseline.xml"
+    xmlReport true
+    sarifReport true
+    checkDependencies true
+    ignoreTestSources true
+    disable [
+      "GradleDependency",
+      "NewerVersionAvailable",
+      "AndroidGradlePluginVersion",
+      "GradleVersion",
+    ]
+  }
+}

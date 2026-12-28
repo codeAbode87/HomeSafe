@@ -1,0 +1,90 @@
+name: Kiln Android debug
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/kiln.xdl'
+      - 'kiln.lock'
+      - '**/*.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - 'scripts/ci/*kiln*.py'
+      - '.github/workflows/kiln-native.yml'
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kiln-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Locked Android debug build, host tests, lint and apksim
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      KILN_CMDLINE_TOOLS: '24.0'
+      KILN_THREADS: '2'
+      KILN_HEAP: 3g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/kiln
+          ref: 3f0a27f30f68ded98dca24364e4797563be4ac91
+          path: kiln
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Prepare pinned tooling without credentials
+        working-directory: kiln/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3f0a27f30f68ded98dca24364e4797563be4ac91
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p kiln
+
+      - name: Test CI adapters
+        working-directory: app
+        run: python3 -B -m unittest scripts.ci.test_kiln_greenlight scripts.ci.test_kiln_device_apks
+
+      - name: Install Greenlight
+        uses: aglose/greenlight@v0.6.0
+        with:
+          args: ''
+
+      - name: Use the pinned Kiln engine
+        run: echo "$GITHUB_WORKSPACE/kiln/engine/target/release" >> "$GITHUB_PATH"
+
+      - name: Build and run all Android host and JVM server tests
+        working-directory: app
+        run: |
+          set -euo pipefail
+          kiln build :androidApp --variant debug --locked --once
+          kiln test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
+          jq -e '.ok and .passed > 0 and .failed == 0 and .skipped == 0' "$RUNNER_TEMP/host.json"
+          jq '{passed, failed, skipped}' "$RUNNER_TEMP/host.json"
+
+      - name: Gate locked lint reports with Greenlight
+        working-directory: app
+        run: python3 -B scripts/ci/kiln_greenlight.py
+
+      - name: Run every device suite with Kiln APKs
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/kiln_device_apks.py
+          git diff --exit-code HEAD -- kiln.lock '**/kiln.xdl' kiln.xdl
+          scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
