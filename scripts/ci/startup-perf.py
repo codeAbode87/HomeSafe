@@ -153,7 +153,8 @@ class Side:
     def launch(self, *args):
         with open(self.log, "w") as log:
             return subprocess.Popen(
-                ["docker", "exec", self.container, "apksim", "--headless", "--fresh",
+                # Both builds need local network access to reach the fake camera.
+                ["docker", "exec", self.container, "apksim", "--headless", "--fresh", "--permissions", "grant",
                  "--jvm", "-Dapksim.timing=verbose", *args, self.apk], stdout=log, stderr=subprocess.STDOUT)
 
     def output(self):

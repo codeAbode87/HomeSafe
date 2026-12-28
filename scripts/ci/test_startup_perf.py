@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 CI = Path(__file__).resolve().parent
@@ -75,6 +76,17 @@ class StartupBuildTest(unittest.TestCase):
         self.assertEqual(17, done.returncode)
         self.assertIn("compile failed", done.stderr)
         self.assertIsNone(apk)
+
+
+class LaunchTest(unittest.TestCase):
+    def test_both_builds_start_fresh_with_runtime_permissions(self):
+        with tempfile.TemporaryDirectory() as out, patch.object(subprocess, "Popen") as launch:
+            for label in ("base", "head"):
+                gate.Side(label, label + ".apk", SimpleNamespace(out=out)).launch()
+                command = launch.call_args.args[0]
+                self.assertIn("--headless", command)
+                self.assertIn("--fresh", command)
+                self.assertEqual("grant", command[command.index("--permissions") + 1])
 
 
 class ReadingTest(unittest.TestCase):

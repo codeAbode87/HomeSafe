@@ -99,7 +99,7 @@ args = sys.argv[1:]
 with open("calls.jsonl", "a") as f:
     f.write(json.dumps(args) + "\\n")
 fails = "FAILS_ALONE" in open("mode").read() or "--isolate" not in args
-broken = "core-data" in args[0] and fails
+broken = ("androidApp" if "E2E_RETRY" in open("mode").read() else "core-data") in args[0] and fails
 with open(args[args.index("--xml") + 1], "w") as f:
     f.write('<testsuite><testcase classname="a.T" name="one">'
             + ('<failure message="boom">boom</failure>' if broken else "") + "</testcase></testsuite>")
@@ -124,6 +124,13 @@ class OneProcessTest(unittest.TestCase):
                 calls = [json.loads(line) for line in f]
             with open(f"{root}/out/results.json") as f:
                 return done, calls, json.load(f)
+
+    def test_only_installed_app_gets_permissions_including_retry(self):
+        done, calls, _ = self.run_script(mode="E2E_RETRY")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual(2, sum(call[0] != call[1] for call in calls))
+        for call in calls:
+            self.assertEqual(int(call[0] != call[1]), call.count("--grant-permissions"))
 
     def test_a_test_that_passes_alone_is_flaky(self):
         done, calls, _ = self.run_script()
