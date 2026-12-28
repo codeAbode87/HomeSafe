@@ -79,17 +79,6 @@
     </issue>
 
     <issue
-        id="StartActivityAndCollapseDeprecated"
-        message="TileService#startActivityAndCollapse(Intent) is deprecated. Use TileService#startActivityAndCollapse(PendingIntent) instead."
-        errorLine1="            startActivityAndCollapse(intent)"
-        errorLine2="                                     ~~~~~~">
-        <location
-            file="src/androidMain/kotlin/com/meticulouscreations/homesafe/tile/DoorsTileService.kt"
-            line="109"
-            column="38"/>
-    </issue>
-
-    <issue
         id="ForegroundServicePermission"
         message="foregroundServiceType:health requires permission:[android.permission.FOREGROUND_SERVICE_HEALTH] AND any permission in list:[android.permission.ACTIVITY_RECOGNITION, android.permission.BODY_SENSORS, android.permission.HIGH_SAMPLING_RATE_SENSORS]"
         errorLine1="        &lt;service"
@@ -1194,17 +1183,6 @@
             file="src/commonMain/kotlin/com/meticulouscreations/homesafe/weather/ui/sky/WeatherSky.kt"
             line="78"
             column="5"/>
-    </issue>
-
-    <issue
-        id="ReturnFromAwaitPointerEventScope"
-        message="Returning from awaitPointerEventScope may cause some input events to be dropped"
-        errorLine1="    private suspend fun PointerInputScope.takeAwayLifts() = awaitPointerEventScope {"
-        errorLine2="                                                            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/uiTest/kotlin/com/meticulouscreations/homesafe/uitest/FinanceDetailPillUiTest.kt"
-            line="65"
-            column="61"/>
     </issue>
 
     <issue
