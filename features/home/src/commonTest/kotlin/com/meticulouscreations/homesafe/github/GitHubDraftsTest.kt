@@ -23,7 +23,7 @@ import kotlin.test.assertTrue
 class GitHubDraftsTest {
     private val viewer = Author("owner")
     private val reader = Author("reader")
-    private val asked = Post("1", "2026-01-01T02:00:00Z", reader, "| a | b |\nDoes it work on Linux?")
+    private val asked = Post("1", "2026-01-01T02:00:00Z", reader, "| a | b |\n@owner, does it work on Linux?")
     private val question = Question("q", 12, "Help", "2026-01-01T01:00:00Z", reader, "Opening", Nodes(listOf(asked)), "Issue")
     private val answered = Question("a", 9, "Old", "2026-01-01T01:00:00Z", reader, "", Nodes(listOf(Post("v", "2026-01-01T01:30:00Z", viewer, "Yep, merged!"))), "Issue")
     private val inbox = Inbox(viewer, Repository(Nodes(listOf(question, answered)), Nodes()))
@@ -37,6 +37,61 @@ class GitHubDraftsTest {
         assertNull(drafts.draftFor(question.withReply(Post("2", "2026-01-01T03:00:00Z", reader)), "owner"))
         assertNull(drafts.draftFor(question.withReply(Post("2", "2026-01-01T03:00:00Z", viewer)), "owner"))
         assertEquals(draft, drafts.draftFor(question.withReply(Post("2", "2026-01-01T03:00:00Z", Author("ci", "Bot"))), "owner"))
+    }
+
+    @Test
+    fun onlyADirectQuestionInTheLatestHumanPostQualifies() {
+        fun comment(body: String) = question.copy(comments = Nodes(listOf(asked.copy(bodyText = body))))
+        assertEquals(asked, question.draftTarget("OWNER"))
+        assertEquals("1", comment("Does this work, @owner?").draftTarget(viewer.login)?.id)
+        assertEquals("1", comment("@owner\nDoes `run` work？").draftTarget(viewer.login)?.id)
+        val skipped = listOf(
+            "Does it work?", "@owner thanks", "@owner-bot, why?", "@owner/team, why?", "mail@owner.com?",
+            "Thanks @owner. @other, why?", "@owner see https://example.org/?q=1", "> @owner, why?",
+            "    @owner why?", "`@owner` why?", "```kt\n@owner why?\n```", "<!-- @owner why? -->",
+        )
+        for (body in skipped) {
+            val thread = comment(body)
+            assertNull(thread.draftTarget(viewer.login), body)
+            assertEquals("1", thread.draftTarget(viewer.login, manual = true)?.id, body)
+        }
+        val newer = asked.copy(id = "2", createdAt = "2026-01-01T03:00:00Z", bodyText = "Never mind")
+        assertNull(question.withReply(newer).draftTarget(viewer.login))
+        assertEquals(asked, question.withReply(newer.copy(author = Author("ci", "Bot"))).draftTarget(viewer.login))
+        assertNull(question.draftTarget(null))
+        assertNull(question.draftTarget("READER"))
+        assertNull(comment("@owner, can you help?").draftTarget("someone-else"))
+        assertNull(answered.draftTarget(viewer.login, manual = true))
+    }
+
+    @Test
+    fun openingsAndReviewsStayManualEvenWhenTagged() {
+        val issue = question.copy(bodyText = asked.bodyText, comments = Nodes())
+        val pr = issue.copy(kind = "PullRequest")
+        val review = pr.copy(reviews = Nodes(listOf(asked.copy(state = "COMMENTED"))))
+        val inline = pr.copy(reviewThreads = Nodes(listOf(ReviewThread("r", "Main.kt", comments = Nodes(listOf(asked))))))
+        for (thread in listOf(issue, pr, review, inline)) {
+            assertTrue(thread.needsReply(viewer.login))
+            assertNull(thread.draftTarget(viewer.login))
+            assertEquals(thread.latestPost, thread.draftTarget(viewer.login, manual = true))
+        }
+        assertEquals("r", inline.draftTarget(viewer.login, manual = true)?.reviewId)
+        assertEquals(asked, pr.withReply(asked).draftTarget(viewer.login))
+        assertEquals(issue.id, issue.copy(kind = "Discussion").draftTarget(viewer.login)?.id)
+    }
+
+    @Test
+    fun rechecksMarkdownBeforeCallingClaudeAndAllowsAnExplicitDraft() = runTest {
+        val quoted = question.copy(comments = Nodes(listOf(asked.copy(body = "> @owner, why?"))))
+        val github = MockEngine { respond(gitHubAnswer(it.body.toByteArray().decodeToString(), quoted)) }
+        val claude = MockEngine { respond(text("<reply>Yes, it does.</reply>")) }
+        val drafter = GitHubDrafter(GitHub(HttpClient(github), "token"), AnthropicApi(HttpClient(claude)))
+        val model = AssistantModel.fallback(AssistantModelFamily.Opus)
+        assertNull(drafter.draft("sk-test", model, question, inbox))
+        assertEquals(1, github.requestHistory.size)
+        assertTrue(claude.requestHistory.isEmpty())
+        assertEquals(draft, drafter.draft("sk-test", model, question, inbox, manual = true))
+        assertEquals(1, claude.requestHistory.size)
     }
 
     @Test
