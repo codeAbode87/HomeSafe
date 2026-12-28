@@ -1,4 +1,4 @@
-name: Kiln Android comparison
+name: Tandoor Android comparison
 
 on: workflow_dispatch
 
@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   compare:
-    name: Kiln / ${{ matrix.check }}
+    name: Tandoor / ${{ matrix.check }}
     if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -26,9 +26,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: aglose/kiln
-          ref: 8a3bbe30b994d073676e457403525f4382ed48cd
-          path: kiln
+          repository: aglose/tandoor
+          ref: 1834df2d3bcc7361f77d6dd764313b1fc17d9122
+          path: tandoor
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -37,33 +37,33 @@ jobs:
           java-version: '21'
 
       - name: Prepare pinned tooling without credentials
-        working-directory: kiln/engine
+        working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 8a3bbe30b994d073676e457403525f4382ed48cd
+          test "$(git rev-parse HEAD)" = 1834df2d3bcc7361f77d6dd764313b1fc17d9122
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p kiln
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       # Use the comparison drivers directly. The composite action is private-only.
       - name: Compare committed Android builds without release credentials
-        working-directory: kiln/engine
+        working-directory: tandoor/engine
         env:
           MODE: ${{ matrix.check }}
-          KILN_CMDLINE_TOOLS: '24.0'
+          TANDOOR_CMDLINE_TOOLS: '24.0'
         run: |
           set -euo pipefail
           app="$GITHUB_WORKSPACE/app"
           test "$(git -C "$app" rev-parse HEAD)" = "$GITHUB_SHA"
           export PATH="$PWD/target/release:$PATH"
-          scratch="$(mktemp -d "$RUNNER_TEMP/kiln-android.XXXXXXXX")"
+          scratch="$(mktemp -d "$RUNNER_TEMP/tandoor-android.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           export HOME="$scratch/home" TMPDIR="$scratch/tmp"
           mkdir -m 700 "$HOME" "$TMPDIR"
           case "$MODE" in
             committed-debug)
               cd "$app"
-              KILN_STRICT_IMPORT=1 kiln check --gradle --android-only --variant debug
-              git diff --exit-code HEAD -- kiln.lock kiln.xdl '**/kiln.xdl'
+              TANDOOR_STRICT_IMPORT=1 tandoor check --gradle --android-only --variant debug
+              git diff --exit-code HEAD -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
               ;;
             debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
             device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;

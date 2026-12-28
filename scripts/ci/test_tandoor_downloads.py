@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.ci.kiln_downloads import restore
+from scripts.ci.tandoor_downloads import restore
 
 
 class Downloads(unittest.TestCase):
@@ -12,7 +12,7 @@ class Downloads(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.files = self.root / "files"
-        self.lock = self.root / "kiln.lock"
+        self.lock = self.root / "tandoor.lock"
         self.digest = hashlib.sha256(b"ok").hexdigest()
         self.lock.write_text(f"library g:a:1 a.jar {self.digest} mavenCentral\n")
         self.jar = self.files / self.digest / "a.jar"

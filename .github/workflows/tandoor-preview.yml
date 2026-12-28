@@ -1,11 +1,11 @@
-name: Kiln preview APK comparison
+name: Tandoor preview APK comparison
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - '.github/workflows/kiln-preview.yml'
-      - 'scripts/ci/*kiln_preview.py'
+      - '.github/workflows/tandoor-preview.yml'
+      - 'scripts/ci/*tandoor_preview.py'
       - 'androidApp/build.gradle.kts'
       - 'androidApp/src/preview/**'
 
@@ -26,9 +26,9 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: aglose/kiln
-          ref: af0087f9635bf13af630724f1fc8ea7470e93b2d
-          path: kiln
+          repository: aglose/tandoor
+          ref: 1834df2d3bcc7361f77d6dd764313b1fc17d9122
+          path: tandoor
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -37,21 +37,21 @@ jobs:
           java-version: '21'
 
       - name: Prepare pinned tooling without credentials
-        working-directory: kiln/engine
+        working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = af0087f9635bf13af630724f1fc8ea7470e93b2d
+          test "$(git rev-parse HEAD)" = 1834df2d3bcc7361f77d6dd764313b1fc17d9122
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p kiln
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Test comparison and verify both preview APKs
         working-directory: app
         env:
           PREVIEW_PR: ${{ github.event.pull_request.number || github.run_number }}
-          KILN_CMDLINE_TOOLS: '24.0'
+          TANDOOR_CMDLINE_TOOLS: '24.0'
         run: |
           set -euo pipefail
-          python3 -B -m unittest discover -s scripts/ci -p 'test_kiln_preview.py'
-          python3 -I -B scripts/ci/kiln_preview.py gate "$PWD" \
-            --kiln "$GITHUB_WORKSPACE/kiln/engine/target/release/kiln" \
+          python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_preview.py'
+          python3 -I -B scripts/ci/tandoor_preview.py gate "$PWD" \
+            --tandoor "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
             --build-tools 36.0.0 --version-code "$GITHUB_RUN_NUMBER" --release-pr "$PREVIEW_PR"

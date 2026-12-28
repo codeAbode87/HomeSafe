@@ -24,7 +24,7 @@ def decode(name):
 def compare(work):
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
     app = workspace / "app"
-    engine = workspace / "kiln/engine"
+    engine = workspace / "tandoor/engine"
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
     require(event["repository"]["id"] == 1353053709)
@@ -40,8 +40,8 @@ def compare(work):
         path.mkdir()
         env[var] = str(path)
     env["PATH"] = str(engine / "target/release") + os.pathsep + env["PATH"]
-    env["KILN_CMDLINE_TOOLS"] = "24.0"
-    require(shutil.which("kiln", path=env["PATH"]) == str(engine / "target/release/kiln"))
+    env["TANDOOR_CMDLINE_TOOLS"] = "24.0"
+    require(shutil.which("tandoor", path=env["PATH"]) == str(engine / "target/release/tandoor"))
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
 
@@ -75,14 +75,14 @@ def compare(work):
                  ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
                  RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
                  ORG_GRADLE_PROJECT_requireReleaseSigning="true")
-    driver.kiln(project, model, "import", "release", "--android-only")
+    driver.tandoor(project, model, "import", "release", "--android-only")
     print("Checking release lock and Android-only scope", flush=True)
-    lock = project / "kiln.lock"
+    lock = project / "tandoor.lock"
     original = lock.read_bytes()
-    require(b"[import scope]\nandroid\n" in original and not (project / ".kiln/import-pending").exists())
+    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
     print("Verifying offline release model", flush=True)
-    driver.kiln(project, model, "check", "release", "--android-only", "--offline",
-                "--model", ".kiln/gradle.json")
+    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
+                "--model", ".tandoor/gradle.json")
     require(lock.read_bytes() == original)
 
     print("Building Gradle reference", flush=True)
@@ -96,10 +96,10 @@ def compare(work):
     outputs = reference / "androidApp/build/outputs"
     reference_aab, = (outputs / "bundle/release").glob("*.aab")
 
-    print("Building locked Kiln candidate", flush=True)
+    print("Building locked Tandoor candidate", flush=True)
     signing = dict(env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
-    report = driver.kiln(project, signing, "build", "release", ":androidApp",
+    report = driver.tandoor(project, signing, "build", "release", ":androidApp",
                          "--bundle", "--once", "--locked")
     require(report.get("signed") is True and lock.read_bytes() == original)
     candidate = (project / report["bundle"]).resolve(strict=True)

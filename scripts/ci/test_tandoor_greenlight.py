@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
-from scripts.ci import kiln_greenlight as lint
+from scripts.ci import tandoor_greenlight as lint
 
 
 class GreenlightGate(unittest.TestCase):
@@ -15,19 +15,19 @@ class GreenlightGate(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.root = Path(work.name).resolve()
-        for name in ("kiln.lock", "androidApp/lint-baseline.xml", "config/greenlight/baseline.txt"):
+        for name in ("tandoor.lock", "androidApp/lint-baseline.xml", "config/greenlight/baseline.txt"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("original")
         self.report = {"ok": True, "vital": False, "reports": []}
         for module in sorted(lint.MODULES):
-            xml = self.root / ".kiln" / "debug" / module / "lint/results.xml"
+            xml = self.root / ".tandoor" / "debug" / module / "lint/results.xml"
             xml.parent.mkdir(parents=True)
             xml.write_text("<issues/>")
             self.report["reports"].append({"module": ":" + module, "ok": True, "files": [str(xml)]})
-        self.app = self.root / ".kiln/debug/androidApp/lint/results.xml"
+        self.app = self.root / ".tandoor/debug/androidApp/lint/results.xml"
         self.app.write_text('<issues><issue id="LintBaseline" severity="Hint" message="1 warning"/></issues>')
-        self.lib = self.root / ".kiln/debug/app/lint/results.xml"
+        self.lib = self.root / ".tandoor/debug/app/lint/results.xml"
 
     def test_handoff_keeps_active_findings_and_propagates_greenlight_failure(self):
         self.lib.write_text(f'''<issues>
@@ -39,7 +39,7 @@ class GreenlightGate(unittest.TestCase):
         def run(command, **kwargs):
             self.assertTrue(kwargs["check"])
             self.assertEqual(kwargs["cwd"], self.root)
-            if command[0] == "kiln":
+            if command[0] == "tandoor":
                 self.assertIn("--locked", command)
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.report))
             self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
@@ -78,7 +78,7 @@ class GreenlightGate(unittest.TestCase):
 
     def test_lock_drift_blocks_before_greenlight(self):
         def change(command, **kwargs):
-            (self.root / "kiln.lock").write_text("changed")
+            (self.root / "tandoor.lock").write_text("changed")
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.report))
 
         with patch.object(subprocess, "run", side_effect=change) as run, self.assertRaises(ValueError):

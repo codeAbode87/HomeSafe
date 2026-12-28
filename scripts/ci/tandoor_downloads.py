@@ -1,4 +1,4 @@
-"""Seed a fresh Kiln store from untrusted, cached dependency downloads."""
+"""Seed a fresh Tandoor store from untrusted, cached dependency downloads."""
 import hashlib
 from pathlib import Path
 import re
@@ -37,4 +37,4 @@ def restore(lock, files):
 
 
 if __name__ == "__main__":
-    print("Verified cached downloads:", restore(Path("kiln.lock"), Path(sys.argv[1])))
+    print("Verified cached downloads:", restore(Path("tandoor.lock"), Path(sys.argv[1])))

@@ -1,4 +1,4 @@
-"""Exercise Kiln assembly and HomeSafe's apksim layout without an Android SDK."""
+"""Exercise Tandoor assembly and HomeSafe's apksim layout without an Android SDK."""
 import contextlib
 import hashlib
 import io
@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from scripts.ci import kiln_device_apks as driver
+from scripts.ci import tandoor_device_apks as driver
 
 
 class DeviceApksTest(unittest.TestCase):
@@ -19,7 +19,7 @@ class DeviceApksTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.lock = self.root / "kiln.lock"
+        self.lock = self.root / "tandoor.lock"
         self.modules = ["app", "core-model", "core-data", "shared", "androidApp", "home"]
         self.lock.write_text("[import scope]\nandroid\n" + "".join(
             f"[compile :{name}@androidTest debug]\n" for name in self.modules
@@ -27,7 +27,7 @@ class DeviceApksTest(unittest.TestCase):
         for name in self.modules:
             module = self.root / ("features/home" if name == "home" else name)
             module.mkdir(parents=True)
-            (module / "kiln.xdl").touch()
+            (module / "tandoor.xdl").touch()
         (self.root / "features/home/build.gradle.kts").write_text("withDeviceTestBuilder {}")
         self.helpers = list(driver.ORCHESTRATOR_PAIR)
         for name in self.helpers:
@@ -42,7 +42,7 @@ class DeviceApksTest(unittest.TestCase):
         name = command[2][1:]
 
         def make(module):
-            path = Path(".kiln/debug") / module / f"{module}-debug.apk"
+            path = Path(".tandoor/debug") / module / f"{module}-debug.apk"
             (self.root / path).parent.mkdir(parents=True)
             with ZipFile(self.root / path, "w") as apk:
                 apk.writestr("AndroidManifest.xml", module)
@@ -61,11 +61,11 @@ class DeviceApksTest(unittest.TestCase):
 
     def test_committed_device_runners_match_gradle(self):
         root = Path(__file__).resolve().parents[2]
-        modules = driver.suites(root, (root / "kiln.lock").read_text())
+        modules = driver.suites(root, (root / "tandoor.lock").read_text())
         for name, module in modules.items():
             with self.subTest(module=name):
                 gradle = (module / "build.gradle.kts").read_text()
-                xdl = (module / "kiln.xdl").read_text()
+                xdl = (module / "tandoor.xdl").read_text()
                 app = name == "androidApp"
                 prop = "testInstrumentationRunner" if app else "instrumentationRunner"
                 runner, = re.findall(rf'^\s*{prop}\s*=\s*"([^"]+)"', gradle, re.M)
@@ -76,7 +76,7 @@ class DeviceApksTest(unittest.TestCase):
         self.run_driver()
         self.assertCountEqual([cmd[2][1:] for cmd in self.commands], self.modules)
         for command in self.commands:
-            self.assertEqual(command[:2], ["kiln", "device-test"])
+            self.assertEqual(command[:2], ["tandoor", "device-test"])
             self.assertIn("--locked", command)
             self.assertIn("--assemble-only", command)
         for name, dest in [
@@ -126,7 +126,7 @@ class DeviceApksTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing apk"):
             self.run_driver(broken)
         with self.assertRaisesRegex(ValueError, "unexpected"):
-            driver.apk(self.root, {"testApk": "kiln.lock"}, "testApk", "app@androidTest")
+            driver.apk(self.root, {"testApk": "tandoor.lock"}, "testApk", "app@androidTest")
         self.assertFalse(list(self.root.glob("*/build")))
 
     def test_old_feature_apk_cannot_leak_into_run(self):

@@ -25,10 +25,10 @@ def suites(root, lock):
 
     locked = set(re.findall(r"^\[compile :([^ ]+)@androidTest debug\]$", lock, re.MULTILINE))
     if "[import scope]\nandroid\n" not in lock or locked != set(modules):
-        raise ValueError("Android device suites differ from kiln.lock. Refresh the debug model.")
+        raise ValueError("Android device suites differ from tandoor.lock. Refresh the debug model.")
     for name, module in modules.items():
-        if not (module / "kiln.xdl").is_file() or module.resolve() != module:
-            raise ValueError(f"missing or redirected Kiln module {name}")
+        if not (module / "tandoor.xdl").is_file() or module.resolve() != module:
+            raise ValueError(f"missing or redirected Tandoor module {name}")
     return modules
 
 
@@ -37,7 +37,7 @@ def apk(root, report, key, module):
     if not isinstance(path, str) or not path:
         raise ValueError(f"missing {key} for {module}")
     source = (root / path).resolve(strict=True)
-    expected = root / ".kiln" / "debug" / module
+    expected = root / ".tandoor" / "debug" / module
     if source.parent != expected or source.suffix != ".apk" or not source.is_file():
         raise ValueError(f"unexpected {key} path for {module}")
     with ZipFile(source) as archive:
@@ -75,7 +75,7 @@ def check_instrumentation(root, name, report):
 
 def assemble(root):
     root = root.resolve()
-    lock = root / "kiln.lock"
+    lock = root / "tandoor.lock"
     original = lock.read_bytes()
     modules = suites(root, original.decode())
     # The existing runner also discovers old APKs from removed feature suites.
@@ -85,12 +85,12 @@ def assemble(root):
     for name, module in modules.items():
         print(f"Assembling :{name} device APKs", flush=True)
         result = subprocess.run(
-            ["kiln", "device-test", f":{name}", "--variant", "debug",
+            ["tandoor", "device-test", f":{name}", "--variant", "debug",
              "--assemble-only", "--locked", "--once", "--json"],
             cwd=root, stdout=subprocess.PIPE, check=True,
         )
         if lock.read_bytes() != original:
-            raise ValueError(f"kiln.lock changed assembling {name}")
+            raise ValueError(f"tandoor.lock changed assembling {name}")
         report = json.loads(result.stdout)
         if not isinstance(report, dict) or report.get("ok") is not True:
             raise ValueError(f"assembly failed for {name}")
@@ -121,4 +121,4 @@ if __name__ == "__main__":
     try:
         assemble(Path(__file__).resolve().parents[2])
     except (ValueError, OSError, BadZipFile, subprocess.CalledProcessError) as exc:
-        sys.exit(f"Kiln device assembly failed: {exc}")
+        sys.exit(f"Tandoor device assembly failed: {exc}")
