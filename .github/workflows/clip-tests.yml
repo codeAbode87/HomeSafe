@@ -86,7 +86,13 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: scripts/run-instrumented-tests.sh 30 -- :app:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=${{ env.CLIP_JOURNEYS }} --stacktrace
+          # The emulator recreated the Compose host 3–5 seconds after installation,
+          # losing the first journey's UI. Delay inside instrumentation, after
+          # install. AndroidJUnitRunner also pauses after each of these two tests.
+          script: >-
+            scripts/run-instrumented-tests.sh 30 -- :app:connectedAndroidDeviceTest
+            -Pandroid.testInstrumentationRunnerArguments.delay_msec=8000
+            -Pandroid.testInstrumentationRunnerArguments.class=${{ env.CLIP_JOURNEYS }} --stacktrace
 
       - name: Print instrumented test failures
         if: failure()
