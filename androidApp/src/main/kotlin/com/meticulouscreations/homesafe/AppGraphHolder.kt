@@ -2,6 +2,7 @@ package com.meticulouscreations.homesafe
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import com.meticulouscreations.homesafe.data.SignedInKeys
 import com.meticulouscreations.homesafe.di.AppGraph
 import com.meticulouscreations.homesafe.di.createAppGraph
 import com.meticulouscreations.homesafe.tracing.traceSection
@@ -30,7 +31,15 @@ internal class AppGraphHolder(applicationContext: Context) : ViewModel() {
         createAppGraph(platformContext = PlatformContext(applicationContext, activities))
     }
 
+    // For the screens outside this Activity; asked for only when one wants a key, so it costs the launch nothing.
+    private val householdKeys = { graph.householdKeys }
+
+    init {
+        SignedInKeys.install(householdKeys)
+    }
+
     override fun onCleared() {
+        SignedInKeys.clear(householdKeys)
         // The graph's coroutine scope isn't cancelled, so its detection poller must not outlive
         // the graph's use: a later launch builds a new graph, and this one's would run beside it.
         graph.detectionAlertService.stop()

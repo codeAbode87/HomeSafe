@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.meticulouscreations.homesafe.domain.platform.NotificationPermission
 import com.meticulouscreations.homesafe.finance.domain.BudgetAlertSwitches
+import com.meticulouscreations.homesafe.github.GitHubEntry
 import com.meticulouscreations.homesafe.text.resolve
 import com.meticulouscreations.homesafe.viewmodel.BudgetAlertsState
 import com.meticulouscreations.homesafe.viewmodel.SettingsUiState
@@ -97,6 +98,7 @@ fun NotificationsSettingsScreen(onBack: () -> Unit, onOpenDoors: () -> Unit, mod
         modifier = modifier,
     ) {
         if (state.notificationsSupported) MuteAllCard(muted = state.notificationsMuted, onMute = viewModel::setNotificationsMuted)
+        GitHubEntry()
         AlertsSection(
             state = state,
             onPushNotifications = viewModel::setPushNotifications,

@@ -167,6 +167,15 @@ enum class NotificationGlyph(val resourceName: String, val layers: List<GlyphLay
             line("M6,15h4", width = 1.6f),
         ),
     ),
+    GITHUB(
+        "ic_notification_github",
+        // Somebody asking: a speech bubble with a question mark in it.
+        listOf(
+            line("M21,15a2,2 0 0,1 -2,2H7l-4,4V5a2,2 0 0,1 2,-2h14a2,2 0 0,1 2,2z"),
+            line("M9.6,8C9.9,6.8 10.9,6.1 12.1,6.1C13.5,6.1 14.5,6.9 14.5,8.1C14.5,9.3 13.4,9.8 12.6,10.3C12.2,10.6 12,10.9 12,11.4", accent = true),
+            fill(dot(12f, 14f, 1.1f), accent = true),
+        ),
+    ),
     DONE("ic_notification_done", listOf(line("M5,12.5l4.5,4.5l9.5,-10", width = 2.4f))),
 
     // ---- The fitness app ------------------------------------------------------------------------

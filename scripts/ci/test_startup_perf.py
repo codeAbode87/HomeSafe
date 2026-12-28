@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import call, patch
 
 CI = Path(__file__).resolve().parent
@@ -77,6 +78,17 @@ class StartupBuildTest(unittest.TestCase):
         self.assertIsNone(apk)
 
 
+class LaunchTest(unittest.TestCase):
+    def test_both_builds_start_fresh_with_runtime_permissions(self):
+        with tempfile.TemporaryDirectory() as out, patch.object(subprocess, "Popen") as launch:
+            for label in ("base", "head"):
+                gate.Side(label, label + ".apk", SimpleNamespace(out=out)).launch()
+                command = launch.call_args.args[0]
+                self.assertIn("--headless", command)
+                self.assertIn("--fresh", command)
+                self.assertEqual("grant", command[command.index("--permissions") + 1])
+
+
 class ReadingTest(unittest.TestCase):
     def test_the_launch_is_timed_from_where_the_app_starts(self):
         self.assertEqual({"launch.wall": 441, "launch.cpu": 415, "launch.total": 700},
@@ -92,6 +104,51 @@ class ReadingTest(unittest.TestCase):
     def test_counts_the_apps_own_classes_up_to_the_first_frame(self):
         self.assertEqual(2, gate.classes_loaded(LOG))
         self.assertEqual(0, gate.classes_loaded(LOG.replace("first-frame", "gone")))
+
+    def test_app_logging_splits_the_class_tag_from_its_name(self):
+        for interruption in ("unrelated log\nINFO: ready\n", "[apksim] ", " "):
+            split = LOG.replace("[class,load] a.c$d", "[class,load] " + interruption + "a.c$d")
+            self.assertEqual(2, gate.classes_loaded(split))
+
+    def test_frame_interrupts_a_jvm_class_load(self):
+        marker = "[apksim] first-frame   3091 ms  cpu   5990 ms  [SDK 37 Main Thread cpu 1794 blocked 0 waited 65]\n"
+        load = "[3.077s][info][class,load] late.One source: apksim:/app/\n"
+        before = LOG.split("[apksim] first-frame")[0]
+        for prefix in ("[3.077s]", "[3.077s][info]", "[3.077s][info][class,load] "):
+            with self.subTest(prefix=prefix):
+                log = before + prefix + marker + load[len(prefix):]
+                self.assertEqual(2, gate.classes_loaded(log))
+
+    def test_frame_inside_jvm_decorations_and_class_payload(self):
+        before = LOG.split("[apksim] first-frame")[0]
+        for decorations in ("", "[1.220s]", "[1.220s][info]", "[1.220s][info][class,load]"):
+            for space in ("", " "):
+                with self.subTest(decorations=decorations, space=space):
+                    log = (before + "[apksim] " + decorations + "first-frame" + space
+                           + "mm2 source: apksim:/app/\n            1231 ms  cpu   2020 ms  [SDK 37 Main Thread]\n")
+                    self.assertEqual(2, gate.classes_loaded(log))
+
+    def test_jvm_output_interrupts_the_frame_timing(self):
+        split = LOG.replace("first-frame              700 ms  cpu",
+                            "first-frame   [2.411s][info][class,load] late.One source: apksim:/app/\n"
+                            "2423[2.411s] ms[info][class,load] late.Two source: apksim:/app/\n  cpu")
+        self.assertEqual(2, gate.classes_loaded(split))
+        self.assertEqual(0, gate.classes_loaded("[0.1s][info][class,load] a.b source: apksim:/app/\n"
+                                                "[apksim] exit 0: --exit-after-first-frame\n"))
+
+    def test_nonzero_launch_is_rejected_even_with_a_frame(self):
+        side = gate.Side("head", "head.apk", SimpleNamespace(out="."))
+        with patch.object(side, "launch") as launch, patch.object(side, "output", return_value=LOG):
+            launch.return_value.wait.return_value = 1
+            with self.assertRaisesRegex(gate.Broken, "exited 1"):
+                side.classes()
+            launch.assert_called_once_with("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr:none")
+
+    def test_class_load_between_the_prefix_and_the_first_frame(self):
+        split = LOG.replace("[apksim] first-frame",
+                            "[apksim] [0.6s][info][class,load] a.d source: apksim:/app/\nfirst-frame")
+        self.assertEqual(3, gate.classes_loaded(split))
+        self.assertEqual(0, gate.classes_loaded(split.replace("first-frame", "first-frame missing")))
 
 
 class JudgeTest(unittest.TestCase):

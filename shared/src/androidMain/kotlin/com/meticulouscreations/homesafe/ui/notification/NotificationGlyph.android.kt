@@ -39,6 +39,7 @@ val NotificationGlyph.drawableRes: Int
         NotificationGlyph.DOOR -> R.drawable.ic_notification_door
         NotificationGlyph.SUMMARY -> R.drawable.ic_notification_summary
         NotificationGlyph.BUDGET -> R.drawable.ic_notification_budget
+        NotificationGlyph.GITHUB -> R.drawable.ic_notification_github
         NotificationGlyph.DONE -> R.drawable.ic_notification_done
         NotificationGlyph.RUN -> R.drawable.ic_notification_run
         NotificationGlyph.WORKOUT -> R.drawable.ic_notification_workout

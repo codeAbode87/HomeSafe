@@ -5,7 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -22,7 +21,6 @@ import com.meticulouscreations.homesafe.fakefrigate.FakeEvent
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
 import com.meticulouscreations.homesafe.fakefrigate.RecordedRequest
 import com.meticulouscreations.homesafe.ui.screens.CLIP_PLAYHEAD_TEST_TAG
-import org.junit.Assume.assumeFalse
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,8 +39,6 @@ import kotlin.time.Duration.Companion.seconds
  * Android puts it, and the desktop's downloader would save into the Downloads folder of whoever
  * runs the tests and open a Finder window on it.
  *
- * apksim plays the videos and checks both download requests. Its MediaStore cannot publish
- * Downloads, so only the two tests that read back a saved file require an Android device.
  */
 @OptIn(ExperimentalTestApi::class)
 class ClipJourneyTest {
@@ -89,7 +85,6 @@ class ClipJourneyTest {
 
     @Test
     fun aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays() {
-        assumeFalse("apksim cannot publish files to MediaStore.Downloads", ON_APKSIM)
         runAppJourney {
             val start = requestEditorClip()
             awaitNode(hasContentDescription("Clip saved"), "the Save button, saying the clip is saved", SAVE_WAIT)
@@ -146,7 +141,6 @@ class ClipJourneyTest {
 
     @Test
     fun aDetectionsClipDownloadsAsAVideoThatPlays() {
-        assumeFalse("apksim cannot publish files to MediaStore.Downloads", ON_APKSIM)
         val visitor = shortVisit()
         runAppJourney(FakeFrigateState.household().apply { events += visitor }) {
             requestDetectionClip(visitor)
@@ -322,9 +316,6 @@ class ClipJourneyTest {
         val SAVE = hasContentDescription("Save clip")
         const val TEN_SECONDS = "Make the clip 10s long"
         const val VISITOR = "Cat detected"
-
-        /** Whether this is apksim, Android's framework on the JVM, and not a phone or an emulator: Robolectric is only there. */
-        val ON_APKSIM: Boolean = runCatching { Class.forName("org.robolectric.Robolectric") }.isSuccess || Build.FINGERPRINT == "robolectric"
 
         /** The fake's video: five frames a second (see FakeVideo). */
         const val FRAMES_PER_SECOND = 5

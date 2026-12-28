@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written from NotificationGlyph.GITHUB (ui/notification/NotificationGlyphs.kt) by NotificationGlyphsTest: change the glyph there, not this file. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M21,15a2,2 0 0,1 -2,2H7l-4,4V5a2,2 0 0,1 2,-2h14a2,2 0 0,1 2,2z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.6,8C9.9,6.8 10.9,6.1 12.1,6.1C13.5,6.1 14.5,6.9 14.5,8.1C14.5,9.3 13.4,9.8 12.6,10.3C12.2,10.6 12,10.9 12,11.4" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10.9,14a1.1,1.1 0 1,0 2.2,0a1.1,1.1 0 1,0 -2.2,0z" />
+</vector>

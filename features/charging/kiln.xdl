@@ -1,0 +1,49 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  android {
+    androidResources false
+    hostTest true
+    namespace "com.meticulouscreations.homesafe.charging"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api ["org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :projects.shared,
+      :libs.compose.runtime,
+      :libs.compose.foundation,
+      :libs.compose.material3,
+      :projects.icons,
+      :libs.compose.ui,
+      :libs.compose.components.resources,
+      :libs.compose.uiToolingPreview,
+      :libs.navigationevent.compose,
+      :libs.androidx.lifecycle.viewmodelCompose,
+      :libs.androidx.lifecycle.runtimeCompose,
+      :libs.metrox.viewmodel.compose,
+      :libs.ktor.client.core,
+      :libs.ktor.client.contentNegotiation,
+      :libs.ktor.serialization.kotlinxJson,
+      :libs.kotlinx.serialization.json,
+      :libs.kotlinx.datetime,
+      "dev.zacsweers.metro:runtime:1.6.0",
+      "com.github.skydoves:compose-stability-runtime:0.15.0",
+    ]
+  }
+  commonTest {
+    implementation [
+      :projects.testing,
+      :libs.kotlin.test,
+      :libs.kotlinx.coroutinesTest,
+      :libs.ktor.client.mock,
+      :libs.compose.uiTest,
+    ]
+  }
+  androidMain { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+  metro { version "1.6.0" }
+  serialization {}
+}

@@ -74,12 +74,14 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.work.runtime)
+            implementation(libs.ktor.client.okhttp)
         }
         getByName("iosSimulatorArm64Test").kotlin.srcDir("src/uiTest/kotlin")
         getByName("androidDeviceTest").kotlin.srcDir("src/uiTest/kotlin")
         getByName("androidDeviceTest").dependencies {
             implementation(libs.compose.uiTestManifest)
-            // The older transitive Espresso calls a removed InputManager method on API 36.
+            // Match the app and shared UI tests on Android without InputManager.getInstance().
             implementation(libs.androidx.espresso.core)
             implementation(libs.androidx.testExt.junit)
         }

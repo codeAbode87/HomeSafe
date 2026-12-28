@@ -79,7 +79,8 @@ MARK = re.compile(r"^\[apksim\] +(\S+) +(\d+) ms +cpu +\d+ ms +\[.* cpu (\d+) bl
 # The last mark before apksim makes the app's Application and its ContentProviders.
 APP_STARTS = "native-lib-dir-done"
 FIRST_FRAME = "first-frame"
-LOADED = re.compile(r"\[class,load\] (\S+) source: apksim:/app/")
+# App logging can split the JVM tag from the class and its APK source.
+LOADED = re.compile(r"(?<!\S)(\S+) source: apksim:/app/")
 # 12-19 16:44:08.339 I/HomeSafeTTFP( 6018): signin.submit +508ms
 MILESTONE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+) I/HomeSafeTTFP\s*\(\s*\d+\):\s*(.+?) \+(\d+)ms")
 
@@ -126,8 +127,12 @@ def pixel_metrics(found):
 
 def classes_loaded(log):
     """How many of the app's classes were loaded before the first frame, from -Xlog:class+load."""
-    before, frame, _ = log.partition(f"] {FIRST_FRAME} ")
-    return len(set(LOADED.findall(before))) if frame else 0
+    # The JVM and apksim share stderr. A class record can land between
+    # any two fields of the frame mark, including its name and padding.
+    # Anchor on the stage, excluding --exit-after-first-frame and requiring
+    # timing output or an interrupted class record, never the exit message.
+    frame = re.search(rf"(?<![\w-]){FIRST_FRAME}(?= +\d| *\[| *\S+ source: )", log)
+    return len(set(LOADED.findall(log, 0, frame.start()))) if frame else 0
 
 
 class Side:
@@ -151,7 +156,8 @@ class Side:
     def launch(self, *args):
         with open(self.log, "w") as log:
             return subprocess.Popen(
-                ["docker", "exec", self.container, "apksim", "--headless", "--fresh",
+                # Both builds need local network access to reach the fake camera.
+                ["docker", "exec", self.container, "apksim", "--headless", "--fresh", "--permissions", "grant",
                  "--jvm", "-Dapksim.timing=verbose", *args, self.apk], stdout=log, stderr=subprocess.STDOUT)
 
     def output(self):
@@ -160,7 +166,11 @@ class Side:
 
     def classes(self):
         """The class count of one launch to its first frame. Slow to launch that way, so never timed."""
-        self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr").wait(timeout=180)
+        # Decorations are separate writes and can split the stage name
+        # from the apksim prefix. Only the class name and source matter.
+        status = self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr:none").wait(timeout=180)
+        if status:
+            raise Broken(f"class-count launch exited {status}\n{tail(self.output())}")
         count = classes_loaded(self.output())
         if not count:
             raise Broken(f"no class of the app was seen loading before a first frame\n{tail(self.output())}")

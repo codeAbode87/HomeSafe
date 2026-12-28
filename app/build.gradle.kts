@@ -171,8 +171,9 @@ kotlin {
         getByName("desktopTest").dependencies {
             implementation(project(":fake-frigate"))
             // FFmpeg's natives, which the players load to play the fake's recordings.
-            runtimeOnly(libs.ffmpeg.get().toString() + ":" + bytedecoHostPlatform())
-            runtimeOnly(libs.javacpp.get().toString() + ":" + bytedecoHostPlatform())
+            val bytedeco = bytedecoHostPlatform()
+            runtimeOnly(project.dependencies.variantOf(libs.ffmpeg) { classifier(bytedeco) })
+            runtimeOnly(project.dependencies.variantOf(libs.javacpp) { classifier(bytedeco) })
             implementation(libs.compose.uiTestJunit4)
             implementation(libs.kotlin.testJunit)
             // Skia for the machine the tests run on, which the library modules leave to the app.
@@ -193,7 +194,7 @@ kotlin {
             // Without it runComposeUiTest has no activity to host the composition and dies at
             // launch rather than at compile time.
             implementation(libs.compose.uiTestManifest)
-            // The older transitive Espresso calls a removed InputManager method on API 36.
+            // Match the Android app tests on platforms without InputManager.getInstance().
             implementation(libs.androidx.espresso.core)
             implementation(project(":fake-frigate"))
             // InstrumentationRegistry, for the context the journeys build the app graph with.
