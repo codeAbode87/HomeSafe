@@ -105,6 +105,20 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(2, gate.classes_loaded(LOG))
         self.assertEqual(0, gate.classes_loaded(LOG.replace("first-frame", "gone")))
 
+    def test_app_logging_splits_the_class_tag_from_its_name(self):
+        for interruption in ("unrelated log\nINFO: ready\n", "[apksim] ", " "):
+            split = LOG.replace("[class,load] a.c$d", "[class,load] " + interruption + "a.c$d")
+            self.assertEqual(2, gate.classes_loaded(split))
+
+    def test_frame_interrupts_a_jvm_class_load(self):
+        marker = "[apksim] first-frame   3091 ms  cpu   5990 ms  [SDK 37 Main Thread cpu 1794 blocked 0 waited 65]\n"
+        load = "[3.077s][info][class,load] late.One source: apksim:/app/\n"
+        before = LOG.split("[apksim] first-frame")[0]
+        for prefix in ("[3.077s]", "[3.077s][info]", "[3.077s][info][class,load] "):
+            with self.subTest(prefix=prefix):
+                log = before + prefix + marker + load[len(prefix):]
+                self.assertEqual(2, gate.classes_loaded(log))
+
     def test_jvm_output_interrupts_the_frame_timing(self):
         split = LOG.replace("first-frame              700 ms  cpu",
                             "first-frame   [2.411s][info][class,load] late.One source: apksim:/app/\n"

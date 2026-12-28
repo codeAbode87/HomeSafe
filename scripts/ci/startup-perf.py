@@ -79,7 +79,8 @@ MARK = re.compile(r"^\[apksim\] +(\S+) +(\d+) ms +cpu +\d+ ms +\[.* cpu (\d+) bl
 # The last mark before apksim makes the app's Application and its ContentProviders.
 APP_STARTS = "native-lib-dir-done"
 FIRST_FRAME = "first-frame"
-LOADED = re.compile(r"\[class,load\] (\S+) source: apksim:/app/")
+# App logging can split the JVM tag from the class and its APK source.
+LOADED = re.compile(r"(?<!\S)(\S+) source: apksim:/app/")
 # 12-19 16:44:08.339 I/HomeSafeTTFP( 6018): signin.submit +508ms
 MILESTONE = re.compile(r"^(\d\d-\d\d \d\d:\d\d:\d\d\.\d+) I/HomeSafeTTFP\s*\(\s*\d+\):\s*(.+?) \+(\d+)ms")
 
@@ -126,11 +127,10 @@ def pixel_metrics(found):
 
 def classes_loaded(log):
     """How many of the app's classes were loaded before the first frame, from -Xlog:class+load."""
-    # The JVM writes class loads to the same stream as apksim's printf. It
-    # can interrupt before the stage name or anywhere in the numbers after
-    # it. Count only loads before the stage, even if the timing is split.
-    frame = re.search(rf"^(?:\[apksim\] +)?{FIRST_FRAME} +(?=\d+|\[\d+\.\d+s\]\[info\]\[class,load\])",
-                      log, re.MULTILINE)
+    # The two writers share stderr. The apksim prefix can follow part of
+    # a JVM line, or a JVM line can split the prefix from the stage. The
+    # stage itself is the cutoff, even when the numbers are interrupted.
+    frame = re.search(rf"(?:\[apksim\] +|^){FIRST_FRAME} +(?=\d|\[)", log, re.MULTILINE)
     return len(set(LOADED.findall(log, 0, frame.start()))) if frame else 0
 
 
