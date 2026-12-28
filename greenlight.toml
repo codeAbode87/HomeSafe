@@ -1,9 +1,11 @@
 # greenlight (github.com/aglose/greenlight): detekt's rules, ktlint, compose-rules and Android
-# lint's source-only checks in one pass over the sources, with no Gradle, no compilation and one
-# baseline. It took the place of the Gradle detekt and ktlint plugins; the `greenlight` job in
-# .github/workflows/ci.yml runs it on every pull request, and the Android lint leg hands it the
-# lint checks that need types.
+# lint's checks in one pass over the sources, with no compilation and one baseline. It took the
+# place of the Gradle detekt and ktlint plugins and of lint on pull requests: the `greenlight` job
+# in .github/workflows/ci.yml runs it with a model of the build (the libraries' types), and real
+# lint runs nightly (android-lint-nightly.yml).
 #
+#   greenlight model                              the libraries' types, for lint's typed checks
+#                                                 (run it again when the build files change)
 #   greenlight check                              fails on findings the baseline doesn't hold
 #   greenlight check --changed-since origin/main  only the files this branch changed
 #   greenlight fix                                formats as ktlint would (--dry-run: name the files)
