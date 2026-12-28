@@ -8,7 +8,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api [:projects.resources, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    api [:projects.resources, "org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
     implementation [
       :libs.compose.runtime,
       :libs.ktor.client.core,
