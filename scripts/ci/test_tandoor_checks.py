@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 import textwrap
 import unittest
 
@@ -23,6 +24,28 @@ class TandoorSelection(unittest.TestCase):
         for name in ("androidApp/build.gradle.kts", "scripts/ci/tandoor_preview.py",
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True))
+
+    def test_rename_out_of_preview_on_a_two_commit_checkout(self):
+        selector = Path(__file__).with_name("tandoor_checks.py").resolve()
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                "-c", "commit.gpgSign=false", *args], cwd=root, check=True, capture_output=True)
+
+            git("init", "-q")
+            old = root / "androidApp/src/preview/old.xml"
+            old.parent.mkdir(parents=True)
+            old.write_text("preview")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            git("mv", str(old), "elsewhere.xml")
+            git("commit", "-qm", "move")
+            git("clone", "-q", "--depth=2", root.as_uri(), "checkout")
+            result = subprocess.check_output(["python3", "-I", "-B", str(selector)],
+                                             cwd=root / "checkout", text=True)
+            self.assertEqual(result.splitlines(), ["native=false", "preview=true"])
 
     def gate(self, native_result="success", preview_result="success", event="pull_request", **outputs):
         ci = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
