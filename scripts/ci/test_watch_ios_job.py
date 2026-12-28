@@ -42,7 +42,7 @@ def stamp(minutes_ago=0):
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def runner(status, labels=("self-hosted", "macOS", "ARM64")):
+def runner(status, labels=("self-hosted", "macOS", "ARM64", "homesafe-ios")):
     return {"name": "homesafe-mac", "status": status, "labels": [{"name": label} for label in labels]}
 
 
@@ -165,6 +165,15 @@ class WatchIosJobTest(unittest.TestCase):
     def test_a_job_queued_past_the_timeout_with_the_mac_offline_falls_back(self):
         self.assertEqual(
             self.watch([job("queued", runner=None, minutes_ago=20)], runners=[runner("offline")]),
+            (0, "result=fallback"),
+        )
+
+    def test_dmg_runner_cannot_keep_ios_waiting(self):
+        self.assertEqual(
+            self.watch(
+                [job("queued", runner=None, minutes_ago=20)],
+                runners=[runner("online", labels=("self-hosted", "macOS", "homesafe-dmg"))],
+            ),
             (0, "result=fallback"),
         )
 

@@ -58,7 +58,7 @@ mac_online() {
     local online
     [ -n "${RUNNERS_TOKEN:-}" ] || return 1
     online=$(GH_TOKEN=$RUNNERS_TOKEN gh api "repos/$GITHUB_REPOSITORY/actions/runners" --paginate \
-        --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "self-hosted") and any(.labels[]; .name == "macOS"))] | length' \
+        --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "self-hosted") and any(.labels[]; .name == "macOS") and any(.labels[]; .name == "homesafe-ios"))] | length' \
         | awk '{ n += $1 } END { print n + 0 }') || return 1
     [ "$online" -gt 0 ]
 }
@@ -113,7 +113,7 @@ while :; do
         in_progress)
             ;;
         *)
-            created=$(date -d "$(jq -r '.created_at' <<< "$job")" +%s)
+            created=$(jq -r '.created_at | fromdateiso8601' <<< "$job")
             waited=$(( $(date +%s) - created ))
             if [ "$ON_MAC" = "true" ] && [ "$waited" -ge "$start_timeout" ]; then
                 if ! mac_online; then

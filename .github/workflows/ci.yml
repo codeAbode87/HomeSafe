@@ -354,7 +354,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -680,7 +680,7 @@ jobs:
         run: |
           set -o pipefail
           hosted='"macos-latest"'
-          mac='["self-hosted", "macOS"]'
+          mac='["self-hosted", "macOS", "homesafe-ios"]'
           pick() {
             echo "runs-on=$1" >> "$GITHUB_OUTPUT"
             echo "on-mac=$([ "$1" = "$mac" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -708,7 +708,7 @@ jobs:
             exit 0
           fi
           if ! online=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners" --paginate \
-              --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "self-hosted") and any(.labels[]; .name == "macOS"))] | length' \
+              --jq '[.runners[] | select(.status == "online" and any(.labels[]; .name == "self-hosted") and any(.labels[]; .name == "macOS") and any(.labels[]; .name == "homesafe-ios"))] | length' \
               | awk '{ n += $1 } END { print n + 0 }'); then
             echo "::warning::Couldn't read the repository's runners with RUNNER_STATUS_TOKEN; the iOS job is sent to the self-hosted Mac regardless."
             pick "$mac"
