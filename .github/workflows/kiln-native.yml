@@ -10,6 +10,7 @@ on:
       - 'gradle/libs.versions.toml'
       - 'scripts/ci/*kiln*.py'
       - '.github/workflows/kiln-native.yml'
+      - '.github/workflows/build-runner.yml'
   push:
     branches: [main]
 
@@ -21,9 +22,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  runner:
+    uses: ./.github/workflows/build-runner.yml
+    with:
+      target: android
+    secrets:
+      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   native:
     name: Locked Android debug build, host tests, lint and apksim
-    runs-on: ubuntu-24.04
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 120
     env:
       KILN_CMDLINE_TOOLS: '24.0'
