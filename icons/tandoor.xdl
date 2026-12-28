@@ -1,6 +1,7 @@
 kmpLibrary {
   android {
     androidResources false
+    moduleName "HomeSafe:icons"
     namespace "com.meticulouscreations.homesafe.icons"
     compileSdk 37
     minSdk 33

@@ -5,6 +5,7 @@ kmpLibrary {
     hostTest true
     deviceTest true
     deviceRunner "androidx.test.runner.AndroidJUnitRunner"
+    moduleName "HomeSafe:shared"
     namespace "com.meticulouscreations.homesafe.shared"
     compileSdk 37
     minSdk 33

@@ -4,6 +4,7 @@ kmpLibrary {
     hostTest true
     deviceTest true
     deviceRunner "androidx.test.runner.AndroidJUnitRunner"
+    moduleName "HomeSafe:atlas"
     namespace "com.meticulouscreations.homesafe.atlas"
     compileSdk 37
     minSdk 33

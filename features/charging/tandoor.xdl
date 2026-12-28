@@ -3,6 +3,7 @@ kmpLibrary {
   android {
     androidResources false
     hostTest true
+    moduleName "HomeSafe:charging"
     namespace "com.meticulouscreations.homesafe.charging"
     compileSdk 37
     minSdk 33

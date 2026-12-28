@@ -2,6 +2,7 @@ kmpLibrary {
   kotlin { compilerArguments ["-Xexpect-actual-classes"] }
   android {
     androidResources false
+    moduleName "HomeSafe:kit"
     namespace "com.meticulouscreations.homesafe.kit"
     compileSdk 37
     minSdk 33

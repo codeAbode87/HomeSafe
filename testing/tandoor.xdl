@@ -1,6 +1,7 @@
 kmpLibrary {
   android {
     androidResources false
+    moduleName "HomeSafe:testing"
     namespace "com.meticulouscreations.homesafe.testing"
     compileSdk 37
     minSdk 33
