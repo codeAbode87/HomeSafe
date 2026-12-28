@@ -210,7 +210,7 @@ def make_sdk_tool_responder(
         if tool == "apksigner":
             side = side_for(args[-1])
             fp = ref_signer if side == "ref" else cand_signer
-            return f"Signer #1 certificate SHA-256 digest: {fp}\n".encode("ascii")
+            return f"Number of signers: 1\nSigner #1 certificate SHA-256 digest: {fp}\n".encode("ascii")
         if tool == "aapt2":
             sub = args[2]
             apk_arg = args[3]
@@ -271,6 +271,12 @@ def make_sdk_tool_responder(
                         '(Raw: "com.meticulouscreations.homesafe.AppIconClassic")\n'
                         '        A: android:targetActivity(0x01010202)="com.meticulouscreations.homesafe.MainActivity" '
                         '(Raw: "com.meticulouscreations.homesafe.MainActivity")\n'
+                        '        A: android:exported(0x01010010)=true\n'
+                        '        E: intent-filter\n'
+                        '          E: action\n'
+                        '            A: android:name="android.intent.action.MAIN"\n'
+                        '          E: category\n'
+                        '            A: android:name="android.intent.category.LAUNCHER"\n'
                         f"{extra_lines}"
                     ).encode("utf-8")
                 if target == "res/cd.xml":
@@ -574,6 +580,34 @@ class ComparePreviewApksTests(unittest.TestCase):
         self.assertEqual(result["checks"]["services"], 1)
         self.assertEqual(result["checks"]["abis"], ["arm64-v8a"])
         self.assertGreaterEqual(len(result["unverified_limits"]), 3)
+
+    def test_build_tools_37_and_invalid_signer_reports(self):
+        count = b"Number of signers: 1\n"
+        v2 = f"V2 Signer: certificate SHA-256 digest: {SYNTHETIC_DEBUG_FP}\n".encode()
+        v3 = v2.replace(b"V2", b"V3")
+        self.assertEqual(kp.parse_signer(count + v2 + v3, "test"), SYNTHETIC_DEBUG_FP)
+        for bad in (count, v2, count + count + v2, count.replace(b"1", b"2") + v2,
+                    count + v2 + v3.replace(SYNTHETIC_DEBUG_FP.encode(), OTHER_FP.encode()),
+                    count + v2 + b"Signer #2 certificate SHA-256 digest: invalid\n"):
+            with self.assertRaises(kp.Blocked):
+                kp.parse_signer(bad, "test")
+
+    def test_alias_only_launcher_and_hex_colors(self):
+        self._build_matching_pair()
+        respond = make_sdk_tool_responder(ref_apk=self.ref_apk, cand_apk=self.cand_apk)
+
+        def alias_only(*args):
+            result = respond(*args)
+            return b"\n".join(line for line in result.split(b"\n") if not line.startswith(b"launchable-activity:")).replace(
+                b"(type 0x1c)0x", b"#"
+            )
+
+        with patch.object(kp, "run", side_effect=alias_only):
+            result = kp.compare_preview_apks(
+                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8,
+                expected_cert_sha256=SYNTHETIC_DEBUG_FP, env=self.env,
+            )
+        self.assertTrue(result["ok"])
 
     def test_rejects_play_upload_cert_and_signer_mismatch(self):
         self._build_matching_pair()

@@ -1020,6 +1020,7 @@ def parse_manifest_xmltree(tree_bytes, side):
     except UnicodeDecodeError:
         raise Blocked(f"invalid UTF-8 in {side} AndroidManifest xmltree") from None
 
+    tree = ET.Element("root")
     stack = []
     manifest_seen = False
     app_count = 0
@@ -1040,7 +1041,8 @@ def parse_manifest_xmltree(tree_bytes, side):
             tag = elem_match.group(2)
             while stack and stack[-1][0] >= indent:
                 stack.pop()
-            stack.append((indent, tag))
+            node = ET.SubElement(stack[-1][2] if stack else tree, tag)
+            stack.append((indent, tag, node))
             if len(stack) == 1:
                 if tag != "manifest":
                     raise Blocked(f"{side} AndroidManifest root element is not manifest")
@@ -1060,6 +1062,7 @@ def parse_manifest_xmltree(tree_bytes, side):
         raw_name = attr_match.group(2)
         raw_val = attr_match.group(3)
         attr_name = raw_name.rsplit(":", 1)[-1]
+        stack[-1][2].set(attr_name, _parse_xmltree_attr_value(raw_val))
         current_tag = stack[-1][1]
         parent_tag = stack[-2][1] if len(stack) >= 2 else None
 
@@ -1086,10 +1089,43 @@ def parse_manifest_xmltree(tree_bytes, side):
 
     if not manifest_seen or app_count != 1 or not package:
         raise Blocked(f"incomplete AndroidManifest.xml in {side} APK")
+    # aapt2 badging omits launchable-activity for HomeSafe's icon aliases.
+    launchers = []
+    for alias in tree.findall("manifest/application/activity-alias"):
+        if not _attr_value_is_true(alias.get("enabled", "true")) or not _attr_value_is_true(alias.get("exported", "false")):
+            continue
+        for intent in alias.findall("intent-filter"):
+            if (intent.find("action[@name='android.intent.action.MAIN']") is not None
+                    and intent.find("category[@name='android.intent.category.LAUNCHER']") is not None):
+                if not alias.get("name") or _resolve_component(package, alias.get("targetActivity", "")) not in components["activity"]:
+                    raise Blocked(f"invalid launcher alias in {side} APK")
+                launchers.append(_resolve_component(package, alias.get("name")))
+    if len(launchers) != 1:
+        raise Blocked(f"expected one enabled launcher alias in {side} APK")
     return {
         "package": package,
+        "launcher": launchers[0],
         "components": {tag: tuple(sorted(names)) for tag, names in components.items()},
     }
+
+
+def parse_signer(output, side):
+    # Build Tools 37 labels certificates by signature scheme instead of index.
+    counts = re.findall(rb"^Number of signers: (.*)$", output, re.M)
+    rows = [line for line in output.splitlines() if b"certificate SHA-256 digest:" in line]
+    if counts != [b"1"] or not rows:
+        raise Blocked(f"{side} preview APK must have exactly one signer")
+    fingerprints = set()
+    for row in rows:
+        match = re.fullmatch(
+            rb"(?:Signer #1|V[1-4](?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-fA-F0-9]{64})", row
+        )
+        if not match:
+            raise Blocked(f"unexpected {side} signer certificate format")
+        fingerprints.add(match[1].decode("ascii").lower())
+    if len(fingerprints) != 1:
+        raise Blocked(f"conflicting {side} signer certificates")
+    return fingerprints.pop()
 
 
 def parse_badging(badging_bytes, side):
@@ -1127,9 +1163,7 @@ def parse_badging(badging_bytes, side):
     if not label:
         raise Blocked(f"missing application-label in {side} APK")
     launcher_match = re.search(r"^launchable-activity:\s+name='([\w.$]+)'", text, re.M)
-    if not launcher_match:
-        raise Blocked(f"missing launchable activity in {side} APK")
-    launcher = _resolve_component(package, launcher_match.group(1))
+    launcher = _resolve_component(package, launcher_match.group(1)) if launcher_match else None
     return {
         "package": package,
         "version_code": version_code,
@@ -1193,7 +1227,7 @@ def verify_preview_overlay(apk, resources_bytes, xml_tree_fn, *, expected_label,
             for rel_path in xml_paths
         )
         for color in expected_preview_colors:
-            if f"0x{color}" not in combined:
+            if not re.search(rf":color(?:\(0x[0-9a-f]+\))?=(?:\(type 0x1c\))?(?:0x|#){color}\b", combined):
                 raise Blocked(f"preview launcher icon overlay missing from {side} APK")
 
 
@@ -1397,15 +1431,8 @@ def compare_preview_apks(
     def inspect_one(apk, pg_details, side):
         # Alignment & APK signature verification
         sdk_tool(apk, "zipalign", "-c", "-P", "16", "4", apk)
-        certs = sdk_tool(apk, "apksigner", "verify", "--print-certs", apk)
-        signers = re.findall(
-            rb"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$",
-            certs,
-            re.M,
-        )
-        if len(signers) != 1:
-            raise Blocked(f"{side} preview APK must have exactly one signer (found {len(signers)})")
-        signer_fp = signers[0].decode("ascii").lower()
+        certs = sdk_tool(apk, "apksigner", "verify", "--verbose", "--print-certs", apk)
+        signer_fp = parse_signer(certs, side)
         if hmac.compare_digest(signer_fp, PLAY_UPLOAD_CERT_SHA256):
             raise Blocked(f"{side} preview APK is signed with Play upload certificate")
         if expected_fp is not None and not hmac.compare_digest(signer_fp, expected_fp):
@@ -1426,6 +1453,9 @@ def compare_preview_apks(
 
         manifest_tree = xml_tree(apk, "AndroidManifest.xml")
         manifest_info = parse_manifest_xmltree(manifest_tree, side)
+        if badging["launcher"] not in (None, manifest_info["launcher"]):
+            raise Blocked(f"{side} launcher disagrees with manifest")
+        badging["launcher"] = manifest_info["launcher"]
         if manifest_info["package"] != badging["package"]:
             raise Blocked(f"{side} preview APK manifest package disagrees with badging")
 
