@@ -4,6 +4,8 @@ on: workflow_dispatch
 
 permissions:
   contents: read
+  actions: read
+  deployments: read
 
 concurrency:
   group: kiln-release-comparison
@@ -21,10 +23,17 @@ jobs:
     steps:
       - &verify-policy
         name: Verify protected review policy, signing environment and current main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          repo=https://api.github.com/repos/codeAbode87/HomeSafe
-          api() { curl -fsS --max-time 30 -H "Cache-Control: no-cache" "$1"; }
+          repo=repos/codeAbode87/HomeSafe
+          api() {
+            gh api -H "Cache-Control: no-cache" "$1" || {
+              echo "::error::Cannot read $1 for comparison preflight" >&2
+              return 1
+            }
+          }
           api "$repo/branches/main" | jq -e --arg sha "$GITHUB_SHA" '
             .protected == true and .commit.sha == $sha' >/dev/null
           api "$repo/environments/play-internal" | jq -e '.id == 21533290872' >/dev/null
