@@ -9,17 +9,26 @@ concurrency:
   group: kiln-release-comparison
   cancel-in-progress: false
 
+env:
+  # Public upload certificate verified in Play Console.
+  UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
+
 jobs:
   preflight:
-    if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require independent review and branch protection before requesting signing secrets
+      - &verify-policy
+        name: Verify protected review policy, signing environment and current main
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 30 \
-            https://api.github.com/repos/codeAbode87/HomeSafe/environments/kiln-comparison |
+          repo=https://api.github.com/repos/codeAbode87/HomeSafe
+          api() { curl -fsS --max-time 30 -H "Cache-Control: no-cache" "$1"; }
+          api "$repo/branches/main" | jq -e --arg sha "$GITHUB_SHA" '
+            .protected == true and .commit.sha == $sha' >/dev/null
+          api "$repo/environments/play-internal" | jq -e '.id == 21533290872' >/dev/null
+          api "$repo/environments/kiln-comparison" |
             jq -e '
               .id == 32430871695 and
               .can_admins_bypass == false and
@@ -31,20 +40,35 @@ jobs:
               exit 1
             }
 
-  compare:
+  approve:
     needs: preflight
     environment: kiln-comparison
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Recheck after the review wait, before allowing the signing job.
+      - *verify-policy
+      - name: Verify the independently recorded upload certificate
+        env:
+          REVIEWED_PIN: ${{ vars.KILN_UPLOAD_CERT_SHA256 }}
+        run: test "$REVIEWED_PIN" = "$UPLOAD_CERT_SHA256"
+
+  compare:
+    needs: approve
+    # A partial rerun could reuse an earlier successful approval job.
+    # Require a new dispatch and review for every retry.
+    if: needs.approve.result == 'success' && github.run_attempt == 1
+    environment: play-internal
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
-      - name: Check comparison configuration before building
+      - name: Check signing inputs before building
         env:
-          UPLOAD_CERT_SHA256: ${{ vars.KILN_UPLOAD_CERT_SHA256 }}
           CONFIGURED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' && secrets.GOOGLE_SERVICES_JSON != '' }}
         run: |
           set -euo pipefail
-          if [[ "$CONFIGURED" != true || "$UPLOAD_CERT_SHA256" != 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0' ]]; then
-            echo "::error::Check the kiln-comparison signing inputs and Play upload certificate pin."
+          if [[ "$CONFIGURED" != true ]]; then
+            echo "::error::Missing signing inputs in play-internal."
             exit 1
           fi
 
@@ -74,10 +98,9 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p kiln
 
+      - *verify-policy
       - name: Check upload identity and compare signed AABs without publishing
         env:
-          # Independently recorded from the Play Console upload certificate.
-          UPLOAD_CERT_SHA256: ${{ vars.KILN_UPLOAD_CERT_SHA256 }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
