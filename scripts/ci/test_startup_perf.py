@@ -105,6 +105,21 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(2, gate.classes_loaded(LOG))
         self.assertEqual(0, gate.classes_loaded(LOG.replace("first-frame", "gone")))
 
+    def test_jvm_output_interrupts_the_frame_timing(self):
+        split = LOG.replace("first-frame              700 ms  cpu",
+                            "first-frame   [2.411s][info][class,load] late.One source: apksim:/app/\n"
+                            "2423[2.411s] ms[info][class,load] late.Two source: apksim:/app/\n  cpu")
+        self.assertEqual(2, gate.classes_loaded(split))
+        self.assertEqual(0, gate.classes_loaded("[0.1s][info][class,load] a.b source: apksim:/app/\n"
+                                                "[apksim] exit 0: --exit-after-first-frame\n"))
+
+    def test_nonzero_launch_is_rejected_even_with_a_frame(self):
+        side = gate.Side("head", "head.apk", SimpleNamespace(out="."))
+        with patch.object(side, "launch") as launch, patch.object(side, "output", return_value=LOG):
+            launch.return_value.wait.return_value = 1
+            with self.assertRaisesRegex(gate.Broken, "exited 1"):
+                side.classes()
+
     def test_class_load_between_the_prefix_and_the_first_frame(self):
         split = LOG.replace("[apksim] first-frame",
                             "[apksim] [0.6s][info][class,load] a.d source: apksim:/app/\nfirst-frame")

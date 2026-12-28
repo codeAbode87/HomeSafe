@@ -126,9 +126,11 @@ def pixel_metrics(found):
 
 def classes_loaded(log):
     """How many of the app's classes were loaded before the first frame, from -Xlog:class+load."""
-    # The JVM can log a class load between "[apksim] " and the timing, leaving the
-    # first-frame timing at the start of the next line. Count that class too.
-    frame = re.search(rf"^(?:\[apksim\] +)?{FIRST_FRAME} +\d+ ms +cpu +\d+ ms ", log, re.MULTILINE)
+    # The JVM writes class loads to the same stream as apksim's printf. It
+    # can interrupt before the stage name or anywhere in the numbers after
+    # it. Count only loads before the stage, even if the timing is split.
+    frame = re.search(rf"^(?:\[apksim\] +)?{FIRST_FRAME} +(?=\d+|\[\d+\.\d+s\]\[info\]\[class,load\])",
+                      log, re.MULTILINE)
     return len(set(LOADED.findall(log, 0, frame.start()))) if frame else 0
 
 
@@ -163,7 +165,9 @@ class Side:
 
     def classes(self):
         """The class count of one launch to its first frame. Slow to launch that way, so never timed."""
-        self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr").wait(timeout=180)
+        status = self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr").wait(timeout=180)
+        if status:
+            raise Broken(f"class-count launch exited {status}\n{tail(self.output())}")
         count = classes_loaded(self.output())
         if not count:
             raise Broken(f"no class of the app was seen loading before a first frame\n{tail(self.output())}")
