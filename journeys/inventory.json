@@ -1696,7 +1696,7 @@
       "id": "state:RecorderProblem.LOCATION_REFUSED",
       "kind": "state",
       "label": "RecorderProblem LOCATION_REFUSED",
-      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:407"
+      "source": "features/fitness/src/commonMain/kotlin/com/meticulouscreations/homesafe/fitness/domain/RunRecording.kt:412"
     },
     {
       "id": "state:RouteAccess.ASK",
