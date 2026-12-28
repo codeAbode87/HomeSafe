@@ -4,6 +4,7 @@ kmpLibrary {
   android {
     hostTest true
     deviceTest true
+    deviceRunner "androidx.test.runner.AndroidJUnitRunner"
     namespace "com.meticulouscreations.homesafe.app"
     compileSdk 37
     minSdk 33

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -50,6 +51,19 @@ class DeviceApksTest(unittest.TestCase):
         with patch.object(driver.subprocess, "run", side_effect=build or self.build), \
                 contextlib.redirect_stdout(io.StringIO()):
             driver.assemble(self.root)
+
+    def test_committed_device_runners_match_gradle(self):
+        root = Path(__file__).resolve().parents[2]
+        modules = driver.suites(root, (root / "kiln.lock").read_text())
+        for name, module in modules.items():
+            with self.subTest(module=name):
+                gradle = (module / "build.gradle.kts").read_text()
+                xdl = (module / "kiln.xdl").read_text()
+                app = name == "androidApp"
+                prop = "testInstrumentationRunner" if app else "instrumentationRunner"
+                runner, = re.findall(rf'^\s*{prop}\s*=\s*"([^"]+)"', gradle, re.M)
+                key = "runner" if app else "deviceRunner"
+                self.assertEqual(re.findall(rf'\b{key}\s+"([^"]+)"', xdl), [runner])
 
     def test_all_suites_assemble_locked_into_runner_layout(self):
         self.run_driver()
