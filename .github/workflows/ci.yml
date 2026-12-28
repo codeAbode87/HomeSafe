@@ -366,14 +366,17 @@ jobs:
       native: ${{ steps.tandoor.outputs.native }}
       preview: ${{ steps.tandoor.outputs.preview }}
     steps:
+      # Which Tandoor jobs this change needs. A run started by hand on a branch selects them too:
+      # the PR autopilot and the Dependency updates workflow start one after they push to a pull
+      # request, and merge on its result. It has no merge commit, so it needs the history back to main.
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
+        if: github.ref != 'refs/heads/main'
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
           sparse-checkout: scripts/ci
       - id: tandoor
-        if: github.event_name == 'pull_request'
+        if: github.ref != 'refs/heads/main'
         run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
@@ -835,12 +838,15 @@ jobs:
           else
             not_run='["ios-hosted"]'
           fi
-          # Every selected job must succeed. Only a deliberate skip is allowed.
+          # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
+          # selected here: tandoor-native.yml runs there by itself.
           for kind in native preview; do
             selected=$(jq -r --arg kind "$kind" '.["already-tested"].outputs[$kind] // ""' <<< "$NEEDS")
             result=$(jq -r --arg job "tandoor-$kind" '.[$job].result' <<< "$NEEDS")
-            case "$GITHUB_EVENT_NAME/$selected/$result" in
-              pull_request/true/success|pull_request/false/skipped|push//skipped|workflow_dispatch//skipped) ;;
+            on=branch
+            if [ "$GITHUB_REF" = refs/heads/main ]; then on=main; fi
+            case "$on/$selected/$result" in
+              branch/true/success|branch/false/skipped|main//skipped) ;;
               *) echo "::error::Tandoor $kind selection '$selected' ended $result"; exit 1 ;;
             esac
           done
