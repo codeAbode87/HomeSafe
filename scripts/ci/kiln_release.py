@@ -76,9 +76,11 @@ def compare(work):
                  RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
                  ORG_GRADLE_PROJECT_requireReleaseSigning="true")
     driver.kiln(project, model, "import", "release", "--android-only")
+    print("Checking release lock and Android-only scope", flush=True)
     lock = project / "kiln.lock"
     original = lock.read_bytes()
     require(b"[import scope]\nandroid\n" in original and not (project / ".kiln/import-pending").exists())
+    print("Verifying offline release model", flush=True)
     driver.kiln(project, model, "check", "release", "--android-only", "--offline",
                 "--model", ".kiln/gradle.json")
     require(lock.read_bytes() == original)
