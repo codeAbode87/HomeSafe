@@ -10,10 +10,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require independent review and branch protection before requesting signing secrets
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 \
+            https://api.github.com/repos/codeAbode87/HomeSafe/environments/play-internal |
+            jq -e '
+              .id == 21533290872 and
+              .deployment_branch_policy.protected_branches == true and
+              any(.protection_rules[]; .type == "required_reviewers" and
+                .prevent_self_review == true and (.reviewers | length) > 0)
+            ' >/dev/null || {
+              echo "::error::Cannot verify play-internal branch protection and independent approval."
+              exit 1
+            }
+
   compare:
-    if: github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    # Verify before dispatch. Restrict deployments to main, require independent
-    # review, prevent self-review, and keep these values environment-only.
+    needs: preflight
     environment: play-internal
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -27,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/kiln
-          ref: 293cd434beaeb5652fb99bb38476ed8a458f9094
+          ref: af0087f9635bf13af630724f1fc8ea7470e93b2d
           path: kiln
           persist-credentials: false
 
@@ -40,7 +58,7 @@ jobs:
         working-directory: kiln/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 293cd434beaeb5652fb99bb38476ed8a458f9094
+          test "$(git rev-parse HEAD)" = af0087f9635bf13af630724f1fc8ea7470e93b2d
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p kiln
 
