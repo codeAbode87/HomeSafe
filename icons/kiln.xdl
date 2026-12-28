@@ -6,7 +6,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api [:libs.compose.icons.core, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    api [:libs.compose.icons.core, "org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
     implementation [:libs.compose.ui]
   }
 }

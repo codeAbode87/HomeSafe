@@ -8,7 +8,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api [:projects.database, :projects.core-model, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    api [:projects.database, :projects.core-model, "org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
     implementation [
       :libs.compose.runtime,
       :libs.ktor.client.core,
@@ -18,18 +18,18 @@ kmpLibrary {
       :libs.kotlinx.datetime,
       :libs.cryptography.core,
       :libs.cryptography.provider.optimal,
-      "dev.zacsweers.metro:runtime:1.6.0",
+      "dev.zacsweers.metro:runtime:1.6.1",
     ]
   }
   commonTest {
     implementation [:libs.kotlin.test, :libs.kotlinx.coroutinesTest, :libs.ktor.client.mock]
   }
-  androidMain { api [:libs.androidx.tracing], implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
-  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidMain { api [:libs.androidx.tracing], implementation ["dev.zacsweers.metro:runtime:1.6.1"] }
+  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.1"] }
   androidDeviceTest {
-    implementation [:libs.androidx.test.runner, "dev.zacsweers.metro:runtime:1.6.0"]
+    implementation [:libs.androidx.test.runner, "dev.zacsweers.metro:runtime:1.6.1"]
   }
 
-  metro { version "1.6.0" }
+  metro { version "1.6.1" }
   serialization {}
 }
