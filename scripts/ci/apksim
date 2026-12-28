@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Nines reads the control port from stdout. Share only the APK and its screenshot staging directory.
+set -eu
+apk=${!#}
+exec docker run --rm --network host -e APKSIM_LOGCAT -e TMPDIR \
+  -v "$apk:$apk:ro" -v "$TMPDIR:$TMPDIR" "${APKSIM_IMAGE:?}" "$@"

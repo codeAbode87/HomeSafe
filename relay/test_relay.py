@@ -1834,6 +1834,215 @@ class VisitMovementTest(unittest.TestCase):
         self.assertEqual("Person and car in the driveway", self.visit(c).sentence(["driveway"])[1])
 
 
+class CrossCameraVisitsTest(unittest.TestCase):
+    """One person walking from the Front Yard to the Front Door is one visit and one notification."""
+
+    T = 1_790_360_000.0
+    YARD, DOOR, BACK = "hikvision_1", "amcrest_1", "hikvision_2"
+
+    def setUp(self):
+        self.cars, relay.HOUSEHOLD_CARS = relay.HOUSEHOLD_CARS, {"andrews_tesla": {}}
+        self.links, relay.LINKED_CAMERAS = relay.LINKED_CAMERAS, [[self.YARD, self.DOOR]]
+        self.visits = relay.Visits()
+
+    def tearDown(self):
+        relay.HOUSEHOLD_CARS = self.cars
+        relay.LINKED_CAMERAS = self.links
+
+    def judge(self, item, now=None):
+        visit, sound = self.visits.judge(item, now if now is not None else item["start_time"] + 5)
+        return visit.id, sound
+
+    def test_the_config_reads_groups_by_commas_and_cameras_by_plus(self):
+        self.assertEqual([["hikvision_1", "amcrest_1"], ["a", "b", "c"]], relay.parse_linked_cameras(" hikvision_1+amcrest_1 , a+b+c+a"))
+        self.assertEqual([], relay.parse_linked_cameras(""), "off by default")
+        self.assertEqual([], relay.parse_linked_cameras("hikvision_1,amcrest_1+"), "a camera on its own links nothing")
+
+    def test_a_person_walking_on_to_a_linked_camera_joins_the_visit_quietly(self):
+        self.assertEqual(("a", True), self.judge(review("a", self.T, ["person"], end=self.T + 30)))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertIs(visit, self.visits.by_camera[self.YARD], "filed under both")
+        self.assertEqual([self.YARD, self.DOOR], visit.cameras)
+
+    def test_unlinked_cameras_still_have_their_own_visits(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 60, ["person"], camera=self.BACK)))
+
+    def test_the_link_lasts_ninety_seconds_after_the_last_sighting(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 30 + relay.LINK_GAP_SECONDS + 1, ["person"], camera=self.DOOR)))
+
+    def test_someone_still_in_view_holds_the_link_open(self):
+        first = review("a", self.T, ["person"])
+        self.judge(first)
+        self.visits.observe([first], self.T + 400)  # still on the yard camera
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 420, ["person"], camera=self.DOOR)))
+
+    def test_different_names_are_different_people(self):
+        self.judge(review("a", self.T, ["person"], ["sarah"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["person"], ["andrew"], camera=self.DOOR)))
+
+    def test_the_same_name_or_no_name_joins(self):
+        self.judge(review("a", self.T, ["person"], ["sarah"], end=self.T + 30))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 40, ["person"], ["sarah"], camera=self.DOOR, end=self.T + 50)))
+        self.assertEqual(("a", True), self.judge(review("c", self.T + 60, ["person"], camera=self.DOOR)),
+                         "a stranger after Sarah is news, on the same notification")
+
+    def test_cars_and_animals_stay_on_their_camera(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["car"], camera=self.DOOR)))
+        self.assertEqual(("c", True), self.judge(review("c", self.T + 50, ["dog"], camera=self.BACK)))
+        relay.LINKED_CAMERAS = [[self.YARD, self.DOOR, self.BACK]]
+        self.assertEqual(("d", True), self.judge(review("d", self.T + 50, ["dog"], camera="hikvision_3")), "an unknown camera")
+        self.assertIsNot(self.visits.by_camera[self.YARD], self.visits.by_camera[self.DOOR])
+
+    def test_nothing_links_to_a_visit_without_a_person(self):
+        self.judge(review("a", self.T, ["car"], end=self.T + 30))
+        self.assertEqual(("b", True), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_a_person_on_the_door_stays_in_the_doors_own_visit_with_someone_in_it(self):
+        self.judge(review("d", self.T, ["person"], camera=self.DOOR, end=self.T + 20))
+        self.judge(review("a", self.T + 10, ["person"], end=self.T + 30))  # the yard's own: the door's visit is not the yard's
+        self.assertEqual(("d", False), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_a_person_on_the_door_beside_a_parcel_drop_joins_the_yards_person(self):
+        self.judge(review("d", self.T, ["package"], camera=self.DOOR, end=self.T + 20))
+        self.judge(review("a", self.T + 10, ["person"], end=self.T + 30))
+        self.assertEqual(("a", False), self.judge(review("b", self.T + 40, ["person"], camera=self.DOOR)))
+
+    def test_the_walk_back_continues_the_visit(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, end=self.T + 200))
+        # Back on the yard four minutes after the door: within the visit's ordinary gap, measured from the door.
+        self.assertEqual(("a", False), self.judge(review("c", self.T + 200 + 240, ["person"])))
+        visit = self.visits.by_camera[self.YARD]
+        self.assertEqual([self.YARD, self.DOOR], visit.cameras, "in the order it reached them")
+
+    def test_a_visit_on_two_cameras_says_both_and_where_they_are_now(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",)))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertEqual(("Front Yard → Front Door", "Person in the porch · Front Door · 2 alerts"), visit.sentence(["porch"]))
+        self.assertEqual(["porch"], visit.zones, "the door's zones, not the yard's")
+
+    def test_a_door_review_with_no_zone_never_borrows_the_yards(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)))
+        self.judge(review("b", self.T + 60, ["person"], camera=self.DOOR, zones=()))
+        visit = self.visits.by_camera[self.DOOR]
+        self.assertEqual([], visit.zones)
+        self.assertEqual(("Front Yard → Front Door", "Person · Front Door · 2 alerts"), visit.sentence([]))
+
+    def test_the_push_carries_this_alerts_footage_and_the_visits_cameras(self):
+        first = review("a", self.T, ["person"], end=self.T + 30)
+        visit, sound = self.visits.judge(first, self.T + 5)
+        self.assertNotIn("cameras", relay.visit_push_data(first, visit, sound), "one camera: as before")
+        door = review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))
+        visit, sound = self.visits.judge(door, self.T + 65)
+        data = relay.visit_push_data(door, visit, sound)
+        self.assertEqual({"review_id": "b", "notif_id": "a", "camera": self.DOOR, "event_id": "b-e", "event_start": str(self.T + 60),
+                          "zones": "porch", "start_time": str(self.T), "cameras": "hikvision_1,amcrest_1", "silent": "1",
+                          "person_unnamed": "1"}, data)
+
+    def test_a_follow_up_tells_the_visit_from_its_latest_camera(self):
+        self.judge(review("a", self.T, ["person", "car"], end=self.T + 30))
+        door = review("b", self.T + 60, ["person"], camera=self.DOOR, zones=("porch",))
+        visit, _ = self.visits.judge(door, self.T + 65)
+        self.assertEqual(self.DOOR, visit.latest_camera)
+        pushes = []
+        followups = relay.Followups()
+        followups.track(visit, "stale", {"notif_id": "a", "cameras": "hikvision_1,amcrest_1"}, self.T + 65)
+        saved, relay.with_vehicle_memory = relay.with_vehicle_memory, lambda item: item
+        try:
+            followups.run([], {self.DOOR: ["porch"]}, self.T + 65 + relay.FOLLOWUP_EVERY_SECONDS,
+                          push=lambda t, b, d, familiar=False: pushes.append((t, b)) or {})
+        finally:
+            relay.with_vehicle_memory = saved
+        self.assertEqual([("Front Yard → Front Door", "Person in the porch · Front Door · 2 alerts")], pushes,
+                         "the car the yard saw is not at the door")
+
+    def test_a_visit_on_one_camera_reads_as_before(self):
+        self.judge(review("a", self.T, ["person"], end=self.T + 30))
+        self.assertEqual(("Front Yard", "Person in the driveway"), self.visits.by_camera[self.YARD].sentence(["driveway"]))
+
+
+class CrossCameraPushTest(_FakeFrigate):
+    """What a visit across cameras pushes, by the old rules and at home under v2."""
+
+    T = 1_790_360_000.0
+
+    def setUp(self):
+        super().setUp()
+        self._policy, self._links = relay.NOTIFY_POLICY, relay.LINKED_CAMERAS
+        relay.LINKED_CAMERAS = [["hikvision_1", "amcrest_1"]]
+        relay.HOUSEHOLD_CARS = {"andrews_tesla": {}}
+        self.yard = relay.YardWatch()
+        self.pushes = []
+
+    def tearDown(self):
+        relay.NOTIFY_POLICY, relay.LINKED_CAMERAS = self._policy, self._links
+        super().tearDown()
+
+    def push(self, title, body, data, **kwargs):
+        self.pushes.append((title, body, data))
+        return {"sent": 1}
+
+    def tell(self, item, zones):
+        relay.tell_home(item, *relay.home_route(item, self.yard, item["start_time"] + 5), zones, push=self.push)
+
+    def test_the_iphone_keeps_a_visit_in_the_stack_it_began_in(self):
+        aps = relay.push_message("tok", "Front Yard → Front Door", "Person", {"camera": "amcrest_1", "cameras": "hikvision_1,amcrest_1"})["message"]["apns"]["payload"]["aps"]
+        self.assertEqual("hikvision_1", aps["thread-id"])
+        aps = relay.push_message("tok", "Front Door", "Person", {"camera": "amcrest_1"})["message"]["apns"]["payload"]["aps"]
+        self.assertEqual("amcrest_1", aps["thread-id"])
+
+    def test_v2_at_home_a_person_walking_from_the_yard_to_the_door_updates_the_yards_notification(self):
+        relay.NOTIFY_POLICY = "v2"
+        zones = {"hikvision_1": ["front_lawn"], "amcrest_1": []}
+        self.tell(review("a", self.T, ["person"], end=self.T + 30, zones=("front_lawn",)), zones)
+        self.tell(review("b", self.T + 60, ["person"], camera="amcrest_1", zones=("porch",)), zones)
+        self.assertEqual([("Front Yard", "Person on the front lawn"), ("Front Yard → Front Door", "Person in the porch · Front Door · 2 sightings")],
+                         [(t, b) for t, b, _ in self.pushes])
+        door = self.pushes[1][2]
+        self.assertEqual(("1", "a", "amcrest_1", "b-e", str(self.T), "hikvision_1,amcrest_1"),
+                         (door["silent"], door["notif_id"], door["camera"], door["event_id"], door["start_time"], door["cameras"]))
+        self.assertNotIn("cameras", self.pushes[0][2], "only once it spans two")
+        routes = dict(relay.with_db(lambda c: c.execute("SELECT key, route FROM notify_log").fetchall()))
+        self.assertEqual({"a": "instant", "b": "update"}, routes)
+
+    def test_v2_at_home_the_door_long_after_the_yard_waits_for_the_summary(self):
+        relay.NOTIFY_POLICY = "v2"
+        self.tell(review("a", self.T, ["person"], end=self.T + 30), {})
+        self.tell(review("b", self.T + 30 + relay.LINK_GAP_SECONDS + 1, ["person"], camera="amcrest_1", zones=()), {})
+        self.assertEqual(1, len(self.pushes))
+        self.assertEqual("digest", relay.with_db(lambda c: c.execute("SELECT route FROM notify_log WHERE key='b'").fetchone())[0])
+
+    def test_v2_at_home_someone_still_on_the_yard_keeps_the_door_on_its_notification(self):
+        relay.NOTIFY_POLICY = "v2"
+        first = review("a", self.T, ["person"])
+        self.tell(first, {})
+        self.yard.observe([first], self.T + 500)
+        self.assertEqual("update", relay.home_route(review("b", self.T + 520, ["person"], camera="amcrest_1"), self.yard, self.T + 525)[0])
+
+    def test_v2_at_home_a_car_on_the_door_or_another_name_is_not_the_yards_run(self):
+        self.tell(review("a", self.T, ["person"], ["sarah"], end=self.T + 30), {})
+        self.assertEqual("digest", relay.home_route(review("b", self.T + 40, ["car"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+        self.assertEqual("digest", relay.home_route(review("c", self.T + 40, ["person"], ["andrew"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+        self.assertEqual("digest", relay.home_route(review("d", self.T + 40, ["person"], camera="hikvision_2"), self.yard, self.T + 45)[0])
+
+    def test_v2_at_home_the_driver_walking_in_to_the_door_stays_in_the_summary(self):
+        # Folded into the car's notification on the yard, so the yard pushed nothing for the door to update.
+        self.yard.see(review("a", self.T, ["person"], end=self.T + 30), self.T + 5, folded=True)
+        self.assertEqual("digest", relay.home_route(review("b", self.T + 40, ["person"], camera="amcrest_1"), self.yard, self.T + 45)[0])
+
+    def test_the_links_answer_the_groups(self):
+        saved, relay.authenticate = relay.authenticate, lambda request, device=None: "andrew"
+        try:
+            self.assertEqual({"groups": [["hikvision_1", "amcrest_1"]]}, relay.camera_links(_Caller()))
+        finally:
+            relay.authenticate = saved
+
+
 class FollowupsTest(unittest.TestCase):
     """A car's notification is told again, quietly, once the memory knows more."""
 
@@ -9526,6 +9735,11 @@ if __name__ == "__main__":
 
 
 class NestPrimerTest(unittest.TestCase):
+    def setUp(self):
+        # Somebody is using the cameras, or no hold would be taken (see NestDemandTest).
+        self.addCleanup(setattr, relay, "NEST_DEMAND", relay.NEST_DEMAND)
+        relay.NEST_DEMAND = relay.NestDemand(always=True)
+
     def test_only_streams_pulling_a_nest_camera_are_held(self):
         streams = {
             "hikvision_1_sub": {"producers": [{"url": "ffmpeg:rtsp://x/102#video=copy"}]},
@@ -13065,3 +13279,176 @@ class VoiceDataTest(_ScratchDb):
 
     def test_an_unknown_question_has_no_answer(self):
         self.assertIsNone(relay.voice_answer("voice.nope", "andrew"))
+
+
+class NestDemandTest(unittest.TestCase):
+    """The Nest cameras are held only while somebody is using them."""
+
+    START = 10_000.0
+
+    def setUp(self):
+        self.demand = relay.NestDemand(now=self.START - 3600)
+        self.addCleanup(setattr, relay, "NEST_DEMAND", relay.NEST_DEMAND)
+        relay.NEST_DEMAND = self.demand
+
+    @staticmethod
+    def viewer(ident, sent, agent=None, address="192.168.68.20:5000", kind="webrtc"):
+        return {"id": ident, "format_name": kind, "remote_addr": address, "user_agent": agent, "bytes_send": sent}
+
+    @staticmethod
+    def streams(own=(), sub=()):
+        """go2rtc's stream list: a Nest camera and its grid stream with these viewers, beside a wired camera somebody watches."""
+        return {
+            "kitchen": {"producers": [{"url": "nest:?client_secret=never-printed"}], "consumers": list(own)},
+            "kitchen_sub": {"producers": [{"url": "ffmpeg:kitchen#video=h264"}], "consumers": list(sub)},
+            "hikvision_1_sub": {"producers": [{"url": "rtsp://x/102"}], "consumers": [NestDemandTest.viewer(1, 10**9)]},
+        }
+
+    def held_socket(self):
+        """A TCP connection as a hold has, and go2rtc's end of it."""
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        held = socket.create_connection(server.getsockname())
+        far, _ = server.accept()
+        self.addCleanup(held.close)
+        self.addCleanup(far.close)
+        far.settimeout(5)
+        return held, far
+
+    def test_nothing_is_held_until_somebody_wants_it(self):
+        self.demand.observe(self.streams(), self.START)
+        self.assertFalse(self.demand.wanted, "a wired camera's viewer is not a Nest camera's")
+        held, _ = self.held_socket()
+        watch = relay.NestPrimerWatch(0)
+        self.assertFalse(self.demand.hold(held, watch))
+        self.assertTrue(watch.released)
+
+    def test_the_app_s_wake_holds_them_and_five_idle_minutes_let_them_go(self):
+        self.demand.wake(self.START, "the app asked")
+        held, far = self.held_socket()
+        watch = relay.NestPrimerWatch(0)
+        self.assertTrue(self.demand.hold(held, watch))
+        self.demand.observe(self.streams(), self.START + 290)
+        self.assertFalse(self.demand.expire(self.START + 299))
+        self.assertTrue(self.demand.expire(self.START + 300))
+        self.assertFalse(self.demand.wanted)
+        self.assertTrue(watch.released)
+        self.assertEqual(b"", far.recv(1), "go2rtc hears the hold hang up")
+        self.assertFalse(self.demand.expire(self.START + 301), "once")
+
+    def test_a_viewer_being_sent_video_keeps_them_held(self):
+        self.demand.wake(self.START, "the app asked")
+        for minute in range(1, 60):
+            now = self.START + 60 * minute
+            self.demand.observe(self.streams(sub=[self.viewer(7, 1000 * minute)]), now)
+            self.assertFalse(self.demand.expire(now), minute)
+        self.demand.observe(self.streams(), now + 60)
+        self.assertFalse(self.demand.expire(now + 299))
+        self.assertTrue(self.demand.expire(now + 300))
+
+    def test_a_viewer_sent_nothing_more_does_not(self):
+        # A `frame.jpeg` its client gave up on stays in go2rtc's list for good.
+        self.demand.wake(self.START, "the app asked")
+        leaked = self.streams(own=[self.viewer(7, 0, kind="keyframe")])
+        for seconds in range(10, 320, 10):
+            self.demand.observe(leaked, self.START + seconds)
+        self.assertFalse(self.demand.expire(self.START + 309))
+        self.assertTrue(self.demand.expire(self.START + 310))
+        for seconds in range(320, 1000, 20):
+            self.demand.observe(leaked, self.START + seconds)
+        self.assertFalse(self.demand.wanted, "nor starts them again")
+
+    def test_a_viewer_with_no_count_of_its_own_goes_by_its_tracks(self):
+        self.assertEqual(30, relay.nest_viewer_bytes({"senders": [{"bytes": 10}, {"bytes": 20}, {}, None]}))
+        self.assertEqual(50, relay.nest_viewer_bytes({"bytes_send": 50, "senders": [{"bytes": 10}]}))
+        self.assertEqual(0, relay.nest_viewer_bytes({}))
+
+    def test_the_primer_s_own_viewers_and_their_transcode_keep_nothing_held(self):
+        self.demand.wake(self.START, "the app asked")
+        held, _ = self.held_socket()
+        self.demand.hold(held, relay.NestPrimerWatch(0))
+        own = f"127.0.0.1:{held.getsockname()[1]}"
+        for seconds in range(10, 300, 10):
+            streams = self.streams(own=[self.viewer(3, seconds, "go2rtc/ffmpeg", "127.0.0.1:600", "rtsp")], sub=[self.viewer(2, seconds, None, own, "mp4")])
+            self.demand.observe(streams, self.START + seconds)
+        self.assertTrue(self.demand.expire(self.START + 300))
+        # go2rtc may still list them, and its transcode still be stopping, the next time it's read.
+        self.demand.observe(streams, self.START + 301)
+        restarted = self.viewer(4, 5, "go2rtc/ffmpeg", "127.0.0.1:601", "rtsp")
+        self.demand.observe(self.streams(own=[restarted]), self.START + 303)
+        self.assertFalse(self.demand.wanted)
+
+    def test_an_unannounced_viewer_starts_the_holds(self):
+        # An app from before /nest/wake, or go2rtc's own page.
+        self.demand.observe(self.streams(own=[self.viewer(9, 0)]), self.START)
+        self.assertTrue(self.demand.wanted)
+
+    def test_so_does_the_transcode_of_one_waiting_on_a_grid_stream(self):
+        # Its own viewer isn't listed until the transcode has a picture, which it can't get alone.
+        self.demand.observe(self.streams(own=[self.viewer(9, 0, "go2rtc/ffmpeg", "127.0.0.1:600", "rtsp")]), self.START)
+        self.assertTrue(self.demand.wanted)
+
+    def test_a_camera_left_streaming_is_told_of_once_and_never_while_somebody_joins(self):
+        leaked = self.viewer(7, 0, kind="keyframe")
+        left = self.streams(own=[leaked])
+        left["kitchen"]["producers"][0]["receivers"] = [{"bytes": 5}]
+        with self.assertNoLogs(relay.log, "WARNING"):
+            self.demand.observe(left, self.START)  # somebody's join is what started it
+        self.demand.expire(self.START + 300)
+        with self.assertLogs(relay.log, "WARNING") as told:
+            for seconds in range(302, 500, 2):
+                self.demand.observe(left, self.START + seconds)
+        self.assertEqual(1, len(told.output))
+        self.assertIn("kitchen still streaming with nobody watching", told.output[0])
+
+    def test_a_wake_ends_a_failing_stream_s_wait_and_so_does_letting_go(self):
+        self.demand.wake(self.START, "the app asked")
+        for end in (lambda: self.demand.wake(self.START + 1, "again"), lambda: self.demand.expire(self.START + 1000)):
+            waiting = threading.Thread(target=self.demand.pause, args=(60,), daemon=True)
+            waiting.start()
+            time.sleep(0.05)
+            self.assertTrue(waiting.is_alive())
+            end()
+            waiting.join(timeout=5)
+            self.assertFalse(waiting.is_alive())
+
+    def test_always_on_is_never_let_go(self):
+        demand = relay.NestDemand(always=True)
+        demand.observe(self.streams(), self.START)
+        self.assertFalse(demand.expire(self.START + 10**6))
+        self.assertTrue(demand.wanted)
+
+    def test_the_wake_answers_once_every_camera_has_been_asked_for(self):
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+        asked_as = []
+        relay.authenticate = lambda request, device=None: asked_as.append(device)
+        self.demand.observe(self.streams(), self.START)
+        threading.Timer(0.05, self.demand.hold_asked, args=("kitchen",)).start()
+        self.assertEqual({"cameras": ["kitchen"], "seconds": relay.NEST_IDLE_SECONDS}, relay.nest_wake(None, "dev-1"))
+        self.assertEqual(["dev-1"], asked_as)
+        self.assertTrue(self.demand.wanted)
+
+    def test_the_wake_doesn_t_wait_for_good(self):
+        self.addCleanup(setattr, relay, "NEST_WAKE_WAIT_SECONDS", relay.NEST_WAKE_WAIT_SECONDS)
+        relay.NEST_WAKE_WAIT_SECONDS = 0.05
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+        relay.authenticate = lambda request, device=None: None
+        self.demand.observe(self.streams(), self.START)
+        self.assertEqual([], relay.nest_wake(None)["cameras"])
+
+    def test_a_stranger_wakes_nothing(self):
+        self.addCleanup(setattr, relay, "authenticate", relay.authenticate)
+
+        def refuse(request, device=None):
+            raise PermissionError
+
+        relay.authenticate = refuse
+        with self.assertRaises(PermissionError):
+            relay.nest_wake(None)
+        self.assertFalse(self.demand.wanted)
+
+    def test_an_outage_first_seen_days_ago_is_told_without_a_clock_time(self):
+        refused = "Google says the camera isn't available for streaming. Check it in the Google Home app."
+        self.assertEqual(refused, relay.nest_outage_text("Kitchen", "refused", "")[1])
+        self.assertEqual("Since 7:02 AM, " + refused, relay.nest_outage_text("Kitchen", "refused", "7:02 AM")[1])
+        self.assertEqual("No video from Google. Check the camera in the Google Home app.", relay.nest_outage_text("Kitchen", "unconfirmed", "")[1])

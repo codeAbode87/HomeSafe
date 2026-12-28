@@ -1,12 +1,4 @@
-# The clip journeys (app/src/androidDeviceTest's ClipJourneyTest) on an API 34 emulator: cut a clip
-# in the editor, save it, find it in Downloads and play it; play a detection's clip in Moments and
-# download that. The fake Frigate serves real H.264 for them.
-#
-# On an emulator, and not only with the device tests on apksim (apksim.yml), because apksim can't
-# run them yet: its test runs list no video decoder (and its media store refuses a file in
-# Downloads), so there the four journeys skip themselves and say why. Until apksim can, this
-# is where a pull request that touches clips, the player or the fake's video has them checked; the
-# nightly emulator run (device-tests-nightly.yml) has them with everything else.
+# Keep a second check on an Android emulator for publishing and decoding both downloads.
 #
 # Not part of ci-green, like the Android CLI journeys: it runs only for the paths below, or by hand.
 name: Clip journeys on an emulator
@@ -19,12 +11,14 @@ on:
       - app/src/integrationTest/**
       - fake-frigate/**
       - shared/src/**/*Clip*
+      - core-data/src/**/*Clip*
+      - core-model/src/**/*Clip*
       - shared/src/**/MomentsScreen.kt
       - shared/src/**/MomentsViewModel.kt
-      - shared/src/**/MomentsRepositoryImpl.kt
+      - core-data/src/**/MomentsRepositoryImpl.kt
       - shared/src/**/CameraStreamPlayer*.kt
-      - shared/src/**/RecordingsRepositoryImpl.kt
-      - shared/src/**/FrigateSession.kt
+      - core-data/src/**/RecordingsRepositoryImpl.kt
+      - core-data/src/**/FrigateSession.kt
       - shared/src/androidMain/**/ui/components/**
       - scripts/run-instrumented-tests.sh
       - .github/workflows/clip-tests.yml
@@ -43,7 +37,7 @@ jobs:
     timeout-minutes: 45
     env:
       API_LEVEL: 34
-      CLIP_JOURNEYS: com.meticulouscreations.homesafe.integration.ClipJourneyTest
+      CLIP_JOURNEYS: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays,com.meticulouscreations.homesafe.integration.ClipJourneyTest#aDetectionsClipDownloadsAsAVideoThatPlays
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -62,7 +56,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The same booted AVD snapshot the nightly device tests and CI's startup-perf job keep.
+      # The same booted AVD snapshot the Baseline Profile workflow keeps.
       - name: AVD snapshot cache
         id: avd-cache
         uses: actions/cache@v6
@@ -92,25 +86,29 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: scripts/run-instrumented-tests.sh 30 -- :app:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=${{ env.CLIP_JOURNEYS }} --stacktrace
+          # The emulator recreated the Compose host 3–5 seconds after installation,
+          # losing the first journey's UI. Delay inside instrumentation, after
+          # install. AndroidJUnitRunner also pauses after each of these two tests.
+          script: >-
+            scripts/run-instrumented-tests.sh 30 -- :app:connectedAndroidDeviceTest
+            -Pandroid.testInstrumentationRunnerArguments.delay_msec=8000
+            -Pandroid.testInstrumentationRunnerArguments.class=${{ env.CLIP_JOURNEYS }} --stacktrace
 
       - name: Print instrumented test failures
         if: failure()
         run: python3 scripts/print-test-failures.py app/build/outputs/androidTest-results
 
-      # The journeys skip themselves where they can't run (apksim). An emulator can run every one:
-      # a skip here would be a green job that checked nothing.
-      - name: Every clip journey ran
+      - name: Verify both Downloads journeys ran
         run: |
           python3 - <<'EOF'
-          import glob, sys
+          import glob, os, sys
           import xml.etree.ElementTree as ET
-          cases = [c for p in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
-                   for c in ET.parse(p).iter("testcase")]
-          skipped = [c.get("name") for c in cases if c.find("skipped") is not None]
-          print(f"{len(cases)} clip journeys, {len(skipped)} skipped")
-          if not cases or skipped:
-              sys.exit(f"::error::Clip journeys that did not run on the emulator: {skipped or 'all of them (no results)'}")
+          expected = set(os.environ["CLIP_JOURNEYS"].split(","))
+          ran = {f"{case.get('classname')}#{case.get('name')}"
+                 for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
+                 for case in ET.parse(path).iter("testcase") if case.find("skipped") is None}
+          if expected - ran:
+              sys.exit(f"::error::Downloads journeys missing or skipped: {sorted(expected - ran)}")
           EOF
 
       - uses: actions/upload-artifact@v7

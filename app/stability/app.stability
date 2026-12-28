@@ -47,6 +47,25 @@ private fun com.meticulouscreations.homesafe.ui.screens.AppTabContent(nav: com.m
     - visible: STABLE (primitive type)
 
 @Composable
+private fun com.meticulouscreations.homesafe.ui.screens.CameraSwitch(street: kotlin.Boolean, onSelect: kotlin.Function1<kotlin.Boolean, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - street: STABLE (primitive type)
+    - onSelect: STABLE (function type)
+
+@Composable
+internal fun com.meticulouscreations.homesafe.ui.screens.CarBeacon(heading: kotlin.Float?, driving: kotlin.Boolean, selected: kotlin.Boolean, due: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - heading: STABLE (class with no mutable properties)
+    - driving: STABLE (primitive type)
+    - selected: STABLE (primitive type)
+    - due: STABLE (primitive type)
+    - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
 private fun com.meticulouscreations.homesafe.ui.screens.CarCard(car: com.meticulouscreations.homesafe.domain.model.HouseholdCar, nowEpochSeconds: kotlin.Long, units: com.meticulouscreations.homesafe.weather.domain.WeatherUnits, selected: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>, onShowModel: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -59,22 +78,36 @@ private fun com.meticulouscreations.homesafe.ui.screens.CarCard(car: com.meticul
     - onShowModel: STABLE (function type)
 
 @Composable
-internal fun com.meticulouscreations.homesafe.ui.screens.CarModelPage(car: com.meticulouscreations.homesafe.domain.model.HouseholdCar, onClose: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+internal fun com.meticulouscreations.homesafe.ui.screens.CarModelPage(car: com.meticulouscreations.homesafe.domain.model.HouseholdCar, now: kotlin.Long, onClose: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - car: STABLE (class with no mutable properties)
+    - now: STABLE (primitive type)
     - onClose: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun com.meticulouscreations.homesafe.ui.screens.CarPin(car: com.meticulouscreations.homesafe.domain.model.HouseholdCar, selected: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.ui.screens.CarPin(car: com.meticulouscreations.homesafe.domain.model.HouseholdCar, selected: kotlin.Boolean, driving: kotlin.Boolean, compact: kotlin.Boolean, animated: kotlin.Boolean, labelAbove: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - car: STABLE (class with no mutable properties)
     - selected: STABLE (primitive type)
+    - driving: STABLE (primitive type)
+    - compact: STABLE (primitive type)
+    - animated: STABLE (primitive type)
+    - labelAbove: STABLE (primitive type)
     - onClick: STABLE (function type)
+
+@Composable
+internal fun com.meticulouscreations.homesafe.ui.screens.CarStreet(model: com.meticulouscreations.homesafe.car3d.CarModel, driving: kotlin.Boolean, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - model: STABLE (class with no mutable properties)
+    - driving: STABLE (primitive type)
+    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun com.meticulouscreations.homesafe.ui.screens.CarsContent(state: com.meticulouscreations.homesafe.viewmodel.CarsUiState, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, onBack: kotlin.Function0<kotlin.Unit>, onRefresh: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, animated: kotlin.Boolean, units: com.meticulouscreations.homesafe.weather.domain.WeatherUnits, rulesShown: kotlin.Boolean): kotlin.Unit
@@ -114,6 +147,13 @@ public fun com.meticulouscreations.homesafe.ui.screens.CarsScreen(onBack: kotlin
   params:
     - onBack: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+
+@Composable
+private fun com.meticulouscreations.homesafe.ui.screens.ChargeGauge(percent: kotlin.Int): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - percent: STABLE (primitive type)
 
 @Composable
 internal fun com.meticulouscreations.homesafe.ui.screens.CurbLabel(signs: com.meticulouscreations.homesafe.ui.screens.CurbSigns, nowEpochSeconds: kotlin.Long, selected: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit

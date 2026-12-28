@@ -80,6 +80,29 @@ menu removes it for everyone. A key an older build kept on the phone is moved in
 off the phone, the first time the vault opens. Calls go through their own HTTP client, so Frigate's
 session cookies never ride along.
 
+## Drafting GitHub replies
+
+Android's GitHub screen (`features/home`, package `github`) asks Claude for an automatic draft only
+when the latest human post asks the connected account a question. The app looks for an exact
+`@login` in the same sentence before a question mark. Opening an issue or pull request, submitting
+a review or commenting inline never triggers a draft. Tap **Draft** to request one on those posts
+or any other thread awaiting a reply. Alerts and the **Needs reply** filter work independently.
+
+The inbox checks up to five qualifying threads, and each background check can add drafts to
+three qualifying alerts. Opening a thread uses the same rule. Before calling Claude, the app
+checks the latest post again using the original Markdown to skip quoted questions and code.
+
+`GitHubDrafter` runs `AssistantAgent` with its own prompt and the model selected for the assistant.
+Its two tools can search issues and pull requests and read files in the public repository. Only the
+person can send the reply from the composer. The app keeps one draft per thread for the latest post
+so refreshing the inbox or opening the thread can reuse it without another Claude request.
+
+The screen is an Activity of its own and its checks run with the app closed, where the vault is
+shut. So it uses the household's key only while the signed-in app is alive in the same process
+(`SignedInKeys`, in memory, never copied), and otherwise a key the person adds for this phone under
+the inbox's alert settings, sealed by the Keystore as the GitHub token is. Disconnecting GitHub
+removes that key and the drafts.
+
 ## The look
 
 The glow is a runtime shader (`ASSISTANT_GLOW_SHADER`): AGSL on Android, the same source as a Skia

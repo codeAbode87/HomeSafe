@@ -14,7 +14,7 @@ data class TimelineDetection(val startEpochSeconds: Double, val category: Moment
  * a tap on it plays from — the start of what happened there.
  */
 @Immutable
-internal data class TimelineMarker(
+data class TimelineMarker(
     val x: Float,
     val epochSeconds: Double,
     /** The one that matters most among them: see [MARKER_PRIORITY]. */
@@ -29,7 +29,7 @@ internal data class TimelineMarker(
  * Merging is anchored on each marker's first detection, so no two markers end up closer than
  * [mergeWithin], however long the run. Detections outside the window are left off.
  */
-internal fun timelineMarkers(
+fun timelineMarkers(
     detections: List<TimelineDetection>,
     windowStartEpochSeconds: Double,
     spanSeconds: Double,
@@ -55,7 +55,7 @@ internal fun timelineMarkers(
 }
 
 /** The marker nearest [x], if one is within [reach] pixels of it: what a tap there meant. */
-internal fun List<TimelineMarker>.markerNear(x: Float, reach: Float): TimelineMarker? =
+fun List<TimelineMarker>.markerNear(x: Float, reach: Float): TimelineMarker? =
     minByOrNull { abs(it.x - x) }?.takeIf { abs(it.x - x) <= reach }
 
 /**
@@ -65,7 +65,7 @@ internal fun List<TimelineMarker>.markerNear(x: Float, reach: Float): TimelineMa
  * plays steps past it rather than landing on it again; forward, the first that begins more than
  * [NEXT_DETECTION_SLACK_SECONDS] after it. Null when there is none that way.
  */
-internal fun detectionStep(detections: List<TimelineDetection>, fromEpochSeconds: Double, forward: Boolean): Double? =
+fun detectionStep(detections: List<TimelineDetection>, fromEpochSeconds: Double, forward: Boolean): Double? =
     if (forward) {
         detections.filter { it.startEpochSeconds > fromEpochSeconds + NEXT_DETECTION_SLACK_SECONDS }.minOfOrNull { it.startEpochSeconds }
     } else {
@@ -89,7 +89,7 @@ private val MARKER_PRIORITY = listOf(MomentCategory.PEOPLE, MomentCategory.ANIMA
  * epoch, in local time, so it is the same number for the same tick however the window moves),
  * the tick's [centerX], and how wide the label is.
  */
-internal data class TickLabelSlot(val ordinal: Long, val centerX: Float, val labelWidth: Float)
+data class TickLabelSlot(val ordinal: Long, val centerX: Float, val labelWidth: Float)
 
 /**
  * Which tick labels to draw so that none overlap, as indices into [slots]. A label that would
@@ -100,7 +100,7 @@ internal data class TickLabelSlot(val ordinal: Long, val centerX: Float, val lab
  * are round times (every hour of half-hour ticks) and don't hop from tick to tick as "now"
  * slides the window along.
  */
-internal fun tickLabelsToDraw(slots: List<TickLabelSlot>, width: Float, inset: Float, gap: Float): List<Int> {
+fun tickLabelsToDraw(slots: List<TickLabelSlot>, width: Float, inset: Float, gap: Float): List<Int> {
     val fitting = slots.indices.filter { i ->
         val half = slots[i].labelWidth / 2f
         slots[i].centerX - half >= inset && slots[i].centerX + half <= width - inset

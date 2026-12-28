@@ -127,12 +127,12 @@ fun appPageGutter(available: Dp, reserved: Dp = 0.dp, maxWidth: Dp = APP_PAGE_MA
 /** The window's width, system bars and cutouts included. */
 @Composable
 @ReadOnlyComposable
-internal fun windowWidth(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+fun windowWidth(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** The window's height, system bars and cutouts included. */
 @Composable
 @ReadOnlyComposable
-internal fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 
 /**
  * The largest 16:9 box that fits the space on offer, whichever way round the space is: full
@@ -140,7 +140,7 @@ internal fun windowHeight(): Dp = with(LocalDensity.current) { LocalWindowInfo.c
  * whose screen is wider than 16:9). The parent must not force a size on it — a [androidx.compose.foundation.layout.Box]
  * child, not a `fillMaxWidth()` one.
  */
-internal fun Modifier.fitVideo(): Modifier = aspectRatio(VIDEO_ASPECT)
+fun Modifier.fitVideo(): Modifier = aspectRatio(VIDEO_ASPECT)
 
 /** Every camera's picture is shown 16:9 (see CameraStreamPlayer: the players stretch to fill). */
-internal const val VIDEO_ASPECT = 16f / 9f
+const val VIDEO_ASPECT = 16f / 9f

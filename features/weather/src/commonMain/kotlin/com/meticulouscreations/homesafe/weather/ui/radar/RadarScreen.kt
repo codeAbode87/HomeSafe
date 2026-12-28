@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -106,6 +107,12 @@ private const val FRAMES_PER_SECOND = 3.4f
 /** How long the loop rests on its last frame before starting over, so the eye knows where "latest" is. */
 private const val HOLD_SECONDS = 1.3f
 
+/** How faint the play button is while there is no loop for it to play. */
+private const val NOTHING_TO_PLAY_ALPHA = 0.4f
+
+/** The play button's icon, on its accent. */
+private val PlayInk = Color(0xFF06121F)
+
 /** Where the map opens: a region a few hundred kilometres across, enough to see what's coming. */
 internal const val RADAR_OPENING_ZOOM = 7.0
 
@@ -138,13 +145,15 @@ internal fun RadarScreen(
     var playing by remember(place?.id) { mutableStateOf(false) }
     var touched by remember(place?.id) { mutableStateOf(false) }
     val lastIndex = (timeline?.frames?.lastIndex ?: 0).coerceAtLeast(0)
+    // One frame is a still picture: there is no loop to play.
+    val canPlay = lastIndex > 0
 
     // A new loop arrives every few minutes: stay on "latest" unless the reader has gone elsewhere.
     LaunchedEffect(timeline) {
         if (timeline != null && (!touched || position.floatValue > lastIndex)) position.floatValue = timeline.latestObserved.toFloat()
     }
     LaunchedEffect(playing, timeline) {
-        if (!playing || timeline == null || lastIndex == 0) return@LaunchedEffect
+        if (!playing || !canPlay) return@LaunchedEffect
         var last = withInfiniteAnimationFrameNanos { it }
         var held = 0f
         while (true) {
@@ -218,13 +227,15 @@ internal fun RadarScreen(
                 Spacer(Modifier.height(8.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val playLabel = stringResource(if (playing) Res.string.weather_radar_pause else Res.string.weather_radar_play)
+                val looping = playing && canPlay
+                val playLabel = stringResource(if (looping) Res.string.weather_radar_pause else Res.string.weather_radar_play)
                 Box(
                     Modifier
                         .size(44.dp)
+                        .alpha(if (canPlay) 1f else NOTHING_TO_PLAY_ALPHA)
                         .clip(CircleShape)
                         .background(colors.accent)
-                        .clickable(enabled = timeline != null, role = Role.Button, onClickLabel = playLabel) {
+                        .clickable(enabled = canPlay, role = Role.Button, onClickLabel = playLabel) {
                             touched = true
                             // From the end, play starts the loop over rather than sitting on the hold.
                             if (!playing && position.floatValue >= lastIndex) position.floatValue = 0f
@@ -235,7 +246,7 @@ internal fun RadarScreen(
                         .testTag("weather_radar_play"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = playLabel, tint = Color(0xFF06121F))
+                    Icon(if (looping) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = playLabel, tint = PlayInk)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

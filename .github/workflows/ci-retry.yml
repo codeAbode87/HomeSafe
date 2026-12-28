@@ -2,7 +2,7 @@ name: Retry CI on main
 
 # A commit on main has been through ci-green once already, on its pull request. When main's own
 # run of that same code goes red, it has nearly always been the machinery and not the code: an
-# emulator that was still booting, a full disk on the Mac, a compiler daemon out of memory, Play
+# image that wouldn't download, a full disk on the Mac, a compiler daemon out of memory, Play
 # answering "unavailable". And a red run on main publishes nothing, so the merge stays off the
 # phone until something else is merged after it.
 #

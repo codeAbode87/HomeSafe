@@ -14,7 +14,7 @@ import org.jetbrains.skia.RuntimeShaderBuilder
  * Compiled into jvmMain, the iOS source sets and jsMain/wasmJsMain by srcDir (see
  * shared/build.gradle.kts), since there is no Skia source set in the default hierarchy to share.
  */
-internal actual fun liquidLensShaderOrNull(): LiquidLensShader? =
+actual fun liquidLensShaderOrNull(): LiquidLensShader? =
     liquidLensEffect.getOrNull()?.let(::SkiaLiquidLensShader)
 
 private val liquidLensEffect: Result<RuntimeEffect> by lazy { runCatching { RuntimeEffect.makeForShader(LIQUID_LENS_SHADER) } }

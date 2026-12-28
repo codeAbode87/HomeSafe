@@ -37,12 +37,36 @@ class CarSceneDeviceTest {
             for (model in CarModel.entries) {
                 val assets = runBlocking { loadCarAssets(model) }
                 val scene = CarScene(AndroidGl(), model.look, assets, carTier)
-                scene.draw(SIZE, SIZE, CarCamera(CarOrbitState.START_AZIMUTH, CarOrbitState.START_ELEVATION))
+                val parked = CarCamera(CarOrbitState.START_AZIMUTH, CarOrbitState.START_ELEVATION)
+                scene.draw(SIZE, SIZE, parked)
                 val pixels = ByteBuffer.allocateDirect(SIZE * SIZE * 4).order(ByteOrder.nativeOrder())
                 GLES30.glReadPixels(0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
                 var solid = 0
                 for (i in 0 until SIZE * SIZE) if (pixels.get(i * 4 + 3).toInt() and 0xff == 0xff) solid++
                 assertTrue(solid > SIZE * SIZE / 20, "${model.name} covered only $solid pixels of ${SIZE * SIZE}")
+                // The studio has a translucent ground and a reflection. The same view
+                // on asphalt must keep its transparent background and contact shadow.
+                fun groundCoverage(): Int = (0 until SIZE * SIZE / 3).count { pixels.get(it * 4 + 3).toInt() != 0 }
+                val street = groundCoverage()
+                scene.draw(SIZE, SIZE, parked, showroomFloor = true)
+                pixels.rewind()
+                GLES30.glReadPixels(0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
+                assertTrue(groundCoverage() > street, "The studio floor did not appear for ${model.name}")
+                // The near bumper is lowest in the frame at intermediate elevations.
+                // Check a wide viewer as well as the square map and portrait viewer.
+                for ((width, height, camera) in listOf(
+                    Triple(SIZE, SIZE * 2 / 5, CarCamera(15f, 35f)),
+                    Triple(SIZE / 2, SIZE, CarCamera(75f, 3f)),
+                    Triple(SIZE, SIZE, CarCamera(180f, 58f, zoom = 1.02f)),
+                )) {
+                    scene.draw(width, height, camera)
+                    pixels.rewind()
+                    GLES30.glReadPixels(0, 0, width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
+                    fun solidAt(x: Int, y: Int) = pixels.get((y * width + x) * 4 + 3).toInt() and 0xff == 0xff
+                    assertTrue(solidAt(width / 2, height / 2))
+                    assertTrue((0 until width).none { solidAt(it, 0) || solidAt(it, height - 1) })
+                    assertTrue((0 until height).none { solidAt(0, it) || solidAt(width - 1, it) })
+                }
                 scene.release()
             }
         } finally {

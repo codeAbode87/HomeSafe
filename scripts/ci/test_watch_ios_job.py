@@ -18,6 +18,7 @@ import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watch-ios-job.sh")
 NAME = "iOS tests and build"
+SIMULATOR_STEP = "Check this Mac has an iOS simulator"
 
 # Serves $FIX/1.json, 2.json, … one per call, then keeps repeating the last; "FAIL" fails the call.
 # The runner list is $FIX/runners.json, filtered with the call's --jq; without that file, the call
@@ -83,6 +84,7 @@ class WatchIosJobTest(unittest.TestCase):
                 RUN_ID="1",
                 RUN_ATTEMPT="1",
                 JOB_NAME=NAME,
+                SIMULATOR_STEP=SIMULATOR_STEP,
                 ON_MAC="true" if on_mac else "false",
                 GITHUB_OUTPUT=output,
                 POLL_S="0",
@@ -122,6 +124,29 @@ class WatchIosJobTest(unittest.TestCase):
             self.watch([job("completed", "failure", runner="GitHub Actions 7", steps=["in_progress"])], on_mac=False),
             (1, "result=failed"),
         )
+
+    def ended(self, simulator, tests):
+        done = job("completed", "failure")
+        done["steps"] = [
+            {"name": SIMULATOR_STEP, "status": "completed", "conclusion": simulator},
+            {"name": "tests", "status": "completed", "conclusion": tests},
+        ]
+        return [done]
+
+    def test_a_mac_with_no_simulator_falls_back_to_a_hosted_mac(self):
+        self.assertEqual(self.watch(self.ended("failure", "skipped")), (0, "result=fallback"))
+
+    def test_failing_tests_on_a_mac_with_a_simulator_stay_a_failure(self):
+        self.assertEqual(self.watch(self.ended("success", "failure")), (1, "result=failed"))
+
+    def test_a_hosted_mac_with_no_simulator_is_just_a_failure(self):
+        self.assertEqual(self.watch(self.ended("failure", "skipped"), on_mac=False), (1, "result=failed"))
+
+    def test_the_workflow_names_the_simulator_step_the_same_in_both_places(self):
+        with open(os.path.join(os.path.dirname(SCRIPT), "../../.github/workflows/ci.yml")) as f:
+            workflow = f.read()
+        self.assertIn(f"- name: {SIMULATOR_STEP}\n", workflow)
+        self.assertIn(f"SIMULATOR_STEP: {SIMULATOR_STEP}\n", workflow)
 
     def test_a_job_queued_past_the_timeout_falls_back(self):
         self.assertEqual(self.watch([job("queued", runner=None, minutes_ago=20)]), (0, "result=fallback"))

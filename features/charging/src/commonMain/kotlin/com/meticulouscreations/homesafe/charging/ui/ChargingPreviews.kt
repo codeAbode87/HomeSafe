@@ -12,6 +12,8 @@ import com.meticulouscreations.homesafe.charging.domain.ChargingSetup
 import com.meticulouscreations.homesafe.text.UiText
 import com.meticulouscreations.homesafe.ui.theme.FrigateTheme
 import homesafe.shared.generated.resources.Res
+import homesafe.shared.generated.resources.charging_error_outdated
+import homesafe.shared.generated.resources.charging_error_signed_out
 import homesafe.shared.generated.resources.charging_error_unreachable
 
 // Whole screens from the made-up household in ChargingFixtures.
@@ -95,4 +97,16 @@ private fun ChargingDrawerCardPreview() {
 @Composable
 private fun ChargingLoadedErrorPreview() {
     FrigateTheme { ChargingAppContent(ChargingFixtures.state().copy(error = UiText.of(Res.string.charging_error_unreachable)), ChargingActions(), initialTab = ChargingTab.RATES) }
+}
+
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+private fun ChargingSignedOutPreview() {
+    FrigateTheme { ChargingAppContent(ChargingUiState(error = UiText.of(Res.string.charging_error_signed_out)), ChargingActions()) }
+}
+
+@Preview(widthDp = 412, heightDp = 915)
+@Composable
+private fun ChargingOutdatedPreview() {
+    FrigateTheme { ChargingAppContent(ChargingUiState(error = UiText.of(Res.string.charging_error_outdated)), ChargingActions()) }
 }

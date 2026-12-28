@@ -1,6 +1,7 @@
 vars:
   # Whether the doors page was opened from Notifications (Back returns there) or from Settings.
   via_notifications: false
+  github_from: {initial: drawer, values: [drawer, sign_in_drawer, notifications]}
   # Which of the three tabs the shell is on, for the menus whose Back returns to it.
   tab: {initial: home, values: [home, moments, settings, sign_in]}
 
@@ -81,7 +82,7 @@ nodes:
       permission:
         granted: {}
         blocked: {observe: {text: "Blocked in system settings. Allow notifications for HomeSafe to turn this on."}}
-    sources: ["shared/src/commonMain/kotlin/**/NotificationsSettingsScreen.kt", "shared/src/commonMain/kotlin/**/AlertRulesSection.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/NotificationsSettingsScreen.kt", "features/home/src/commonMain/kotlin/**/AlertRulesSection.kt"]
   away:
     title: Away mode
     group: shell
@@ -193,6 +194,22 @@ nodes:
       - present: {text: Recent Activity}
     sources: ["shared/src/commonMain/kotlin/**/CameraDetailScreen.kt", "shared/src/commonMain/kotlin/**/CameraQuickActions.kt"]
   # ---- Overlays (verified on a device) ----
+  quick_switcher:
+    title: Quick app switcher
+    group: overlay
+    kind: modal
+    match: {all: [{id: quick_app_switcher}]}
+    covers: ["overlay:QuickAppSwitcher.QuickAppSwitcher"]
+    checks:
+      - present: {id: quick_switcher_close}
+      - present: {id: quick_switcher_drawer}
+    sources: ["features/home/src/commonMain/kotlin/**/QuickAppSwitcher.kt"]
+  settings_shortcuts:
+    title: Pin a home screen shortcut
+    pending: "needs a launcher that supports pinning shortcuts"
+    match: {all: [{id: settings_pin_weather}]}
+    covers: ["page:SettingsFold.SHORTCUTS"]
+    sources: ["features/home/src/commonMain/kotlin/**/HomeShortcuts*.kt"]
   drawer:
     title: Menu drawer
     group: overlay
@@ -201,12 +218,24 @@ nodes:
       all: [{id: shell_drawer}]
       none: [{id: drawer_atlas_locked}]
     # The six apps open from its cards, and a notification's link opens one of them over the shell as well.
-    covers: ["overlay:ShellDrawer.ShellDrawer", "overlay:ShellDrawer.InnerAppOverlay", "app:FINANCE", "app:WEATHER", "app:FITNESS", "app:ATLAS", "app:PACKAGES", "app:CHARGING", "deeplink:FinanceDeepLink", "deeplink:WeatherDeepLink", "deeplink:FitnessDeepLink", "deeplink:PackageDeepLink"]
+    covers: ["overlay:ShellDrawer.ShellDrawer", "overlay:ShellDrawer.InnerAppOverlay", "app:FINANCE", "app:WEATHER", "app:FITNESS", "app:ATLAS", "app:PACKAGES", "app:CHARGING", "deeplink:FinanceDeepLink", "deeplink:WeatherDeepLink", "deeplink:FitnessDeepLink", "deeplink:PackageDeepLink", "deeplink:AppDeepLink"]
     params:
       finance_card:
         open: {}
         locked: {observe: {text: "Locked while offline"}}
-    sources: ["shared/src/commonMain/kotlin/**/ShellDrawer.kt", "app/src/commonMain/kotlin/**/ShellApps.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/ShellDrawer.kt", "app/src/commonMain/kotlin/**/ShellApps.kt"]
+  # The offline scene never connects a GitHub account or posts a public reply.
+  github_setup:
+    title: Connect GitHub
+    group: github
+    match:
+      all: [{text: "Connect GitHub"}, {text: "aglose/apksim"}]
+    covers: ["screen:GitHubScreen", "modal:GitHubScreen.GitHubAlertsSheet"]
+    checks:
+      - present: {text: "Create token on GitHub"}
+      - present: {text: "Fine-grained token"}
+      - present: {text: "Connect and check for questions"}
+    sources: ["features/home/src/commonMain/kotlin/**/github/*.kt", "features/home/src/androidMain/kotlin/**/github/*.kt"]
   arrange_menu:
     # A dropdown closes when the Activity is recreated, as any Android menu does: the screen under it must be there.
     resilience: {expect: {recreate: home, fontscale: home, rtl: home}}
@@ -287,7 +316,7 @@ nodes:
     match:
       all: [{id: shell_drawer}, {id: drawer_atlas_locked}]
     # The drawer over the sign-in screen: the same shell_drawer, but no cameras to hop to, and the apps open without a server.
-    sources: ["shared/src/commonMain/kotlin/**/ShellDrawer.kt", "shared/src/commonMain/kotlin/**/SecureConnectionScreen.kt"]
+    sources: ["features/home/src/commonMain/kotlin/**/ShellDrawer.kt", "features/home/src/commonMain/kotlin/**/SecureConnectionScreen.kt"]
 
   # ---- Shell: top bar menus, assistant, wide windows ----
   version_menu:
@@ -549,7 +578,7 @@ nodes:
       when:
         move_now: {}
         move_by: {}
-    sources: ["app/src/commonMain/kotlin/**/ParkingMapOverlay.kt", "shared/src/commonMain/kotlin/**/ParkingDeepLink.kt"]
+    sources: ["app/src/commonMain/kotlin/**/ParkingMapOverlay.kt", "core-model/src/commonMain/kotlin/**/ParkingDeepLink.kt"]
 
   # ---- Camera screen: menus, the editors it opens ----
   camera_overflow_menu:
@@ -683,6 +712,11 @@ edges:
   - {id: camera_detail.back, from: camera_detail, to: home, do: [back]}
   - {id: server.open_uptime, from: server, to: uptime, do: [{tap: {text: Uptime}}]}
   - {id: uptime.back, from: uptime, to: server, do: [back]}
+  - {id: settings.open_shortcuts, from: settings, to: settings_shortcuts, pending: "needs launcher support", do: [{tap: {id: settings_shortcuts}}]}
+  - {id: shortcuts.collapse, from: settings_shortcuts, to: settings, pending: "needs launcher support", do: [{tap: {id: settings_shortcuts}}]}
+  - {id: home.quick, from: home, to: quick_switcher, do: [{tap: {id: bottom_nav_apps}}]}
+  - {id: quick.close, from: quick_switcher, to: home, do: [{tap: {id: quick_switcher_close}}]}
+  - {id: quick.drawer, from: quick_switcher, to: drawer, do: [{tap: {id: quick_switcher_drawer}}]}
   - {id: shell.open_drawer, from: home, to: drawer, do: [{tap: {id: shell_menu}}]}
   - {id: drawer.close, from: drawer, to: home, when: "tab == 'home'", do: [back]}
   - {id: shell.open_badge_menu, from: home, to: arrange_menu, do: [{tap: {text: Tailscale}}]}
@@ -691,6 +725,12 @@ edges:
   - {id: moments.open_event_filter, from: moments, to: event_filter, do: [{tap: {text: All events}}]}
   - {id: camera_filter.close, from: camera_filter, to: moments, do: [back]}
   - {id: event_filter.close, from: event_filter, to: moments, do: [back]}
+  - {id: drawer.open_github, from: drawer, to: github_setup, set: {github_from: drawer}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_drawer, from: github_setup, to: drawer, when: "github_from == 'drawer'", set: {github_from: drawer}, do: [back]}
+  - {id: sign_in_drawer.open_github, from: sign_in_drawer, to: github_setup, set: {github_from: sign_in_drawer}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_sign_in_drawer, from: github_setup, to: sign_in_drawer, when: "github_from == 'sign_in_drawer'", set: {github_from: drawer}, do: [back]}
+  - {id: notifications.open_github, from: notifications, to: github_setup, set: {github_from: notifications}, do: [{tap: {text: "GitHub questions"}}]}
+  - {id: github.back_to_notifications, from: github_setup, to: notifications, when: "github_from == 'notifications'", set: {github_from: drawer}, do: [back]}
   - {id: drawer.open_fitness, from: drawer, to: fitness_today, do: [{tap: {id: drawer_fitness}}]}
   - {id: drawer.open_weather, from: drawer, to: weather_welcome, when: "not weather_place", do: [{tap: {id: drawer_weather}}]}
   - {id: drawer.open_weather_place, from: drawer, to: weather_today, when: "weather_place", do: [{tap: {id: drawer_weather}}]}

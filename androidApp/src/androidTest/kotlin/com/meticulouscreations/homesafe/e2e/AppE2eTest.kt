@@ -19,6 +19,7 @@ import com.meticulouscreations.homesafe.MainActivity
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateServer
 import com.meticulouscreations.homesafe.fakefrigate.FakeFrigateState
 import com.meticulouscreations.homesafe.navigation.TopLevelRoute
+import com.meticulouscreations.homesafe.ui.formatClockTime
 import com.meticulouscreations.homesafe.ui.screens.FULL_SCREEN_CHROME_TEST_TAG
 import com.meticulouscreations.homesafe.ui.screens.SIGN_IN_CONNECT_TEST_TAG
 import com.meticulouscreations.homesafe.ui.screens.SIGN_IN_SERVER_URL_TEST_TAG
@@ -156,6 +157,8 @@ class AppE2eTest {
             app.signIn(landsOnHome = false)
 
             app.awaitCameraScreen("Driveway")
+            app.awaitText("GO LIVE")
+            app.awaitText(formatClockTime(event.startTime, withSeconds = true))
             app.awaitSelected(TopLevelRoute.Home)
         }
     }
@@ -175,18 +178,23 @@ class AppE2eTest {
 
             // singleTask: the tap reaches the running Activity's onNewIntent, not a second instance.
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            context.startActivity(app.momentIntent(event.id, event.camera, event.startTime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            try {
+                context.startActivity(app.momentIntent(event.id, event.camera, event.startTime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-            app.awaitCameraScreen("Back Yard")
-            app.awaitSelected(TopLevelRoute.Home)
-            // Not scenario.state: ActivityScenario follows its Activity by the Intent that launched
-            // it, and onNewIntent's setIntent() swapped that out, so the scenario lost sight of it
-            // at the pause that came before the new intent.
-            app.awaitUntil("the one resumed MainActivity to be the instance that was already running") {
-                resumedActivities().let { it.size == 1 && it.single() === running }
+                app.awaitCameraScreen("Back Yard")
+                app.awaitText("GO LIVE")
+                app.awaitText(formatClockTime(event.startTime, withSeconds = true))
+                app.awaitSelected(TopLevelRoute.Home)
+                // Not scenario.state: ActivityScenario follows its Activity by the Intent that launched
+                // it, and onNewIntent's setIntent() swapped that out, so the scenario lost sight of it
+                // at the pause that came before the new intent.
+                app.awaitUntil("the one resumed MainActivity to be the instance that was already running") {
+                    resumedActivities().let { it.size == 1 && it.single() === running }
+                }
+            } finally {
+                // Hand the launch Intent back so the scenario sees the Activity finish when it closes.
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { running?.intent = launchIntent }
             }
-            // Hand the launch Intent back so the scenario sees the Activity finish when it closes.
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { running?.intent = launchIntent }
         }
     }
 
@@ -234,6 +242,76 @@ class AppE2eTest {
                 device.setOrientationNatural()
                 device.unfreezeRotation()
             }
+        }
+    }
+
+    @Test
+    fun backgroundAndResumeKeepsTheCameraAndItsBackStack() {
+        app.launch().use { scenario ->
+            app.signIn()
+            app.awaitCameraCard("back_yard", "Back Yard")
+            app.tap(hasText("Back Yard"), "the camera")
+            app.awaitCameraScreen("Back Yard")
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            app.awaitCameraScreen("Back Yard")
+            Espresso.pressBack()
+            app.awaitCameraCard("driveway", "Driveway")
+            app.awaitSelected(TopLevelRoute.Home)
+        }
+    }
+
+    @Test
+    fun recreatingSettingsKeepsTheSessionWithoutAnotherLogin() {
+        app.launch().use { scenario ->
+            app.signIn()
+            app.openTab(TopLevelRoute.Settings)
+            scenario.recreate()
+            app.awaitSelected(TopLevelRoute.Settings)
+            app.openTab(TopLevelRoute.Home)
+            app.awaitCameraCard("driveway", "Driveway")
+            assertEquals(1, server.requests.count { it.path == "/api/login" })
+        }
+    }
+
+    @Test
+    fun aSecondNotificationReplacesTheFirstRecording() {
+        val first = server.state.events.first { it.camera == "driveway" }
+        val next = server.state.events.first { it.camera == "back_yard" }
+        app.launch(app.momentIntent(first.id, first.camera, first.startTime)).use { scenario ->
+            app.signIn(landsOnHome = false)
+            app.awaitCameraScreen("Driveway")
+            app.awaitText(formatClockTime(first.startTime, withSeconds = true))
+            lateinit var activity: MainActivity
+            scenario.onActivity { activity = it }
+            val original = activity.intent
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            context.startActivity(app.momentIntent(next.id, next.camera, next.startTime).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            try {
+                app.awaitCameraScreen("Back Yard")
+                app.awaitText(formatClockTime(next.startTime, withSeconds = true))
+                app.awaitText("GO LIVE")
+            } finally {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { activity.intent = original }
+            }
+            Espresso.pressBack()
+            app.awaitCameraCard("front_door", "Front Door")
+            app.awaitGone(hasContentDescription("More options"), "both recordings")
+        }
+    }
+
+    @Test
+    fun returningAsAViewerDoesNotKeepTheAdminsWriteAccess() {
+        app.launch().use { app.signIn() }
+        server.expireSessions()
+        app.launch().use {
+            app.signIn(FakeFrigateState.VIEWER)
+            app.openTab(TopLevelRoute.Settings)
+            val cameras = hasText("Cameras")
+            app.scrollIntoView(cameras, "camera controls")
+            app.tap(cameras, "camera controls")
+            app.awaitNode(hasText("Signed in as a viewer", substring = true))
+            assertEquals(2, server.requests.count { it.path == "/api/login" })
         }
     }
 

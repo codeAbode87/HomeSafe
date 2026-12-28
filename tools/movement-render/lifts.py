@@ -1,7 +1,7 @@
 """
 Renders a lift: the figure taken through one rep in true 3D, as two pictures a frame.
 
-    blender --background --python tools/movement-render/lifts.py -- <lift> <camera> <output directory> [frame]
+    blender --background --python tools/movement-render/lifts.py -- <lift> <camera> <output directory> [frame|labels]
 
 For each of the rep's key frames (evenly spread from the easy end of the rep to the hard one) it
 writes `body-NN.png`, the lit stone figure on a clear ground, and `muscle-NN.png`, the same view
@@ -31,6 +31,7 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -341,6 +342,18 @@ def squat(rig, t, things):
     things["bar"].location = rig.matrix_world @ pose.carried(rig, "spine_03", BAR_ON_BACK)
 
 
+def lunge(rig, t, things):
+    """Stationary dumbbell lunge. Both forefeet stay put as the rear heel rolls up."""
+    pose.rest(rig)
+    floor = pose.floor(rig)
+    hips = Vector((0.0, sweep(0.0, -0.06, t), floor + sweep(0.85, 0.51, t)))
+    trunk(rig, hips, sweep(4.0, 14.0, t), head=0.2)
+    ball_z = rig.data.bones["ball_r"].head_local.z
+    pose.plant(rig, "r", (-0.135, -0.47, ball_z), (-0.1, -1.0, 0.0), toe_out=5.0)
+    pose.plant(rig, "l", (0.135, 0.345, ball_z), (0.05, -1.0, 0.0), heel=sweep(28.0, 58.0, t))
+    hang(rig, things, out=8.0)
+
+
 def press(lean, seat, low, elbows, stiff=False, grip=0.36):
     """A barbell press from a bench set at [lean]: 0 with the bar at [low] on the body, 1 at arms' length over the shoulders."""
     def move(rig, t, things):
@@ -484,62 +497,52 @@ def fly(reverse):
     return move
 
 
-def lateral_raise(rig, t, things):
-    """A dumbbell lateral raise: 0 with the arms hanging, 1 with them out level, a little forward of the body, the elbows just unlocked."""
-    found = {}
-
-    def arms():
-        _, reach = shoulders(rig)
-        loads = []
-        probe = Probe(rig) if "angle" not in found else None
-        for sign, side in SIDES:
-            def attempt(degrees):
-                angle = math.radians(degrees)
-                out = Vector((math.sin(angle) * sign, -0.2 * math.sin(angle), -math.cos(angle))).normalized()
-                palm = Vector((-math.cos(angle) * sign, 0.0, -math.sin(angle)))
-                wrist = pose.root_of(rig, "upperarm_" + side) + out * reach * 0.97
-                grip = hold(rig, sign, side, wrist, (0.0, 1.0, 0.25), out, palm)
-                return dumbbell_points(rig, side, grip), grip
-
-            # No nearer the body than lets the dumbbell hang clear of the leg.
-            if probe is None:
-                grip = attempt(found["angle"])[1]
-            else:
-                found["angle"], grip = until_clear(probe, attempt, 4.0 + 82.0 * t, 40.0 + 46.0 * t)
-            carry(rig, things, side, grip)
-            loads.append((0.08, grip))
-        return loads
-
-    stand(rig, 2.0, 0.012, arms)
+def raise_arm(rig, sign, side, plane, degrees, reach):
+    """Raise one weight in a vertical plane: 0 degrees out to the side, 90 straight ahead.
+    The palm turns down with the arc. Let the collarbone rise and come forward with the arm.
+    """
+    angle = math.radians(degrees)
+    forward = math.sin(math.radians(plane))
+    across = math.cos(math.radians(plane))
+    horizontal = Vector((sign * across, -forward, 0.0))
+    up = Vector((0.0, 0.0, 1.0))
+    out = horizontal * math.sin(angle) - up * math.cos(angle)
+    palm = -horizontal * math.cos(angle) - up * math.sin(angle)
+    shoulder = rig.pose.bones["clavicle_" + side]
+    base = pose.inherited(shoulder).to_3x3() @ Vector((0.0, 1.0, 0.0))
+    lift = 1.0 - math.cos(angle)
+    pose.point(rig, shoulder.name, base + Vector((0.0, -0.16 * forward, 0.21)) * lift)
+    wrist = pose.root_of(rig, "upperarm_" + side) + out * reach
+    elbow = (0.6 * forward * sign, 1.0 - 0.4 * forward, 0.22)
+    return hold(rig, sign, side, wrist, elbow, out, palm)
 
 
-def front_raise(rig, t, things):
-    """A dumbbell front raise: 0 with the arms hanging in front of the thighs, 1 with them straight out ahead at shoulder height."""
-    found = {}
+def dumbbell_raise(plane, top, lean, reach=0.97):
+    """A pair of raises sharing a path. Solve each side's clearance once per frame,
+    then reuse it while the standing pose settles over the feet.
+    """
+    def move(rig, t, things):
+        found = {}
 
-    def arms():
-        _, reach = shoulders(rig)
-        loads = []
-        probe = Probe(rig) if "angle" not in found else None
-        for sign, side in SIDES:
-            def attempt(degrees):
-                angle = math.radians(degrees)
-                out = Vector((0.04 * sign, -math.sin(angle), -math.cos(angle))).normalized()
-                palm = Vector((0.0, math.cos(angle), -math.sin(angle)))
-                wrist = pose.root_of(rig, "upperarm_" + side) + out * reach * 0.975
-                grip = hold(rig, sign, side, wrist, (0.6 * sign, 0.6, 0.2), out, palm)
-                return dumbbell_points(rig, side, grip), grip
+        def arms():
+            _, length = shoulders(rig)
+            loads = []
+            probe = Probe(rig) if not found else None
+            for sign, side in SIDES:
+                def attempt(degrees):
+                    grip = raise_arm(rig, sign, side, plane, degrees, length * reach)
+                    return dumbbell_points(rig, side, grip), grip
 
-            # No nearer the thighs than lets the dumbbell lie in front of them.
-            if probe is None:
-                grip = attempt(found["angle"])[1]
-            else:
-                found["angle"], grip = until_clear(probe, attempt, 4.0 + 84.0 * t, 44.0 + 44.0 * t)
-            carry(rig, things, side, grip)
-            loads.append((0.08, grip))
-        return loads
+                if side not in found:
+                    found[side], grip = until_clear(probe, attempt, sweep(4.0, top, t), sweep(44.0, top, t))
+                else:
+                    grip = raise_arm(rig, sign, side, plane, found[side], length * reach)
+                carry(rig, things, side, grip)
+                loads.append((0.08, grip))
+            return loads
 
-    stand(rig, 1.0 - 3.0 * t, 0.012, arms)
+        stand(rig, sweep(*lean, t), 0.012, arms)
+    return move
 
 
 def shrug(rig, t, things):
@@ -787,7 +790,13 @@ def rod(name, radius, length, material, parent=None, at=0.0, along="x"):
     thing = bpy.context.active_object
     thing.name = name
     thing["rod"] = (radius, length)
-    bpy.ops.object.shade_smooth()
+    # Leave the caps planar. A small rounded rim picks up the studio light at badge size.
+    for face in thing.data.polygons:
+        face.use_smooth = len(face.vertices) == 4
+    bevel = thing.modifiers.new("Rim", "BEVEL")
+    bevel.width = min(radius * 0.15, length * 0.15, 0.006)
+    bevel.segments = 3
+    bevel.harden_normals = True
     thing.data.materials.append(material)
     if parent is not None:
         thing.parent = parent
@@ -818,8 +827,11 @@ def dumbbell(materials):
     """A dumbbell, its handle along its own x; `carry` lays it in a hand."""
     whole = carrier("Dumbbell")
     rod("Dumbbell", 0.014, 0.16, materials["steel"], whole, 0.0)
-    for at in (DUMBBELL_HEAD[2], -DUMBBELL_HEAD[2]):
-        rod("Dumbbell", DUMBBELL_HEAD[0], DUMBBELL_HEAD[1], materials["steel"], whole, at)
+    radius, width, offset = DUMBBELL_HEAD
+    for at in (offset, -offset):
+        # Rubber heads with steel end caps, inside the same clearance envelope as the probe.
+        rod("Head", radius, width - 0.003, materials["pad"], whole, at - math.copysign(0.0015, at))
+        rod("Hub", radius * 0.62, 0.004, materials["steel"], whole, at + math.copysign(width / 2 - 0.002, at))
     return whole
 
 
@@ -904,6 +916,7 @@ BENCH = bench(None)
 
 # Each lift: how it moves, what it is done on, where it is seen from (the first camera is the one the app shows).
 LIFTS = {
+    "lunge": (lunge, dumbbells, {"front": ((-3.8, -2.0, 1.25), (0.0, 0.0, 0.82), 74.0)}),
     "squat": (squat, lambda m: {"bar": barbell(m)}, {"front": ((-1.25, -4.1, 1.6), (0.0, 0.0, 0.8), 74.0), "back": ((1.9, 3.8, 1.35), (0.0, 0.0, 0.8), 74.0)}),
     "incline_press": (press(-48.0, 0.41, BAR_ON_CHEST, (0.8, 0.25, -1.0)), with_things(BENCH, lambda m: {"bar": barbell(m)}), {"front": ((-2.5, -3.4, 1.75), (0.0, 0.1, 0.95), 70.0)}),
     "bench_press": (press(-86.0, 0.36, BAR_ON_CHEST, (0.9, 0.0, -1.0), stiff=True), with_things(BENCH, lambda m: {"bar": barbell(m)}), {"front": ((-2.9, -2.9, 1.9), (0.0, 0.3, 0.7), 70.0)}),
@@ -913,8 +926,8 @@ LIFTS = {
     "lat_pulldown": (lat_pulldown, with_things(tower, lambda m: {"bar": barbell(m, 1.2, plates=False), "seat": box("Seat", (0.36, 0.4, 0.07), m["pad"])}), {"back": ((1.5, 3.9, 1.6), (0.0, -0.1, 1.2), 62.0)}),
     "pull_up": (pull_up, lambda m: {"bar": barbell(m, 1.5, plates=False), "post_l": box("Post", (0.07, 0.07, 2.3), m["steel"]), "post_r": box("Post", (0.07, 0.07, 2.3), m["steel"])}, {"back": ((1.5, 4.4, 1.5), (0.0, 0.0, 1.35), 54.0), "side": ((3.4, -3.0, 1.5), (0.0, 0.0, 1.35), 54.0)}),
     "seated_row": (seated_row, lambda m: {"bar": barbell(m, 0.5, plates=False), "cable": box("Cable", (0.008, 0.008, 1.0), m["steel"]), "seat": box("Seat", (0.34, 0.7, 0.07), m["pad"]), "plate": box("Plate", (0.5, 0.05, 0.3), m["steel"]), "tower": box("Tower", (0.1, 0.1, 1.1), m["steel"])}, {"back": ((2.6, 2.9, 1.5), (0.0, -0.3, 0.7), 66.0)}),
-    "lateral_raise": (lateral_raise, dumbbells, {"front": ((-1.0, -4.6, 1.55), (0.0, 0.0, 0.9), 66.0)}),
-    "front_raise": (front_raise, dumbbells, {"front": ((-2.4, -3.8, 1.55), (0.0, -0.2, 0.9), 66.0)}),
+    "lateral_raise": (dumbbell_raise(plane=11.0, top=86.0, lean=(2.0, 2.0)), dumbbells, {"front": ((-1.0, -4.6, 1.55), (0.0, 0.0, 0.9), 66.0)}),
+    "front_raise": (dumbbell_raise(plane=87.0, top=88.0, lean=(1.0, -2.0), reach=0.975), dumbbells, {"front": ((-2.4, -3.8, 1.55), (0.0, -0.2, 0.9), 66.0)}),
     "shrug": (shrug, dumbbells, {"back": ((1.2, 4.3, 1.6), (0.0, 0.0, 0.95), 66.0)}),
     "biceps_curl": (curl, dumbbells, {"front": ((-1.6, -4.2, 1.5), (0.0, 0.0, 0.9), 66.0)}),
     "triceps_pushdown": (pushdown, with_things(tower, lambda m: {"bar": barbell(m, 0.5, plates=False)}), {"back": ((3.6, 1.5, 1.45), (0.0, -0.25, 1.05), 60.0)}),
@@ -962,64 +975,42 @@ def progress(seconds):
     return 0.0
 
 
-def thing_points(rig, piece):
-    """Points all over a piece of equipment, in the armature's space: close enough together to hide what is behind it."""
-    if "rod" in piece:
-        return rod_points(rig, piece)
-    to_rig = rig.matrix_world.inverted() @ piece.matrix_world
-    points = []
-    for polygon in piece.data.polygons:
-        corners = [np.array(to_rig @ piece.data.vertices[index].co) for index in polygon.vertices]
-        if len(corners) != 4:
-            points += corners
-            continue
-        a, b, c, d = corners
-        across = max(int(np.linalg.norm(b - a) / 0.015), 1)
-        down = max(int(np.linalg.norm(d - a) / 0.015), 1)
-        for u in np.linspace(0.0, 1.0, across + 1):
-            for v in np.linspace(0.0, 1.0, down + 1):
-                points.append((a * (1.0 - u) + b * u) * (1.0 - v) + (d * (1.0 - u) + c * u) * v)
-    return np.array(points)
-
-
 class Sight:
     """What the camera can see of the body in the pose it is in now: for telling which muscles a picture shows."""
 
     def __init__(self, rig, camera, things):
-        self.rig, self.camera = rig, camera
         depsgraph = bpy.context.evaluated_depsgraph_get()
         self.through = np.array(camera.calc_matrix_camera(depsgraph, x=SIZE, y=SIZE) @ camera.matrix_world.inverted() @ rig.matrix_world)
         self.eye = np.array(rig.matrix_world.inverted() @ camera.matrix_world.translation)
         self.positions, self.normals = SKIN.posed()
-        x, y, depth = self.seen_at(self.positions)
-        self.body = self.nearest(x, y, depth, 256)
-        pieces = [piece for thing in things.values() for piece in [thing] + list(thing.children_recursive) if piece.type == "MESH"]
-        self.things = self.nearest(*self.seen_at(np.concatenate([thing_points(rig, piece) for piece in pieces])), 128) if pieces else None
-
-    def seen_at(self, points):
-        """Where points (in the armature's space) fall in the picture, across and up as shares of it, and how far from the camera."""
-        flat = np.concatenate([points, np.ones((len(points), 1))], axis=1) @ self.through.T
-        return flat[:, 0] / flat[:, 3] * 0.5 + 0.5, flat[:, 1] / flat[:, 3] * 0.5 + 0.5, flat[:, 3]
-
-    @staticmethod
-    def nearest(x, y, depth, cells):
-        grid = np.full((cells, cells), np.inf)
-        inside = (x >= 0.0) & (x < 1.0) & (y >= 0.0) & (y < 1.0)
-        np.minimum.at(grid, ((y[inside] * cells).astype(int), (x[inside] * cells).astype(int)), depth[inside])
-        return grid
+        # Test the entire triangle surface. A grid sampled at vertices has gaps over
+        # flat pads and cannot distinguish two limbs pressed close together.
+        vertices = self.positions.tolist()
+        faces = SKIN.polygons.copy()
+        to_rig = rig.matrix_world.inverted()
+        for thing in things.values():
+            for piece in [thing, *thing.children_recursive]:
+                if piece.type != "MESH" or piece.hide_render:
+                    continue
+                obj = piece.evaluated_get(depsgraph)
+                transform = to_rig @ obj.matrix_world
+                offset = len(vertices)
+                vertices.extend(transform @ vertex.co for vertex in obj.data.vertices)
+                faces.extend(tuple(offset + i for i in polygon.vertices) for polygon in obj.data.polygons)
+        self.surface = BVHTree.FromPolygons(vertices, faces)
 
     def shows(self, which):
-        """For each of those vertices: whether the camera sees it (it faces the camera, and nothing of the body or the equipment is in front of it); and where it is in the picture."""
-        positions, normals = self.positions[which], self.normals[which]
-        x, y, depth = self.seen_at(positions)
-        inside = (x >= 0.0) & (x < 1.0) & (y >= 0.0) & (y < 1.0)
-        to_eye = self.eye - positions
-        seen = inside & (np.einsum("ij,ij->i", normals, to_eye) / np.linalg.norm(to_eye, axis=1) > 0.06)
-        for grid in (self.body, self.things):
-            if grid is not None:
-                cells = len(grid)
-                behind = grid[np.clip((y * cells).astype(int), 0, cells - 1), np.clip((x * cells).astype(int), 0, cells - 1)]
-                seen &= depth <= behind + 0.03
+        """Project candidates and reject any occluded by a limb or equipment."""
+        positions = self.positions[which]
+        flat = positions @ self.through[:, :3].T + self.through[:, 3]
+        x, y = (flat[:, :2] / flat[:, 3:4] * 0.5 + 0.5).T
+        rays = positions - self.eye
+        distance = np.linalg.norm(rays, axis=1)
+        facing = np.einsum("ij,ij->i", self.normals[which], -rays) > 0.15 * distance
+        seen = facing & (flat[:, 3] > 0) & (x >= 0) & (x < 1) & (y >= 0) & (y < 1)
+        # Stop just short of the vertex so its own triangles don't hide it.
+        for i in np.flatnonzero(seen):
+            seen[i] = self.surface.ray_cast(self.eye, rays[i], distance[i] - 0.0005)[0] is None
         return seen, x, y
 
 
@@ -1034,39 +1025,77 @@ def label_points(head_fields, heads):
 
 
 def labelled(points, head_fields, shown, roles):
-    """
-    Picks where each head's label points, from what the camera saw of it in every frame ([shown]:
-    per frame, per head, `Sight.shows` of its `label_points`): one vertex for the whole rep, in
-    the middle of the part of the muscle the pictures show, seen in as many frames as any. A head
-    the pictures never show much of (the far side of the body) gets no label. Returns, for each head
-    kept, its place in the picture in every frame.
-    """
+    """Track a visible point on each muscle belly, leaving gaps only when it is covered."""
     places = {}
+    named = set()
     for key, which in points.items():
-        seen = np.array([frame[key][0] for frame in shown], dtype=float)
+        seen = np.array([frame[key][0] for frame in shown])
         field = head_fields[key][which]
-        often = seen.mean(axis=0)
-        # Kept if a fair part of it shows through the rep, or a good part of it at some moment of the rep; a prime
-        # mover on less than the others, the lift being about it.
+        # Ignore heads that only peek into view, with a lower bar for prime movers.
+        fraction = (seen @ field) / field.sum()
         ask = 0.5 if roles[key[0]] == muscles.PRIME else 1.0
-        if (often * field).sum() < 0.2 * ask * field.sum() and (seen * field).sum(axis=1).max() < 0.35 * ask * field.sum():
+        if fraction.mean() >= 0.2 * ask or fraction.max() >= 0.35 * ask or fraction.min() >= 0.05:
+            named.add(key[0])
+        if not seen.any():
             continue
         rest = SKIN.positions[which]
-        middle = (rest * (often * field)[:, None]).sum(axis=0) / (often * field).sum()
-        steady = np.nonzero(often >= 0.9 * often.max())[0]
-        best = steady[np.argmin(np.linalg.norm(rest[steady] - middle, axis=1))]
-        places[key] = [(float(frame[key][1][best]), float(frame[key][2][best])) for frame in shown]
+        track = []
+        for i, frame in enumerate(shown):
+            # One isolated sample at a silhouette cannot support a marker.
+            if seen[i].sum() < min(3, len(which)):
+                track.append(None)
+                continue
+            # Look two frames either way to approach an obstruction gradually.
+            # Choose a real, visible vertex even if the centre falls behind a pad.
+            nearby = seen[max(0, i - 2):i + 3].sum(axis=0)
+            middle = np.average(rest, axis=0, weights=(nearby * field) ** 2)
+            steady = np.flatnonzero(seen[i] & (nearby == nearby[seen[i]].max()))
+            best = steady[np.argmin(np.linalg.norm(rest[steady] - middle, axis=1))]
+            track.append((float(frame[key][1][best]), float(frame[key][2][best])))
+        if any(point is not None for point in track):
+            places[key] = track
+
+    # Prefer one side throughout if it covers every frame the other side does
+    # and more. Keep both for the app when they offer complementary views.
+    visible = {key: {i for i, point in enumerate(track) if point is not None} for key, track in places.items()}
+    for head, side in visible:
+        opposite = (head, "r" if side == "l" else "l")
+        if head not in named or (opposite in visible and visible[head, side] < visible[opposite]):
+            del places[head, side]
     return places
+
+
+def painted_points(shown, roles, sheet, left, top, side):
+    """Exclude slivers of visible skin that disappear at the muscle sheet's resolution."""
+    tile = len(sheet) // SHEET_COLUMNS
+    channel = {muscles.PRIME: 0, muscles.SYNERGIST: 1, muscles.STABILIZER: 2}
+    frames = []
+    for i, frame in enumerate(shown):
+        row, column = divmod(i, SHEET_COLUMNS)
+        paint = sheet[row * tile:(row + 1) * tile, column * tile:(column + 1) * tile]
+        # Match the soft edge of the packed mask, excluding its decorative glow.
+        filled = [pictures.muscle_fill(paint[..., c]) for c in range(3)]
+        visible = {}
+        for key, (seen, x, y) in frame.items():
+            u = np.floor((x * SIZE - left) * tile / side).astype(int)
+            v = np.floor(((1 - y) * SIZE - top) * tile / side).astype(int)
+            inside = (u >= 0) & (v >= 0) & (u < tile) & (v < tile)
+            on = filled[channel[roles[key[0]]]][v.clip(0, tile - 1), u.clip(0, tile - 1)] >= 0.20
+            visible[key] = (seen & inside & on, x, y)
+        frames.append(visible)
+    return frames
 
 
 def write_labels(out, name, points, head_fields, shown, left, top, side):
     """Writes `anchors.json`: for every frame, where each label points, as shares of the square the frames were cut down to."""
-    places = labelled(points, head_fields, shown, muscles.WORK[name])
+    sheet = pictures.load(os.path.join(out, "muscle.webp"))
+    visible = painted_points(shown, muscles.WORK[name], sheet, left, top, side)
+    places = labelled(points, head_fields, visible, muscles.WORK[name])
     placed = [
         [
             {"head": head, "side": which, "role": muscles.WORK[name][head],
              "x": round((at[frame][0] * SIZE - left) / side, 3), "y": round(((1.0 - at[frame][1]) * SIZE - top) / side, 3)}
-            for (head, which), at in places.items()
+            for (head, which), at in places.items() if at[frame] is not None
         ]
         for frame in range(KEY_FRAMES)
     ]
@@ -1100,6 +1129,11 @@ def halved(picture):
 
 def main():
     arguments = sys.argv[sys.argv.index("--") + 1:]
+    if arguments == ["--list"]:
+        for name, (_, _, cameras) in LIFTS.items():
+            for view in cameras:
+                print("VIEW %s:%s" % (name, view))
+        return
     name, view, out = arguments[0], arguments[1], arguments[2]
     # A fourth argument: one frame to render alone as a still, or `labels` to work the labels' places out again
     # for a lift that is already rendered, without rendering it again.
@@ -1116,6 +1150,7 @@ def main():
     if not figure.is_sculpted(body):
         muscles.sculpt(skin, head_fields)
     spots(skin)
+    head_fields = muscles.working_fields(head_fields, name)
     muscles.paint_roles(body, head_fields, name)
     points = label_points(head_fields, muscles.WORK[name])
     figure.studio()
@@ -1190,10 +1225,10 @@ def main():
     bodies = [pictures.resized(pictures.cut(picture, left, top, side_), FRAME) for picture in whole]
     del whole
     paints = [pictures.resized(pictures.cut(pictures.load(os.path.join(out, "muscle-%02d.png" % frame)), left, top, side_), FRAME) for frame in range(KEY_FRAMES)]
-    write_labels(out, name, points, head_fields, shown, left, top, side_)
     # What the app ships: the frames as two sheets (the muscles at half the body's size: they are soft-edged), and a badge.
     pictures.save(pictures.sheet(bodies, SHEET_COLUMNS), os.path.join(out, "body.webp"), quality=82)
     pictures.save(pictures.sheet([halved(p)[..., :3] for p in paints], SHEET_COLUMNS), os.path.join(out, "muscle.webp"), quality=80)
+    write_labels(out, name, points, head_fields, shown, left, top, side_)
     badge = pictures.glowing(bodies[-1], paints[-1], 1.0)
     pictures.save(halved(badge), os.path.join(out, "badge.webp"), quality=84)
     frames = []

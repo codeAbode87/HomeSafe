@@ -23,7 +23,8 @@ no detections: the Nest cameras are not Frigate cameras.
 - **As Frigate cameras** (optional, for detection; see "Frigate cameras" under the box setup): a
   Frigate camera reading a Nest stream takes the Nest camera's place in the lists
   (`camerasWithNest`), with Frigate's live snapshot for a poster and Frigate's camera page. The box
-  has none since 2026-11-01. The relay's primer is what keeps the streams running.
+  has none since 2026-11-01. The relay's primer is what runs the streams, while someone
+  is using the app (step 6).
 - **A smaller stream for the cards**, like the Frigate cameras' `_sub` streams: a go2rtc stream
   named `<camera>_sub` beside a Nest camera's is what its card (and the launch prefetch) plays;
   its page starts on that and moves up to the camera's own stream once it has a picture, the
@@ -197,9 +198,33 @@ join (its HLS shadow got the picture instead, slowly), and every `<name>_sub` tr
 Frigate reader, which then never start at all ("Output file does not contain any stream").
 
 The relay works around it (`nest_primer_forever` in relay.py, on unless `NEST_PRIMER=0`): it reads
-go2rtc's stream list every minute and holds one `stream.mp4` viewer on every Nest stream,
+go2rtc's stream list every few seconds and holds one `stream.mp4` viewer on every Nest stream,
 starting each session itself so the dead binding is its own. Everyone else then joins a running
-session. It also keeps every Nest camera streaming through Google all day.
+session.
+
+**Only while in use.** A held camera streams from Google over the home internet the whole time, watched
+or not. Holding all of them all day was 2-3 Mbps, about 20-28 GB a day (measured 2026-12-23, three
+cameras), so the relay holds them only while someone is using HomeSafe (`NestDemand` in relay.py):
+
+- **The app says so**: `POST :8787/nest/wake` at launch (before sign-in finishes), when it comes back
+  on screen, and on switching Home to Indoor. The relay holds every camera and answers once it has
+  asked go2rtc for each, and the launch starts its Nest players only then, so the relay is the one
+  that starts each session. It waits 1.5 s at most; Frigate's cameras don't wait at all.
+- **Or the relay notices**: it reads go2rtc's viewers every 2 s while idle, and any on a Nest stream
+  that isn't its own starts the holds. That covers an app from before `/nest/wake`, whose first join
+  gets no picture and whose retry does.
+- **While someone is watching any of them, all stay held.** A viewer counts only while go2rtc is
+  sending it something, so a leaked `frame.jpeg` request doesn't.
+- **Five minutes after the last of either** (`NEST_IDLE_SECONDS`), every hold is let go at once and
+  go2rtc hangs up on Google.
+
+The price is the first picture after a quiet spell: Google takes 1-11 s to start a camera.
+`NEST_ALWAYS_ON=1` in the relay's environment holds them all day again. A Frigate camera reading a Nest
+stream (step 7) is a viewer that never leaves, so it keeps every one of them streaming too.
+
+The relay logs `nest demand: ... holding the cameras` and `... letting the cameras go`. A warning that
+one is `still streaming with nobody watching` means go2rtc kept a viewer that is long gone:
+`curl -X POST :1984/api/restart` clears it.
 
 Leaked `frame.jpeg` requests did this by accident before: a client that gave up waiting for a
 keyframe stays a go2rtc consumer, and held the session open (and, on a dead binding, held it dead).
@@ -219,15 +244,17 @@ reports 0 fps (2026-10-18 and -19). The primer heals it in two steps:
    least 30 minutes apart, doubling to 4 hours while they don't bring the camera back.
 
 A camera Google won't stream at all never gets that far: go2rtc opens no session for it, so there
-is nothing for a restart to clear. The primer just keeps asking, every 6 minutes once it has backed
-off, and the camera is back within that long of Google streaming it again. Frigate's log shows
+is nothing for a restart to clear. While the cameras are in use the primer keeps asking, every 6
+minutes once it has backed off, and at once when the app is opened. Frigate's log shows
 `nest: wrong status: 400 Bad Request` for it. Google's reason, "The camera is not available for
 streaming", came for the doorbell on 2026-10-17 (turned off in Google Home) and from 07:00 on
 2026-10-20; check the camera in the Google Home app.
 
 **The unavailable-camera push.** Only someone with the Google Home app can fix that, so the relay
-says so. When a Nest stream's holds have gone an hour without go2rtc ever having a session for
-it, the relay asks Google itself: the same `GenerateWebRtcStream` go2rtc sends, with a made-up
+says so. When a Nest stream's holds fail with go2rtc never having a session for it, and still do an
+hour or more later, the relay asks Google itself (holds are only taken while the cameras are in use,
+so a camera that goes out overnight is told of once someone next opens the app; a start more than 20
+hours back is left out of the push): the same `GenerateWebRtcStream` go2rtc sends, with a made-up
 offer and the credentials read from the stream's `nest:` source in go2rtc (`GET
 :1984/api/streams?src=<name>`). It never logs them, nor anything Google says that names them.
 
@@ -241,8 +268,8 @@ offer and the credentials read from the stream's `nest:` source in go2rtc (`GET
   later if the holds still have no session.
 
 The push is an ordinary alert: each phone's quiet hours and *only when away* apply. One no phone
-got is tried again at the next hold (within about 6 minutes), without asking Google again, so a
-phone in quiet hours hears of it once they end. It is never repeated while the outage lasts, even
+got is tried again at the next hold (within about 6 minutes while the cameras are in use), without
+asking Google again, so a phone in quiet hours hears of it once they end. It is never repeated while the outage lasts, even
 across a relay restart (the cameras told about are kept in relay.db, `state` key
 `nest_outage_alerted`). The first time the camera's video moves again, a second push, *Outdoor
 Doorbell is streaming again*, replaces the first (both carry `notif_id=nest-<name>`). That one
@@ -261,10 +288,10 @@ The unavailable-camera push logs under `nest outage:`, with Google's answer.
 ### 7. Frigate cameras (optional): only for detection or recording
 
 Don't add a Nest camera to Frigate just to keep it ready. The primer (step 6) already holds each
-Nest stream and its `_sub`, so every card joins a running stream that has a keyframe about every
-second. That costs every camera streaming to Google and back all day, roughly 1–2 Mbps each over
-the home internet, and a camera with a "live" light keeps it on. Only for wired cameras; a battery
-one would be flat in days.
+Nest stream and its `_sub` while the app is in use, so every card joins a running stream that has a
+keyframe about every second. A Frigate reader has every camera streaming to Google and back all day,
+roughly 1–2 Mbps each over the home internet, and a camera with a "live" light keeps it on. Only for
+wired cameras; a battery one would be flat in days.
 
 All four cameras were Frigate cameras until 2026-11-01, with detection and recording off, and they
 were taken out because the readers did harm and no good:

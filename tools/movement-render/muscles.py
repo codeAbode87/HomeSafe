@@ -16,6 +16,7 @@ paints the roles a lift gives them, and says where each head's middle is for a l
 import colorsys
 import math
 
+import bpy
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -252,6 +253,17 @@ WORK = {
     },
 }
 
+# The near leg drives the lunge. Keep its overlay and label anchors on that side.
+WORK["lunge"] = WORK["squat"]
+WORKING_SIDE = {"lunge": "r"}
+
+
+def working_fields(head_fields, lift):
+    side = WORKING_SIDE.get(lift)
+    return {key: field for key, field in head_fields.items()
+            if key[0] in WORK[lift] and (side is None or key[1] == side)}
+
+
 # Tendon across a head, where its field is cut nearly through: heights above the hips, and whether the midline is one too.
 CUTS = {
     "RECTUS_ABDOMINIS": ([0.35, 0.3, 0.25], True),
@@ -305,8 +317,8 @@ class Skin:
         self.fill = 1.0 if "body" in body.vertex_groups else 1.45
         self.positions = np.array([tuple(to_rig @ v.co) for v in mesh.vertices], dtype=np.float64)
         self.normals = np.array([tuple(to_rig.to_3x3() @ v.normal) for v in mesh.vertices], dtype=np.float64)
-        polygons = [tuple(p.vertices) for p in mesh.polygons if all(self.is_skin[i] for i in p.vertices)]
-        self.tree = BVHTree.FromPolygons([Vector(p) for p in self.positions], polygons)
+        self.polygons = [tuple(p.vertices) for p in mesh.polygons if all(self.is_skin[i] for i in p.vertices)]
+        self.tree = BVHTree.FromPolygons([Vector(p) for p in self.positions], self.polygons)
         self.rig = rig
         self.weights = None
         edges = np.array([tuple(e.vertices) for e in mesh.edges])
@@ -338,7 +350,23 @@ class Skin:
         return (weights * chosen[owners]).sum(axis=1)
 
     def posed(self, which=None):
-        """Where the skin is now, as the armature's pose has it (all of it, or the vertices [which]), and which way it faces there: the same skinning Blender does, without asking it to."""
+        """Posed vertices and normals in armature space, optionally restricted to [which]."""
+        if "body" not in self.body.vertex_groups:
+            # The sculpt uses Blender's volume-preserving skinning. Sample that very mesh
+            # for contact and labels, keeping it hidden between queries while posing.
+            hidden = self.body.hide_viewport
+            self.body.hide_viewport = False
+            try:
+                mesh = self.body.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+
+                def read(attribute):
+                    values = np.empty((len(mesh.vertices), 3), dtype=np.float32)
+                    mesh.vertices.foreach_get(attribute, values.ravel())
+                    return values if which is None else values[which]
+
+                return read("co"), read("normal")
+            finally:
+                self.body.hide_viewport = hidden
         owners, weights = self.bound()
         if which is not None:
             owners, weights = owners[which], weights[which]

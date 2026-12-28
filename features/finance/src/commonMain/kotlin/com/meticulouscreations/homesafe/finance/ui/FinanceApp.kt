@@ -110,6 +110,7 @@ import com.meticulouscreations.homesafe.ui.isCompactLandscape
 import com.meticulouscreations.homesafe.ui.publishAppSections
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition
+import com.meticulouscreations.homesafe.ui.rememberTabStateHolder
 import com.meticulouscreations.homesafe.ui.theme.albertSansFontFamily
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import homesafe.shared.generated.resources.Res
@@ -244,6 +245,7 @@ private fun FinanceAppContent(
     // way, so an opening from the drawer later starts afresh.
     val parked = remember { FinanceParkedPage.take().takeIf { resume } }
     var tab by rememberSaveable { mutableStateOf(parked?.tab ?: FinanceTab.WALLET) }
+    val kept = rememberTabStateHolder(tab)
     val details = rememberSavedPages(parked?.details.orEmpty(), FinancePageCodec::encode, FinancePageCodec::decode)
     // Here rather than in the bars, which go while a page is open.
     AssistantScreenContext { "Finance app, ${tab.name.lowercase()} tab" + (details.lastOrNull()?.let { ", $it page open" } ?: "") }
@@ -380,44 +382,54 @@ private fun FinanceAppContent(
                     val dashboard = desk && page.isDashboard()
                     CompositionLocalProvider(LocalFinanceDesk provides dashboard, LocalPageGutter provides if (dashboard) 0.dp else LocalPageGutter.current) {
                         when (page) {
-                            FinanceTab.WALLET -> WalletScreen(
-                                state,
-                                listStates.getValue(FinanceTab.WALLET),
-                                padding,
-                                onRetrySheet = viewModel::retrySheet,
-                                onOpenSync = { push(FinanceDetail.SheetSync) },
-                                onOpenTopic = { topic, focus -> push(FinanceDetail.WalletPage(topic, focus)) },
-                                budget = budgetState.budget,
-                                onOpenBudget = { tab = FinanceTab.BUDGET },
-                                onOpenBalances = { push(FinanceDetail.TypedBalances) },
-                            )
+                            FinanceTab.WALLET -> kept.SaveableStateProvider(FinanceTab.WALLET.name) {
+                                WalletScreen(
+                                    state,
+                                    listStates.getValue(FinanceTab.WALLET),
+                                    padding,
+                                    onRetrySheet = viewModel::retrySheet,
+                                    onOpenSync = { push(FinanceDetail.SheetSync) },
+                                    onOpenTopic = { topic, focus -> push(FinanceDetail.WalletPage(topic, focus)) },
+                                    budget = budgetState.budget,
+                                    onOpenBudget = { tab = FinanceTab.BUDGET },
+                                    onOpenBalances = { push(FinanceDetail.TypedBalances) },
+                                )
+                            }
 
-                            FinanceTab.BUDGET -> BudgetRoute(
-                                state.finance,
-                                listStates.getValue(FinanceTab.BUDGET),
-                                padding,
-                                onOpenLinkedAccounts = { push(FinanceDetail.BankSync) },
-                                onOpenSettings = { push(FinanceDetail.BudgetSettings) },
-                            )
+                            FinanceTab.BUDGET -> kept.SaveableStateProvider(FinanceTab.BUDGET.name) {
+                                BudgetRoute(
+                                    state.finance,
+                                    listStates.getValue(FinanceTab.BUDGET),
+                                    padding,
+                                    onOpenLinkedAccounts = { push(FinanceDetail.BankSync) },
+                                    onOpenSettings = { push(FinanceDetail.BudgetSettings) },
+                                )
+                            }
 
-                            FinanceTab.MARKETS -> MarketsScreen(
-                                state,
-                                listStates.getValue(FinanceTab.MARKETS),
-                                padding,
-                                viewModel::requestHistory,
-                                onAddSymbol = openAddSymbol,
-                            ) { push(FinanceDetail.QuotePage(it)) }
+                            FinanceTab.MARKETS -> kept.SaveableStateProvider(FinanceTab.MARKETS.name) {
+                                MarketsScreen(
+                                    state,
+                                    listStates.getValue(FinanceTab.MARKETS),
+                                    padding,
+                                    viewModel::requestHistory,
+                                    onAddSymbol = openAddSymbol,
+                                ) { push(FinanceDetail.QuotePage(it)) }
+                            }
 
-                            FinanceTab.ECONOMY -> EconomyScreen(
-                                state,
-                                listStates.getValue(FinanceTab.ECONOMY),
-                                padding,
-                                onOpenIndicator = { push(FinanceDetail.IndicatorPage(it)) },
-                                onOpenConnections = { push(FinanceDetail.Connections) },
-                                onToneChange = viewModel::setTone,
-                            )
+                            FinanceTab.ECONOMY -> kept.SaveableStateProvider(FinanceTab.ECONOMY.name) {
+                                EconomyScreen(
+                                    state,
+                                    listStates.getValue(FinanceTab.ECONOMY),
+                                    padding,
+                                    onOpenIndicator = { push(FinanceDetail.IndicatorPage(it)) },
+                                    onOpenConnections = { push(FinanceDetail.Connections) },
+                                    onToneChange = viewModel::setTone,
+                                )
+                            }
 
-                            FinanceTab.RISK -> RiskScreen(state, listStates.getValue(FinanceTab.RISK), padding) { push(FinanceDetail.IndicatorPage(it)) }
+                            FinanceTab.RISK -> kept.SaveableStateProvider(FinanceTab.RISK.name) {
+                                RiskScreen(state, listStates.getValue(FinanceTab.RISK), padding) { push(FinanceDetail.IndicatorPage(it)) }
+                            }
 
                             is FinanceDetail.QuotePage -> QuoteDetailScreen(
                                 page.symbol,

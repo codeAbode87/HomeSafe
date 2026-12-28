@@ -44,20 +44,22 @@ class AssistantAgent(private val api: AnthropicApi, tools: Set<AssistantTool>) {
 
     /**
      * Asks [model] the [question] (a `user` message) after [history]. [onProgress] hears the answer
-     * as it is written and what Claude is looking at, as it happens.
+     * as it is written and what Claude is looking at, as it happens. [system] says who Claude is
+     * here: the assistant, unless another part of the app has a job of its own for it.
      */
     suspend fun answer(
         apiKey: String,
         model: AssistantModel,
         history: List<JsonObject>,
         question: JsonObject,
+        system: String = SYSTEM_PROMPT,
         onProgress: (Progress) -> Unit,
     ): Answer {
         val added = mutableListOf(question)
         val text = StringBuilder()
         repeat(MAX_ROUNDS) {
             onProgress(Progress.Thinking)
-            val message = stream(apiKey, model, history + added) { event ->
+            val message = stream(apiKey, model, system, history + added) { event ->
                 when (event) {
                     is AnthropicApi.StreamEvent.Text -> {
                         text.append(event.text)
@@ -106,21 +108,22 @@ class AssistantAgent(private val api: AnthropicApi, tools: Set<AssistantTool>) {
     private suspend fun stream(
         apiKey: String,
         model: AssistantModel,
+        system: String,
         messages: List<JsonObject>,
         onEvent: (AnthropicApi.StreamEvent) -> Unit,
     ): AnthropicApi.StreamedMessage {
         val fallback = model.family.refusalFallback && (model.id to apiKey) !in fallbacksRejected
         return try {
-            api.streamMessage(apiKey, request(model, messages, fallback), if (fallback) listOf(FALLBACK_BETA) else emptyList(), onEvent)
+            api.streamMessage(apiKey, request(model, system, messages, fallback), if (fallback) listOf(FALLBACK_BETA) else emptyList(), onEvent)
         } catch (e: AnthropicException) {
             // A model too new (or a key too limited) for the fallback says so in a 400: ask again without it.
             if (!fallback || e.status != 400 || e.message?.contains("fallback", ignoreCase = true) != true) throw e
             fallbacksRejected += model.id to apiKey
-            api.streamMessage(apiKey, request(model, messages, fallback = false), emptyList(), onEvent)
+            api.streamMessage(apiKey, request(model, system, messages, fallback = false), emptyList(), onEvent)
         }
     }
 
-    private fun request(model: AssistantModel, messages: List<JsonObject>, fallback: Boolean): JsonObject = buildJsonObject {
+    private fun request(model: AssistantModel, system: String, messages: List<JsonObject>, fallback: Boolean): JsonObject = buildJsonObject {
         put("model", model.id)
         put("max_tokens", MAX_TOKENS)
         put(
@@ -129,7 +132,7 @@ class AssistantAgent(private val api: AnthropicApi, tools: Set<AssistantTool>) {
                 add(
                     buildJsonObject {
                         put("type", "text")
-                        put("text", SYSTEM_PROMPT)
+                        put("text", system)
                     },
                 )
             },

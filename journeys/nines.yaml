@@ -74,6 +74,8 @@ gate:
   # App code whose reach no screen can name (view models, data, network, the fake server): a change there walks
   # every screen and transition once.
   code_globs:
+    - "core-model/src/*Main/**"
+    - "core-data/src/*Main/**"
     - "shared/src/*Main/**"
     - "app/src/*Main/**"
     - "features/*/src/*Main/**"

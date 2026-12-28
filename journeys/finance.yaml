@@ -96,7 +96,7 @@ nodes:
   finance_risk:
     title: Finance, Risk
     group: finance
-    covers: ["tab:FinanceTab.RISK", "screen:RiskScreen", "state:Signal.CALM", "state:Signal.WATCH", "state:Signal.DANGER"]
+    covers: ["tab:FinanceTab.RISK", "screen:RiskScreen"]
     sources: ["features/finance/src/commonMain/**/ui/EconomyScreens.kt", "features/finance/src/commonMain/**/domain/Indicators.kt"]
     params:
       lights:

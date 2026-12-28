@@ -60,7 +60,7 @@ jobs:
       - name: Gate lint's report with greenlight
         id: gate
         if: ${{ !cancelled() }}
-        uses: aglose/greenlight@v0.4.0
+        uses: aglose/greenlight@v0.6.0
         with:
           args: check . --imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml
 

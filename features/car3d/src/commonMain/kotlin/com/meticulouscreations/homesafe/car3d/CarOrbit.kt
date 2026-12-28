@@ -39,8 +39,8 @@ class CarOrbitState(azimuth: Float = START_AZIMUTH, elevation: Float = START_ELE
     }
 
     companion object {
-        const val START_AZIMUTH = -38f
-        const val START_ELEVATION = 11f
+        const val START_AZIMUTH = 51.8f
+        const val START_ELEVATION = 3.25f
         private const val MIN_ELEVATION = 1.5f
         private const val MAX_ELEVATION = 78f
         private const val MIN_ZOOM = 0.8f

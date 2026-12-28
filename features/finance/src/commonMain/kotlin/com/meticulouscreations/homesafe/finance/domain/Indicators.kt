@@ -175,13 +175,6 @@ enum class Transform { LEVEL, YEAR_OVER_YEAR }
 /** How a reading is written. */
 enum class IndicatorUnit { PERCENT, INDEX, THOUSANDS, RATIO }
 
-/** Calm, worth watching, or flashing red. */
-enum class Signal(val label: StringResource) {
-    CALM(Res.string.indicator_signal_calm),
-    WATCH(Res.string.indicator_signal_watch),
-    DANGER(Res.string.indicator_signal_danger),
-}
-
 /** The group an indicator sits in on the Risk tab. */
 enum class IndicatorGroup(val title: StringResource, val blurb: StringResource) {
     RECESSION(Res.string.indicator_group_recession_title, Res.string.indicator_group_recession_blurb),

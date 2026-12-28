@@ -179,7 +179,7 @@ elif [ -n "${TS_AUTHKEY:-}" ]; then
   note "ssh frigate: no FRIGATE_SSH_KEY in the environment"
 fi
 
-note "Not in the cloud: emulator suites (no /dev/kvm) and iOS (no macOS); CI runs both."
+note "Not in the cloud: iOS (no macOS); CI runs it."
 printf 'HomeSafe cloud setup:\n'
 printf -- '- %s\n' "${SUMMARY[@]}"
 exit 0

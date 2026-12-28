@@ -16,7 +16,9 @@ import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -107,12 +109,36 @@ class FakeRelayServer(val state: FakeRelayState = FakeRelayState.household(), pr
     private fun dispatch(request: RecordedRequest, user: FakeUser): Reply {
         val parts = request.path.trim('/').split('/')
         val method = request.method
+        state.failures[request.path]?.let { return error(HttpStatusCode.fromValue(it), "Injected failure") }
         return when (parts[0]) {
+            "finance" -> finance(request)
             "packages" -> packages(parts, method, request, user)
             "charging" -> charging(parts, method, request)
             "timeline" -> timeline(parts, method, user)
             else -> Reply.NotFound
         }
+    }
+
+    private fun finance(request: RecordedRequest): Reply {
+        if (request.method == "GET") {
+            val body = when (request.path) {
+                "/finance/sheet" -> state.workbook
+                "/finance/budget" -> state.budget
+                else -> null
+            }
+            return body?.let { Reply.Json(checkNotNull(json(it))) } ?: Reply.NotFound
+        }
+        val match = Regex("/finance/budget/transactions/([^/]+)/note").matchEntire(request.path)
+        if (request.method != "PUT" || match == null) return Reply.NotFound
+        val budget = state.budget?.let(::json) ?: return Reply.NotFound
+        val note = json(request.body)?.get("note") ?: return error(HttpStatusCode.BadRequest, "Missing note")
+        val rows = budget.getValue("transactions").jsonArray.toMutableList()
+        val index = rows.indexOfFirst { it.jsonObject.getValue("id").jsonPrimitive.content == match.groupValues[1] }
+        if (index < 0) return Reply.NotFound
+        rows[index] = JsonObject(rows[index].jsonObject + ("note" to note))
+        val updated = JsonObject(budget + ("transactions" to JsonArray(rows)))
+        state.budget = updated.toString()
+        return Reply.Json(updated)
     }
 
     // ---- /packages ----------------------------------------------------------------------------

@@ -54,11 +54,11 @@ object ShellCommands {
         sent.tryEmit(command)
     }
 
-    internal fun shellShown(shown: Boolean) {
+    fun shellShown(shown: Boolean) {
         up.value = shown
     }
 
-    internal fun sidebarShown(available: Boolean, hidden: Boolean) {
+    fun sidebarShown(available: Boolean, hidden: Boolean) {
         sidebar.value = available
         this.hidden.value = hidden
     }

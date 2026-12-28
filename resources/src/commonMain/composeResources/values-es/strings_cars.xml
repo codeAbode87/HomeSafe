@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="household_cars_title">Coches</string>
+    <string name="household_cars_open">Ver los coches en un mapa</string>
+    <string name="household_cars_where_home">En casa</string>
+    <string name="household_cars_where_driving">En marcha</string>
+    <string name="household_cars_where_away">Fuera</string>
+    <string name="household_cars_where_unknown">Aún sin ver</string>
+    <string name="household_cars_charging_costs">Costes de carga</string>
+    <string name="household_cars_move_by">Moverlo antes de %1$s</string>
+    <string name="household_cars_move_now">Hay que moverlo ya</string>
+    <string name="household_cars_seen_just_now">Visto ahora mismo</string>
+    <plurals name="household_cars_seen_minutes">
+        <item quantity="one">Visto hace %1$d min</item>
+        <item quantity="other">Visto hace %1$d min</item>
+    </plurals>
+    <plurals name="household_cars_seen_hours">
+        <item quantity="one">Visto hace %1$d hora</item>
+        <item quantity="other">Visto hace %1$d horas</item>
+    </plurals>
+    <plurals name="household_cars_seen_days">
+        <item quantity="one">Visto hace %1$d día</item>
+        <item quantity="other">Visto hace %1$d días</item>
+    </plurals>
+    <string name="household_cars_asleep">Dormido</string>
+    <string name="household_cars_empty">Aún no hay coches. Cuando un Tesla esté vinculado al servidor, aparecerá aquí esté donde esté.</string>
+    <string name="household_cars_no_places">El servidor aún no sabe dónde está ningún coche. Cada uno aparece en el mapa en cuanto el servidor sabe dónde está.</string>
+    <string name="household_cars_unreachable">No se pudo conectar con el servidor para cargar los coches.</string>
+    <string name="household_cars_unreachable_kept">No se pudo conectar con el servidor ahora mismo. El mapa muestra lo último que dijo.</string>
+    <string name="household_cars_show_all">Ver todos</string>
+    <string name="household_cars_map_description">Mapa de dónde están los coches</string>
+    <string name="household_cars_select">Ver en el mapa</string>
+    <string name="household_cars_live">En directo</string>
+    <string name="household_cars_battery">%1$d%</string>
+    <string name="household_cars_battery_miles">%1$d% · %2$d mi</string>
+    <string name="household_cars_battery_km">%1$d% · %2$d km</string>
+    <string name="household_cars_charging">Cargando</string>
+    <string name="household_cars_charging_full_in">Cargando, completa en %1$s</string>
+    <string name="household_cars_charged">Carga completa</string>
+    <string name="household_cars_plugged_in">Enchufado, sin cargar</string>
+    <string name="household_cars_duration_minutes">%1$d min</string>
+    <string name="household_cars_duration_hours">%1$d h %2$d min</string>
+    <string name="household_cars_trip">Rumbo a %1$s, a %2$s</string>
+    <string name="household_cars_trip_no_eta">Rumbo a %1$s</string>
+    <string name="household_cars_locked">Bloqueado</string>
+    <string name="household_cars_unlocked">Desbloqueado</string>
+    <string name="household_cars_sentry">Centinela activado</string>
+    <string name="household_cars_inside">Dentro: %1$s</string>
+    <string name="household_cars_view_3d">Ver %1$s en la calle o en 3D</string>
+    <string name="car_model_street">Calle</string>
+    <string name="car_model_studio">Estudio 3D</string>
+</resources>

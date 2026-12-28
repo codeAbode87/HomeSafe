@@ -107,9 +107,29 @@ class LandscapeJourneyTest {
         awaitNode(hasClickLabel("Hide controls"), "the same action, now offering to hide them")
 
         // Paused, they stay: the picture isn't going anywhere.
-        tap(hasContentDescription("Pause"), "the pause button")
+        // The fake has no live video, so the player keeps going back to loading, and the button
+        // gives its place to the spinner each time. A touch that lands just then reaches the video
+        // and hides the controls: press the button itself, and bring it back if it has gone.
+        val play = hasContentDescription("Play")
+        awaitUntil("the video to be paused") {
+            when {
+                exists(play) -> true
+
+                exists(hasClickLabel("Show controls")) -> {
+                    ui.onNode(hasClickLabel("Show controls")).performSemanticsAction(SemanticsActions.OnClick)
+                    false
+                }
+
+                else -> {
+                    ui.onNode(hasContentDescription("Pause")).performSemanticsAction(SemanticsActions.OnClick)
+                    false
+                }
+            }
+        }
         settle(6.seconds)
-        awaitNode(hasContentDescription("Play"), "the play button, still up")
+        // The controls' own play button, not the one a paused player wears without them.
+        awaitNode(hasClickLabel("Hide controls"), "the controls, still up")
+        awaitNode(play, "the play button, still up")
     }
 
     @Test

@@ -95,6 +95,7 @@ import com.meticulouscreations.homesafe.ui.assistant.assistantTrigger
 import com.meticulouscreations.homesafe.ui.publishAppSections
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition
+import com.meticulouscreations.homesafe.ui.rememberTabStateHolder
 import com.meticulouscreations.homesafe.ui.theme.albertSansFontFamily
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import homesafe.shared.generated.resources.Res
@@ -195,6 +196,7 @@ fun PackagesAppContent(
     onShowLink: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val kept = rememberTabStateHolder(tab)
     val pages = rememberSavedPages(listOfNotNull(initialPage), PackagesPageCodec::encode, PackagesPageCodec::decode)
     AssistantScreenContext { "Packages app, ${tab.name.lowercase()} tab" + (pages.lastOrNull()?.let { ", $it page open" } ?: "") }
     val haptics = LocalHapticFeedback.current
@@ -273,14 +275,30 @@ fun PackagesAppContent(
                     ) { shown ->
                         val open: (String) -> Unit = { pages += PackagesPage.Detail(it) }
                         when (shown) {
-                            PackagesTab.TODAY -> TodayScreen(state, tabPadding, active, actions, onOpen = open, onAdd = { pages += PackagesPage.Add })
-                            PackagesTab.ALL -> AllScreen(state, tabPadding, active, onOpen = open)
-                            PackagesTab.RETURNS -> ReturnsScreen(state, tabPadding, actions, onOpen = open)
-                            PackagesTab.INSIGHTS -> InsightsScreen(state, tabPadding)
+                            PackagesTab.TODAY -> kept.SaveableStateProvider(PackagesTab.TODAY.name) {
+                                TodayScreen(state, tabPadding, active, actions, onOpen = open, onAdd = { pages += PackagesPage.Add })
+                            }
+
+                            PackagesTab.ALL -> kept.SaveableStateProvider(PackagesTab.ALL.name) {
+                                AllScreen(state, tabPadding, active, onOpen = open)
+                            }
+
+                            PackagesTab.RETURNS -> kept.SaveableStateProvider(PackagesTab.RETURNS.name) {
+                                ReturnsScreen(state, tabPadding, actions, onOpen = open)
+                            }
+
+                            PackagesTab.INSIGHTS -> kept.SaveableStateProvider(PackagesTab.INSIGHTS.name) {
+                                InsightsScreen(state, tabPadding)
+                            }
+
                             is PackagesPage.Detail -> ParcelScreen(state, shown.id, pagePadding, active, actions, onClaim = { pages += PackagesPage.Claim(shown.id) }, onLeave = { if (pages.lastOrNull() == shown) pop() })
+
                             is PackagesPage.Claim -> ClaimScreen(state, shown.id, pagePadding)
+
                             PackagesPage.Add -> AddScreen(state, pagePadding, actions)
+
                             PackagesPage.Setup -> SetupScreen(state, pagePadding, actions)
+
                             else -> Box(Modifier.fillMaxSize())
                         }
                     }

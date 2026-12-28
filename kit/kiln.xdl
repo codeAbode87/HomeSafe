@@ -1,0 +1,33 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  android {
+    androidResources false
+    namespace "com.meticulouscreations.homesafe.kit"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api ["org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :projects.shared,
+      :projects.icons,
+      :libs.compose.runtime,
+      :libs.compose.foundation,
+      :libs.compose.material3,
+      :libs.compose.ui,
+      :libs.compose.uiToolingPreview,
+      :libs.androidx.lifecycle.viewmodelCompose,
+      :libs.androidx.lifecycle.runtimeCompose,
+      :libs.metrox.viewmodel.compose,
+      :libs.ktor.client.core,
+      :libs.kotlinx.datetime,
+      "dev.zacsweers.metro:runtime:1.6.0",
+      "com.github.skydoves:compose-stability-runtime:0.15.0",
+    ]
+  }
+  androidMain { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+  metro { version "1.6.0" }
+  serialization {}
+}

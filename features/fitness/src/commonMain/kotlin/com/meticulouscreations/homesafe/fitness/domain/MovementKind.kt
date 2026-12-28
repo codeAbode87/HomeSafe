@@ -17,6 +17,7 @@ import homesafe.shared.generated.resources.fitness_movement_lateral_raise
 import homesafe.shared.generated.resources.fitness_movement_leg_curl
 import homesafe.shared.generated.resources.fitness_movement_leg_extension
 import homesafe.shared.generated.resources.fitness_movement_leg_press
+import homesafe.shared.generated.resources.fitness_movement_lunge
 import homesafe.shared.generated.resources.fitness_movement_overhead_press
 import homesafe.shared.generated.resources.fitness_movement_pull_up
 import homesafe.shared.generated.resources.fitness_movement_rear_delt_fly
@@ -28,12 +29,13 @@ import org.jetbrains.compose.resources.StringResource
 
 /**
  * The way a body moves in an exercise, whatever it is done on: what the figure on an exercise's
- * card performs. There are far fewer of these than there are exercises (a hack squat, a goblet
- * squat and a lunge are all a squat to look at), and every exercise is one of them. [label] is
+ * card performs. There are far fewer of these than there are exercises (a hack squat and a goblet
+ * squat both use the squat figure), and every exercise is one of them. [label] is
  * its name, for where a figure has to be said to be only the nearest there is.
  */
 enum class MovementKind(val label: StringResource) {
     SQUAT(Res.string.fitness_movement_squat),
+    LUNGE(Res.string.fitness_movement_lunge),
     LEG_PRESS(Res.string.fitness_movement_leg_press),
     LEG_EXTENSION(Res.string.fitness_movement_leg_extension),
     LEG_CURL(Res.string.fitness_movement_leg_curl),
@@ -88,6 +90,7 @@ object MovementClassifier {
             BodyPart.CORE -> nearest(MovementKind.CRUNCH, "crunch", "sit up", "situp", "curl up")
 
             BodyPart.LEGS -> when {
+                n.has("lunge", "split squat") -> said(MovementKind.LUNGE)
                 n.has("calf") || primary == Muscle.CALVES -> nearest(MovementKind.CALF_RAISE, "calf")
                 n.has("leg curl", "hamstring curl") || (primary == Muscle.HAMSTRINGS && n.has("curl")) -> said(MovementKind.LEG_CURL)
                 n.has("extension") && !n.has("back extension", "hip extension") -> said(MovementKind.LEG_EXTENSION)
@@ -96,7 +99,7 @@ object MovementClassifier {
                 n.has("deadlift", " rdl ", "hip thrust", "good morning", "back extension", "hip extension", "bridge", "kickback") -> said(MovementKind.HIP_HINGE)
                 n.has("leg press") -> said(MovementKind.LEG_PRESS)
                 primary == Muscle.HAMSTRINGS -> nearest(MovementKind.HIP_HINGE)
-                else -> nearest(MovementKind.SQUAT, "squat", "lunge", "step up")
+                else -> nearest(MovementKind.SQUAT, "squat", "step up")
             }
 
             BodyPart.CHEST -> when {

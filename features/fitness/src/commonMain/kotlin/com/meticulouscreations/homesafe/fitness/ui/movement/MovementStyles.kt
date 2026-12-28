@@ -575,6 +575,7 @@ internal fun DrawScope.callouts(scene: Scene, style: MovementStyle, callouts: Ca
     }
     val inset = 3.dp.toPx()
     val textStyle = if (forged) callouts.names.style.copy(letterSpacing = 0.05.em) else callouts.names.style
+    val lines = ArrayList<MuscleLeader>(slots.size)
     for (left in listOf(true, false)) {
         val column = slots.filter { it.left == left }.sortedBy { it.y }
         if (column.isEmpty()) continue
@@ -594,11 +595,7 @@ internal fun DrawScope.callouts(scene: Scene, style: MovementStyle, callouts: Ca
             val color = if (role > 0f) roleColor(role) else scene.colors.textMuted
             val top = slot.y - layout.size.height / 2f
             val from = Offset(if (left) x + layout.size.width + inset else x - inset, slot.y)
-            val knee = Offset(from.x + (if (left) 1f else -1f) * 6.dp.toPx(), slot.y)
-            drawLine(color.copy(alpha = if (forged) 0.8f else 0.55f), from, knee, 1.dp.toPx())
-            drawLine(color.copy(alpha = if (forged) 0.8f else 0.55f), knee, target, 1.dp.toPx())
-            drawCircle(scene.colors.background, 2.6.dp.toPx(), target)
-            drawCircle(color, 1.8.dp.toPx(), target)
+            lines.add(MuscleLeader(from, target, color))
             // A plate behind the name, so that a limb passing under it doesn't take the words with it.
             if (forged) drawRoundRect(scene.colors.background.copy(alpha = 0.72f), Offset(x - inset, top - inset), Size(layout.size.width + inset * 2, layout.size.height + inset * 2 + 5.dp.toPx()), CornerRadius(4.dp.toPx()))
             drawText(layout, color = scene.colors.text, topLeft = Offset(x, top))
@@ -613,4 +610,8 @@ internal fun DrawScope.callouts(scene: Scene, style: MovementStyle, callouts: Ca
             }
         }
     }
+    drawLeaders(lines, scene.colors.background, if (forged) FORGE_LEADER_OPACITY else STONE_LEADER_OPACITY)
 }
+
+private const val FORGE_LEADER_OPACITY = 0.8f
+private const val STONE_LEADER_OPACITY = 0.55f

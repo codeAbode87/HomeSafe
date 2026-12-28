@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# Starts a go2rtc on this machine that serves ffmpeg test patterns under the fake Frigate's
-# stream names, so an emulator signed in to the fake (at 10.0.2.2) gets real live video over
-# WebRTC and HLS instead of a failed join. The fake Frigate deliberately has no go2rtc of its own.
+# Starts a go2rtc on this machine that serves ffmpeg test patterns under the fake Frigate's stream
+# names, so an app on apksim signed in to the fake (at localhost) gets real live video instead of a
+# failed join. The fake Frigate deliberately has no go2rtc of its own.
 #
 #   scripts/ci/go2rtc-testsrc.sh <log-dir> [stream ...]
 #
 # Streams default to the fake household's cameras (FakeFrigateState.household()): front_door,
 # back_yard, and driveway with its separate driveway_sub grid stream. Needs ffmpeg with libx264.
-# The API listens on 1984 and WebRTC on 127.0.0.1:8555, advertising 10.0.2.2 — the host as the emulator
-# sees it. Exits non-zero unless /api/streams lists every stream.
+# The API listens on 1984 and WebRTC on 127.0.0.1:8555, which is where an app on apksim reaches this
+# machine too. Exits non-zero unless /api/streams lists every stream.
 #
-# Run again with the same log dir, it stops the go2rtc it started there and starts a new one: the
-# quick way to a go2rtc that nobody is joined to and that has no test pattern running. The
-# cold-launch gate does that before every run (--go2rtc-reset in scripts/bench-first-live-pixel.py)
-# rather than wait half a minute for go2rtc to give up on the last run's force-stopped app.
+# The video arrives over HLS: apksim's Linux image has no H.264 decoder for WebRTC, so go2rtc
+# refuses the app's offer ("codecs not matched") and the app goes on with the HLS it started beside
+# it. On a Mac apksim decodes it and WebRTC wins.
+#
+# Every stream is kept running (preload) with nothing but keyframes. Joined cold instead, a refused
+# WebRTC offer stopped the ffmpeg the HLS join had just started, and half the runs got their picture
+# five seconds later, from the player's next try; and a keyframe a second made each join wait for
+# the next one. So the cold-launch gate times the app's join, not ffmpeg's start.
+#
+# Run again with the same log dir, it stops the go2rtc it started there and starts a new one.
 set -euo pipefail
 
 # The release baseline-profile.yml pins too; its linux_amd64 asset's checksum is verified below.
@@ -33,16 +39,18 @@ if [ ! -x "$BIN" ]; then
   chmod +x "$BIN"
 fi
 
-# A one-second keyframe interval, like the real sub streams; baseline H.264 so every decoder takes it.
-SOURCE='exec:ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -f rtsp {output}'
+# Baseline H.264, so every decoder takes it. TCP because it is all go2rtc's RTSP server takes: ffmpeg
+# offers UDP first, is refused (461), and now and then gives up there.
+SOURCE='exec:ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 1 -rtsp_transport tcp -f rtsp {output}'
 {
   echo 'api: { listen: ":1984" }'
   echo 'rtsp: { listen: ":8554" }'
-  # Loopback, not ":8555": the emulator's 10.0.2.2 is this machine's loopback, and for a bare
-  # port go2rtc binds UDP on the non-loopback interfaces only.
-  echo 'webrtc: { listen: "127.0.0.1:8555", candidates: ["10.0.2.2:8555"], ice_servers: [] }'
+  # Loopback, not ":8555": for a bare port go2rtc binds UDP on the non-loopback interfaces only.
+  echo 'webrtc: { listen: "127.0.0.1:8555", candidates: ["127.0.0.1:8555"], ice_servers: [] }'
   echo 'streams:'
   for s in "${STREAMS[@]}"; do echo "  $s: \"$SOURCE\""; done
+  echo 'preload:'
+  for s in "${STREAMS[@]}"; do echo "  $s: video"; done
 } > "$LOG_DIR/go2rtc.yaml"
 
 # The one this script started here before, and the ffmpegs it was running. Waited for, so its

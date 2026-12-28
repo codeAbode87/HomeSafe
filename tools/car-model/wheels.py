@@ -37,16 +37,16 @@ class Spec:
 
 
 UBERTURBINE = Spec(
-    "uberturbine", blades=10, root_radius=0.074, tip_radius=0.252, sweep=30.0, sweep_bias=0.9,
-    widths=(0.018, 0.034, 0.056), face=(0.071, 0.086, 0.097), twist=0.022, crown=0.002, thickness=0.020,
-    lip_radius=0.2880, tyre_radius=0.356, tyre_width=0.255, caliper=(0.178, 58.0), cap_radius=0.066,
+    "uberturbine", blades=10, root_radius=0.074, tip_radius=0.262, sweep=16.5, sweep_bias=1.31,
+    widths=(0.019, 0.035, 0.060), face=(0.074, 0.095, 0.106), twist=0.016, crown=0.001, thickness=0.020,
+    lip_radius=0.2880, tyre_radius=0.356, tyre_width=0.255, caliper=(0.178, 58.0), cap_radius=0.068, ridge=0.004,
     brand="MICHELIN", model="PILOT SPORT ALL SEASON 4",
 )
 # Measured off a head-on photograph of the wheel (1188223-00-B): ten spokes of nearly even width
 # with a crest down one side, between wedge-shaped windows, flush with a wide rim face.
 INDUCTION = Spec(
-    "induction", blades=10, root_radius=0.078, tip_radius=0.238, sweep=7.0, sweep_bias=1.0,
-    widths=(0.0245, 0.030, 0.040), face=(0.084, 0.088, 0.094), twist=0.0, crown=0.0, thickness=0.018,
+    "induction", blades=10, root_radius=0.078, tip_radius=0.249, sweep=4.5, sweep_bias=1.0,
+    widths=(0.023, 0.030, 0.041), face=(0.075, 0.091, 0.103), twist=0.0, crown=0.0, thickness=0.018,
     lip_radius=0.2710, tyre_radius=0.356, tyre_width=0.255, caliper=(0.165, 42.0), cap_radius=0.036,
     ridge=0.012, brand="MICHELIN", model="PILOT SPORT EV",
 )
@@ -121,7 +121,7 @@ class Builder:
         return obj
 
 
-RIM, RUBBER, DISC, CALIPER, HUB, LIP, LETTERING = range(7)
+RIM, RUBBER, DISC, CALIPER, HUB, LIP, LETTERING, RECESS = range(8)
 
 
 def _tyre(b, spec, detail, width):
@@ -181,12 +181,17 @@ def _rim(b, spec, detail, width):
     band = [
         (lip - 0.009, half * 0.80),
         (lip - 0.013, half * 0.79),
-        (lip - 0.034, spec.face[2] - 0.001),
+        (spec.tip_radius, spec.face[2]),
         (lip - 0.043, spec.face[2] - 0.005),
         (lip - 0.047, spec.face[2] - 0.022),
         (lip - 0.050, half * 0.30),
     ]
-    b.lathe(band, segments, RIM)
+    b.lathe(band[:3], segments, RIM)
+    b.lathe(band[2:], segments, RECESS)
+    # Polished edge of the inner flange.
+    b.lathe([(spec.tip_radius - .002, spec.face[2] - .002),
+             (spec.tip_radius, spec.face[2] + .0003),
+             (spec.tip_radius + .002, spec.face[2] - .0001)], segments, RIM)
     barrel = [
         (lip - 0.050, half * 0.30),
         (lip - 0.026, half * 0.45),
@@ -194,7 +199,7 @@ def _rim(b, spec, detail, width):
         (lip - 0.010, -half * 0.90),
         (lip - 0.004, -half * 0.92),
     ]
-    b.lathe(barrel, segments, RIM)
+    b.lathe(barrel, segments, RECESS)
 
 
 def _blade(b, spec, angle0, detail, handed):
@@ -206,7 +211,7 @@ def _blade(b, spec, angle0, detail, handed):
     edge_b = []
     for iu in range(nu + 1):
         u = iu / nu
-        r = spec.root_radius + (spec.tip_radius + 0.012 - spec.root_radius) * u
+        r = spec.root_radius + (spec.tip_radius - spec.root_radius) * u
         hw = _lerp3(spec.widths, u)
         centre = angle0 + handed * math.radians(spec.sweep) * u ** spec.sweep_bias
         face = _lerp3(spec.face, u)
@@ -219,14 +224,18 @@ def _blade(b, spec, angle0, detail, handed):
             # Rises across the spoke to a crest near its leading edge, then falls away sharply.
             # Fades out at both ends: the spoke meets the hub and the rim's face level.
             fade = math.sin(math.pi * min(1.0, u * 1.02)) ** 0.5
-            crest = 0.72
+            crest = 0.52
             rise = (s + 1) / (crest + 1) if s < crest else 1 - (s - crest) / (1 - crest) * 0.8
-            crown += spec.ridge * fade * rise ** 1.4
+            crown += spec.ridge * fade * rise ** 1.09
             # One edge stands proud in the blade's middle; both meet the rim's face level.
             twist = spec.twist * math.sin(math.pi * u) * (s * 0.5)
-            # The end of the blade sinks into the rim's face, leaving no step.
-            sink = 0.006 * max(0.0, (u - 0.9) / 0.1)
-            a = face + crown + twist - 0.003 * (abs(s) ** 8) - sink
+            # Ease the leading face into a thin rolled edge, with a narrow
+            # highlight along the spoke and a dark recess behind it.
+            crown -= .003 * max(0, (s - .60) / .40) ** 1.5
+            # The full width lands on the same circle as the rim band. Run the
+            # crest and edge bevel out before the join to avoid a protruding tip.
+            edge = 0.003 * abs(s) ** 8
+            a = face + (crown + twist - edge) * (1 - u ** 8)
             y, z = math.cos(angle) * r, math.sin(angle) * r
             row_top.append((a, y, z))
             row_under.append((a - spec.thickness * (1 - 0.5 * abs(s) ** 2), y, z))
@@ -235,9 +244,9 @@ def _blade(b, spec, angle0, detail, handed):
         edge_a.append([row_top[0], row_under[0]])
         edge_b.append([row_top[-1], row_under[-1]])
     b.grid(top, RIM)
-    b.grid(under, RIM, flip=True)
-    b.grid(edge_a, RIM, flip=True)
-    b.grid(edge_b, RIM)
+    b.grid(under, RECESS, flip=True)
+    b.grid(edge_a, RECESS, flip=True)
+    b.grid(edge_b, RECESS)
 
 
 def _hub(b, spec, detail):
@@ -270,6 +279,30 @@ def _hub(b, spec, detail):
         segments,
         HUB,
     )
+    # A raised T on the centre cap. Two swept bands above the tapered stem.
+    def cap_point(y, z):
+        return (face + 0.012, y, z)
+
+    for low, high in ((0.012, 0.018), (0.020, 0.022)):
+        rows = []
+        for i in range(17):
+            t = i / 8 - 1
+            arc = 0.005 * t * t
+            rows.append([cap_point(0.023 * t, z - arc) for z in (low, high)])
+        b.grid(rows, LIP if spec == INDUCTION else DISC)
+    b.grid([[cap_point(-w, z), cap_point(w, z)] for w, z in
+            ((0.008, 0.012), (0.004, 0.008), (0.0004, -0.022))], LIP if spec == INDUCTION else DISC)
+
+    # Inductions expose five lug covers on a 114.3 mm bolt circle. The Überturbine cap hides them.
+    if spec == INDUCTION:
+        for i in range(5):
+            angle = 2 * math.pi * i / 5
+            y, z = 0.05715 * math.cos(angle), 0.05715 * math.sin(angle)
+            start = len(b.verts)
+            b.lathe([(0.015, face + 0.004), (0.014, face + 0.008), (0.011, face + 0.009),
+                     (0.010, face + 0.012), (0.009, face + 0.013), (0, face + 0.013)], 12, LIP)
+            b.verts[start:] = [(a, u + y, v + z) for a, u, v in b.verts[start:]]
+
     # A plate behind it all, so the middle isn't a hole, and the barrel closed at its back.
     b.lathe(
         [(spec.lip_radius - 0.03, -0.09), (0.10, -0.075), (0.07, -0.03), (r + 0.004, face - 0.03), (0.0005, face - 0.03)],

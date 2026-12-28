@@ -11,8 +11,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.androidxRoom)
     alias(libs.plugins.kotlinxSerialization)
     // Compile-time stability baseline + `stabilityCheck` CI gate (see composeStabilityAnalyzer below).
     alias(libs.plugins.composeStabilityAnalyzer)
@@ -40,9 +38,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -51,18 +47,13 @@ kotlin {
     }
 
     sourceSets {
-        androidMain.dependencies {
-            implementation(libs.compose.uiToolingPreview)
-            implementation(libs.compose.uiTooling)
-        }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
-            implementation(libs.reorderable)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
-            implementation(libs.compose.components.resources)
+            api(project(":core-data"))
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.navigationevent.compose)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -71,7 +62,6 @@ kotlin {
             // the feature modules' view models are contributed to it.
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -79,10 +69,6 @@ kotlin {
             implementation(libs.kotlinx.datetime)
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
-            // The household key vault's PBKDF2, ECDH, HKDF and AES-GCM: the JDK's on Android,
-            // CryptoKit's (and CommonCrypto's for PBKDF2) on iOS. See docs/key-vault.md.
-            implementation(libs.cryptography.core)
-            implementation(libs.cryptography.provider.optimal)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -93,8 +79,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.sqlite.bundled)
             implementation(libs.androidx.activity.compose) // ReportDrawnWhen, for time-to-fully-drawn
-            // traceSection's Tracing 2.0 sections (Tracing.android.kt); written only by a -Phomesafe.tracing=true build.
-            api(libs.androidx.tracing)
             implementation(libs.ktor.client.okhttp)
             // The push token is this device's identity to the relay (PushTokenProvider.android.kt).
             implementation(project.dependencies.platform(libs.firebase.bom))
@@ -131,13 +115,15 @@ kotlin {
 
         // The Room schemas the migration tests rebuild old databases from, packed into the test APK
         // as Java resources (androidDeviceTest's data/ExportedSchemas.kt reads them).
-        getByName("androidDeviceTest").resources.srcDir("schemas")
+        getByName("androidDeviceTest").resources.srcDir(isolated.rootProject.projectDirectory.dir("database/schemas"))
 
         getByName("androidDeviceTest").dependencies {
             // Merges an androidx.activity.ComponentActivity entry into the test APK's manifest.
             // Without it runComposeUiTest has no activity to host the composition and dies at
             // launch rather than at compile time.
             implementation(libs.compose.uiTestManifest)
+            // Older transitive Espresso calls InputManager.getInstance(), removed on recent Android.
+            implementation(libs.androidx.espresso.core)
             // InstrumentationRegistry, for the context the device tests build with.
             implementation(libs.androidx.testExt.junit)
         }
@@ -161,8 +147,8 @@ kotlin {
                 "win" in os -> "windows-x64"
                 else -> if (arm) "linux-arm64" else "linux-x64"
             }
-            runtimeOnly(libs.ffmpeg.get().toString() + ":" + bytedeco)
-            runtimeOnly(libs.javacpp.get().toString() + ":" + bytedeco)
+            runtimeOnly(project.dependencies.variantOf(libs.ffmpeg) { classifier(bytedeco) })
+            runtimeOnly(project.dependencies.variantOf(libs.javacpp) { classifier(bytedeco) })
             implementation("org.jetbrains.compose.desktop:desktop-jvm-$skiko:" + libs.versions.composeMultiplatform.get())
         }
         getByName("desktopMain").dependencies {
@@ -187,15 +173,20 @@ tasks.withType<AbstractTestTask>().configureEach {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
-
-// The app's strings and pictures stay here, and the feature modules use them through this
-// module's Res, so it has to be public. (One Res keeps one place to translate.)
-compose.resources {
-    publicResClass = true
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    // NotificationGlyphsTest reads these XML files directly. No merged Android resources needed.
+    inputs.dir(layout.projectDirectory.dir("src/androidMain/res/drawable")).withPathSensitivity(PathSensitivity.RELATIVE)
+    // Axiom's shadow recorder writes one witness file per Test task; parallel forks would race on it.
+    (this as Test).maxParallelForks = if (providers.systemProperty("axiom.witness.dir").isPresent) {
+        1
+    } else {
+        (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
+    }
 }
 
-room3 {
-    schemaDirectory("$projectDir/schemas")
+// Compose resources live in :resources so their generated Res accessors stay cached across :shared edits.
+compose.resources {
+    generateResClass = never
 }
 
 composeStabilityAnalyzer {
@@ -250,24 +241,19 @@ composeCompiler {
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
 
-    add("kspAndroid", libs.room.compiler)
-    add("kspIosArm64", libs.room.compiler)
-    add("kspIosSimulatorArm64", libs.room.compiler)
-    add("kspDesktop", libs.room.compiler)
-
     // JavaCV's frame grabber alone: its POM brings OpenCV, Tesseract, JavaFX and a dozen others.
     add("desktopMainImplementation", libs.javacv.get().toString()) { (this as ExternalModuleDependency).isTransitive = false }
 }
 
-// Lint's model and analysis tasks for the Android host-test source set read KSP's generated
-// sources for that source set (build/generated/ksp/android/androidHostTest) but, in this
-// KMP + AGP 9 layout, nothing wires an edge to the task that writes them. Gradle only notices
-// when both ends are in the same graph, i.e. when the host tests and lint are requested in one
-// invocation, and then rejects it with "Property has implicit dependency". CI splits those
-// across jobs, so only a local all-in-one run hits it.
-tasks.matching { it.name == "generateAndroidHostTestLintModel" || it.name == "lintAnalyzeAndroidHostTest" }
-    .configureEach {
-        dependsOn("kspAndroidHostTest")
-    }
 // No screen is needed: the desktop's tests here draw nothing.
 tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).systemProperty("java.awt.headless", "true") }
+
+lint {
+    ignoreTestSources = true
+}
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))
+
+tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
+    mustRunAfter(":core-data:connectedAndroidDeviceTest")
+}

@@ -182,7 +182,7 @@ fun <S : Any> rememberPredictiveBackTransition(target: S, previous: S?, back: Pr
  * than the app's handler, would take a second swipe made while the first one settles.
  */
 @Composable
-internal fun BackScope(enabled: Boolean, content: @Composable () -> Unit) {
+fun BackScope(enabled: Boolean, content: @Composable () -> Unit) {
     val parent = LocalNavigationEventDispatcherOwner.current
     if (parent == null) {
         content()

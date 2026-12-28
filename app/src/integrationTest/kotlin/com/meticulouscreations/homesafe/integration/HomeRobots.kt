@@ -109,7 +109,16 @@ internal class CameraRobot(private val journey: AppJourney) {
 
     fun openDetectionZones() {
         journey.tap(hasContentDescription("More options"), "the overflow menu")
-        journey.tapText("Detection zones")
+        // A popup can have a zero-width window on a headless host. Use the item's own
+        // click action there, keeping the touch path wherever the menu has a hit target.
+        val item = journey.awaitSingle(hasText("Detection zones") and hasClickAction())
+        if (item.fetchSemanticsNode().boundsInRoot.isEmpty) {
+            item.performSemanticsAction(SemanticsActions.OnClick)
+            journey.settle(PRESS_SETTLE)
+            journey.snapshot("after press on Detection zones")
+        } else {
+            journey.tapText("Detection zones")
+        }
     }
 
     companion object {

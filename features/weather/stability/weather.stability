@@ -1134,70 +1134,11 @@ private fun com.meticulouscreations.homesafe.weather.ui.radar.MapButton(icon: an
     - onClick: STABLE (function type)
 
 @Composable
-public fun com.meticulouscreations.homesafe.weather.ui.radar.MapCreditLabel(text: kotlin.String, modifier: androidx.compose.ui.Modifier): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - text: STABLE (String is immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-
-@Composable
-public fun com.meticulouscreations.homesafe.weather.ui.radar.PinMap(pins: kotlin.collections.List<com.meticulouscreations.homesafe.weather.ui.radar.MapPin>, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, modifier: androidx.compose.ui.Modifier, focus: kotlin.String?, animated: kotlin.Boolean, lines: kotlin.collections.List<com.meticulouscreations.homesafe.weather.ui.radar.MapLine>, fit: kotlin.collections.List<kotlin.Pair<kotlin.Double, kotlin.Double>>, margin: androidx.compose.ui.unit.Dp, interactive: kotlin.Boolean, pin: @[Composable] androidx.compose.runtime.internal.ComposableFunction1<com.meticulouscreations.homesafe.weather.ui.radar.MapPin, kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - pins: RUNTIME (requires runtime check)
-    - tiles: STABLE (marked @Stable or @Immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - focus: STABLE (class with no mutable properties)
-    - animated: STABLE (primitive type)
-    - lines: RUNTIME (requires runtime check)
-    - fit: RUNTIME (requires runtime check)
-    - margin: STABLE (marked @Stable or @Immutable)
-    - interactive: STABLE (primitive type)
-    - pin: STABLE (composable function type)
-
-@Composable
-private fun com.meticulouscreations.homesafe.weather.ui.radar.PinMapContent(state: com.meticulouscreations.homesafe.weather.ui.radar.RadarMapState, pins: kotlin.collections.List<com.meticulouscreations.homesafe.weather.ui.radar.MapPin>, lines: kotlin.collections.List<com.meticulouscreations.homesafe.weather.ui.radar.MapLine>, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, focus: kotlin.String?, animated: kotlin.Boolean, interactive: kotlin.Boolean, tilePx: kotlin.Float, pin: @[Composable] androidx.compose.runtime.internal.ComposableFunction1<com.meticulouscreations.homesafe.weather.ui.radar.MapPin, kotlin.Unit>): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - state: STABLE (marked @Stable or @Immutable)
-    - pins: RUNTIME (requires runtime check)
-    - lines: RUNTIME (requires runtime check)
-    - tiles: STABLE (marked @Stable or @Immutable)
-    - focus: STABLE (class with no mutable properties)
-    - animated: STABLE (primitive type)
-    - interactive: STABLE (primitive type)
-    - tilePx: STABLE (primitive type)
-    - pin: STABLE (composable function type)
-
-@Composable
 private fun com.meticulouscreations.homesafe.weather.ui.radar.RadarLegend(modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - modifier: STABLE (marked @Stable or @Immutable)
-
-@Composable
-internal fun com.meticulouscreations.homesafe.weather.ui.radar.RadarMap(state: com.meticulouscreations.homesafe.weather.ui.radar.RadarMapState, timeline: com.meticulouscreations.homesafe.weather.domain.RadarTimeline?, position: kotlin.Function0<kotlin.Float>, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, modifier: androidx.compose.ui.Modifier, markerLatitude: kotlin.Double?, markerLongitude: kotlin.Double?, interactive: kotlin.Boolean, wholeLoop: kotlin.Boolean, strength: kotlin.Float, animated: kotlin.Boolean, showCredit: kotlin.Boolean, minZoom: kotlin.Double, maxZoom: kotlin.Double): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - state: STABLE (marked @Stable or @Immutable)
-    - timeline: STABLE (marked @Stable or @Immutable)
-    - position: STABLE (function type)
-    - tiles: STABLE (marked @Stable or @Immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - markerLatitude: STABLE (class with no mutable properties)
-    - markerLongitude: STABLE (class with no mutable properties)
-    - interactive: STABLE (primitive type)
-    - wholeLoop: STABLE (primitive type)
-    - strength: STABLE (primitive type)
-    - animated: STABLE (primitive type)
-    - showCredit: STABLE (primitive type)
-    - minZoom: STABLE (primitive type)
-    - maxZoom: STABLE (primitive type)
 
 @Composable
 internal fun com.meticulouscreations.homesafe.weather.ui.radar.RadarScreen(place: com.meticulouscreations.homesafe.weather.domain.Place?, radar: com.meticulouscreations.homesafe.weather.RadarLoad, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, utcOffsetSeconds: kotlin.Int, nowEpochSeconds: kotlin.Long, headline: com.meticulouscreations.homesafe.text.UiText?, padding: androidx.compose.foundation.layout.PaddingValues, modifier: androidx.compose.ui.Modifier, animated: kotlin.Boolean): kotlin.Unit
@@ -1227,26 +1168,6 @@ private fun com.meticulouscreations.homesafe.weather.ui.radar.RadarScrubber(time
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun com.meticulouscreations.homesafe.weather.ui.radar.SpotMap(latitude: kotlin.Double, longitude: kotlin.Double, tiles: com.meticulouscreations.homesafe.weather.data.MapTileSource, modifier: androidx.compose.ui.Modifier, zoom: kotlin.Double, animated: kotlin.Boolean): kotlin.Unit
-  skippable: true
-  restartable: true
-  params:
-    - latitude: STABLE (primitive type)
-    - longitude: STABLE (primitive type)
-    - tiles: STABLE (marked @Stable or @Immutable)
-    - modifier: STABLE (marked @Stable or @Immutable)
-    - zoom: STABLE (primitive type)
-    - animated: STABLE (primitive type)
-
-@Composable
-public fun com.meticulouscreations.homesafe.weather.ui.radar.mapCredit(map: com.meticulouscreations.homesafe.maps.BaseMap?, copyright: kotlin.String?): kotlin.String
-  skippable: false
-  restartable: false
-  params:
-    - map: STABLE (marked @Stable or @Immutable)
-    - copyright: STABLE (class with no mutable properties)
-
-@Composable
 private fun com.meticulouscreations.homesafe.weather.ui.radar.relativeTime(epochSeconds: kotlin.Long, nowEpochSeconds: kotlin.Long): kotlin.String
   skippable: false
   restartable: false
@@ -1260,15 +1181,6 @@ internal fun com.meticulouscreations.homesafe.weather.ui.shader.WeatherShaderWar
   restartable: true
   params:
     - modifier: STABLE (marked @Stable or @Immutable)
-
-@Composable
-public fun com.meticulouscreations.homesafe.weather.ui.shader.rememberWeatherShaderClock(running: kotlin.Boolean, wrapSeconds: kotlin.Float, frameSeconds: kotlin.Float): androidx.compose.runtime.FloatState
-  skippable: false
-  restartable: false
-  params:
-    - running: STABLE (primitive type)
-    - wrapSeconds: STABLE (primitive type)
-    - frameSeconds: STABLE (primitive type)
 
 @Composable
 public fun com.meticulouscreations.homesafe.weather.ui.sky.WeatherSky(scene: com.meticulouscreations.homesafe.weather.ui.sky.SkyScene, modifier: androidx.compose.ui.Modifier, glass: kotlin.Boolean, running: kotlin.Boolean, freeze: com.meticulouscreations.homesafe.weather.ui.sky.SkyFreeze?): kotlin.Unit

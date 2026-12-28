@@ -120,6 +120,7 @@ import com.meticulouscreations.homesafe.ui.components.rememberShareText
 import com.meticulouscreations.homesafe.ui.publishAppSections
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition
+import com.meticulouscreations.homesafe.ui.rememberTabStateHolder
 import com.meticulouscreations.homesafe.ui.theme.albertSansFontFamily
 import com.meticulouscreations.homesafe.weather.MapTilesViewModel
 import com.meticulouscreations.homesafe.weather.data.MapTileSource
@@ -337,6 +338,7 @@ fun FitnessAppContent(
     onShowWorkout: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val kept = rememberTabStateHolder(tab)
     val pages = rememberSavedPages(listOfNotNull(initialPage), FitnessPageCodec::encode, FitnessPageCodec::decode)
     // Here rather than in the bars, which go while a page is open.
     AssistantScreenContext { "Fitness app, ${tab.name.lowercase()} tab" + (pages.lastOrNull()?.let { ", $it page open" } ?: "") }
@@ -460,54 +462,62 @@ fun FitnessAppContent(
                 transitionSpec = { fitnessTransition(initialState, targetState, forward = depth[1] > 0 && !back.inProgress) },
             ) { shown ->
                 when (shown) {
-                    FitnessTab.TODAY -> TodayScreen(
-                        state = state,
-                        padding = tabPadding,
-                        onStart = { focus ->
-                            actions.onStartWorkout(focus)
-                            pages += FitnessPage.Workout
-                        },
-                        onResume = { pages += FitnessPage.Workout },
-                        onOpenImport = { pages += FitnessPage.Import },
-                        onOpenLifts = { tab = FitnessTab.LIFTS },
-                        onOpenProgress = { tab = FitnessTab.PROGRESS },
-                        onOpenExercise = { pages += FitnessPage.Lift(it) },
-                        animated = active,
-                        lastHeart = heart.last,
-                        health = health,
-                        onConnectHealth = actions.onConnectHealth,
-                        onManageHealth = actions.onManageHealth,
-                        onOpenRuns = { pages += FitnessPage.Runs },
-                        recording = recording,
-                        onOpenRecording = { pages += listOf(FitnessPage.Runs, FitnessPage.Recording) },
-                        heart = if (heart.supported) ({ latestHeart.value }) else null,
-                        onOpenHeart = { pages += FitnessPage.Heart },
-                    )
+                    FitnessTab.TODAY -> kept.SaveableStateProvider(FitnessTab.TODAY.name) {
+                        TodayScreen(
+                            state = state,
+                            padding = tabPadding,
+                            onStart = { focus ->
+                                actions.onStartWorkout(focus)
+                                pages += FitnessPage.Workout
+                            },
+                            onResume = { pages += FitnessPage.Workout },
+                            onOpenImport = { pages += FitnessPage.Import },
+                            onOpenLifts = { tab = FitnessTab.LIFTS },
+                            onOpenProgress = { tab = FitnessTab.PROGRESS },
+                            onOpenExercise = { pages += FitnessPage.Lift(it) },
+                            animated = active,
+                            lastHeart = heart.last,
+                            health = health,
+                            onConnectHealth = actions.onConnectHealth,
+                            onManageHealth = actions.onManageHealth,
+                            onOpenRuns = { pages += FitnessPage.Runs },
+                            recording = recording,
+                            onOpenRecording = { pages += listOf(FitnessPage.Runs, FitnessPage.Recording) },
+                            heart = if (heart.supported) ({ latestHeart.value }) else null,
+                            onOpenHeart = { pages += FitnessPage.Heart },
+                        )
+                    }
 
-                    FitnessTab.LIFTS -> LiftsScreen(
-                        state = state,
-                        padding = tabPadding,
-                        onOpenExercise = { pages += FitnessPage.Lift(it) },
-                        onOpenImport = { pages += FitnessPage.Import },
-                        onAddExercise = actions.onAddExercise,
-                        onSendCopy = actions.onSendCopy,
-                    )
+                    FitnessTab.LIFTS -> kept.SaveableStateProvider(FitnessTab.LIFTS.name) {
+                        LiftsScreen(
+                            state = state,
+                            padding = tabPadding,
+                            onOpenExercise = { pages += FitnessPage.Lift(it) },
+                            onOpenImport = { pages += FitnessPage.Import },
+                            onAddExercise = actions.onAddExercise,
+                            onSendCopy = actions.onSendCopy,
+                        )
+                    }
 
-                    FitnessTab.HISTORY -> HistoryScreen(
-                        state = state,
-                        padding = tabPadding,
-                        // The one in progress is carried on with; any other is looked back on.
-                        onOpenSession = { session -> pages += if (session.inProgress) FitnessPage.Workout else FitnessPage.Session(session.workout?.id, session.epochDay) },
-                    )
+                    FitnessTab.HISTORY -> kept.SaveableStateProvider(FitnessTab.HISTORY.name) {
+                        HistoryScreen(
+                            state = state,
+                            padding = tabPadding,
+                            // The one in progress is carried on with; any other is looked back on.
+                            onOpenSession = { session -> pages += if (session.inProgress) FitnessPage.Workout else FitnessPage.Session(session.workout?.id, session.epochDay) },
+                        )
+                    }
 
-                    FitnessTab.PROGRESS -> ProgressScreen(
-                        state,
-                        tabPadding,
-                        actions,
-                        onOpenExercise = { pages += FitnessPage.Lift(it) },
-                        // Only where there is a sensor to be had.
-                        onOpenHeart = if (heart.supported) ({ pages += FitnessPage.Heart }) else null,
-                    )
+                    FitnessTab.PROGRESS -> kept.SaveableStateProvider(FitnessTab.PROGRESS.name) {
+                        ProgressScreen(
+                            state,
+                            tabPadding,
+                            actions,
+                            onOpenExercise = { pages += FitnessPage.Lift(it) },
+                            // Only where there is a sensor to be had.
+                            onOpenHeart = if (heart.supported) ({ pages += FitnessPage.Heart }) else null,
+                        )
+                    }
 
                     FitnessPage.Workout -> if (workout != null) {
                         WorkoutScreen(

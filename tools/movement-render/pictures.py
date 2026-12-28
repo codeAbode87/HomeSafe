@@ -74,6 +74,11 @@ def blur(field, sigma):
     return field
 
 
+def muscle_fill(channel):
+    """The visible highlight shared by label placement and packing, before adding the glow."""
+    return np.clip(blur(channel ** 1.2, 0.8), 0.0, 1.0)
+
+
 def ramp(heat):
     """The colour of something glowing: deep red where it is faint, through orange and yellow, to near white."""
     def step(low, high):

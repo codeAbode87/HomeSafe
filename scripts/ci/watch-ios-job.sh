@@ -9,8 +9,9 @@
 #   fallback  the Mac never got to the end: the job sat queued past START_TIMEOUT_S while the Mac
 #             was offline (or its status couldn't be read), or past QUEUE_LIMIT_S even with the
 #             Mac online, or its runner went away partway through (the job ends with a step still
-#             marked in progress and no log). The ios-hosted job then runs the same work on a
-#             GitHub-hosted Mac.
+#             marked in progress and no log), or the Mac has no iOS simulator installed (the
+#             job's step named SIMULATOR_STEP failed). The ios-hosted job then runs the same work
+#             on a GitHub-hosted Mac.
 #
 # A job queued behind other runs' iOS jobs on an online Mac is waited for: the Mac takes one job
 # at a time, and several pull requests pushed together line up there. Whether it is online comes
@@ -21,7 +22,7 @@
 # or fails.
 #
 # Environment: GH_TOKEN (actions: read), RUNNERS_TOKEN (optional), GITHUB_REPOSITORY, RUN_ID,
-# RUN_ATTEMPT, JOB_NAME, ON_MAC, GITHUB_OUTPUT; START_TIMEOUT_S (default 900), QUEUE_LIMIT_S
+# RUN_ATTEMPT, JOB_NAME, SIMULATOR_STEP, ON_MAC, GITHUB_OUTPUT; START_TIMEOUT_S (default 900), QUEUE_LIMIT_S
 # (default 14400) and POLL_S (default 30) for tests.
 set -euo pipefail
 
@@ -101,6 +102,9 @@ while :; do
             # pending; a job that failed by itself has every step completed.
             if [ "$(jq '([.steps[]? | select(.status != "completed")] | length > 0) or ((.runner_name // "") == "")' <<< "$job")" = "true" ]; then
                 fall_back "The iOS job's runner (${runner:-none}) went away before it finished."
+            fi
+            if [ "$(jq --arg step "$SIMULATOR_STEP" '[.steps[]? | select(.name == $step and .conclusion == "failure")] | length > 0' <<< "$job")" = "true" ]; then
+                fall_back "The Mac (${runner:-self-hosted}) has no iOS simulator installed."
             fi
             echo "::error::The iOS job ended $conclusion on ${runner:-its runner}; its log says why."
             result failed

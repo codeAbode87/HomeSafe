@@ -92,7 +92,7 @@ class FakeFrigateServer(
 
     /**
      * Starts listening on [host]:[port] (0 picks a free port) and returns this server. [advertiseHost]
-     * is the host [baseUrl] names — an emulator reaches a server on its host machine at 10.0.2.2.
+     * is the host [baseUrl] names — an emulator, say, reaches a server on its host machine at 10.0.2.2.
      * With a [relayPort] (0 picks a free one, [FakeRelayServer.RELAY_PORT] is where the app looks) the
      * fake relay starts too, on the same [host], and answers the session cookie this server issues.
      */
@@ -126,6 +126,9 @@ class FakeFrigateServer(
         server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
         server = null
     }
+
+    /** Existing cookies stop working, including on the companion relay. */
+    fun expireSessions() = synchronized(sessions) { sessions.clear() }
 
     /** Forgets the request log, e.g. between the set-up and the act of a test. */
     fun clearRequests() {
@@ -167,7 +170,14 @@ class FakeFrigateServer(
 
         if (path == "/api/login" && method == HttpMethod.Post) return login(call, body)
         if (path == "/api/version") return call.respondText(synchronized(state) { state.server.version }, ContentType.Text.Plain)
+        if (method == HttpMethod.Get && (path.startsWith("/v1/") || path == "/data/gis/images/4326/mrms/lcref.json")) {
+            val reply = synchronized(state) { state.weatherResponses[path] }
+            if (reply != null) return call.respondText(reply, ContentType.Application.Json)
+        }
+        authenticated(call, request)
+    }
 
+    private suspend fun authenticated(call: ApplicationCall, request: RecordedRequest) {
         val user = call.request.cookies[SESSION_COOKIE]?.let { token -> synchronized(sessions) { sessions[token] } }
             ?: return call.respondText("""{"message":"Unauthorized"}""", ContentType.Application.Json, HttpStatusCode.Unauthorized)
 

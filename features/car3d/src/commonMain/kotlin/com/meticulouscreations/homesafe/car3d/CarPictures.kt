@@ -46,7 +46,18 @@ private fun rememberPicture(name: String): ImageBitmap? {
 /** The car from the viewer's opening angle, rendered ahead of time. */
 @Composable
 fun CarPoster(model: CarModel, modifier: Modifier = Modifier) {
-    val poster = rememberPicture("poster_${model.fileKey}.webp")
+    CarPicture("poster_${model.fileKey}.webp", modifier)
+}
+
+/** The street camera looks over the boot. There is no need to run a GL context at road speed. */
+@Composable
+fun CarChaseView(model: CarModel, modifier: Modifier = Modifier) {
+    CarPicture("chase_${model.fileKey}.webp", modifier)
+}
+
+@Composable
+private fun CarPicture(name: String, modifier: Modifier = Modifier) {
+    val poster = rememberPicture(name)
     Box(modifier) {
         if (poster != null) {
             Image(poster, contentDescription = null, Modifier.matchParentSize(), contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)

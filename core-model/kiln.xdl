@@ -1,0 +1,24 @@
+kmpLibrary {
+  android {
+    hostTest true
+    deviceTest true
+    deviceRunner "androidx.test.runner.AndroidJUnitRunner"
+    namespace "com.meticulouscreations.homesafe.core.model"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api [:projects.resources, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :libs.compose.runtime,
+      :libs.ktor.client.core,
+      :libs.kotlinx.serialization.json,
+      :libs.kotlinx.datetime,
+    ]
+  }
+  commonTest { implementation [:libs.kotlin.test] }
+  androidDeviceTest { implementation [:libs.androidx.test.runner] }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+  serialization {}
+}

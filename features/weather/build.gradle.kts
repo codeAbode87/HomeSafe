@@ -39,9 +39,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -52,10 +50,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(project(":shared"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -63,8 +62,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -81,7 +78,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.core.ktx)
             // The periodic background check (WeatherNotifier.android.kt).
             implementation(libs.androidx.work.runtime)
@@ -95,10 +91,22 @@ kotlin {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 tasks.withType<AbstractTestTask>().configureEach {
     testLogging {
         events(org.gradle.api.tasks.testing.logging.TestLogEvent.FAILED)
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
+    // Axiom's shadow recorder writes one witness file per Test task; parallel forks would race on it.
+    (this as Test).maxParallelForks = if (providers.systemProperty("axiom.witness.dir").isPresent) {
+        1
+    } else {
+        (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     }
 }
 
@@ -137,3 +145,9 @@ composeCompiler {
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":finance:connectedAndroidDeviceTest")
 }
+
+lint {
+    ignoreTestSources = true
+}
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

@@ -31,7 +31,7 @@ for name in names or list(lifts.LIFTS):
     things = build(materials)
     pieces = [piece for thing in things.values() for piece in [thing] + list(thing.children_recursive) if "rod" in piece]
     worst = {}
-    for frame in range(0, lifts.KEY_FRAMES, 3):
+    for frame in range(lifts.KEY_FRAMES):
         move(rig, frame / (lifts.KEY_FRAMES - 1), things)
         bpy.context.view_layer.update()
         probe = lifts.Probe(rig, arms=True)

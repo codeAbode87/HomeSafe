@@ -40,6 +40,7 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -118,6 +119,17 @@ class FitnessViewModelTest {
         assertEquals(emptyList(), vm.uiState.value.boards)
         assertFalse(vm.uiState.value.isEmpty)
         assertEquals(NOW, vm.uiState.value.nowEpochSeconds)
+    }
+
+    /** A database that answers at once: the log is published while the view model is still being made. */
+    @Test
+    fun aWorkoutInProgressReadAtOnceIsShown() = runFitnessTest { h ->
+        val atOnce = UnconfinedTestDispatcher(testScheduler)
+        Dispatchers.setMain(atOnce)
+        h.repository.startWorkout(WorkoutFocus.CHEST, NOW - 60)
+        val vm = h.viewModel(boards = atOnce)
+        assertTrue(vm.uiState.value.loaded)
+        assertNotNull(vm.uiState.value.workout)
     }
 
     @Test

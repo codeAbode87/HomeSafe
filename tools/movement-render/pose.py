@@ -64,10 +64,16 @@ def fold(root, target, first, second, pole):
     """The middle joint of a two-bone limb from [root] reaching for [target], bending toward [pole]; and where its end gets to."""
     axis = Vector(target) - Vector(root)
     distance = min(max(axis.length, abs(first - second) + 1e-4), first + second - 1e-4)
+    # A wrist at the shoulder has no preferred reach direction. Keep both bone lengths
+    # even there, or when the requested bend is parallel to the reach.
+    if axis.length < 1e-7:
+        axis = Vector(pole).orthogonal() if Vector(pole).length else Vector((0.0, 0.0, -1.0))
     axis.normalize()
     along = (first * first - second * second + distance * distance) / (2.0 * distance)
     out = math.sqrt(max(first * first - along * along, 0.0))
     side = Vector(pole) - axis * Vector(pole).dot(axis)
+    if side.length < 1e-6:
+        side = axis.orthogonal()
     side.normalize()
     return Vector(root) + axis * along + side * out, Vector(root) + axis * distance
 
@@ -136,6 +142,29 @@ def hinge(rig, upper, lower, pole=None):
 def level(rig, name, up=(0.0, 0.0, 1.0)):
     """Turns a foot about its own length so that its top faces [up]: the sole flat to whatever it stands on."""
     roll(rig, name, (0.0, 0.0, 1.0), up)
+
+
+def plant(rig, side, ball, knee, toe_out=0.0, heel=0.0):
+    """Plant one forefoot at [ball] in rig space. The heel can rise in degrees about it
+    while the toes stay flat. Toe-out is positive away from the body's midline on either side.
+    Returns the solved contact so callers can check that a stance is within reach.
+    """
+    yaw = toe_out if side == "l" else -toe_out
+
+    def direction(name, pitch):
+        rest = rest_direction(rig, name + side)
+        straight = turned(rest, "Z", -math.degrees(math.atan2(rest.x, -rest.y)))
+        return turned(turned(straight, "X", pitch), "Z", yaw)
+
+    foot = "foot_" + side
+    line = direction("foot_", heel)
+    ankle = Vector(ball) - line * rig.data.bones[foot].length
+    limb(rig, "thigh_" + side, "calf_" + side, ankle, knee)
+    point(rig, foot, line)
+    level(rig, foot, turned(turned((0, 0, 1), "X", heel), "Z", yaw))
+    point(rig, "ball_" + side, direction("ball_", 0.0))
+    level(rig, "ball_" + side)
+    return rig.pose.bones[foot].tail.copy()
 
 
 def turned(vector, axis, angle_degrees):

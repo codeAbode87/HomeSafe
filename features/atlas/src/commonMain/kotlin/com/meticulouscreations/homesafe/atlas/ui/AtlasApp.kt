@@ -91,6 +91,7 @@ import com.meticulouscreations.homesafe.ui.assistant.assistantTrigger
 import com.meticulouscreations.homesafe.ui.publishAppSections
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBack
 import com.meticulouscreations.homesafe.ui.rememberPredictiveBackTransition
+import com.meticulouscreations.homesafe.ui.rememberTabStateHolder
 import com.meticulouscreations.homesafe.ui.theme.albertSansFontFamily
 import com.meticulouscreations.homesafe.weather.data.MapTileSource
 import dev.zacsweers.metrox.viewmodel.metroViewModel
@@ -204,6 +205,7 @@ fun AtlasAppContent(
     initialPage: AtlasPage? = null,
 ) {
     var tab by rememberSaveable { mutableStateOf(initialTab) }
+    val kept = rememberTabStateHolder(tab)
     val pages = rememberSavedPages(listOfNotNull(initialPage), AtlasPageCodec::encode, AtlasPageCodec::decode)
     // Here rather than in the bars, which go while a page is open.
     AssistantScreenContext { "Atlas app, ${tab.name.lowercase()} tab" + (pages.lastOrNull()?.let { ", $it page open" } ?: "") }
@@ -289,15 +291,25 @@ fun AtlasAppContent(
                         val openPlace: (String) -> Unit = { pages += AtlasPage.PlaceDetail(it) }
                         val openDay: (Int) -> Unit = { pages += AtlasPage.Day(it) }
                         when (shown) {
-                            AtlasTab.MAP -> MapScreen(state, tiles, tabPadding, openPlace, active = active, map = map)
+                            AtlasTab.MAP -> kept.SaveableStateProvider(AtlasTab.MAP.name) {
+                                MapScreen(state, tiles, tabPadding, openPlace, active = active, map = map)
+                            }
 
-                            AtlasTab.DAYS -> DaysScreen(state, tabPadding, openDay)
+                            AtlasTab.DAYS -> kept.SaveableStateProvider(AtlasTab.DAYS.name) {
+                                DaysScreen(state, tabPadding, openDay)
+                            }
 
-                            AtlasTab.PLACES -> PlacesScreen(state, tabPadding, openPlace)
+                            AtlasTab.PLACES -> kept.SaveableStateProvider(AtlasTab.PLACES.name) {
+                                PlacesScreen(state, tabPadding, openPlace)
+                            }
 
-                            AtlasTab.TRIPS -> TripsScreen(state, tabPadding, onOpenTrip = { pages += AtlasPage.TripDetail(it) }, onOpenPlace = openPlace)
+                            AtlasTab.TRIPS -> kept.SaveableStateProvider(AtlasTab.TRIPS.name) {
+                                TripsScreen(state, tabPadding, onOpenTrip = { pages += AtlasPage.TripDetail(it) }, onOpenPlace = openPlace)
+                            }
 
-                            AtlasTab.PATTERNS -> PatternsScreen(state, tabPadding, openPlace, openDay)
+                            AtlasTab.PATTERNS -> kept.SaveableStateProvider(AtlasTab.PATTERNS.name) {
+                                PatternsScreen(state, tabPadding, openPlace, openDay)
+                            }
 
                             is AtlasPage.Day -> DayScreen(
                                 state = state,

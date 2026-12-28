@@ -2,12 +2,12 @@ name: CI
 
 # Shape of the pipeline: every Gradle task set that can run on its own gets its own runner
 # (the `gradle` matrix below), the unit tests run under axiom (`unit-tests`), the static checks
-# under greenlight (`greenlight`), the device tests (on apksim), the startup gate (on an emulator)
-# and iOS run beside them, and ci-green fans everything back into the one required status check.
+# under greenlight (`greenlight`), the device tests and the startup gate (both on apksim, no
+# emulator) and iOS run beside them, and ci-green fans everything back into the one required check.
 #
-# The app is Android and iOS: :shared (the core), the feature modules under features/ and :app
+# The app builds on :core-model, :core-data, :shared (core UI), the modules under features/ and :app
 # (the composition root). Task names without a project path (`testAndroidHostTest`,
-# `stabilityCheck`, `iosSimulatorArm64Test`) run in every module that has them.
+# `stabilityCheck`) run in every module that has them.
 #
 # Two tools of the same author do what Gradle tasks used to:
 # - greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
@@ -16,7 +16,7 @@ name: CI
 #   (`:androidApp:lintDebug`, 10-13 minutes) no longer runs on pull requests: it runs every night
 #   on main as a cross-check (android-lint-nightly.yml), and lintVital still runs in the release
 #   build.
-# - axiom (github.com/aglose/axiom) records which code every unit test runs on each push to main,
+# - Axiomatic (github.com/aglose/axiomatic) records which code every unit test runs on each push to main,
 #   and on a pull request runs only the tests whose code changed. It fails closed: a failed
 #   compile, no record from main yet, or a change to the build's own files runs everything.
 
@@ -44,7 +44,7 @@ permissions:
 jobs:
   gradle:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -59,6 +59,8 @@ jobs:
             apk: androidApp/build/outputs/apk/debug/androidApp-debug.apk
             artifact: android-reports
             reports: |
+              core-model/build/reports/**
+              core-data/build/reports/**
               shared/build/reports/**
               features/*/build/reports/**
               app/build/reports/**
@@ -90,6 +92,13 @@ jobs:
           fi
 
       - name: ./gradlew ${{ matrix.tasks }}
+        env: &android-gradle
+          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
+          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
+          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
+          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
+          HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
+          HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
         run: ./gradlew ${{ matrix.tasks }} --stacktrace
 
       - uses: actions/upload-artifact@v7
@@ -135,16 +144,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: aglose/greenlight@v0.4.0
+      - uses: aglose/greenlight@v0.6.0
         with:
           model: true
 
   # The unit tests: every module's commonTest on the Android host, and :fake-frigate:test, which
   # checks the fake server the journeys sign in to, so a broken fake fails on its own rather than
-  # as fifty journeys on the emulator. The Compose UI tests and the journeys run on apksim
+  # as fifty journeys on apksim. The Compose UI tests and the journeys run on apksim
   # (android-ui) and the iOS simulator (ios), the runtimes that can host them.
   #
-  # axiom (github.com/aglose/axiom) runs them. Each step below runs for one of these plans:
+  # Axiomatic (github.com/aglose/axiomatic) runs them. Each step below runs for one of these plans:
   # - capture (a push to main, or a run started on main): the whole suite under Gradle with
   #   axiom's recorder, which writes down the code every test ran. The previous record is checked
   #   against this run (`axiom verify`: no test it would have skipped may fail), and the new one is
@@ -153,28 +162,30 @@ jobs:
   #   between main's newest golden store and this tree. It fails closed: a failed compile is never
   #   read as "nothing changed" (axiom's build-status stamp), and a test it can't place fails it.
   # - full (no golden store yet, a change to the build's own files, or a Dependabot branch):
-  #   `./gradlew` runs every test, as before axiom. The golden store records the repository's own
-  #   classes and resources, not the libraries and plugins, so a change there must run everything.
+  #   Gradle runs every test. Changes to the build can also change which tests exist.
   #
   # --continue: one module's failures don't stop the others', so one run reports everything that is
   # broken.
   unit-tests:
     name: Unit tests
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
+      AXIOM_TEST_TASKS: ':fake-frigate:test testAndroidHostTest'
       # What compiles every module's tests (no module's run: axiom runs them).
       AXIOM_COMPILE: >-
-        :shared:compileAndroidHostTest :atlas:compileAndroidHostTest :car3d:compileAndroidHostTest
+        :core-model:compileAndroidHostTest :core-data:compileAndroidHostTest :shared:compileAndroidHostTest
+        :atlas:compileAndroidHostTest :car3d:compileAndroidHostTest
         :charging:compileAndroidHostTest :finance:compileAndroidHostTest
-        :fitness:compileAndroidHostTest :packages:compileAndroidHostTest
+        :fitness:compileAndroidHostTest :home:compileAndroidHostTest :packages:compileAndroidHostTest
         :weather:compileAndroidHostTest :app:compileAndroidHostTest :fake-frigate:testClasses
       # Named per module: the bare task would also export :desktopApp:test and
       # :androidApp:testDebugUnitTest, and build every module's desktop jar for them.
       AXIOM_EXPORT: >-
-        :shared:axiomExportClasspath :atlas:axiomExportClasspath :car3d:axiomExportClasspath
+        :core-model:axiomExportClasspath :core-data:axiomExportClasspath :shared:axiomExportClasspath
+        :atlas:axiomExportClasspath :car3d:axiomExportClasspath
         :charging:axiomExportClasspath :finance:axiomExportClasspath
-        :fitness:axiomExportClasspath :packages:axiomExportClasspath
+        :fitness:axiomExportClasspath :home:axiomExportClasspath :packages:axiomExportClasspath
         :weather:axiomExportClasspath :app:axiomExportClasspath
         :fake-frigate:axiomExportClasspath
     steps:
@@ -186,10 +197,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiom@v0.4.2
+      - uses: aglose/axiomatic@v0.14.0
         with:
           mode: install
 
+      # Match Axiomatic's axiom-v3 baseline format to exclude incompatible records.
       # main's newest golden store: the one of this pull request's base if it has one, else the
       # newest saved. An older one is still sound: whatever changed since counts as changed.
       - name: Restore main's golden store
@@ -197,8 +209,8 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-main-${{ github.event.pull_request.base.sha || github.sha }}
-          restore-keys: axiom-golden-main-
+          key: axiom-v3-golden-main-${{ github.event.pull_request.base.sha || github.sha }}
+          restore-keys: axiom-v3-golden-main-
 
       - name: Selected tests, or all of them?
         id: plan
@@ -218,69 +230,88 @@ jobs:
           else
             # The build's own files, compared with the commit the golden store was recorded on
             # (not just this pull request's base: main may have moved since).
-            recorded="${GOLDEN_KEY#axiom-golden-main-}"
+            recorded="${GOLDEN_KEY##*-}"
             if ! git fetch --quiet --no-tags --depth=1 origin "$recorded"; then
               plan=full; echo "::notice::Can't fetch $recorded, the commit main's golden store was recorded on: every unit test runs."
             elif ! changed="$(git diff --name-only "$recorded" HEAD)"; then
               plan=full; echo "::notice::Can't compare this tree with $recorded: every unit test runs."
             # A here-string, not a pipe: grep -q stopping early would make git fail under pipefail.
             elif grep -qE '(^|/)(build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties)$|^gradle/|^(build-logic|buildSrc)/' <<< "$changed"; then
-              plan=full; echo "::notice::The build's files changed since $recorded: libraries and plugins aren't in axiom's record, so every unit test runs."
+              plan=full; echo "::notice::The build's files changed since $recorded: every unit test runs."
             fi
           fi
           echo "Plan: $plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
       - name: Run the tests this change can reach
+        env: *android-gradle
         if: steps.plan.outputs.plan == 'select'
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiomatic@v0.14.0
         with:
           mode: pr
           target: android
+          test-tasks: ${{ env.AXIOM_TEST_TASKS }}
           compile-tasks: ${{ env.AXIOM_COMPILE }}
           export-tasks: ${{ env.AXIOM_EXPORT }}
           gradle-args: --stacktrace
 
       - name: Run every test
+        env: *android-gradle
         if: steps.plan.outputs.plan == 'full'
-        run: ./gradlew :fake-frigate:test testAndroidHostTest --continue --stacktrace
+        run: |
+          read -ra tests <<< "$AXIOM_TEST_TASKS"
+          ./gradlew "${tests[@]}" --continue --stacktrace
 
       - name: Run every test, recording what each one runs
+        env: *android-gradle
         id: capture
         if: steps.plan.outputs.plan == 'capture'
         run: |
+          read -ra tests <<< "$AXIOM_TEST_TASKS"
+          read -ra exports <<< "$AXIOM_EXPORT"
+          # The export tasks append rows. Start with an empty manifest for this capture.
+          rm -f .axiom/classpaths.tsv .axiom/classpaths.tsv.env
           ./gradlew -Daxiom.home="$AXIOM_HOME" -I "$(axiom path shadow-init)" \
             -Daxiom.witness.dir="$PWD/.axiom/witness" \
-            :fake-frigate:test testAndroidHostTest --continue --stacktrace
+            -I "$(axiom path export-init)" -Daxiom.manifest="$PWD/.axiom/classpaths.tsv" \
+            -Daxiom.export.tasks="$AXIOM_TEST_TASKS" \
+            "${tests[@]}" "${exports[@]}" --continue --stacktrace
       # exit 2: a test the previous golden store would have skipped failed; 1: results are missing.
       - name: Check the previous golden store skipped no failing test
         if: ${{ !cancelled() && steps.plan.outputs.plan == 'capture' && steps.golden.outputs.cache-matched-key != '' }}
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiomatic@v0.14.0
         with:
           mode: shadow
           target: android
           golden: .axiom/golden.axb
           witness-dir: .axiom/witness
+          manifest: .axiom/classpaths.tsv
       - name: Pack the new golden store
+        id: pack
         if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
-        uses: aglose/axiom@v0.4.2
+        uses: aglose/axiomatic@v0.14.0
         with:
           mode: update-golden
           target: android
           golden: .axiom/golden.axb
           witness-dir: .axiom/witness
+          manifest: .axiom/classpaths.tsv
       - name: Save it for the pull requests
-        if: ${{ !cancelled() && steps.capture.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         uses: actions/cache/save@v6
         with:
           path: .axiom/golden.axb
-          key: axiom-golden-main-${{ github.sha }}
+          key: axiom-v3-golden-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: unit-test-reports
           path: |
+            core-model/build/reports/tests/**
+            core-data/build/reports/tests/**
+            core-model/build/test-results/**
+            core-data/build/test-results/**
             shared/build/reports/tests/**
             shared/build/test-results/**
             features/*/build/reports/tests/**
@@ -304,7 +335,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -312,11 +343,11 @@ jobs:
 
   # On main: whether this exact code already passed ci-green on its pull request
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
-  # merge, and then the emulators and iOS aren't run a second time on it: android-ui and the iOS
-  # jobs are skipped, and startup-perf only keeps this commit's benchmark APK for the pull
-  # requests based on it. The quick jobs (gradle, unit-tests, greenlight, relay) run either way:
-  # they keep the Gradle cache that every other branch reads up to date, and unit-tests records
-  # the golden store the pull requests select their tests with. Anything else (a pull request, a
+  # merge, and then the launch comparison and iOS aren't run a second time on it: the iOS jobs are skipped, and
+  # startup-perf only keeps this commit's benchmark APK for the pull requests based on it. The other
+  # jobs run either way: they keep the Gradle cache that every other branch reads up to date, and
+  # unit-tests and android-ui, of which a pull request runs only the tests it can reach, run them all
+  # and record what the pull requests select theirs by. Anything else (a pull request, a
   # push no pull request made, a main that moved, an API that didn't answer) runs everything.
   #
   # It runs on every event, deciding in its step, rather than being skipped off main: a job that
@@ -351,56 +382,43 @@ jobs:
           fi
 
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
-  # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. The emulators
-  # run the same tests nightly (device-tests-nightly.yml) to check apksim still agrees with them.
+  # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. Every night they
+  # all run again, and each suite in one process besides (device-tests-nightly.yml).
+  # A pull request runs the installed-app E2Es and the tests axiom selects. Main runs them
+  # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
+  # request: setup-gradle keys it by job and workflow.
   android-ui:
     name: Device tests
-    needs: already-tested
-    if: needs.already-tested.outputs.skip != 'true'
     uses: ./.github/workflows/apksim.yml
-
-  # On a main that android-ui skipped (see already-tested), the same Gradle build without the
-  # tests, so main still saves the Gradle cache that pull requests' android-ui restores: same job
-  # in apksim.yml, same workflow, so the same cache key (see build-only there). Without it, they
-  # restored another job's entry and rebuilt most of the app. ci-green and publish-internal don't
-  # wait for it.
-  device-tests-cache:
-    name: Device tests cache
-    needs: already-tested
-    if: needs.already-tested.outputs.skip == 'true'
-    uses: ./.github/workflows/apksim.yml
+    secrets:
+      HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
     with:
-      build-only: true
+      tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
-  # release bytecode with the fake Frigate's test login), then times both on one emulator,
-  # interleaved: process start to first frame, and sign-in to the first live video frame on Home
-  # against the fake Frigate plus go2rtc test patterns. Fails when this branch's median is slower
-  # by more than 15% (and more than a per-metric floor) — see scripts/ci/startup-perf.sh and
-  # "Time to the first live picture" in docs/webrtc-live.md. On a push to main, the base is the
-  # commit main was at before. A run started by hand has neither a pull request nor a push to
-  # read the base from: on main it is the commit before, on a branch where it left main.
+  # release bytecode with the fake Frigate's test login), then launches both on apksim, interleaved:
+  # the app's start to its first frame (wall time and the main thread's CPU), sign-in to the first
+  # live video frame on Home against the fake Frigate plus go2rtc test patterns, and the classes
+  # loaded on the way. Fails when this branch's median is slower by more than 10% (and more than a
+  # per-metric floor) in two batches of runs — see scripts/ci/startup-perf.py and "Cold-launch
+  # regression gate" in docs/webrtc-live.md, which also says what this can't see (ART, the GPU, a
+  # phone). On a push to main, the base is the commit main was at before. A run started by hand has
+  # neither a pull request nor a push to read the base from: on main it is the commit before, on a
+  # branch where it left main.
   startup-perf:
-    name: Cold launch vs base (emulator)
+    name: Cold launch vs base (apksim)
     needs: already-tested
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
-      API_LEVEL: 34
+      # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
       - name: Check there is a base to compare against
         id: base
         run: |
@@ -413,10 +431,21 @@ jobs:
             fi
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          # compare: whether to launch both on the emulator. Not on a main whose pull request
+          # compare: whether to launch both. Not on a main whose pull request
           # already did (see already-tested); this commit's APK is still built and kept below.
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
+              echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
+              echo "compare=false" >> "$GITHUB_OUTPUT"
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # What each APK is made of, which is what the kept ones are stored by.
+            HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
+            BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
+            echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
+            echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
+            echo "build=true" >> "$GITHUB_OUTPUT"
             if [ "$ALREADY_TESTED" = "true" ]; then
               echo "::notice::Its pull request already compared this tree's cold launch; this only keeps its benchmark APK."
               echo "compare=false" >> "$GITHUB_OUTPUT"
@@ -425,39 +454,19 @@ jobs:
             fi
           else
             echo "::notice::No base commit to compare against ($BASE_SHA); nothing to gate."
-            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
             echo "compare=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Enable KVM
-        if: steps.base.outputs.compare == 'true'
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # The same snapshot as the android-ui job.
-      - name: AVD snapshot cache
-        if: steps.base.outputs.compare == 'true'
-        id: avd-cache
-        uses: actions/cache@v6
+      - uses: actions/setup-java@v6
+        if: steps.base.outputs.build == 'true'
         with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
-      - name: Create AVD and snapshot
-        if: steps.base.outputs.compare == 'true' && steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.base.outputs.build == 'true'
         with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       # ffmpeg draws the test patterns. It is a few dozen packages (20 to 70 seconds), so it
       # installs beside the builds below instead of after them; "Start the fake Frigate" waits
@@ -475,32 +484,65 @@ jobs:
           nohup sh -c "sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg; echo \$? > '$RUNNER_TEMP/ffmpeg-install.status'" \
             > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
 
+      # Pulled beside the builds too, so it is ready when the APKs are.
+      - name: Pull apksim's image in the background
+        if: steps.base.outputs.compare == 'true'
+        run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
+
+      # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
+      # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
+      # of its pull request built, or main's. The launches are compared either way. Main always
+      # builds its own: that run is where the Gradle cache comes from.
+      - name: This APK, if an earlier push already built it
+        if: steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: build/startup-perf/kept
+          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
+
+      - name: Build the benchmark APK and the fake Frigate
+        id: head
+        if: steps.base.outputs.build == 'true'
+        env: *android-gradle
+        run: |
+          if [ -f build/startup-perf/kept/benchmark.apk ]; then
+            echo "::notice::Nothing this APK is made of has changed since it was last built, so it isn't built again."
+            mv build/startup-perf/kept/benchmark.apk build/startup-perf/head.apk
+            ./gradlew :fake-frigate:installDist --stacktrace
+            exit 0
+          fi
+          scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      # On main this also runs when the PR already timed the build. Play depends on this job.
+      - name: Sign in and navigate the optimized APK before publishing
+        if: steps.base.outputs.build == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          python3 -m pip install PyYAML==6.0.3
+          docker pull --quiet "$APKSIM_IMAGE"
+          NINES_APK="$PWD/build/startup-perf/head.apk" scripts/journeys.sh smoke
+      - uses: actions/upload-artifact@v7
+        if: failure() && github.ref == 'refs/heads/main'
+        with:
+          name: optimized-journey
+          path: build/nines/smoke
+          if-no-files-found: ignore
+
       # The base's APK is the same whichever run builds it, and the base of most runs is a commit
-      # that main's own run has already built as its head ("Keep this commit's benchmark APK"
-      # below). The key takes this file's hash because the recipe for the APK is in it (the test
-      # login): a pull request that changes this file builds its base itself, as does any run
-      # whose base main never finished building.
+      # that main's own run has already built as its head ("Keep this benchmark APK" below). The key
+      # covers this checkout's build script including the test login: a different recipe requires a
+      # fresh build of the base.
       - name: The base's benchmark APK, if main's run kept it
         if: steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.BASE_SHA }}-${{ hashFiles('.github/workflows/ci.yml') }}
-
-      # What the benchmarkRelease variant's Autofill button fills in (androidApp/build.gradle.kts):
-      # the fake Frigate's admin login, at the address the emulator reaches the runner by.
-      - name: Point the test login at the fake Frigate
-        if: steps.base.outputs.present == 'true'
-        run: printf 'test.serverUrl=http://10.0.2.2:8971\ntest.username=admin\ntest.password=correct-horse\n' > local.credentials.properties
-
-      - name: Build this branch and the fake Frigate
-        if: steps.base.outputs.present == 'true'
-        run: |
-          ./gradlew :androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace
-          mkdir -p build/startup-perf
-          cp androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk build/startup-perf/head.apk
+          key: benchmark-apk-${{ env.BASE_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Build the base branch
+        env:
+          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
+          HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
         if: steps.base.outputs.compare == 'true'
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
@@ -509,24 +551,22 @@ jobs:
             exit 0
           fi
           git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
-          cp local.credentials.properties "$RUNNER_TEMP/base/"
-          (cd "$RUNNER_TEMP/base" && ./gradlew :androidApp:assembleBenchmarkRelease --stacktrace)
-          cp "$RUNNER_TEMP/base/androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk" build/startup-perf/base.apk
+          scripts/ci/startup-build.sh "$RUNNER_TEMP/base" build/startup-perf/base.apk
 
-      # Saved here rather than when the job ends, so that a run cancelled by the next merge has
-      # still left its APK behind. Only main's: no other branch's head becomes a base. That is a
-      # push to main, or the run the Dependency updates workflow starts there after a merge.
-      - name: Keep this commit's benchmark APK
-        if: steps.base.outputs.present == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      # Saved here rather than when the job ends, so that a run cancelled by the next merge or push
+      # has still left its APK behind. GitHub gives main's to every run and a pull request's to that
+      # pull request alone.
+      - name: Keep this benchmark APK
+        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         run: |
           mkdir -p build/startup-perf/kept
           cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
-      - name: Save it for the runs this commit is the base of
-        if: steps.base.outputs.present == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Save it for later pushes and for the runs this commit is the base of
+        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
-          key: benchmark-apk-${{ github.sha }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Start the fake Frigate and go2rtc test patterns
         if: steps.base.outputs.compare == 'true'
@@ -553,10 +593,10 @@ jobs:
             # shellcheck disable=SC2086 # APT_OPTIONS is several options
             sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg
           fi
-          nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 0.0.0.0 --advertise 10.0.2.2 \
+          nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
             > build/startup-perf/fake-frigate.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8971/api/version > /dev/null && break
+            curl -sf http://localhost:8971/api/version > /dev/null && break
             [ "$i" = 30 ] && { echo "::error::The fake Frigate did not start"; cat build/startup-perf/fake-frigate.log; exit 1; }
             sleep 1
           done
@@ -564,25 +604,20 @@ jobs:
 
       - name: Compare cold launches
         if: steps.base.outputs.compare == 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          # Left on: the sign-in → Home transition is part of what a user waits through.
-          disable-animations: false
-          script: scripts/ci/startup-perf.sh build/startup-perf/base.apk build/startup-perf/head.apk 4
+        run: |
+          # The builds' daemons would otherwise compete with the launches being timed.
+          ./gradlew --stop > /dev/null
+          docker pull --quiet "$APKSIM_IMAGE"
+          scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.base.outputs.compare == 'true'
         with:
           name: startup-perf
           path: |
-            build/bench/**
             build/startup-perf/*.log
-            build/startup-perf/failure-screen.*
+            build/startup-perf/runs.jsonl
+            build/startup-perf/failure-*
             build/startup-perf/go2rtc.yaml
           retention-days: 14
 
@@ -679,15 +714,30 @@ jobs:
     # from nothing each time: Kotlin/Native to download, and the whole of :shared to compile.
     timeout-minutes: 60
     steps:
+      # A disk cleanup on the Mac can take its iOS simulator with it, and then no test can start.
+      # That says nothing about the code, so ios-watch knows this step by its name and hands the
+      # work to a hosted Mac.
+      - name: Check this Mac has an iOS simulator
+        run: |
+          runtimes=$(xcrun simctl list runtimes) || runtimes=""
+          echo "$runtimes"
+          if ! grep '^iOS ' <<< "$runtimes" | grep -v unavailable; then
+            echo "::error::This Mac has no iOS simulator installed. Install one with: xcodebuild -downloadPlatform iOS"
+            exit 1
+          fi
       - uses: actions/checkout@v7
+        with:
+          # Keep module build/ dirs (including kotlin-native-ic-cache) across runs on the
+          # self-hosted Mac; ios-tests-and-build cleans everything else and prunes removed modules.
+          clean: ${{ needs.ios-runner.outputs.on-mac != 'true' }}
       - uses: ./.github/actions/ios-tests-and-build
 
   # Watches the ios job from a hosted runner and says how it went (scripts/ci/watch-ios-job.sh):
   # passed; failed by itself (a test, the build), which fails this job too so that "Re-run failed
   # jobs" runs the pair again; or never finished on the Mac, because it sat queued for 15 minutes
   # with the Mac offline (or four hours with it online), or its runner went away partway through
-  # (the job then ends with a step still in progress and no log). In that last case ios-hosted
-  # runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
+  # (the job then ends with a step still in progress and no log), or the Mac has no iOS simulator
+  # installed. In that last case ios-hosted runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
   # online Mac is waited for, since the Mac takes one at a time; whether it is online comes from
   # RUNNER_STATUS_TOKEN, as in ios-runner. The job left queued on the Mac stays queued until the
   # Mac takes it or GitHub drops it after a day; ci-green doesn't wait for it.
@@ -716,6 +766,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_NAME: iOS tests and build
+          SIMULATOR_STEP: Check this Mac has an iOS simulator
           ON_MAC: ${{ needs.ios-runner.outputs.on-mac }}
         run: scripts/ci/watch-ios-job.sh
 
@@ -723,8 +774,13 @@ jobs:
     name: iOS tests and build (GitHub-hosted fallback)
     needs: ios-watch
     if: needs.ios-watch.outputs.result == 'fallback'
-    runs-on: macos-latest
+    # Not macos-latest: on 2026-12-23 GitHub had none of those free three times running, each
+    # given up on after 15 minutes, while macos-15 jobs started. Its default Xcode is 16, so this
+    # picks the 26.1 it also has, the version on the self-hosted Mac.
+    runs-on: macos-15
     timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.1.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-tests-and-build
@@ -745,14 +801,14 @@ jobs:
       - name: Show job results
         run: echo '${{ toJSON(needs) }}'
       # Every job succeeded, except ios-hosted, which runs only when ios-watch says the Mac didn't
-      # finish, and then has to have succeeded. On a main its pull request already tested,
-      # android-ui and the iOS jobs were skipped instead (see already-tested), and that is a pass.
+      # finish, and then has to have succeeded. On a main its pull request already tested, the iOS
+      # jobs were skipped instead (see already-tested), and that is a pass.
       - name: Fail unless every job succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$(jq -r '.["already-tested"].outputs.skip' <<< "$NEEDS")" = "true" ]; then
-            not_run='["android-ui", "ios-runner", "ios-watch", "ios-hosted"]'
+            not_run='["ios-runner", "ios-watch", "ios-hosted"]'
           else
             not_run='["ios-hosted"]'
           fi
@@ -763,7 +819,7 @@ jobs:
           fi
           if [ "$not_run" != '["ios-hosted"]' ]; then
             pr=$(jq -r '.["already-tested"].outputs.pr' <<< "$NEEDS")
-            echo "::notice::The device tests and iOS jobs passed on #$pr with this exact tree, so they didn't run again here."
+            echo "::notice::The iOS jobs passed on #$pr with this exact tree, so they didn't run again here."
             exit 0
           fi
           ios=$(jq -r '.["ios-watch"].outputs.result' <<< "$NEEDS")
@@ -778,7 +834,7 @@ jobs:
           fi
       # What already-tested reads on main: the tree this green run tested (the pull request merged
       # with main as main is now), as a status on the pull request's head. Squash-merged onto
-      # this same main, the head makes this same tree, and its run on main skips the emulators
+      # this same main, the head makes this same tree, and its run on main skips the launch comparison
       # and iOS. A run that can't post it (a fork's, a Dependabot branch's, read-only tokens both)
       # just leaves main to test everything.
       - name: Record the tree that passed
@@ -800,19 +856,17 @@ jobs:
     # the same gate as a merge, minus the iOS jobs. Nothing in the bundle is built or tested
     # there, so a slow or asleep Mac doesn't hold the build off testers' phones, and a red iOS run
     # leaves ci-green red without stopping Play. A red Android job leaves this skipped.
-    # android-ui may instead have been skipped, when its pull request already ran it on this exact
-    # tree (see already-tested). The results are spelled out because a job that needs a skipped
+    # The results are spelled out because a job that needs a skipped
     # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
     # workflow_dispatch: a merge made by the Dependency updates workflow sets off no push run, so
     # it starts one on main instead, and that build ships like any other merge.
-    needs: [already-tested, gradle, unit-tests, greenlight, relay, android-ui, startup-perf]
+    needs: [gradle, unit-tests, greenlight, relay, android-ui, startup-perf]
     if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-      && needs.already-tested.result == 'success' && needs.gradle.result == 'success'
+      && needs.gradle.result == 'success' && needs.android-ui.result == 'success'
       && needs.unit-tests.result == 'success' && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
-      && (needs.android-ui.result == 'success' || (needs.android-ui.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Holds the release secrets, so they exist on no other job in this workflow. Add required

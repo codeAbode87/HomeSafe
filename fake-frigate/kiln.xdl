@@ -1,0 +1,8 @@
+jvmLibrary {
+  kotlin { moduleName "HomeSafe:fake-frigate" }
+
+  dependencies {
+    implementation [:libs.ktor.server.core, :libs.ktor.server.cio, :libs.kotlinx.serialization.json]
+  }
+  testDependencies { unit { implementation [:libs.kotlin.test] } }
+}

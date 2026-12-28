@@ -1,6 +1,7 @@
 import com.skydoves.compose.stability.gradle.StabilityCheckTask
 import com.skydoves.compose.stability.gradle.StabilityDumpTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 // The composition root: the app graph (it alone sees every module), App(), the drawer's apps,
 // and the iOS entry points. It builds the iOS framework, so Xcode runs
@@ -19,6 +20,21 @@ plugins {
     alias(libs.plugins.composeStabilityAnalyzer)
 }
 
+// A single simulator executable for the full suite. The normal per-module test tasks still work.
+val testedLibraries = listOf(
+    "core-model", "core-data", "shared", "home", "finance", "weather", "fitness", "atlas", "packages", "charging", "car3d",
+)
+val simulatorTestModules = configurations.dependencyScope("simulatorTestModules")
+val simulatorSuites = configurations.resolvable("simulatorSuites") {
+    extendsFrom(simulatorTestModules.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named("homesafe-ios-simulator-tests"))
+}
+dependencies {
+    testedLibraries.forEach {
+        add("simulatorTestModules", project(path = ":$it", configuration = "iosSimulatorTestKlib"))
+    }
+}
+
 kotlin {
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
@@ -26,7 +42,40 @@ kotlin {
 
     listOf(
         iosArm64(),
-        iosSimulatorArm64(),
+        iosSimulatorArm64 {
+            binaries.test("all", listOf(NativeBuildType.DEBUG)) {
+                linkTaskProvider.configure {
+                    val suites = simulatorSuites.get()
+                    inputs.files(suites).withPathSensitivity(PathSensitivity.RELATIVE)
+                    toolOptions.freeCompilerArgs.addAll(
+                        suites.elements.map { files ->
+                            files.map { "-Xinclude=${it.asFile.absolutePath}" }
+                        },
+                    )
+                }
+            }
+            // Split the slowest UI tests from the rest. Complementary filters keep new tests
+            // covered without maintaining a list of classes.
+            val ui = "com.meticulouscreations.homesafe.uitest.*"
+            val fitness = "com.meticulouscreations.homesafe.uitest.Fitness*"
+            listOf("fitnessUi", "otherUi", "remaining").forEach { suite ->
+                testRuns.create(suite) {
+                    setExecutionSourceFrom(binaries.getTest("all", NativeBuildType.DEBUG))
+                    filter {
+                        when (suite) {
+                            "fitnessUi" -> includeTestsMatching(fitness)
+
+                            "otherUi" -> {
+                                includeTestsMatching(ui)
+                                excludeTestsMatching(fitness)
+                            }
+
+                            else -> excludeTestsMatching(ui)
+                        }
+                    }
+                }
+            }
+        },
     ).forEach { iosTarget ->
         iosTarget.binaries.framework {
             // "Shared" still: it is the name the Swift code imports.
@@ -35,6 +84,8 @@ kotlin {
             // Swift reaches :shared's types too (the WebRTC bridge it implements), under the names
             // they have always had.
             export(project(":shared"))
+            export(project(":core-data"))
+            export(project(":core-model"))
         }
     }
 
@@ -52,9 +103,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -64,18 +113,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            api(project(":shared"))
-            api(project(":finance"))
-            api(project(":weather"))
-            api(project(":fitness"))
-            api(project(":atlas"))
-            api(project(":packages"))
-            api(project(":charging"))
-            api(project(":car3d"))
+            testedLibraries.forEach { api(project(":$it")) }
+            api(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -84,7 +127,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.runtimeCompose)
             api(libs.metrox.viewmodel.compose)
             implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -93,6 +135,9 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
         }
+        getByName("iosSimulatorArm64Test").dependencies {
+            implementation(project(":testing"))
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutinesTest)
@@ -100,7 +145,6 @@ kotlin {
             implementation(libs.compose.uiTest)
         }
         androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
             implementation(libs.androidx.activity.compose)
             // The Tracer the graph's binding spans are written with (see TracingBindings.android.kt).
             implementation(libs.androidx.tracing)
@@ -120,13 +164,16 @@ kotlin {
 
         // Whole-app journeys: App() on a real AppGraph, signed in over HTTP to the fake Frigate in
         // :fake-frigate (a JVM server, hence Android and the desktop, no iOS).
+        // Journeys through a phone's layout alone go in src/androidDeviceTest: on the desktop Skia draws
+        // every frame of them in software, which took some of them over a minute each.
         getByName("androidDeviceTest").kotlin.srcDir("src/integrationTest/kotlin")
         getByName("desktopTest").kotlin.srcDir("src/integrationTest/kotlin")
         getByName("desktopTest").dependencies {
             implementation(project(":fake-frigate"))
             // FFmpeg's natives, which the players load to play the fake's recordings.
-            runtimeOnly(libs.ffmpeg.get().toString() + ":" + bytedecoHostPlatform())
-            runtimeOnly(libs.javacpp.get().toString() + ":" + bytedecoHostPlatform())
+            val bytedeco = bytedecoHostPlatform()
+            runtimeOnly(project.dependencies.variantOf(libs.ffmpeg) { classifier(bytedeco) })
+            runtimeOnly(project.dependencies.variantOf(libs.javacpp) { classifier(bytedeco) })
             implementation(libs.compose.uiTestJunit4)
             implementation(libs.kotlin.testJunit)
             // Skia for the machine the tests run on, which the library modules leave to the app.
@@ -147,6 +194,8 @@ kotlin {
             // Without it runComposeUiTest has no activity to host the composition and dies at
             // launch rather than at compile time.
             implementation(libs.compose.uiTestManifest)
+            // Match the Android app tests on platforms without InputManager.getInstance().
+            implementation(libs.androidx.espresso.core)
             implementation(project(":fake-frigate"))
             // InstrumentationRegistry, for the context the journeys build the app graph with.
             implementation(libs.androidx.testExt.junit)
@@ -173,6 +222,7 @@ tasks.matching { it.name == "desktopTest" }.configureEach {
         systemProperty("homesafe.dataDir", scratch.absolutePath)
         systemProperty("homesafe.preferencesNode", "com/meticulouscreations/homesafe-tests")
         // Where the journeys put what was on screen at each step (saveJourneyScreen).
+        outputs.dir(layout.buildDirectory.dir("journeys"))
         systemProperty("homesafe.journeyScreens", layout.buildDirectory.dir("journeys").get().asFile.absolutePath)
         // A screen, real or virtual, isn't needed: the tests draw offscreen.
         systemProperty("java.awt.headless", "true")
@@ -224,8 +274,22 @@ composeCompiler {
     }
 }
 
+compose.resources {
+    generateResClass = never
+}
+
 // One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
 // modules' device tests queue up behind each other rather than run side by side.
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":charging:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest")
+    mustRunAfter(":atlas:connectedAndroidDeviceTest", ":packages:connectedAndroidDeviceTest", ":car3d:connectedAndroidDeviceTest", ":home:connectedAndroidDeviceTest")
+}
+
+lint {
+    ignoreTestSources = true
+}
+
+// Each test run has its own reports and shares the native link.
+tasks.register("iosSimulatorArm64AllTest") {
+    group = "verification"
+    dependsOn("iosSimulatorArm64FitnessUiTest", "iosSimulatorArm64OtherUiTest", "iosSimulatorArm64RemainingTest")
 }

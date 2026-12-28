@@ -39,9 +39,7 @@ kotlin {
         androidResources {
             enable = true
         }
-        withHostTest {
-            isIncludeAndroidResources = true
-        }
+        withHostTest {}
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {
@@ -51,13 +49,12 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            // :weather for the shader plumbing the drawer's apps draw through.
             implementation(project(":shared"))
-            implementation(project(":weather"))
+            implementation(project(":kit"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.icons.extended)
+            implementation(project(":icons"))
             implementation(libs.compose.ui)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
@@ -65,8 +62,6 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.metrox.viewmodel.compose)
-            implementation(libs.navigation3.ui)
-            implementation(libs.room.runtime)
             implementation(libs.ktor.client.core)
             implementation(libs.ktor.client.contentNegotiation)
             implementation(libs.ktor.serialization.kotlinxJson)
@@ -82,9 +77,6 @@ kotlin {
             implementation(libs.ktor.client.mock)
             implementation(libs.compose.uiTest)
         }
-        androidMain.dependencies {
-            implementation(libs.compose.uiTooling)
-        }
         listOf("iosArm64Main", "iosSimulatorArm64Main", "desktopMain").forEach { name ->
             getByName(name).kotlin.srcDir("src/skiaMain/kotlin")
         }
@@ -92,6 +84,10 @@ kotlin {
             implementation(libs.androidx.testExt.junit)
         }
     }
+}
+
+compose.resources {
+    generateResClass = never
 }
 
 tasks.withType<AbstractTestTask>().configureEach {
@@ -136,3 +132,9 @@ composeCompiler {
 tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
     mustRunAfter(":atlas:connectedAndroidDeviceTest")
 }
+
+lint {
+    ignoreTestSources = true
+}
+
+apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

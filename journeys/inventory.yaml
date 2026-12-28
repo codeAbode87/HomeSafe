@@ -1,6 +1,8 @@
 # The source inventory of HomeSafe: every tab, page, route, dialog, sheet, menu, overlay, screen and UI state the
 # code declares. `nines inventory --config journeys/inventory.yaml --out journeys/inventory.json` regenerates it.
 roots:
+  - core-model/src/commonMain
+  - core-data/src/commonMain
   - shared/src/commonMain
   - app/src/commonMain
   - "features/*/src/commonMain"

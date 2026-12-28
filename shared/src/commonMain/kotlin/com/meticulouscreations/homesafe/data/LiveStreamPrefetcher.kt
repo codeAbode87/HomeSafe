@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.data
 
+import com.meticulouscreations.homesafe.AppVisibility
 import com.meticulouscreations.homesafe.domain.model.ActiveConnection
 import com.meticulouscreations.homesafe.domain.repository.ConnectionRepository
 import com.meticulouscreations.homesafe.domain.repository.MediaUrlRepository
@@ -15,7 +16,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -46,6 +49,11 @@ import kotlinx.coroutines.launch
  * so a camera added since last time is there too. Starting them wakes each camera through Google
  * on every launch (most Nest cameras light up while watched), which is the trade asked for.
  *
+ * The server streams the Nest cameras only while they are in use, so it is told first
+ * ([NestCameraRepository.wake]) and their players start once it has answered, a moment after
+ * Frigate's. It is told again each time the app comes back on screen, when the cards rejoin by
+ * themselves.
+ *
  * The sources must match what the Home grid builds (see `HomeViewModel.tile` — grid stream,
  * silent WebRTC) or the cards would start their own. A wrong guess costs little: the card's
  * source replaces the prefetched one, and the prefetched peer's picture stays up until the new
@@ -62,6 +70,9 @@ class LiveStreamPrefetcher(
     private val players: LivePlayerPrefetch,
     private val appScope: CoroutineScope,
 ) {
+    /** Whether the app is on screen; a test's own stands in for it. */
+    internal var inForeground: Flow<Boolean> = AppVisibility.inForeground
+
     private var job: Job? = null
 
     /** Idempotent; follows sign-ins for the life of the app. */
@@ -69,15 +80,32 @@ class LiveStreamPrefetcher(
         if (job != null) return
         job = appScope.launch {
             launch { prepareOffers() }
+            // The first value is the launch itself, which the prefetch below covers.
+            launch { inForeground.drop(1).collectLatest { visible -> if (visible) nestCameras.wake() } }
             var started = false
+            // Out here, not in collectLatest: a sign-in that lands while the server is still
+            // waking the Nest cameras ends the expectation, and their players are still wanted.
+            var nestStart: Job? = null
             connectionRepository.expectedConnection.collectLatest { expected ->
                 if (expected != null) {
+                    nestStart?.cancel()
                     launch { nestCameras.refresh(expected) }
-                    started = prefetch(expected) || started
+                    val (frigate, nest) = streams(expected)
+                    if (frigate.isNotEmpty()) prefetch(frigate)
+                    if (nest.isNotEmpty()) {
+                        nestStart = this@launch.launch {
+                            nestCameras.wake(expected)
+                            prefetch(frigate + nest)
+                        }
+                    }
+                    started = frigate.isNotEmpty() || nest.isNotEmpty() || started
                 } else if (started) {
                     started = false
                     // The sign-in ended without a connection: nobody is going to watch these.
-                    if (connectionRepository.activeConnection.value == null) players.cancel()
+                    if (connectionRepository.activeConnection.value == null) {
+                        nestStart?.cancel()
+                        players.cancel()
+                    }
                 }
             }
         }
@@ -90,8 +118,13 @@ class LiveStreamPrefetcher(
         if (frigate + nest > 0) players.prepare(frigate + nest)
     }
 
-    /** Returns whether anything was started. */
-    private suspend fun prefetch(expected: ActiveConnection): Boolean {
+    private fun prefetch(streams: List<LivePrefetch>) {
+        LiveStartupMilestones.mark("live.prefetch")
+        players.prefetch(streams)
+    }
+
+    /** The players to start for [expected]: Frigate's cameras' and the Nest cameras'. */
+    private suspend fun streams(expected: ActiveConnection): Pair<List<LivePrefetch>, List<LivePrefetch>> {
         val activeUrl = expected.activeUrl
         fun live(playerKey: String, streamName: String): LivePrefetch {
             val webRtc = WebRtcEndpoint(mediaUrls.liveWebRtcSignalingUrl(activeUrl, streamName), audio = false)
@@ -114,11 +147,7 @@ class LiveStreamPrefetcher(
             fromNest.map { camera -> live(camera.name, camera.gridStreamName) } +
                 nestKept.filterNot { it.name in played }.map { camera -> live(camera.name, camera.gridStreamName ?: camera.name) }
             ).take(MAX_NEST_PREFETCHED)
-        val streams = frigate + nest
-        if (streams.isEmpty()) return false
-        LiveStartupMilestones.mark("live.prefetch")
-        players.prefetch(streams)
-        return true
+        return frigate to nest
     }
 
     /**

@@ -42,7 +42,7 @@ scripts/preview --all                              # everything, before you fini
 - **Layoutlib draws one frame.** Animations show their first frame, and nothing is clicked or scrolled.
 - **Whole-app flows** are drawn by the JVM journeys (`./gradlew :app:desktopTest --tests '*JourneyTest*'`): every
   step leaves a PNG under `app/build/journeys/<journey>/`. `DesktopLayoutJourneyTest` and `DesktopAppLayoutTest` draw
-  the app at a laptop's size, beside the sidebar. On CI's emulator a failing journey prints the semantics tree.
+  the app at a laptop's size, beside the sidebar. On apksim a failing journey prints the semantics tree.
 - **It can't resolve plugins** (for example a sandbox that blocks `dl.google.com`): commit, push the branch, then
   run the fetch script below. The **UI previews** workflow draws everything on CI.
 

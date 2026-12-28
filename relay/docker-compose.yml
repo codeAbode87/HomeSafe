@@ -58,6 +58,9 @@ services:
       NOTIFY_POLICY: shadow
       # People on these cameras sound at once while someone is home; the rest wait for a summary.
       INSTANT_PERSON_CAMERAS: hikvision_1
+      # Cameras that see the same ground (relay.py, "One person, two cameras"): a person walking
+      # from one to the other is one visit and one notification. Groups by commas, cameras by "+".
+      LINKED_CAMERAS: hikvision_1+amcrest_1
       # When the summary of what stayed quiet goes out, hours on the household's clock.
       DIGEST_HOURS: "9,12,15,18,21"
       # The door sensors (relay.py, "doors"; docs/doors.md): the Mosquitto broker Zigbee2MQTT
