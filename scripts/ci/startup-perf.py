@@ -127,10 +127,11 @@ def pixel_metrics(found):
 
 def classes_loaded(log):
     """How many of the app's classes were loaded before the first frame, from -Xlog:class+load."""
-    # The two writers share stderr. The apksim prefix can follow part of
-    # a JVM line, or a JVM line can split the prefix from the stage. The
-    # stage itself is the cutoff, even when the numbers are interrupted.
-    frame = re.search(rf"(?:\[apksim\] +|^){FIRST_FRAME} +(?=\d|\[)", log, re.MULTILINE)
+    # The JVM and apksim share stderr. A class record can land between
+    # any two fields of the frame mark, including its name and padding.
+    # Anchor on the stage, excluding --exit-after-first-frame and requiring
+    # timing output or an interrupted class record, never the exit message.
+    frame = re.search(rf"(?<![\w-]){FIRST_FRAME}(?= +\d| *\[| *\S+ source: )", log)
     return len(set(LOADED.findall(log, 0, frame.start()))) if frame else 0
 
 
@@ -165,7 +166,9 @@ class Side:
 
     def classes(self):
         """The class count of one launch to its first frame. Slow to launch that way, so never timed."""
-        status = self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr").wait(timeout=180)
+        # Decorations are separate writes and can split the stage name
+        # from the apksim prefix. Only the class name and source matter.
+        status = self.launch("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr:none").wait(timeout=180)
         if status:
             raise Broken(f"class-count launch exited {status}\n{tail(self.output())}")
         count = classes_loaded(self.output())

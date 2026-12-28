@@ -119,6 +119,15 @@ class ReadingTest(unittest.TestCase):
                 log = before + prefix + marker + load[len(prefix):]
                 self.assertEqual(2, gate.classes_loaded(log))
 
+    def test_frame_inside_jvm_decorations_and_class_payload(self):
+        before = LOG.split("[apksim] first-frame")[0]
+        for decorations in ("", "[1.220s]", "[1.220s][info]", "[1.220s][info][class,load]"):
+            for space in ("", " "):
+                with self.subTest(decorations=decorations, space=space):
+                    log = (before + "[apksim] " + decorations + "first-frame" + space
+                           + "mm2 source: apksim:/app/\n            1231 ms  cpu   2020 ms  [SDK 37 Main Thread]\n")
+                    self.assertEqual(2, gate.classes_loaded(log))
+
     def test_jvm_output_interrupts_the_frame_timing(self):
         split = LOG.replace("first-frame              700 ms  cpu",
                             "first-frame   [2.411s][info][class,load] late.One source: apksim:/app/\n"
@@ -133,6 +142,7 @@ class ReadingTest(unittest.TestCase):
             launch.return_value.wait.return_value = 1
             with self.assertRaisesRegex(gate.Broken, "exited 1"):
                 side.classes()
+            launch.assert_called_once_with("--exit-after-first-frame", "--jvm", "-Xlog:class+load:stderr:none")
 
     def test_class_load_between_the_prefix_and_the_first_frame(self):
         split = LOG.replace("[apksim] first-frame",
