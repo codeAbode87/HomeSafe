@@ -81,6 +81,8 @@ kotlin {
         getByName("androidDeviceTest").kotlin.srcDir("src/uiTest/kotlin")
         getByName("androidDeviceTest").dependencies {
             implementation(libs.compose.uiTestManifest)
+            // Match the app and shared UI tests on Android without InputManager.getInstance().
+            implementation(libs.androidx.espresso.core)
             implementation(libs.androidx.testExt.junit)
         }
     }
