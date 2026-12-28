@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/kiln
-          ref: af0087f9635bf13af630724f1fc8ea7470e93b2d
+          ref: d1a6c4b7e418d2b69f2b1bd84cea72b8152a84eb
           path: kiln
           persist-credentials: false
 
@@ -94,7 +94,7 @@ jobs:
         working-directory: kiln/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = af0087f9635bf13af630724f1fc8ea7470e93b2d
+          test "$(git rev-parse HEAD)" = d1a6c4b7e418d2b69f2b1bd84cea72b8152a84eb
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p kiln
 

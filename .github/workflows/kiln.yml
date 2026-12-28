@@ -16,7 +16,7 @@ jobs:
       matrix:
         # debug-lint includes signed debug APK and host test comparisons.
         # release-import checks the model and lock only, without signing.
-        check: [debug-lint, device, release-import]
+        check: [debug-lint, device, release-import, committed-debug]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/kiln
-          ref: af0087f9635bf13af630724f1fc8ea7470e93b2d
+          ref: d1a6c4b7e418d2b69f2b1bd84cea72b8152a84eb
           path: kiln
           persist-credentials: false
 
@@ -40,7 +40,7 @@ jobs:
         working-directory: kiln/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = af0087f9635bf13af630724f1fc8ea7470e93b2d
+          test "$(git rev-parse HEAD)" = d1a6c4b7e418d2b69f2b1bd84cea72b8152a84eb
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p kiln
 
@@ -60,6 +60,11 @@ jobs:
           export HOME="$scratch/home" TMPDIR="$scratch/tmp"
           mkdir -m 700 "$HOME" "$TMPDIR"
           case "$MODE" in
+            committed-debug)
+              cd "$app"
+              KILN_STRICT_IMPORT=1 kiln check --gradle --android-only --variant debug
+              git diff --exit-code HEAD -- kiln.lock kiln.xdl '**/kiln.xdl'
+              ;;
             debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
             device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;
             release-import) python3 -B tests/homesafe.py "$app" --variant release --import-only ;;

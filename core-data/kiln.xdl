@@ -1,0 +1,34 @@
+kmpLibrary {
+  android {
+    hostTest true
+    deviceTest true
+    namespace "com.meticulouscreations.homesafe.core.data"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api [:projects.database, :projects.core-model, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :libs.compose.runtime,
+      :libs.ktor.client.core,
+      :libs.ktor.client.contentNegotiation,
+      :libs.ktor.serialization.kotlinxJson,
+      :libs.kotlinx.serialization.json,
+      :libs.kotlinx.datetime,
+      :libs.cryptography.core,
+      :libs.cryptography.provider.optimal,
+      "dev.zacsweers.metro:runtime:1.6.0",
+    ]
+  }
+  commonTest {
+    implementation [:libs.kotlin.test, :libs.kotlinx.coroutinesTest, :libs.ktor.client.mock]
+  }
+  androidMain { api [:libs.androidx.tracing], implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidDeviceTest {
+    implementation [:libs.androidx.test.runner, "dev.zacsweers.metro:runtime:1.6.0"]
+  }
+
+  metro { version "1.6.0" }
+  serialization {}
+}

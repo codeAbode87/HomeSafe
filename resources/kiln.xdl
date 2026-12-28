@@ -1,0 +1,14 @@
+kmpLibrary {
+  android { namespace "com.meticulouscreations.homesafe.resources", compileSdk 37, minSdk 33 }
+  commonMain {
+    api [:libs.compose.components.resources, "org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [:libs.compose.runtime]
+  }
+
+  compose {}
+  composeResources {
+    packageOfResClass "homesafe.shared.generated.resources"
+    nameOfResClass "Res"
+    publicResClass true
+  }
+}

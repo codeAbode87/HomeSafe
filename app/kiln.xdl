@@ -1,0 +1,80 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  sources [androidDeviceTest: { kotlin ["src/uiTest/kotlin", "src/integrationTest/kotlin"] }]
+  android {
+    hostTest true
+    deviceTest true
+    namespace "com.meticulouscreations.homesafe.app"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api [
+      :projects.core-model,
+      :projects.core-data,
+      :projects.shared,
+      :projects.home,
+      :projects.finance,
+      :projects.weather,
+      :projects.fitness,
+      :projects.atlas,
+      :projects.packages,
+      :projects.charging,
+      :projects.car3d,
+      :projects.kit,
+      :libs.metrox.viewmodel.compose,
+      "org.jetbrains.kotlin:kotlin-stdlib:2.4.21",
+    ]
+    implementation [
+      :libs.compose.runtime,
+      :libs.compose.foundation,
+      :libs.compose.material3,
+      :projects.icons,
+      :libs.compose.ui,
+      :libs.compose.components.resources,
+      :libs.compose.uiToolingPreview,
+      :libs.navigationevent.compose,
+      :libs.androidx.lifecycle.viewmodelCompose,
+      :libs.androidx.lifecycle.runtimeCompose,
+      :libs.navigation3.ui,
+      :libs.ktor.client.core,
+      :libs.ktor.client.contentNegotiation,
+      :libs.ktor.serialization.kotlinxJson,
+      :libs.kotlinx.serialization.json,
+      :libs.kotlinx.datetime,
+      :libs.coil.compose,
+      :libs.coil.network.ktor3,
+      "dev.zacsweers.metro:runtime:1.6.0",
+      "com.github.skydoves:compose-stability-runtime:0.15.0",
+    ]
+  }
+  commonTest {
+    implementation [
+      :libs.kotlin.test,
+      :libs.kotlinx.coroutinesTest,
+      :libs.ktor.client.mock,
+      :libs.compose.uiTest,
+    ]
+  }
+  androidMain {
+    implementation [
+      :libs.androidx.activity.compose,
+      :libs.androidx.tracing,
+      "dev.zacsweers.metro:runtime:1.6.0",
+    ]
+  }
+  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidDeviceTest {
+    implementation [
+      :libs.compose.uiTestManifest,
+      :libs.androidx.espresso.core,
+      :projects.fake-frigate,
+      :libs.androidx.testExt.junit,
+      "dev.zacsweers.metro:runtime:1.6.0",
+    ]
+  }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+  metro { version "1.6.0" }
+  serialization {}
+}

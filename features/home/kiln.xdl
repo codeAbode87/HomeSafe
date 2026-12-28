@@ -1,0 +1,66 @@
+kmpLibrary {
+  kotlin { compilerArguments ["-Xexpect-actual-classes"] }
+  sources [androidDeviceTest: { kotlin ["src/uiTest/kotlin"] }]
+  android {
+    hostTest true
+    deviceTest true
+    namespace "com.meticulouscreations.homesafe.home"
+    compileSdk 37
+    minSdk 33
+  }
+  commonMain {
+    api ["org.jetbrains.kotlin:kotlin-stdlib:2.4.21"]
+    implementation [
+      :projects.shared,
+      :projects.icons,
+      :libs.compose.runtime,
+      :libs.compose.foundation,
+      :libs.compose.material3,
+      :libs.compose.ui,
+      :libs.compose.uiToolingPreview,
+      :libs.reorderable,
+      :libs.navigationevent.compose,
+      :libs.androidx.lifecycle.viewmodelCompose,
+      :libs.androidx.lifecycle.runtimeCompose,
+      :libs.metrox.viewmodel.compose,
+      :libs.navigation3.ui,
+      :libs.ktor.client.core,
+      :libs.kotlinx.serialization.json,
+      :libs.kotlinx.datetime,
+      :libs.coil.compose,
+      :libs.coil.network.ktor3,
+      "dev.zacsweers.metro:runtime:1.6.0",
+      "com.github.skydoves:compose-stability-runtime:0.15.0",
+    ]
+  }
+  commonTest {
+    implementation [
+      :projects.testing,
+      :libs.kotlin.test,
+      :libs.kotlinx.coroutinesTest,
+      :libs.ktor.client.mock,
+      :libs.compose.uiTest,
+    ]
+  }
+  androidMain {
+    implementation [
+      :libs.androidx.activity.compose,
+      :libs.androidx.work.runtime,
+      :libs.ktor.client.okhttp,
+      "dev.zacsweers.metro:runtime:1.6.0",
+    ]
+  }
+  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.0"] }
+  androidDeviceTest {
+    implementation [
+      :libs.compose.uiTestManifest,
+      :libs.androidx.espresso.core,
+      :libs.androidx.testExt.junit,
+      "dev.zacsweers.metro:runtime:1.6.0",
+    ]
+  }
+
+  compose { stabilityFiles ["compose_stability_config.conf"] }
+  metro { version "1.6.0" }
+  serialization {}
+}
