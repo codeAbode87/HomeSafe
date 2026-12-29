@@ -203,6 +203,33 @@ The manual Android comparison checks the tracked debug model separately.
 Its Gradle reference builds and the signed comparison import fresh models
 inside disposable clones. A successful debug build does not qualify a release.
 
+## Baseline Profile qualification
+
+In GitHub Actions, select **Tandoor Baseline Profile qualification** and
+choose **Run workflow** for the branch to check. The [job](../.github/workflows/tandoor-baseline.yml)
+builds the fake Frigate JVM server from the committed Tandoor lock and
+launches it with the verified `--runtime-classpath`. go2rtc supplies test
+camera streams.
+
+Pull requests pass `--fixture-weather` to `assemble` to redirect the weather client
+in the disposable source archive. Capture checks that the same client is
+still present and requires both place search and forecast requests to reach
+the local fixture during the real UI journey. This qualifies synthetic
+weather only. Never publish the resulting profiles. Manual runs omit the flag
+and keep the live weather endpoints.
+
+In a separate copy, the [adapter](../scripts/ci/tandoor_baseline.py)
+uses Gradle to import and check a fresh `nonMinifiedRelease` model with
+synthetic sign-in details. Tandoor builds the profile producer and target
+APKs, checks both against a clean offline rebuild, then runs the generator
+on a fresh headless API 34 emulator. It verifies that the lock and APKs
+stay unchanged and that both `baseline-prof.txt` and `startup-prof.txt`
+contain HomeSafe rules.
+
+The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
+still runs Gradle to regenerate the committed profiles and opens or updates
+the pull request.
+
 ## Preview APK delivery
 
 Add the `preview-apk` label to an open PR in this repository. The
