@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# The Tandoor revision CI builds with, on this machine. The first call for a revision builds it from
+# source (a few minutes) and keeps the program in ~/.cache/homesafe-tandoor/REVISION/, for every
+# checkout; later calls start it straight away. See docs/tandoor-android.md.
+#
+# Usage: scripts/tandoor ARGS...           run Tandoor: scripts/tandoor build :androidApp --variant debug --locked
+#        scripts/tandoor --with CMD...     run a command that expects `tandoor` on PATH:
+#                                          scripts/tandoor --with scripts/render-ui-previews.sh OUT_DIR
+#        scripts/tandoor --path            print where the program is
+#
+# It finds JDK 21 (JAVA_HOME, Gradle's own JDKs, or the system's) and the Android SDK (ANDROID_HOME,
+# ANDROID_SDK_ROOT, local.properties, or the usual folder). HOMESAFE_TANDOOR=/path/to/tandoor uses
+# that program instead of the pinned revision. Building needs git and cargo (https://rustup.rs).
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+repository=https://github.com/aglose/tandoor
+
+die() { echo "scripts/tandoor: $*" >&2; exit 1; }
+
+case "${1:-}" in
+  ""|-h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+engine() {
+  set -e # bash drops it inside $(...)
+  if [ -n "${HOMESAFE_TANDOOR:-}" ]; then
+    [ -x "$HOMESAFE_TANDOOR" ] || die "HOMESAFE_TANDOOR=$HOMESAFE_TANDOOR isn't a program"
+    echo "$HOMESAFE_TANDOOR"
+    return
+  fi
+  # The manifest records the pin; scripts/ci/test_tandoor_version.py keeps it equal to every workflow's.
+  local pin cache work
+  pin=$(sed -n 's/^ *"engine": "\([0-9a-f]\{40\}\)",\{0,1\}$/\1/p' "$root/ci/benchmarkRelease/manifest.json")
+  [ ${#pin} = 40 ] || die "ci/benchmarkRelease/manifest.json doesn't name one Tandoor revision"
+  cache=${XDG_CACHE_HOME:-$HOME/.cache}/homesafe-tandoor
+  if [ ! -x "$cache/$pin/tandoor" ]; then
+    # Never built, so it left nothing running.
+    [ "$1" != stop ] || return 0
+    command -v cargo >/dev/null || die "building Tandoor needs cargo: https://rustup.rs"
+    echo "Building Tandoor ${pin:0:12} (once per revision, a few minutes)..." >&2
+    mkdir -p "$cache"
+    work=$(mktemp -d "$cache/build.XXXXXX")
+    # shellcheck disable=SC2064 # this folder, not whatever the name holds later
+    trap "rm -rf '$work'" EXIT
+    {
+      git init --quiet "$work/source"
+      git -C "$work/source" fetch --quiet --depth 1 "$repository" "$pin"
+      git -C "$work/source" checkout --quiet --detach FETCH_HEAD
+      [ "$(git -C "$work/source" rev-parse HEAD)" = "$pin" ] || die "$repository has no revision $pin"
+      (cd "$work/source/engine" && cargo build --target-dir "$work/target" --locked --release -p tandoor)
+    } >&2
+    # Two first calls may both build; each puts a whole program in place.
+    mkdir -p "$cache/$pin"
+    mv -f "$work/target/release/tandoor" "$cache/$pin/tandoor"
+    rm -rf "$work"
+    trap - EXIT
+  fi
+  echo "$cache/$pin/tandoor"
+}
+
+is_21() { grep -q '^JAVA_VERSION="21[."]' "$1/release" 2>/dev/null && [ -x "$1/bin/java" ]; }
+
+jdk() {
+  local home gradle=${GRADLE_USER_HOME:-$HOME/.gradle}/jdks
+  for home in "${JAVA_HOME:-}" "$gradle"/*/ "$gradle"/*/*/ "$gradle"/*/*/Contents/Home "$gradle"/*/Contents/Home \
+    "$(/usr/libexec/java_home -v 21 2>/dev/null || true)" /usr/lib/jvm/*/; do
+    if [ -n "$home" ] && is_21 "${home%/}"; then
+      echo "${home%/}"
+      return
+    fi
+  done
+  die "JDK 21 isn't in JAVA_HOME, ${gradle} or the system's folders"
+}
+
+sdk() {
+  local home stated=
+  [ ! -f "$root/local.properties" ] || stated=$(sed -n 's/^sdk\.dir=//p' "$root/local.properties")
+  for home in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$stated" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+    if [ -n "$home" ] && [ -d "$home/platforms" ]; then
+      echo "$home"
+      return
+    fi
+  done
+  die "the Android SDK isn't in ANDROID_HOME, local.properties or its usual folder"
+}
+
+program=$(engine "$1")
+case "$1" in
+  --path) echo "$program"; exit 0 ;;
+  stop) [ -z "$program" ] || exec "$program" "$@"; exit 0 ;;
+esac
+JAVA_HOME=$(jdk)
+ANDROID_HOME=$(sdk)
+export JAVA_HOME ANDROID_HOME
+if [ "$1" = --with ]; then
+  shift
+  [ $# -gt 0 ] || die "--with needs a command"
+  PATH="$(dirname "$program"):$PATH"
+  export PATH
+  exec "$@"
+fi
+exec "$program" "$@"

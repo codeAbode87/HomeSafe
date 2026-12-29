@@ -31,8 +31,8 @@ APKSIM_SCRIPTS="$(dirname "$(readlink -f "$(command -v apksim)")")/scripts"   # 
 ## Build and launch
 
 ```bash
-./gradlew :androidApp:assembleDebug        # a worktree also needs the gitignored androidApp/google-services.json
-apksim --control auto --adb auto --no-network androidApp/build/outputs/apk/debug/androidApp-debug.apk
+scripts/journeys.sh build                  # the debug APK and the fake Frigate, with Tandoor (no push: it has no Firebase client)
+apksim --control auto --adb auto --no-network .tandoor/debug/androidApp/androidApp-debug.apk
 ```
 
 Run the launch in the background: it stays up until you quit it. It opens a window on the user's
@@ -48,7 +48,7 @@ use the `homesafe-signin` credentials or the autofill file.
 ## Sign in to the fake Frigate
 
 ```bash
-./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost --relay"   # in the background
+fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 127.0.0.1 --advertise localhost --relay   # in the background
 ```
 
 `--relay` also serves the fake relay on 8787, which Packages, Charging and Atlas read; without it

@@ -3,10 +3,10 @@
 ## Looking at UI changes
 
 A UI change isn't done until you've looked at it. Draw the previews you touched with the preview
-server, which keeps Layoutlib loaded, and open the PNGs it prints:
+server, which builds with Tandoor and keeps Layoutlib loaded, and open the PNGs it prints:
 
 ```bash
-scripts/preview BudgetOverview,StatusBadge   # ~1 s plus Gradle compiling what you changed
+scripts/preview BudgetOverview,StatusBadge   # ~1 s plus compiling what you changed
 scripts/preview --list                        # every preview
 scripts/preview --all                         # everything, once, before you finish
 ```
@@ -16,6 +16,20 @@ preview taller than 3000dp is refused by the renderer (`heightDp` exceeds maximu
 longer page in two pictures, as the Budget page's previews do. The
 `ui-previews` skill has the rest: the fallback if the server breaks, and what to do in a sandbox
 that can't build.
+
+## Building the Android app
+
+Android builds use [Tandoor](docs/tandoor-android.md), not Gradle. `scripts/tandoor` runs the revision CI
+pins with any Tandoor arguments; the first call on a machine builds it (a few minutes, needs `cargo`).
+
+```bash
+scripts/tandoor build :androidApp --variant debug --locked    # .tandoor/debug/androidApp/androidApp-debug.apk
+scripts/journeys.sh build                                     # that APK and the fake Frigate's launcher
+```
+
+It reads the committed `tandoor.xdl` files and `tandoor.lock`, not the Gradle files: after changing a
+dependency or another Gradle setting, [update them](docs/tandoor-android.md#updating-the-model) first.
+Desktop and iOS still build with Gradle.
 
 ## Wide windows and the desktop
 
@@ -35,9 +49,10 @@ standard adb device, and runs a device-test class in seconds. The `apksim` skill
 
 ```bash
 brew tap aglose/apksim && brew install apksim
-apksim --control auto --adb auto --no-network androidApp/build/outputs/apk/debug/androidApp-debug.apk
+scripts/journeys.sh build      # the debug APK and the fake Frigate
+apksim --control auto --adb auto --no-network .tandoor/debug/androidApp/androidApp-debug.apk
 adb connect localhost:PORT     # PORT from that instance's ~/.apksim/tmp/<pid>/adb.port; then adb shell input/screencap/logcat, adb shell apksim nodes
-./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"   # sign in at http://localhost:8971
+fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 127.0.0.1 --advertise localhost   # sign in at http://localhost:8971
 apksim --instrument X-androidTest.apk -e class a.B#test X-androidTest.apk   # one device test, ~4 s
 ```
 
@@ -60,8 +75,8 @@ What only a phone can show (ART, the GPU, WebRTC video) is in [docs/testing.md](
 `.claude/hooks/session-start.sh` sets up a Claude Code cloud session: the Android SDK, a warm
 Gradle, `ssh`, and Tailscale so `ssh frigate` reaches the home server. Its summary at session start
 says which parts it managed; a part whose host the environment's network policy blocks, or whose
-secret the environment lacks, is skipped and named there (the script's header lists both). Without
-Gradle, draw previews on CI with `scripts/fetch-ui-previews.sh`. iOS can't run in the cloud (no
+secret the environment lacks, is skipped and named there (the script's header lists both). Where
+`scripts/preview` can't build, draw previews on CI with `scripts/fetch-ui-previews.sh`. iOS can't run in the cloud (no
 macOS); CI runs it. The Android device suites run on apksim's Linux image wherever there is Docker.
 
 ## Pull requests merge themselves

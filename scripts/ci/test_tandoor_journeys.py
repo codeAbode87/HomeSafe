@@ -1,5 +1,6 @@
 """Offline checks for the Android CLI build and the token-free smoke gate."""
-from contextlib import chdir
+from contextlib import chdir, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -85,6 +86,36 @@ class Inputs(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.commands.call_args_list].count(
             ("git", "rev-parse", "HEAD")), 2)
         self.launch.assert_called_once_with(self.apk, "journey", dict(os.environ), notifications=False)
+
+    def test_local_build_replaces_the_last_launcher_without_a_container(self):
+        os.environ["JAVA_HOME"] = str(self.root / "a jdk")
+        launcher = self.root / journeys.startup.LAUNCHER
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("installed by Gradle")
+        java = self.root / "a jdk/bin/java"
+        java.parent.mkdir(parents=True)
+        java.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        java.chmod(0o755)
+        del os.environ["APKSIM_IMAGE"]
+        for _ in range(2):
+            self.output.side_effect = [json.dumps(self.app).encode(), f"package: name='{journeys.APP_ID}' ".encode(),
+                                       json.dumps(self.helper).encode()]
+            with redirect_stdout(io.StringIO()) as said:
+                journeys.main(["--local"])
+            self.assertEqual(said.getvalue(), f"{self.apk}\n{launcher}\n")
+        self.launch.assert_not_called()
+        # os.popen starts its shell with subprocess.Popen, which these tests leave alone.
+        with os.popen(f"'{launcher}' --port 1") as started:
+            flag, classpath, *rest = started.read().splitlines()
+        self.assertEqual((flag, rest), ("-cp", [journeys.startup.MAIN, "--port", "1"]))
+        self.assertEqual([Path(jar).read_bytes() for jar in classpath.split(os.pathsep)], [Path(jar).read_bytes() for jar in self.cp])
+
+    def test_local_build_shows_the_compiler_errors(self):
+        report = json.dumps({"ok": False, "failed": [{"errors": [{"file": "a.kt", "line": 1, "message": "No."}]}]})
+        self.output.side_effect = subprocess.CalledProcessError(1, ["tandoor"], report.encode())
+        with self.assertRaises(SystemExit) as error:
+            journeys.main(["--local"])
+        self.assertIn("a.kt:1: No.", str(error.exception))
 
     def test_model_requires_clean_head_and_fresh_destinations(self):
         self.model_fixture()
