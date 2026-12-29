@@ -153,7 +153,9 @@ jobs:
   # as fifty journeys on apksim. The Compose UI tests and the journeys run on apksim
   # (android-ui) and the iOS simulator (ios), the runtimes that can host them.
   #
-  # Axiomatic (github.com/aglose/axiomatic) runs them. Each step below runs for one of these plans:
+  # The unit-test plan is independent of already-tested. ci-green checks that
+  # a native plan actually ran every locked host test in the parallel Tandoor job.
+  # - native (eligible PR): use that full run instead of compiling selected tests again.
   # - capture (a push to main, or a run started on main): the whole suite under Gradle with
   #   axiom's recorder, which writes down the code every test ran. The previous record is checked
   #   against this run (`axiom verify`: no test it would have skipped may fail), and the new one is
@@ -195,17 +197,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiomatic@v0.14.0
-        with:
-          mode: install
-
       # Match Axiomatic's axiom-v3 baseline format to exclude incompatible records.
       # main's newest golden store: the one of this pull request's base if it has one, else the
       # newest saved. An older one is still sound: whatever changed since counts as changed.
@@ -247,8 +238,38 @@ jobs:
               plan=full; echo "::notice::The build's files changed since $recorded: every unit test runs."
             fi
           fi
+          # Only replace an otherwise selected PR run. Keep the full Gradle
+          # reference for model changes and any incomplete selector result.
+          if [[ "$plan" == select ]]; then
+            if ! selection="$(GITHUB_EVENT_NAME="$EVENT" python3 -I -B scripts/ci/tandoor_checks.py)"; then
+              plan=full
+            else
+              case "$selection" in
+                $'native=true\npreview=true\nmodel=false'|$'native=true\npreview=false\nmodel=false')
+                  plan=native ;;
+                $'native=false\npreview=true\nmodel=false'|$'native=false\npreview=false\nmodel=false')
+                  plan=select ;;
+                *) plan=full ;;
+              esac
+            fi
+          fi
           echo "Plan: $plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Java for Gradle host tests
+        uses: actions/setup-java@v6
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - uses: aglose/axiomatic@v0.14.0
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          mode: install
 
       - name: Run the tests this change can reach
         env: *android-gradle
@@ -333,7 +354,7 @@ jobs:
           key: axiom-v3-golden-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && steps.plan.outputs.plan != 'native' }}
         with:
           name: unit-test-reports
           path: |
@@ -977,6 +998,23 @@ jobs:
           else
             not_run='["ios-hosted"]'
           fi
+          # Unit tests can delegate to the existing full native run only on
+          # a PR whose independent path selectors agree. A missing plan fails.
+          host_plan=$(jq -r '.["unit-tests"].outputs.plan // ""' <<< "$NEEDS")
+          on=branch
+          if [ "$GITHUB_REF" = refs/heads/main ]; then on=main; fi
+          case "$GITHUB_EVENT_NAME/$on/$host_plan" in
+            pull_request/branch/native)
+              jq -e '.["already-tested"].outputs.native == "true" and
+                .["already-tested"].outputs.model == "false" and
+                .["tandoor-native"].result == "success"' <<< "$NEEDS" >/dev/null || {
+                echo "::error::Native host plan requires a matching selector and a successful full Tandoor run"
+                exit 1
+              } ;;
+            pull_request/branch/full|pull_request/branch/select|workflow_dispatch/branch/full) ;;
+            push/main/capture|workflow_dispatch/main/capture) ;;
+            *) echo "::error::Missing or invalid unit test plan"; exit 1 ;;
+          esac
           # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
           # selected here: tandoor-native.yml runs there by itself.
           if [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -989,8 +1027,6 @@ jobs:
           for kind in native preview; do
             selected=$(jq -r --arg kind "$kind" '.["already-tested"].outputs[$kind] // ""' <<< "$NEEDS")
             result=$(jq -r --arg job "tandoor-$kind" '.[$job].result' <<< "$NEEDS")
-            on=branch
-            if [ "$GITHUB_REF" = refs/heads/main ]; then on=main; fi
             case "$on/$selected/$result" in
               branch/true/success|branch/false/skipped|main//skipped) ;;
               *) echo "::error::Tandoor $kind selection '$selected' ended $result"; exit 1 ;;
