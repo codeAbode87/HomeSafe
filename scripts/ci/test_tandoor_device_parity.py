@@ -37,8 +37,25 @@ class DeviceParity(unittest.TestCase):
             Path(module).mkdir()
             Path(module, "tandoor.xdl").touch()
         self.rows = {name: [("Private" + name, "first", "")] for name in parity.inventory()}
+        self.rows["journeys"] = [(parity.runner.JOURNEYS + ".PrivateJourney", "first", "")]
+        for suite, entries in self.rows.items():
+            for native in (True, False):
+                self.compile(suite, entries[0][0], native)
         self.rows["shared"] += [("Privateshared", "second", "")] * 2
         self.save()
+
+    def compile(self, suite, cls, native, part="kotlin"):
+        module = {"e2e": "androidApp", "journeys": "app"}.get(suite, suite)
+        if native:
+            base = Path(".tandoor/debug", module + "@androidTest", part)
+        elif suite == "e2e":
+            base = Path("androidApp/build/intermediates", part, "debugAndroidTest/compile/classes")
+        else:
+            base = Path(module, "build/classes", part, "android/deviceTest")
+        path = base / (cls.replace(".", "/") + ".class")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"Private bytecode first second")
+        return path
 
     def save(self):
         for path in OUT.glob("*.xml"):
@@ -81,6 +98,7 @@ class DeviceParity(unittest.TestCase):
         self.save()
         counts = parity.compare(native, self.export("select"), SHA)
         self.assertEqual((counts["outside_scope"], counts["isolation_diff"]), (7, 1))
+        self.compile("e2e", "Another", False)
         self.rows["e2e"].append(("Another", "test", ""))
         self.save()
         self.assertEqual(parity.compare(native, self.export("select"), SHA)["missing"], 1)
@@ -100,7 +118,7 @@ class DeviceParity(unittest.TestCase):
 
     def test_whole_class_and_whole_suite_fallback(self):
         native = self.export()
-        for methods in (b"Lorg/junit/Test;", b""):
+        for methods in (b"Lorg/junit/Test;", b"inherited"):
             self.select("Privateshared#removed", methods)
             self.save()
             counts = parity.compare(native, self.export("select"), SHA)
@@ -191,6 +209,111 @@ class DeviceParity(unittest.TestCase):
             (OUT / "results.json").write_text(invalid)
             with self.assertRaises(ValueError):
                 self.export()
+
+    def test_selected_reference_checks_unselected_native_classes(self):
+        Path("native").write_text(json.dumps(self.export()))
+        self.select("")
+        self.compile("shared", "PrivateOther", False)
+        self.compile("shared", "Privateshared", False).unlink()
+        self.compile("app", "Privateshared", False)
+        del self.rows["shared"]
+        self.save()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            with patch.object(parity.subprocess, "check_output", return_value=SHA):
+                self.assertEqual(parity.main(["export", "--plan", "select", "--sha", SHA, "--out", "ref"]), 0)
+            self.assertEqual(parity.main(["compare", "--sha", SHA, "--native", "native", "--reference", "ref"]), 1)
+        self.assertIn('"class_diff": 1', output.getvalue())
+        self.assertNotIn("Private", output.getvalue() + Path("ref").read_text())
+
+    def test_feature_class_roots_use_the_locked_module_name(self):
+        self.compile("features/home", "PrivateFeature", False)
+        self.compile("home", "PrivateFeature", True)
+        expected = {parity.digest("PrivateFeature"): ["home"]}
+        for native in (False, True):
+            self.assertEqual(parity.class_inventory(["home"], native), expected)
+
+    def test_generated_classes_counted_separately_and_journeys_split(self):
+        self.compile("app", "PrivateHelper", True, "javac")
+        native = self.export()
+        self.assertEqual(native["classes"][parity.digest(parity.runner.JOURNEYS + ".PrivateJourney")], ["journeys"])
+        counts = parity.compare(native, self.export("all"), SHA)
+        self.assertEqual((counts["matched_classes"], counts["class_diff"], counts["unobserved_class_diff"]), (6, 0, 1))
+
+    def test_shared_helpers_preserve_each_owner(self):
+        helper = "Private.ScrollIntoViewKt"
+        for native in (True, False):
+            self.compile("app", helper, native)
+            self.compile("shared", helper, native)
+        report = self.export()
+        self.assertEqual(report["classes"][parity.digest(helper)], ["app", "shared"])
+        self.assertNotIn("Private", json.dumps(report))
+        self.assertEqual(parity.compare(report, self.export("all"), SHA)["unobserved_class_diff"], 0)
+        self.compile("app", helper, False).unlink()
+        counts = parity.compare(report, self.export("all"), SHA)
+        self.assertEqual((counts["class_diff"], counts["unobserved_class_diff"]), (0, 1))
+        for owners in ([], ["app", "app"], ["shared", "app"], ["other"], "app"):
+            report["classes"][parity.digest(helper)] = owners
+            with self.assertRaises(ValueError):
+                parity.compare(report, self.export("all"), SHA)
+
+    def test_gradle_runner_must_return_an_actual_owner_and_file(self):
+        helper = "PrivateHelper"
+        for suite in ("app", "shared"):
+            self.compile(suite, helper, False)
+        compiled = parity.runner.compiled_classes(parity.inventory())
+        suite, file = compiled[helper]
+        for cls, entry in ((helper, ("e2e", file)), (helper, (suite, "other.class")),
+                           ("Privateapp", ("shared", file)), ("extra", (suite, file))):
+            with patch.object(parity.runner, "compiled_classes", return_value={**compiled, cls: entry}):
+                with self.assertRaises(ValueError):
+                    self.export("all")
+        del compiled["Privateapp"]
+        with patch.object(parity.runner, "compiled_classes", return_value=compiled):
+            with self.assertRaises(ValueError):
+                self.export("all")
+
+    def test_selected_reference_cannot_hide_ambiguous_native_test(self):
+        native = self.export()
+        self.select("")
+        del self.rows["shared"]
+        self.save()
+        self.compile("app", "Privateshared", False)
+        self.assertEqual(parity.compare(native, self.export("select"), SHA)["class_diff"], 1)
+
+    def test_rejects_missing_duplicate_or_redirected_classes(self):
+        for native, plan in ((True, "native"), (False, "all")):
+            original = self.compile("shared", "Privateshared", native)
+            duplicate = self.compile("shared", "Privateshared", native, "javac")
+            with self.assertRaises(ValueError):
+                self.export(plan)
+            duplicate.unlink()
+            duplicate = self.compile("app", "Privateshared", native)
+            with self.assertRaises(ValueError):
+                self.export(plan)
+            duplicate.unlink()
+            original.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                self.export(plan)
+            original.write_bytes(b"restored")
+            original.rename("old.class")
+            with self.assertRaises(ValueError):
+                self.export(plan)
+            original.symlink_to(Path("old.class").resolve())
+            with self.assertRaises(ValueError):
+                self.export(plan)
+            original.unlink()
+            Path("old.class").rename(original)
+
+    def test_rejects_bad_class_evidence(self):
+        native = self.export()
+        reference = self.export("all")
+        with self.assertRaises(ValueError):
+            parity.compare(native, dict(reference, version=2), SHA)
+        for classes in ({}, dict(reference["classes"], Private=["app"]),
+                        {**reference["classes"], parity.digest("Privateapp"): ["app", "shared"]}):
+            with self.assertRaises(ValueError):
+                parity.compare(native, dict(reference, classes=classes), SHA)
 
     def test_cli_and_redaction(self):
         output = io.StringIO()
