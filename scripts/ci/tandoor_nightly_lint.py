@@ -1,4 +1,4 @@
-"""Compare the existing Gradle debug lint report with a private locked run."""
+"""Compare one locked debug lint run with Gradle and gate that same run in Greenlight."""
 import argparse
 import hashlib
 import json
@@ -85,12 +85,28 @@ def main(argv=None):
             raw = parity.run(project, env, "tandoor", "lint", ":androidApp", "--variant", "debug",
                              "--locked", "--once", "--json", capture=True)
             report = json.loads(raw, object_pairs_hook=parity.unique_fields)
+
+            def unchanged():
+                require(original == snapshot(source, env, args.sha))
+                require(reference == digest(source / parity.REFERENCE))
+                require(effective == snapshot(project, env, args.sha, overlay=overlay))
+
+            def reports():
+                return {name: digest(project / ".tandoor/debug" / name / "lint/results.xml")
+                        for name in parity.tandoor_greenlight.MODULES}
+
             stage = "input preservation"
-            require(original == snapshot(source, env, args.sha))
-            require(reference == digest(source / parity.REFERENCE))
-            require(effective == snapshot(project, env, args.sha, overlay=overlay))
+            unchanged()
             stage = "finding and baseline comparison"
+            evidence = reports()
             counts = parity.compare(source, project, report, lint)
+            stage = "Greenlight import"
+            merged = parity.tandoor_greenlight.collect(project, report)
+            require(reports() == evidence)
+            parity.tandoor_greenlight.gate_report(project, merged, env=env, quiet=True)
+            stage = "post-Greenlight preservation"
+            unchanged()
+            require(reports() == evidence)
     except Exception:
         # Never forward a diagnostic, module path, fixture, config or raw XML.
         print(f"Nightly lint comparison failed during {stage}", file=sys.stderr)

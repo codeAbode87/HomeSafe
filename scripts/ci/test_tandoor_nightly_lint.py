@@ -70,7 +70,7 @@ assert ("googleServices {{}}" in Path("androidApp/tandoor.xdl").read_text()) == 
 if expected.exists():
     assert config.read_bytes() == expected.read_bytes()
 print("Private diagnostic", file=sys.stderr)
-(tools / "ran").touch()
+(tools / "ran").touch(exist_ok=False)
 if fault == "failed":
     sys.exit(1)
 if fault == "reference":
@@ -99,10 +99,41 @@ if fault == "missing":
 print(json.dumps(dict(ok=True, vital=False, reports=reports)))
 """)
         tool.chmod(0o700)
+        gate = self.tools / "greenlight"
+        gate.write_text(f"""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+from xml.etree import ElementTree as ET
+tools = Path(__file__).parent
+assert (tools / "ran").is_file()
+assert "GOOGLE_SERVICES_JSON" not in os.environ and os.environ["TANDOOR_CACHE"] == "off"
+assert sys.argv[1:-1] == ["check", ".", "--imported-only", "--require-imports", "--import-lint"]
+report = Path(sys.argv[-1]).resolve(strict=True)
+assert report.is_relative_to(Path.cwd() / ".tandoor")
+issues = ET.parse(report).getroot()
+assert len(issues) == 2 and all(issue.get("id") == "PrivateRule" for issue in issues)
+assert all(issue.find("location").get("file") == "app/src/Private.kt" for issue in issues)
+assert Path({CONFIG!r}).exists() == (tools / "expected").exists()
+print("Private Greenlight output")
+print("Private Greenlight error", file=sys.stderr)
+(tools / "gated").touch(exist_ok=False)
+fault = (tools / "fault").read_text()
+if fault == "reject":
+    sys.exit(1)
+if fault == "gate-reference":
+    reference = tools.parent / "source" / {str(parity.REFERENCE)!r}
+    reference.write_bytes(reference.read_bytes() + b" ")
+if fault.startswith("gate-change:"):
+    target = Path(fault.split(":", 1)[1])
+    target.write_bytes(target.read_bytes() + b" ")
+""")
+        gate.chmod(0o700)
 
     def invoke(self, fault="", *, debug=False, success=False, ran=True, sha=None):
         marker = self.tools / "ran"
         marker.unlink(missing_ok=True)
+        gated = self.tools / "gated"
+        gated.unlink(missing_ok=True)
         (self.tools / "fault").write_text(fault)
         expected = self.tools / "expected"
         expected.unlink(missing_ok=True)
@@ -118,14 +149,22 @@ print(json.dumps(dict(ok=True, vital=False, reports=reports)))
 
         before = snapshot()
         stdout, stderr = io.StringIO(), io.StringIO()
-        with chdir(self.source), patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), redirect_stderr(stderr):
+        with chdir(self.source), patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), redirect_stderr(stderr), \
+                patch.object(tandoor_greenlight, "gate_report", wraps=tandoor_greenlight.gate_report) as gate:
             code = nightly.main(["--engine", ENGINE, "--sha", sha or self.sha])
         logs = stdout.getvalue() + stderr.getvalue()
         for token in ("Private", "synthetic-", str(self.root), "google-services.json"):
             self.assertNotIn(token, logs)
         self.assertEqual(code, 0 if success else 1, logs)
         self.assertEqual(marker.exists(), ran, logs)
-        if fault == "reference":
+        self.assertEqual(gated.exists(), success or fault == "reject" or fault.startswith("gate-"), logs)
+        if gated.exists():
+            gate.assert_called_once()
+            self.assertIs(gate.call_args.kwargs["quiet"], True)
+            self.assertNotIn("GOOGLE_SERVICES_JSON", gate.call_args.kwargs["env"])
+        else:
+            gate.assert_not_called()
+        if fault in ("reference", "gate-reference"):
             before[self.reference] += b" "
         self.assertEqual(snapshot(), before)
         self.assertEqual(list(self.tmp.iterdir()), [])
@@ -145,6 +184,14 @@ print(json.dumps(dict(ok=True, vital=False, reports=reports)))
         for fault in ("baseline", "count", "missing", "failed"):
             with self.subTest(fault=fault):
                 self.invoke(fault)
+
+    def test_greenlight_failure_and_rewrites_block_after_one_native_run(self):
+        self.invoke("reject")
+        self.invoke("gate-reference")
+        self.config.write_text(json.dumps(synthetic_config()))
+        for name in (*parity.PROTECTED, "app/tandoor.xdl", CONFIG, ".tandoor/debug/app/lint/results.xml"):
+            with self.subTest(path=name):
+                self.invoke("gate-change:" + name, debug=True)
 
     def test_rejects_reference_rewrite_even_with_identical_findings(self):
         self.invoke("reference")
