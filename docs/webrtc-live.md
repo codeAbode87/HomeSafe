@@ -177,8 +177,11 @@ the job. Either way it is in the summary.
 
 On same-repository pull requests that need a comparison, `scripts/ci/tandoor_startup.py` builds the
 exact base commit and the PR merge commit with the same pinned Tandoor engine. Gradle supplies
-each revision's Android model and builds the fake Frigate server. Tandoor assembles both APKs
-from fresh, checked locks. Neither APK is read from or saved to the Actions APK cache. A failure
+each revision's Android model. Tandoor assembles both APKs from fresh, checked locks.
+`scripts/ci/tandoor_startup_server.py` builds the merge commit's fake Frigate server with
+Tandoor using the tracked lock. The sign-in smoke test and cold launches use the same launcher.
+CI removes its private runtime after the comparison, including on failure.
+Neither APK is read from or saved to the Actions APK cache. A failure
 on either side stops the comparison. The separate `tandoor-benchmark.yml` workflow compares
 Gradle and Tandoor builds of a single commit.
 

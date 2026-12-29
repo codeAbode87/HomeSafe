@@ -657,6 +657,7 @@ jobs:
           persist-credentials: false
 
       - name: Build both benchmark APKs with pinned Tandoor
+        id: native-pair
         if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
         run: |
           set -euo pipefail
@@ -686,10 +687,15 @@ jobs:
             python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine"
           test -s build/startup-perf/base.apk
           test -s build/startup-perf/head.apk
-          # Only the fixture server still needs a Gradle distribution on this path.
-          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
-            ./gradlew --no-daemon :fake-frigate:installDist --stacktrace
+          # The launcher needs its classpath after the build scratch is removed.
+          runtime="$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$runtime" && test ! -L "$runtime" || exit 1
+          echo "cleanup=true" >> "$GITHUB_OUTPUT"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -I -B scripts/ci/tandoor_startup_server.py --head "$GITHUB_SHA" --engine "$engine" \
+              --runtime "$runtime"
+          test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
 
       # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
       # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
@@ -821,6 +827,11 @@ jobs:
           if [ "$NATIVE_PAIR" != true ]; then ./gradlew --stop > /dev/null; fi
           docker pull --quiet "$APKSIM_IMAGE"
           scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
+
+      - name: Remove the locked startup server runtime
+        if: always() && steps.native-pair.outputs.cleanup == 'true'
+        run: |
+          rm -rf -- "$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.base.outputs.compare == 'true'
