@@ -4,10 +4,15 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      require-device-full:
+        type: boolean
+        default: false
       check-model:
         type: boolean
         required: true
     outputs:
+      device-full:
+        value: ${{ jobs.native.outputs.device-full }}
       device-digest:
         value: ${{ jobs.native.outputs.device-digest }}
       digest:
@@ -37,6 +42,7 @@ jobs:
     name: Locked Android debug build, host tests, lint and apksim
     needs: runner
     outputs:
+      device-full: ${{ steps.full.outputs.device-full }}
       device-digest: device-native-${{ github.run_attempt }}
       digest: host-native-${{ github.run_attempt }}
     runs-on: ${{ needs.runner.outputs.runner }}
@@ -74,7 +80,10 @@ jobs:
 
       - name: Test CI adapters
         working-directory: app
-        run: python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
+        run: |
+          python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
+          python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
+            scripts.ci.test_tandoor_device_route_workflow
 
       - name: Install Greenlight
         uses: aglose/greenlight@v0.6.0
@@ -136,12 +145,61 @@ jobs:
           test ! -e apksim-results && test ! -L apksim-results
 
       - name: Run every device suite with Tandoor APKs
+        id: full
         working-directory: app
+        env:
+          REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/tandoor_device_apks.py
           git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
+          test ! -e apksim-results && test ! -L apksim-results || exit 1
+          touch "$RUNNER_TEMP/tandoor-device-started"
+          started_ns=$(python3 -I -B -c 'import time; print(time.time_ns())')
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
+            if [ "$REQUIRE_DEVICE_FULL" = true ]; then
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      # The full run owns diagnostics when the Gradle job only audits journeys.
+      # Keep raw logs, selection files and Axiom records out of the artifact.
+      - name: Stage native device diagnostics
+        id: reports
+        if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'
+        working-directory: app
+        run: |
+          python3 -B - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import shutil
+          from scripts.ci.tandoor_device_parity import inventory
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          start = (temp / "tandoor-device-started").stat().st_mtime_ns
+          source = Path.cwd() / "apksim-results"
+          dest = temp / "device-reports"
+          dest.mkdir(mode=0o700)
+          files = {"results.json", "summary.md"}
+          for suite in inventory():
+              files.update((f"{suite}.xml", f"{suite}-rerun.xml"))
+          for name in files:
+              path = source / name
+              if path.parent == source and path.is_file() and path.resolve() == path:
+                  info = path.stat()
+                  if info.st_nlink == 1 and info.st_mtime_ns >= start:
+                      shutil.copyfile(path, dest / name)
+          PYTHON
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.reports.outcome == 'success'
+        with:
+          name: apksim-results
+          path: ${{ runner.temp }}/device-reports
+          retention-days: 7
+          overwrite: true
 
       # Exercise selection on the completed run without changing what runs.
       - name: Check native device selection consumption

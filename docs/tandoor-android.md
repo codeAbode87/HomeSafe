@@ -73,10 +73,26 @@ independent of that job. Pushes and manual runs do not export these digests.
 
 ## Device test parity
 
-**Device test parity (shadow)** runs separately on pull requests selected
-for native CI, including changes to the apksim workflow. Both producers use
-the same merge commit. The Gradle job exports results while the compiled
-classes and Axiom record are still available. When Axiom selects tests,
+On same-repository pull requests selected for native CI, the
+[device routing check](../scripts/ci/tandoor_device_route.py) compares
+the merge commit with its first parent. A production Kotlin or Java addition
+or edit in a supported Android source set can reuse the full native run.
+Accompanying common or Android host tests and Markdown files under `docs/`
+are allowed. Device test changes, build changes, deletions, renames and
+unknown inputs keep the Gradle and Axiom path.
+
+When the full native run replaces Gradle, **Device tests** still audits
+the journey model. The native job launches all suites without selection,
+isolates the installed-app E2Es and validates fresh reports against the
+compiled test inventory. `ci-green` requires both jobs to pass and both to
+report the exact merge SHA. The native run retains the JUnit XML,
+summary and results JSON as `apksim-results` for seven days. It excludes raw
+logs, selection files and Axiom records.
+
+**Device test parity (shadow)** runs on pull requests that still have both
+a Gradle reference and a native run, including changes to the apksim
+workflow. Both producers use the same merge commit. The Gradle job exports
+results while the compiled classes and Axiom record are still available. When Axiom selects tests,
 the exporter reconstructs the class or method filters the runner actually
 used. The comparison checks that scope against the full native run and
 reports how many native cases were outside it. If selection fell back to
