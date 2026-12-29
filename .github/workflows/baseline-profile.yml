@@ -27,15 +27,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: baseline-profile
+  group: baseline-profile-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   PROFILE_DIR: androidApp/src/release/generated/baselineProfiles
-  LOG_DIR: build/baseline-profile
 
 jobs:
   gate:
+    if: >-
+      github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     name: Anything new since the last profile?
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -44,9 +46,10 @@ jobs:
       last-profile-commit: ${{ steps.count.outputs.last-profile-commit }}
       generate: ${{ steps.count.outputs.generate }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
+          persist-credentials: false
           fetch-depth: 0
 
       # A schedule run has no inputs, so FORCE is empty there and counts as false.
@@ -55,6 +58,7 @@ jobs:
         env:
           FORCE: ${{ inputs.force }}
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           last=$(git log -1 --format=%H -- "$PROFILE_DIR")
           if [ -n "$last" ]; then
             commits=$(git rev-list --count "$last..HEAD")
@@ -80,204 +84,71 @@ jobs:
     name: Generate the Baseline Profile (emulator)
     needs: gate
     if: needs.gate.outputs.generate == 'true'
+    uses: ./.github/workflows/tandoor-baseline.yml
+    with:
+      deliver: true
+    secrets:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
+  publish:
+    name: Propose the verified profile pair
+    needs: [gate, generate]
+    if: >-
+      needs.gate.outputs.generate == 'true' && needs.generate.result == 'success' &&
+      github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      API_LEVEL: 34
-      # Pinned; bump deliberately. The digest is the release asset's, as GitHub lists it.
-      GO2RTC_VERSION: v1.9.14
-      GO2RTC_SHA256: 32d616af226bd731678ffde328b94cfb94e30339bfefc469cfb76323144615a6
-      # The go2rtc stream names the app asks for, from what the fake's /api/config returns for
-      # FakeFrigateState.household() (see FrigateApiClient.toFrigateCamera): front_door and
-      # back_yard have no live.streams, so their camera name is both the grid and the full stream;
-      # driveway's live.streams names driveway (full, the detail screen) and driveway_sub (grid).
-      GO2RTC_STREAMS: front_door driveway driveway_sub back_yard
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: true
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      # As in ci.yml: the real Firebase config when the secret exists, otherwise build without it
-      # (androidApp/build.gradle.kts applies the plugin only when the file is there).
-      - name: Write google-services.json
+      # Reject an absent name before download-artifact can select every artifact.
+      - name: Require a profile pair from this revision and run
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          ARTIFACT: ${{ needs.generate.outputs.artifact }}
+          PROFILE_DIGEST: ${{ needs.generate.outputs.digest }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
-            echo "Firebase config written."
-          else
-            echo "GOOGLE_SERVICES_JSON secret not set; building without Firebase."
-          fi
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$ARTIFACT" =~ ^baseline-profile-${GITHUB_SHA}-${GITHUB_RUN_ID}-[1-9][0-9]*$ ]] || exit 1
+          [[ "$PROFILE_DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          mkdir -m 700 "$RUNNER_TEMP/profile-install"
 
-      # What the nonMinifiedRelease build's "Autofill test credentials" button fills in (see
-      # androidApp/build.gradle.kts). It is read when Gradle configures, so it must exist before
-      # the first Gradle call. The account is the fake's FakeFrigateState.ADMIN, not a secret.
-      - name: Write local.credentials.properties
-        run: |
-          {
-            echo "test.serverUrl=http://10.0.2.2:8971"
-            echo "test.username=admin"
-            echo "test.password=correct-horse"
-          } > local.credentials.properties
-
-      # Builds the app outside the emulator step, so a compile failure doesn't cost a boot.
-      - name: Build the app and the fake Frigate
-        run: ./gradlew :androidApp:assembleNonMinifiedRelease :fake-frigate:installDist --stacktrace
-
-      # On the runner, where the emulator reaches it at 10.0.2.2.
-      - name: Start the fake Frigate
-        run: |
-          mkdir -p "$LOG_DIR"
-          nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 0.0.0.0 --advertise 10.0.2.2 \
-            > "$LOG_DIR/fake-frigate.log" 2>&1 &
-          for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8971/api/version && exit 0
-            sleep 1
-          done
-          echo "::error::The fake Frigate did not start"; cat "$LOG_DIR/fake-frigate.log"; exit 1
-
-      - name: Install ffmpeg and go2rtc
-        run: |
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-          ffmpeg -hide_banner -version | head -n 1
-          mkdir -p "$RUNNER_TEMP/go2rtc"
-          curl -fsSL -o "$RUNNER_TEMP/go2rtc/go2rtc" \
-            "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
-          echo "$GO2RTC_SHA256  $RUNNER_TEMP/go2rtc/go2rtc" | sha256sum --check
-          chmod +x "$RUNNER_TEMP/go2rtc/go2rtc"
-
-      # go2rtc on the ports the app expects (FrigateSession.kt: :1984 for HLS and WHEP signaling),
-      # WebRTC media on 8555 with 10.0.2.2 as the candidate the emulator can reach. The emulator's
-      # 10.0.2.2 is the runner's loopback, so WebRTC listens there explicitly: given only a port,
-      # go2rtc binds UDP to each non-loopback interface and the emulator's UDP would find nothing.
-      # Each stream is an H.264 test pattern (baseline, zerolatency, a keyframe every second),
-      # started on demand.
-      - name: Start go2rtc
-        run: |
-          config="$RUNNER_TEMP/go2rtc/go2rtc.yaml"
-          {
-            echo 'api:'
-            echo '  listen: ":1984"'
-            echo 'webrtc:'
-            echo '  listen: "127.0.0.1:8555"'
-            echo '  candidates:'
-            echo '    - 10.0.2.2:8555'
-            echo 'streams:'
-            for name in $GO2RTC_STREAMS; do
-              echo "  $name: exec:ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -keyint_min 15 -sc_threshold 0 -an -rtsp_transport tcp -f rtsp {output}"
-            done
-          } > "$config"
-          cat "$config"
-          nohup "$RUNNER_TEMP/go2rtc/go2rtc" -config "$config" > "$LOG_DIR/go2rtc.log" 2>&1 &
-          for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:1984/api/streams > /dev/null && exit 0
-            sleep 1
-          done
-          echo "::error::go2rtc did not start"; cat "$LOG_DIR/go2rtc.log"; exit 1
-
-      # Every name the app will ask for must be configured, and each must actually produce video.
-      - name: Check the go2rtc streams
-        run: |
-          if ! streams=$(curl -sf http://127.0.0.1:1984/api/streams); then
-            echo "::error::go2rtc did not list its streams"; cat "$LOG_DIR/go2rtc.log"; exit 1
-          fi
-          echo "$streams" | jq .
-          missing=
-          for name in $GO2RTC_STREAMS; do
-            echo "$streams" | jq -e --arg name "$name" 'has($name)' > /dev/null || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::go2rtc is missing streams:$missing"; cat "$LOG_DIR/go2rtc.log"; exit 1
-          fi
-          for name in $GO2RTC_STREAMS; do
-            out="$RUNNER_TEMP/go2rtc/$name.mp4"
-            # --max-time ends the endless stream; curl then exits 28, which is expected here.
-            curl -s --max-time 8 -o "$out" "http://127.0.0.1:1984/api/stream.mp4?src=$name" || true
-            size=$(stat -c %s "$out" 2>/dev/null || echo 0)
-            echo "$name: $size bytes in 8 s"
-            if [ "$size" -eq 0 ]; then
-              echo "::error::go2rtc stream $name produced no video"; cat "$LOG_DIR/go2rtc.log"; exit 1
-            fi
-          done
-
-      # KVM is what makes the x86_64 emulator usable on a hosted Linux runner.
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
-            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # The same cache as clip-tests.yml (same paths and key), so the two share one snapshot.
-      - name: AVD snapshot cache
-        id: avd-cache
-        uses: actions/cache@v6
+      - uses: actions/download-artifact@v8
         with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
-      - name: Create AVD and snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
+          name: ${{ needs.generate.outputs.artifact }}
+          path: ${{ runner.temp }}/profile-install
 
-      # baselineprofile/build.gradle.kts has useConnectedDevices = true, so the generator runs on
-      # this emulator. run-instrumented-tests.sh stops Gradle after 45 minutes and dumps the stuck
-      # threads; logcat is saved either way. (Each script line runs on its own, hence one line.)
-      - name: Generate the Baseline Profile
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: ${{ env.API_LEVEL }}
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: scripts/run-instrumented-tests.sh 45 -- :androidApp:generateBaselineProfile --stacktrace; status=$?; adb logcat -d > "$LOG_DIR/logcat.txt"; exit $status
-
-      - name: Show what changed in the profile
-        id: diff
+      - name: Install the verified profile pair
+        id: install
+        env:
+          PROFILE_DIGEST: ${{ needs.generate.outputs.digest }}
         run: |
-          git status --short -- "$PROFILE_DIR"
-          git diff --stat -- "$PROFILE_DIR"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: baseline-profile
-          path: |
-            androidApp/src/release/generated/baselineProfiles/**
-            baselineprofile/build/outputs/connected_android_test_additional_output/**
-            baselineprofile/build/outputs/androidTest-results/**
-            baselineprofile/build/reports/**
-            build/baseline-profile/**
-          retention-days: 14
+          set -euo pipefail
+          env -i PATH="$PATH" HOME="$HOME" TMPDIR="$RUNNER_TEMP" \
+            python3 -B scripts/ci/tandoor_baseline_delivery.py install "$RUNNER_TEMP/profile-install" \
+              --sha "$GITHUB_SHA" --digest "$PROFILE_DIGEST"
 
       - name: Check for the pull request token
         env:
-          BASELINE_PROFILE_TOKEN: ${{ secrets.BASELINE_PROFILE_TOKEN }}
+          HAS_TOKEN: ${{ secrets.BASELINE_PROFILE_TOKEN != '' }}
         run: |
-          if [ -z "$BASELINE_PROFILE_TOKEN" ]; then
-            echo "::error::The BASELINE_PROFILE_TOKEN secret is not set, so no pull request can be opened. The profile is in the baseline-profile artifact; see docs/testing.md for the setup."
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::Set BASELINE_PROFILE_TOKEN as described in docs/testing.md before opening a profile PR."
+            exit 1
+          fi
+
+      - name: Require main to still match the captured revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$current" != "$GITHUB_SHA" ]; then
+            echo "::error::Main moved during profile capture. Regenerate on the new commit."
             exit 1
           fi
 
@@ -288,12 +159,18 @@ jobs:
           branch: automation/baseline-profile
           base: main
           delete-branch: true
-          add-paths: androidApp/src/release/generated/baselineProfiles
+          add-paths: |
+            androidApp/src/release/generated/baselineProfiles/baseline-prof.txt
+            androidApp/src/release/generated/baselineProfiles/startup-prof.txt
           commit-message: Regenerate the Baseline Profile
           title: Regenerate the Baseline Profile
           body: |
-            The weekly Baseline Profile regeneration, from main at ${{ steps.diff.outputs.sha }}: ${{ needs.gate.outputs.commits }} commit(s) since the profile last changed (${{ needs.gate.outputs.last-profile-commit || 'never' }}).
+            The weekly Baseline Profile regeneration from main at ${{ github.sha }} covers ${{ needs.gate.outputs.commits }} commit(s) since the profile last changed (${{ needs.gate.outputs.last-profile-commit || 'never' }}).
 
-            Generated by `./gradlew :androidApp:generateBaselineProfile` on an API ${{ env.API_LEVEL }} emulator, signed in to the fake Frigate with go2rtc serving test-pattern live streams. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            Tandoor ran the generator on API 34 against the fake Frigate and go2rtc test streams. The AndroidX merge of the same capture matched both profiles byte for byte. [Workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
 
             See "Baseline Profile regeneration" in docs/testing.md.
+
+      - name: Remove the downloaded profile pair
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/profile-install"

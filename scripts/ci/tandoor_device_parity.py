@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 if __package__:
@@ -41,6 +42,11 @@ def inventory():
     names = set(suites(root, (root / "tandoor.lock").read_text()))
     require(not names.intersection({"journeys", "e2e"}))
     return sorted((names - {"androidApp"}) | {"journeys", "e2e"})
+
+
+def class_inventory(names, native):
+    classes = runner.strict_compiled_classes(names, native)
+    return {digest(cls): sorted(owners) for cls, owners in classes.items()}
 
 
 def filters(names, results):
@@ -107,6 +113,7 @@ def read_suite(path):
 def collect(plan, sha, results):
     require(plan in (*REFERENCE, "native") and results.is_dir() and not results.is_symlink())
     names = inventory()
+    classes = class_inventory(names, plan == "native")
     scope = filters(names, results) if plan == "select" else {name: [] for name in names}
     summary = results / "results.json"
     require(not summary.is_symlink())
@@ -132,19 +139,26 @@ def collect(plan, sha, results):
         for cls, key, failed, attempts in rows:
             # results.json loses duplicates. Retain all occurrences from XML,
             # rejecting collisions where the summary could hide a failure.
+            require(classes.get(digest(cls)) == [name])
             outcome = "flaky" if failed else "passed"
             require(outcomes.setdefault(key, outcome) == outcome)
             cases.append([digest(cls), digest(key), attempts, reruns[key] if failed else None])
         reports[name] = sorted(cases)
     require(set(results.glob("*.xml")) == expected and read_json(summary) == outcomes)
-    return dict(version=1, sha=sha, plan=plan, inventory=names, filters=scope, reports=reports)
+    return dict(version=3, sha=sha, plan=plan, inventory=names, classes=classes, filters=scope, reports=reports)
 
 
 def validate(data, sha, plans):
-    require(set(data) == {"version", "sha", "plan", "inventory", "filters", "reports"})
-    require(type(data["version"]) is int and data["version"] == 1 and data["sha"] == sha and data["plan"] in plans)
+    require(set(data) == {"version", "sha", "plan", "inventory", "classes", "filters", "reports"})
+    require(type(data["version"]) is int and data["version"] == 3 and data["sha"] == sha and data["plan"] in plans)
     names, scope, reports = data["inventory"], data["filters"], data["reports"]
     require(names == sorted(set(names)) and {"core-model", "core-data", "shared", "app", "e2e", "journeys"} <= set(names))
+    classes = data["classes"]
+    require(isinstance(classes, dict))
+    for owners in classes.values():
+        require(isinstance(owners, list) and owners and owners == sorted(set(owners)))
+    require({suite for owners in classes.values() for suite in owners} == set(names))
+    require(all(re.fullmatch("[0-9a-f]{64}", cls) for cls in classes))
     require(isinstance(scope, dict) and isinstance(reports, dict) and reports.keys() == scope.keys() <= set(names))
     require(scope.get("e2e") == [])
     if data["plan"] != "select":
@@ -159,6 +173,7 @@ def validate(data, sha, plans):
             cls, key, first, retry = row
             require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (cls, key)))
             require(type(first) is int and first >= 0 and (retry is None or type(retry) is int and retry >= 0))
+            require(classes.get(cls) == [name])
             require(not tokens or cls in tokens or key in tokens)
             seen.update((cls, key))
         require(set(tokens) <= seen)
@@ -169,6 +184,16 @@ def compare(native, reference, sha):
     validate(reference, sha, REFERENCE)
     require(native["inventory"] == reference["inventory"])
     counts = Counter()
+    # Even on a selected PR, every class executed by the full native run
+    # must resolve to the same Gradle suite. Other files can be generated
+    # helpers, so count their differences without claiming test coverage.
+    observed = {row[0] for report in (native, reference) for rows in report["reports"].values() for row in rows}
+    actual_classes, expected_classes = native["classes"], reference["classes"]
+    changed = {cls for cls in actual_classes.keys() | expected_classes.keys()
+               if actual_classes.get(cls) != expected_classes.get(cls)}
+    counts["matched_classes"] = len(observed - changed)
+    counts["class_diff"] = len(changed & observed)
+    counts["unobserved_class_diff"] = len(changed - observed)
     for name, rows in reference["reports"].items():
         wanted = set(reference["filters"][name])
         actual = [row for row in native["reports"][name] if not wanted or row[0] in wanted or row[1] in wanted]
@@ -185,27 +210,70 @@ def compare(native, reference, sha):
     return counts
 
 
+def check_selection(report, results):
+    """Consume a controlled selection from the full run without launching any tests."""
+    # collect and validate already checked this summary against every XML case
+    # and its compiled suite. Use ordinary methods so a class filter cannot
+    # silently stand in for a method selection.
+    records = {}
+    passing = []
+    for key, outcome in sorted(read_json(results / "results.json").items()):
+        cls, _, method = key.partition("#")
+        name, = report["classes"][digest(cls)]
+        records[key] = name
+        if name != "e2e" and outcome == "passed" and method.isidentifier():
+            passing.append(key)
+    sizes = Counter(key.partition("#")[0] for key in records)
+    selected = next((key for key in passing if sizes[key.partition("#")[0]] > 1), None)
+    require(selected is not None)
+    always = next((key for key in passing if records[key] != records[selected]), None)
+    require(always is not None)
+
+    with TemporaryDirectory() as tmp:
+        baseline, requested = Path(tmp, "suites.tsv"), Path(tmp, "selected.txt")
+        baseline.write_text("".join(f"{key}\t{name}\t{'always' if key == always else 'witness'}\n"
+                                    for key, name in records.items()), encoding="utf-8")
+        requested.write_text(selected + "\n", encoding="utf-8")
+        inputs = [(name, "", "", []) for name in report["inventory"]]
+        with redirect_stdout(io.StringIO()):
+            chosen, skipped = runner.only_selected(inputs, requested, baseline, native=True)
+
+    # A singleton unwitnessed class can legitimately use a class filter.
+    cls = always.partition("#")[0]
+    expected = {records[selected]: ["-e", "class", selected],
+                records[always]: ["-e", "class", always if sizes[cls] > 1 else cls], "e2e": []}
+    require(len(chosen) == len(expected) and {name: args for name, _, _, args in chosen} == expected)
+    require(skipped == sum(name != "e2e" for name in records.values()) - 2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
     export = commands.add_parser("export")
     export.add_argument("--plan", choices=(*REFERENCE, "native"), required=True)
-    export.add_argument("--results", type=Path, default=Path("apksim-results"))
     export.add_argument("--out", type=Path, required=True)
+    probe = commands.add_parser("check-selection")
+    for command in (export, probe):
+        command.add_argument("--results", type=Path, default=Path("apksim-results"))
+    probe.set_defaults(plan="native")
     check = commands.add_parser("compare")
     check.add_argument("--plan", choices=REFERENCE)
     check.add_argument("--native", type=Path, required=True)
     check.add_argument("--reference", type=Path, required=True)
-    for command in (export, check):
+    for command in (export, check, probe):
         command.add_argument("--sha", required=True)
     args = parser.parse_args(argv)
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.sha))
-        if args.command == "export":
+        if args.command in ("export", "check-selection"):
             head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL)
             require(head.strip() == args.sha)
             report = collect(args.plan, args.sha, args.results)
             validate(report, args.sha, (args.plan,))
+            if args.command == "check-selection":
+                check_selection(report, args.results)
+                print("Verified native method selection, unwitnessed test and full E2E scope")
+                return 0
             with args.out.open("x") as output:
                 json.dump(report, output, sort_keys=True)
             print(f"Exported {len(report['reports'])} device suites ({args.plan})")
@@ -214,7 +282,7 @@ def main(argv=None):
             require(args.plan is None or reference["plan"] == args.plan)
             counts = compare(read_json(args.native), reference, args.sha)
             print(f"Device coverage ({reference['plan']}, native E2E isolated):", json.dumps(counts, sort_keys=True))
-            return int(bool(counts["missing"] or counts["extra"] or counts["retry_diff"]))
+            return int(bool(counts["missing"] or counts["extra"] or counts["retry_diff"] or counts["class_diff"]))
     except (OSError, subprocess.SubprocessError, ET.ParseError, ValueError, TypeError, AttributeError, KeyError, IndexError):
         print("Device comparison blocked by invalid, stale or incomplete evidence", file=sys.stderr)
         return 1

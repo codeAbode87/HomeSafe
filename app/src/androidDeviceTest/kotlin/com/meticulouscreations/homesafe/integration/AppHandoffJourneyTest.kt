@@ -52,6 +52,7 @@ class AppHandoffJourneyTest(private val app: InnerApp) {
         ShellCommands.send(ShellCommand.Go(TopLevelRoute.Settings))
         awaitGone(hasTestTag("${appName}_app"))
         SettingsRobot(this).awaitPage()
+        shell.awaitSelected(TopLevelRoute.Settings)
         awaitTag("settings_maps")
     }
 

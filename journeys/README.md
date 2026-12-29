@@ -55,7 +55,20 @@ dialog or state the model does not claim, a new surface that is only `pending`, 
 `sources` names, or a changed screen whose scenarios are not covered. Its report says what to add. `nightly` runs the
 whole core plan with re-planning rounds, samples the deeper levels with the day as its seed, audits the model against
 the inventory, and compares coverage with the night before. Neither uses a language model: a run replays planned
-walks. The nightly workflow runs `session` and `nightly` and uploads their reports as model-journeys.
+walks.
+
+The [nightly workflow](../.github/workflows/journey-model.yml) uses the committed Tandoor lock to build
+the debug APK and fake Frigate. It verifies the APK signature, debug package and first frame in offline
+apksim. Both `session` and `nightly` take the absolute path to `.tandoor/debug/androidApp/androidApp-debug.apk`
+through `NINES_APK`, overriding the local Gradle default in the model. The local `scripts/journeys.sh build`
+command still uses Gradle.
+
+Nines starts the fake on the runner through `fake-frigate/build/install/fake-frigate/bin/fake-frigate`.
+Keep the private runtime under `RUNNER_TEMP` until both plans finish. The headless apksim container uses
+host networking to reach the fake and mounts the APK read-only alongside a writable screenshot directory.
+Scheduled and manual runs upload both reports as `model-journeys`. Same-repository PRs that change the
+workflow or its preparation scripts run `session` without reading or updating the nightly coverage baseline.
+
 On main, startup-perf runs `smoke` on the optimized benchmark APK before Play. Pull requests from this repository
 also run it when the journey model or its test harness changes. Set `NINES_APK` to an
 absolute APK path to reproduce it. Set `NINES_HOME` to use a local checkout with its own virtual environment.

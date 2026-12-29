@@ -45,8 +45,22 @@ class StartupInputsTest(unittest.TestCase):
                     "fake-frigate/src/test/ServerTest.kt", "scripts/ci/apksim-device-tests.py")
         self.assertEqual("false", smoke())
         for path in ("journeys/nines.yaml", "journeys/shell.yaml", "scripts/journeys.sh", "scripts/ci/apksim",
+                     "scripts/ci/startup-ffmpeg.sh", "scripts/ci/test_tandoor_startup_ffmpeg.py",
                      "scripts/ci/nines-bin/nines", "tools/nines/src/nines/runner.py", "scripts/ci/startup-build.sh",
-                     "fake-frigate/src/main/Server.kt", "scripts/ci/startup-inputs.py"):
+                     "fake-frigate/src/main/Server.kt", "scripts/ci/startup-inputs.py",
+                     ".github/workflows/ci.yml", "scripts/ci/tandoor_startup.py",
+                     "scripts/ci/tandoor_startup_server.py", "scripts/ci/tandoor_benchmark_server.py",
+                     "scripts/ci/test_tandoor_startup_server.py", "scripts/ci/tandoor_startup_overlay.py",
+                     "scripts/ci/regenerate_startup_model.py", "scripts/ci/test_tandoor_startup_regeneration.py",
+                     "ci/benchmarkRelease/tandoor.lock.snapshot", "ci/benchmarkRelease/manifest.json",
+                     "ci/benchmarkRelease/androidApp/tandoor.xdl.snapshot", "shared/tandoor.xdl", "tandoor.lock",
+                     "buildSrc/src/main/Plugin.kt", "build-logic/settings.gradle.kts", "gradle.properties",
+                     "gradle/wrapper/gradle-wrapper.jar", "androidApp/src/main/AndroidManifest.xml",
+                     "gradle/libs.versions.toml", "androidApp/build.gradle.kts", "compose_stability_config.conf",
+                     "scripts/ci/tandoor_startup_model.py", "scripts/ci/tandoor_startup_snapshot.py",
+                     "scripts/ci/test_tandoor_startup_model.py", "scripts/ci/test_tandoor_startup_snapshot.py",
+                     "scripts/ci/qualify_startup_model.py", "scripts/ci/test_tandoor_startup_qualification.py",
+                     "scripts/ci/test_tandoor_startup.py", "scripts/ci/test_tandoor_startup_workflow.py"):
             with self.subTest(path=path):
                 self.commit(path)
                 self.assertEqual("true", self.decision())

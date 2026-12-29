@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -29,44 +29,50 @@ jobs:
     if: >-
       contains(github.event.pull_request.labels.*.name, 'preview-apk') &&
       github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/tandoor-preview.yml
+    with:
+      deliver: true
+
+  publish:
+    name: Publish the verified preview APK
+    needs: build
+    permissions:
+      contents: write
+      pull-requests: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: true
-
-      - name: ./gradlew :androidApp:assembleRelease -PpreviewBuild=true
-        run: |
-          ./gradlew :androidApp:assembleRelease \
-            -PpreviewBuild=true \
-            -PversionCode="${{ github.run_number }}" \
-            -PreleasePr="${{ github.event.pull_request.number }}" \
-            --stacktrace
-          mkdir -p build/preview-apk
-          cp androidApp/build/outputs/apk/release/androidApp-release.apk \
-            "build/preview-apk/HomeSafe-Preview-pr${{ github.event.pull_request.number }}.apk"
-
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: HomeSafe-Preview-pr${{ github.event.pull_request.number }}
-          path: build/preview-apk/*.apk
-          retention-days: 14
+          path: ${{ runner.temp }}/preview
 
-      - name: Put it on the preview-pr${{ github.event.pull_request.number }} pre-release
+      - name: Check the APK and publish only for the current labeled PR head
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          EXPECTED: ${{ needs.build.outputs.apk-sha256 }}
         run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          apk="$RUNNER_TEMP/preview/HomeSafe-Preview-pr$PR.apk"
+          shopt -s nullglob dotglob
+          entries=("$RUNNER_TEMP"/preview/*)
+          [[ ! -L "$RUNNER_TEMP/preview" && ${#entries[@]} -eq 1 && "${entries[0]}" == "$apk" ]] || exit 1
+          [[ -f "$apk" && ! -L "$apk" && -s "$apk" ]] || exit 1
+          [[ "$(sha256sum < "$apk" | cut -d' ' -f1)" == "$EXPECTED" ]] || exit 1
+
           tag="preview-pr$PR"
-          gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create "$tag" build/preview-apk/*.apk \
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -e --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .state == "open" and .head.sha == $sha and .head.repo.full_name == $repo and
+              any(.labels[]; .name == "preview-apk")
+            ' >/dev/null
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$tag" "$apk" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
             --prerelease \

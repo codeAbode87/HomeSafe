@@ -1,7 +1,10 @@
-"""Stage locked debug APKs for a full apksim run in a fresh HomeSafe checkout.
+"""Stage locked debug APKs for apksim in a fresh HomeSafe checkout.
 
-Run before apksim-device-tests.py, without Axiom selection (which also
-requires Gradle's compiled class directories). Never invoke Gradle here.
+Run apksim-device-tests.py --isolate-e2e after assembly for the full native
+suite. Adding --selected and --suites consumes a precomputed Axiom selection
+using Tandoor's compiled classes. Generating that selection with axiom select
+still requires separate staging because it looks under build/ and cannot see
+.tandoor/debug directly. Never invoke Gradle here.
 """
 import hashlib
 import json
