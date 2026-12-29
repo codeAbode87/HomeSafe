@@ -191,3 +191,41 @@ class HostParityWorkflow(unittest.TestCase):
                     self.assertIn('classname="Example"', xml)
                     self.assertIn('type="java.lang.AssertionError"', xml)
                     self.assertIn('at Example.broken(Example.kt:7)', xml)
+
+    def test_native_failure_summary_is_private_and_preserves_status(self):
+        step = NATIVE.split("        id: hosts\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        script = "set -euo pipefail\n" + script[script.index("tandoor test --variant"):]
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            helper = root / "scripts/ci/tandoor_host_failure.py"
+            helper.parent.mkdir(parents=True)
+            helper.write_bytes(Path(__file__).with_name(helper.name).read_bytes())
+            helper.with_name("tandoor_hosts.py").write_text("print('verified')")
+            command = root / "tandoor"
+            command.write_text('#!/bin/sh\nprintf "%s" "$REPORT"\nexit "$STATUS"\n')
+            command.chmod(0o700)
+
+            def run(report, status=37):
+                result = subprocess.run(["bash", "-c", script], cwd=root,
+                                        env=dict(os.environ, PATH=temp + os.pathsep + os.environ["PATH"],
+                                                 RUNNER_TEMP=temp, STATUS=str(status), REPORT=report),
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(result.stderr, "")
+                return result.stdout.strip()
+
+            report = ('{"ok":false,"failed":1,"failures":[{"message":"private","trace":"private"}],'
+                      '"broken":[{"step":"private","errors":["private"]}],"modules":[{"xml":"private"}]}')
+            for data, expected in ((report, "failed cases=1 broken steps=1 reported modules=1"),
+                                   ('{"ok":false,"failed":0,"broken":[{}],"failures":[],"modules":[]}',
+                                    "failed cases=0 broken steps=1 reported modules=0"),
+                                   ('{"ok":false,"failed":1,"broken":[],"failures":[{}],"modules":[{}]}',
+                                    "failed cases=1 broken steps=0 reported modules=1"),
+                                   (report.replace('"failed":1', '"failed":true'), "unexpected report"),
+                                   ('{"ok":false,"broken":"private"}', "unexpected report"),
+                                   ("private", "invalid report"), ("", "no report")):
+                self.assertEqual(run(data), "Native host tests failed: " + expected)
+            self.assertEqual(run("{}", 0), "verified")
+            helper.unlink()
+            self.assertEqual(run(report), "Native host tests failed: summary unavailable")
