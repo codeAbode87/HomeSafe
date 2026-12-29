@@ -1,4 +1,4 @@
-"""The cold-launch gate: what it reads from apksim, and when it fails a build."""
+"""The cold-launch gate: its build step, what it reads from apksim, and when it fails a build."""
 
 import contextlib
 import importlib.util
@@ -46,6 +46,36 @@ LOGCAT = """\
 12-19 16:44:09.839 I/HomeSafeTTFP( 6018): pixel.first +1870ms
 12-19 16:44:10.000 I/HomeSafeTTFP( 6018): pixel.first +1999ms
 """
+
+
+class StartupBuildTest(unittest.TestCase):
+    def build(self, command, *tasks):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "base"
+            checkout.mkdir()
+            wrapper = checkout / "gradlew"
+            wrapper.write_text("#!/bin/bash\nset -eu\n" + command + "\n")
+            wrapper.chmod(0o755)
+            apk = Path(tmp) / "out/base.apk"
+            done = subprocess.run([CI / "startup-build.sh", checkout, apk, *tasks], capture_output=True, text=True, timeout=15)
+            return done, apk.read_text() if apk.exists() else None
+
+    def test_builds_the_checkout_with_the_fakes_sign_in(self):
+        done, apk = self.build("""
+            output=androidApp/build/outputs/apk/benchmarkRelease
+            grep -q 'http://localhost:8971' local.credentials.properties
+            mkdir -p "$output"
+            echo "$@" > "$output/androidApp-benchmarkRelease.apk"
+        """, ":fake-frigate:installDist")
+        self.assertEqual(0, done.returncode, done)
+        self.assertEqual("-Dorg.gradle.jvmargs=-Xmx4096M -XX:+UseParallelGC -Dfile.encoding=UTF-8 "
+                         ":androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace\n", apk)
+
+    def test_a_failed_build_leaves_no_apk(self):
+        done, apk = self.build("echo 'compile failed' >&2; exit 17")
+        self.assertEqual(17, done.returncode)
+        self.assertIn("compile failed", done.stderr)
+        self.assertIsNone(apk)
 
 
 class LaunchTest(unittest.TestCase):

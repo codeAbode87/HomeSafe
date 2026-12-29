@@ -45,7 +45,8 @@ def reaches_model(path):
         or any(part in (b"gradle", b"buildSrc", b"build-logic") for part in parts)
         or path.startswith((b"scripts/ci/tandoor_startup", b"scripts/ci/test_tandoor_startup"))
         or path in (b"scripts/ci/qualify_startup_model.py", b"scripts/ci/regenerate_startup_model.py",
-                    b"scripts/ci/startup-inputs.py", b"scripts/ci/test_startup_inputs.py")
+                    b"scripts/ci/startup-inputs.py",
+                    b"scripts/ci/startup-build.sh", b"scripts/ci/test_startup_inputs.py")
     )
 
 

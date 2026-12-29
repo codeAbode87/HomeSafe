@@ -18,6 +18,7 @@ on:
       - 'fake-frigate/build.gradle.kts'
       - 'fake-frigate/tandoor.xdl'
       - 'tandoor.lock'
+      - 'scripts/ci/startup-build.sh'
       - 'scripts/ci/startup-perf.py'
       - 'scripts/ci/go2rtc-testsrc.sh'
       - 'scripts/bench-first-live-pixel.py'
