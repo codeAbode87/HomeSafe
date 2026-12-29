@@ -75,21 +75,29 @@ jobs:
         id: lint
         run: ./gradlew :androidApp:lintDebug --stacktrace
 
-      # Every finding lint made that neither baseline holds, warnings too, as the pull request gate
-      # counts them. --require-imports: no report fails here rather than passing quietly.
+      # Greenlight reports new warnings but only new errors fail its findings gate.
+      # --require-imports also fails the gate when lint produced no report.
       - name: Gate lint's report with greenlight
         id: gate
         if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
-        uses: aglose/greenlight@v0.6.0
+        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
         with:
+          version: v0.6.0
+          cache: 'false'
           args: check . --imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml
 
       - name: Compare locked Tandoor lint with the same Gradle report
         id: parity
+        env:
+          GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path }}
+          GREENLIGHT_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/nightly-lint"
           engine="$scratch/tandoor/engine"
+          test "$GREENLIGHT_VERSION" = v0.6.0
+          test -x "$GREENLIGHT_BIN"
+          test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
           mkdir -m 700 "$scratch/home" "$scratch/tmp"
           env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
@@ -126,7 +134,7 @@ jobs:
           set -euo pipefail
           if [ "$PARITY" = failure ]; then
             TITLE='Nightly Android lint: Tandoor comparison failed'
-            detail='Gradle and Greenlight passed. Check the locked lint comparison and its inputs.'
+            detail='Gradle lint and its Greenlight gate passed. Check the locked lint comparison, its inputs and the native Greenlight gate.'
           elif [ "$GATE" = failure ] && [[ "$FINDINGS" =~ ^[1-9][0-9]*$ ]]; then
             TITLE='Nightly Android lint: lint found what greenlight let through'
             detail="Review the $FINDINGS new findings in the lint-reports artifact."

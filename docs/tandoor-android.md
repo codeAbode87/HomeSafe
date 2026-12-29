@@ -61,6 +61,13 @@ Tandoor then checks a private copy of the same revision against that report.
 The comparison checks each module, duplicate findings and the number of
 suppressed findings at each severity. It uses the tracked debug model and
 applies the verified overlay only for a matching debug services client.
+After the findings match, Greenlight v0.6.0 checks the same native reports
+against HomeSafe’s baselines. The nightly job reuses the executable from
+its Gradle gate. The PR comparison installs that version without running
+an extra check on the checkout. Raw native reports and Greenlight
+diagnostics stay private. Greenlight reports new warnings without failing
+the gate. New errors fail the gate, and the native adapter also rejects
+errors before import. A warning mismatch still fails the parity check.
 
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.

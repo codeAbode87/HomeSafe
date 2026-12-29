@@ -26,6 +26,9 @@ class LockedLintWorkflow(unittest.TestCase):
       - 'scripts/ci/test_tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_workflow.py'
       - 'scripts/ci/tandoor_greenlight.py'
+      - 'scripts/ci/test_tandoor_greenlight.py'
+      - 'greenlight.toml'
+      - 'config/greenlight/**'
       - 'androidApp/lint-baseline.xml'""")
         self.assertIn("github.event_name == 'workflow_dispatch' || "
                       "github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
@@ -40,6 +43,13 @@ class LockedLintWorkflow(unittest.TestCase):
         for line in WORKFLOW.splitlines():
             if line.strip().startswith(("- uses:", "python3 tests/install_sdk.py", "cargo build")):
                 self.assertIn(line, native)
+        install = WORKFLOW.split("        id: greenlight\n", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0", install)
+        self.assertIn("version: v0.6.0", install)
+        self.assertIn("args: ''", install)
+        self.assertIn("cache: 'false'", install)
+        self.assertIn("GREENLIGHT_BIN: ${{ steps.greenlight.outputs.binary-path }}", WORKFLOW)
+        self.assertIn("GREENLIGHT_VERSION: ${{ steps.greenlight.outputs.version }}", WORKFLOW)
         self.assertRegex(WORKFLOW, r"ENGINE_SHA: [0-9a-f]{40}\n")
         self.assertIn("ref: ${{ env.ENGINE_SHA }}", WORKFLOW)
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
@@ -56,6 +66,9 @@ class LockedLintWorkflow(unittest.TestCase):
                 binary = engine / "target/release/python3"
                 binary.parent.mkdir(parents=True)
                 app.mkdir()
+                greenlight = workspace / "greenlight"
+                greenlight.write_text("#!/bin/bash\nexit 1\n")
+                greenlight.chmod(0o700)
                 runner = Path(tmp) / "runner"
                 runner.mkdir()
                 (app / "fail").write_text(fail)
@@ -71,6 +84,7 @@ if [ "$(cat fail)" = gradle ]; then exit 17; fi
                 binary.write_text("""#!/bin/bash
 set -eu
 test -z "${UNRELATED_ENV-}"
+test "$(command -v greenlight)" = "$(dirname "$PWD")/greenlight"
 test "$TANDOOR_LINT_ENGINE" = "$(dirname "$PWD")/tandoor/engine"
 test -d "$HOME"
 test -d "$TMPDIR"
@@ -92,6 +106,7 @@ if [ "$3" = unittest ]; then
     test "$5" = scripts.ci.test_tandoor_lint_parity
     test "$6" = scripts.ci.test_tandoor_nightly_lint_workflow
     test "$7" = scripts.ci.test_tandoor_nightly_lint
+    test "$8" = scripts.ci.test_tandoor_greenlight
 else
     test "$4" = --engine
     test "$5" = "$TANDOOR_LINT_ENGINE"
@@ -103,6 +118,8 @@ if [ "$3" = "$(cat fail)" ]; then exit 17; fi
                 binary.chmod(0o755)
                 result = subprocess.run(["bash", "-c", SCRIPT], cwd=app, capture_output=True, text=True,
                                         env=dict(os.environ, UNRELATED_ENV="excluded", GITHUB_SHA="revision",
+                                                 GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
+                                                 PATH=f"{workspace}:{os.environ['PATH']}",
                                                  GITHUB_WORKSPACE=str(workspace), RUNNER_TEMP=str(runner),
                                                  JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux"))
                 expected = calls if fail == "none" else calls[:calls.index(fail) + 1]
