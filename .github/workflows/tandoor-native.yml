@@ -90,7 +90,7 @@ jobs:
       - name: Use the pinned Tandoor engine
         run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
-      # Only dependency downloads cross runs. Never restore compiled outputs.
+      # Reuse verified dependency downloads. Never restore compiled outputs.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: downloads
         with:
@@ -135,7 +135,7 @@ jobs:
 
       - name: Check for a fresh native device directory
         id: fresh
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         continue-on-error: true
         working-directory: app
         run: |
@@ -167,7 +167,7 @@ jobs:
 
       - name: Export native device digest
         id: device
-        if: steps.fresh.outcome == 'success'
+        if: steps.fresh.outcome == 'success' && github.event_name == 'pull_request'
         continue-on-error: true
         working-directory: app
         run: |
@@ -182,11 +182,26 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      # Leave the ordinary full run and its parity digest untouched. Only
-      # exercise recording on adapter changes or an explicit manual request.
+      # The full run is authoritative. Restore only its PR's exact main
+      # baseline, separately from dependencies and outside the app checkout.
+      - name: Restore native device baseline
+        id: baseline
+        if: >-
+          github.event_name == 'pull_request' && steps.fresh.outcome == 'success' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.base.ref == 'main'
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: native-device-cache
+          key: homesafe-native-device-axiom-v1-${{ github.event.pull_request.base.sha }}
+
+      # Main refreshes the baseline. Only adapter changes and explicit
+      # dispatches exercise a controlled source edit in a disposable copy.
       - name: Decide whether to record native device tests
         id: record
         if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.fresh.outcome == 'success') ||
           (github.event_name == 'workflow_dispatch' && inputs.record-device) ||
           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
         working-directory: app
@@ -197,7 +212,10 @@ jobs:
               scripts/ci/tandoor_device_stage.py scripts/ci/tandoor_device_snapshot.py \
               scripts/ci/test_tandoor_device_snapshot.py scripts/ci/test_tandoor_device_record_workflow.py \
               scripts/ci/tandoor_device_control.py scripts/ci/test_tandoor_device_control.py \
-              scripts/ci/tandoor_device_execution.py scripts/ci/test_tandoor_device_execution.py; then
+              scripts/ci/tandoor_device_execution.py scripts/ci/test_tandoor_device_execution.py \
+              scripts/ci/tandoor_device_cache.py scripts/ci/test_tandoor_device_cache.py \
+              scripts/ci/tandoor_device_replay.py scripts/ci/test_tandoor_device_replay.py \
+              .github/workflows/tandoor-native.yml; then
               exit 0
             else
               test "$?" -eq 1
@@ -206,13 +224,17 @@ jobs:
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
 
       - uses: aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f # v0.14.0
-        if: steps.record.outputs.enabled == 'true'
+        id: axiom
+        if: steps.record.outputs.enabled == 'true' || steps.baseline.outputs.cache-hit == 'true'
+        continue-on-error: ${{ github.event_name == 'push' || steps.record.outputs.enabled != 'true' }}
         with:
           mode: install
           version: v0.14.0
 
       - name: Record all native device tests and check per-suite snapshots
-        if: steps.record.outputs.enabled == 'true'
+        id: recording
+        if: steps.record.outputs.enabled == 'true' && steps.axiom.outcome == 'success'
+        continue-on-error: ${{ github.event_name == 'push' }}
         working-directory: app
         run: |
           set -euo pipefail
@@ -224,7 +246,8 @@ jobs:
           AXIOM_DEVICE_TEST_BIN="$AXIOM_HOME/bin/axiom" \
             python3 -B -m unittest scripts.ci.test_apksim_device_tests scripts.ci.test_tandoor_device_snapshot \
             scripts.ci.test_tandoor_device_stage scripts.ci.test_tandoor_device_record_workflow \
-            scripts.ci.test_tandoor_device_control scripts.ci.test_tandoor_device_execution
+            scripts.ci.test_tandoor_device_control scripts.ci.test_tandoor_device_execution \
+            scripts.ci.test_tandoor_device_cache scripts.ci.test_tandoor_device_replay
           scratch="$(mktemp -d "$PWD/.snapshot.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           started="$(python3 -c 'import time; print(time.time_ns())')"
@@ -239,8 +262,80 @@ jobs:
           fi
           python3 -B -m scripts.ci.tandoor_device_snapshot --scratch "$scratch" \
             --sha "$GITHUB_SHA" --started-ns "$started"
-          python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
-            --sha "$GITHUB_SHA" --started-ns "$started"
+          cache="$RUNNER_TEMP/native-device-local"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            cache="$GITHUB_WORKSPACE/native-device-cache"
+          fi
+          python3 -B -m scripts.ci.tandoor_device_cache save --scratch "$scratch" \
+            --started-ns "$started" --sha "$GITHUB_SHA" --cache "$cache"
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
+              --sha "$GITHUB_SHA" --started-ns "$started"
+          fi
+
+      - name: Save native device baseline
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.recording.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: native-device-cache
+          key: homesafe-native-device-axiom-v1-${{ github.sha }}
+
+      - name: Compare native device selection with the full run
+        id: replay
+        if: >-
+          steps.axiom.outcome == 'success' &&
+          ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+            (steps.recording.outcome == 'success' || steps.baseline.outputs.cache-hit == 'true')) ||
+           (github.event_name == 'workflow_dispatch' && steps.recording.outcome == 'success'))
+        # Adapter PRs and explicit recording requests must pass the replay.
+        continue-on-error: ${{ steps.recording.outcome != 'success' }}
+        timeout-minutes: 30
+        working-directory: app
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CACHE_HIT: ${{ steps.baseline.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [[ "$CACHE_HIT" == true ]]; then
+            echo "Cross-build shadow replay against the exact main baseline"
+            test "$(git rev-parse HEAD^1)" = "$BASE_SHA"
+            cache="$GITHUB_WORKSPACE/native-device-cache"
+          else
+            echo "Same-build shadow replay only. No cross-build comparison."
+            BASE_SHA="$GITHUB_SHA"
+            cache="$RUNNER_TEMP/native-device-local"
+          fi
+          test "$(command -v axiom)" = "$AXIOM_HOME/bin/axiom"
+          test "$(axiom --version 2>/dev/null)" = 'axiom 0.14.0'
+          scratch="$(mktemp -d "$PWD/.replay.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          python3 -B -m scripts.ci.tandoor_device_cache replay --cache "$cache" \
+            --sha "$BASE_SHA" --out "$scratch/plan" || {
+              status=$?
+              if [[ "$status" == 2 && "$CACHE_HIT" == true ]]; then
+                echo "::notice::Incompatible base inventory. No replay, full native run retained."
+                exit 0
+              fi
+              exit "$status"
+            }
+          if ! env -i PATH="$PATH" HOME="$HOME" python3 -B scripts/ci/apksim-device-tests.py \
+            ghcr.io/aglose/apksim:0.104.0 "$scratch/results" --isolate-e2e \
+            --selected "$scratch/plan/selected.txt" --suites "$scratch/plan/suites.tsv" >/dev/null 2>&1; then
+            echo "::warning::Private selected execution failed. The full native run remains authoritative."
+            exit 1
+          fi
+          python3 -B -m scripts.ci.tandoor_device_replay --plan "$scratch/plan" \
+            --results "$scratch/results" --sha "$GITHUB_SHA"
+
+      - name: Report unverified native device selection
+        if: ${{ !cancelled() && steps.replay.outcome == 'failure' }}
+        run: echo "::warning::Native device replay did not verify. The full suite remains authoritative."
+
+      - name: Remove temporary device baseline
+        if: always()
+        run: rm -rf -- "${GITHUB_WORKSPACE:?}/native-device-cache" "${RUNNER_TEMP:?}/native-device-local"
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
