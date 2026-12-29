@@ -3,7 +3,7 @@
 (https://github.com/aglose/apksim) instead of an emulator: Android's framework on the JVM, in
 apksim's Linux image. The same APKs an emulator would install, built beforehand with
 
-    ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
+    scripts/ci/tandoor_device_apks.py
 
 Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [[--isolate-e2e] --record DIR --axiom-home HOME | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE

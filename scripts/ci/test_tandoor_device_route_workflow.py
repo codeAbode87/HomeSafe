@@ -12,7 +12,6 @@ import unittest
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 CI = (WORKFLOWS / "ci.yml").read_text()
 NATIVE = (WORKFLOWS / "tandoor-native.yml").read_text()
-REFERENCE = (WORKFLOWS / "apksim.yml").read_text()
 SHA = "a" * 40
 GATE = textwrap.dedent(CI.split("      - name: Fail unless every job succeeded", 1)[1]
                        .split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
@@ -30,9 +29,8 @@ class DeviceGate(unittest.TestCase):
     def setUp(self):
         self.needs = {
             "already-tested": {"result": "success", "outputs": {
-                "device-full": "true", "native": "true", "model": "false", "preview": "false"}},
-            "unit-tests": {"result": "success", "outputs": {"plan": "full"}},
-            "android-ui": {"result": "success", "outputs": {"device-audit": SHA}},
+                "skip": "false", "native": "true", "model": "false", "preview": "false"}},
+            "journey-audit": {"result": "success"},
             "tandoor-native": {"result": "success", "outputs": {"device-full": SHA}},
             "tandoor-preview": {"result": "skipped"},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
@@ -41,164 +39,93 @@ class DeviceGate(unittest.TestCase):
 
     def gate(self, needs, *, success=False, **env):
         variables = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/42/merge",
-                         GITHUB_SHA=SHA, NEEDS=json.dumps(needs), SAME_REPO_PR="true")
+                         GITHUB_SHA=SHA, NEEDS=json.dumps(needs))
         variables.update(env)
-        if variables["GITHUB_EVENT_NAME"] != "pull_request":
-            variables["SAME_REPO_PR"] = "false"
         result = subprocess.run(["bash", "-e", "-c", GATE], env=variables, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
 
-    def test_require_success_and_both_proofs_from_the_exact_run_revision(self):
+    def test_require_the_device_proof_from_the_exact_run_revision(self):
         self.gate(self.needs, success=True)
-        for job, output in (("android-ui", "device-audit"), ("tandoor-native", "device-full")):
-            for value in ("", "b" * 40, True, None):
-                with self.subTest(job=job, value=value):
-                    needs = deepcopy(self.needs)
-                    needs[job]["outputs"][output] = value
-                    self.gate(needs)
+        for value in ("", "b" * 40, True, None):
+            with self.subTest(value=value):
+                needs = deepcopy(self.needs)
+                needs["tandoor-native"]["outputs"]["device-full"] = value
+                self.gate(needs)
+        for job in ("journey-audit", "tandoor-native"):
             for result in ("failure", "skipped", "cancelled"):
                 with self.subTest(job=job, result=result):
                     needs = deepcopy(self.needs)
                     needs[job]["result"] = result
                     self.gate(needs)
-            needs = deepcopy(self.needs)
-            del needs[job]
-            self.gate(needs)
+        needs = deepcopy(self.needs)
+        del needs["tandoor-native"]
+        self.gate(needs)
         for short in ("", "abc", "0" * 39, "A" * 40):
             needs = deepcopy(self.needs)
-            needs["android-ui"]["outputs"]["device-audit"] = short
             needs["tandoor-native"]["outputs"]["device-full"] = short
             self.gate(needs, GITHUB_SHA=short)
 
-    def test_reject_route_disagreement_or_unrequested_proof(self):
-        self.gate(self.needs, SAME_REPO_PR="false")
-        self.gate(self.needs, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/change")
-        for route in ("false", "", "true "):
-            needs = deepcopy(self.needs)
-            needs["already-tested"]["outputs"]["device-full"] = route
-            self.gate(needs)
-            for job in ("android-ui", "tandoor-native"):
-                orphan = deepcopy(needs)
-                orphan[job]["outputs"].clear()
-                self.gate(orphan)
-        needs = deepcopy(self.needs)
-        needs["already-tested"]["outputs"]["native"] = "false"
-        needs["tandoor-native"]["result"] = "skipped"
-        self.gate(needs)
-
-    def test_missing_route_requires_fork_fallback(self):
-        for job in ("android-ui", "tandoor-native"):
-            self.needs[job]["outputs"].clear()
-        del self.needs["already-tested"]["outputs"]["device-full"]
+    def test_forks_and_dispatched_branches_need_the_same_proof(self):
+        dispatch = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/change")
+        self.gate(self.needs, success=True, **dispatch)
+        self.needs["tandoor-native"]["outputs"].clear()
+        self.gate(self.needs, **dispatch)
         self.gate(self.needs)
-        self.gate(self.needs, success=True, SAME_REPO_PR="false")
 
-    def test_reference_path_requires_device_success_on_pr_main_and_dispatch(self):
-        for event, ref, selected in (("pull_request", "refs/pull/42/merge", "true"),
-                                     ("pull_request", "refs/pull/42/merge", "false"),
-                                     ("push", "refs/heads/main", ""),
-                                     ("workflow_dispatch", "refs/heads/change", "true")):
-            with self.subTest(event=event, selected=selected):
-                needs = deepcopy(self.needs)
-                needs["unit-tests"]["outputs"]["plan"] = "capture" if ref == "refs/heads/main" else "full"
-                needs["android-ui"]["outputs"].clear()
-                needs["tandoor-native"]["outputs"].clear()
-                needs["tandoor-native"]["result"] = "success" if selected == "true" else "skipped"
-                needs["already-tested"]["outputs"] = (dict(native=selected, model="false", preview="false")
-                                                       if selected else {})
-                if event == "pull_request" and selected == "true":
-                    needs["already-tested"]["outputs"]["device-full"] = "false"
-                self.gate(needs, success=True, GITHUB_EVENT_NAME=event, GITHUB_REF=ref)
-                needs["android-ui"]["result"] = "skipped"
-                self.gate(needs, GITHUB_EVENT_NAME=event, GITHUB_REF=ref)
-                del needs["android-ui"]
-                self.gate(needs, GITHUB_EVENT_NAME=event, GITHUB_REF=ref)
+    def test_main_runs_the_tests_unless_its_pull_request_passed_on_this_tree(self):
+        main = dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/main")
+        for skip, result, success in (("false", "success", True), ("false", "skipped", False),
+                                      ("false", "failure", False), ("true", "skipped", True),
+                                      ("", "skipped", False), ("", "success", False)):
+            with self.subTest(skip=skip, result=result):
+                self.needs["already-tested"]["outputs"] = {"skip": skip}
+                self.needs["tandoor-native"] = {"result": result, "outputs": {"device-full": SHA}}
+                self.gate(self.needs, success=success, **main)
+        self.needs["already-tested"]["outputs"] = {"skip": "false"}
+        self.needs["tandoor-native"] = {"result": "success", "outputs": {}}
+        self.gate(self.needs, **main)
 
 
 class DeviceRouting(unittest.TestCase):
-    def test_audit_mode_is_only_for_a_selected_same_repository_pr(self):
-        selected = CI.split("\n  already-tested:\n", 1)[1].split("\n  android-ui:\n", 1)[0]
-        self.assertIn("device-full: ${{ steps.route.outputs.device-full }}", selected)
+    def test_edited_tests_are_matched_only_on_a_selected_same_repository_pr(self):
+        selected = CI.split("\n  already-tested:\n", 1)[1].split("\n  journey-audit:\n", 1)[0]
+        self.assertIn("edited-tests: ${{ steps.route.outputs.device-full }}", selected)
         route = selected.split("      - id: route\n", 1)[1].split("\n      - ", 1)[0]
         self.assertIn("github.event_name == 'pull_request'", route)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", route)
         self.assertIn("steps.tandoor.outputs.native == 'true'", route)
         self.assertNotIn("continue-on-error", route)
         self.assertIn("scripts/ci/tandoor_device_route.py", route)
-        ui = CI.split("\n  android-ui:\n", 1)[1].split("\n  startup-perf:", 1)[0]
-        self.assertIn("needs: already-tested", ui)
-        self.assertIn("uses: ./.github/workflows/apksim.yml", ui)
-        self.assertIn("needs.already-tested.outputs.device-full == 'true' && 'audit' || "
-                      "github.event_name == 'pull_request' && 'select' || "
-                      "github.ref == 'refs/heads/main' && 'record' || 'all'", ui)
-        self.assertIn("require-device-full: ${{ needs.already-tested.outputs.device-full == 'true' }}", CI)
-        shadow = CI.split("\n  tandoor-device-parity:\n", 1)[1].split("    steps:", 1)[0]
-        self.assertIn("needs.already-tested.outputs.device-full != 'true'", shadow)
-        self.assertIn("SAME_REPO_PR: ${{ github.event_name == 'pull_request' && "
-                      "github.event.pull_request.head.repo.full_name == github.repository }}", CI)
+        self.assertIn("check-edited-tests: ${{ needs.already-tested.outputs.edited-tests == 'true' }}", CI)
 
-    def test_gradle_reference_options_unchanged_for_the_other_routes(self):
-        self.assertIn("options: [all, one-process, record]", REFERENCE)
-        self.assertIn("axiom select --repo . --target android", step(REFERENCE, "Which tests does this change reach?"))
-        body = script(step(REFERENCE, "Device tests"))
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            tool = root / "scripts/ci/apksim-device-tests.py"
-            tool.parent.mkdir(parents=True)
-            tool.write_text('#!/bin/bash\necho "$*"\n')
-            tool.chmod(0o700)
-            for tests, selected, options in (
-                ("select", "true", " --selected apksim-results/selected.txt --suites .axiom/device/suites.tsv"),
-                ("select", "false", ""), ("all", "", ""), ("one-process", "", " --one-process"),
-                ("record", "true", " --record .axiom/recording --axiom-home /axiom"),
-            ):
-                with self.subTest(tests=tests, selected=selected):
-                    result = subprocess.run(["bash", "-e", "-c", "docker() { :; }\n" + body],
-                                            env=dict(os.environ, TESTS=tests, SELECTED=selected,
-                                                     APKSIM_IMAGE="image", AXIOM_HOME="/axiom"),
-                                            cwd=root, text=True, capture_output=True)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.strip(), "image apksim-results" + options)
+    def test_the_audit_job_only_audits(self):
+        audit = CI.split("\n  journey-audit:\n", 1)[1].split("\n  startup-perf:", 1)[0]
+        self.assertIn("scripts/journeys.sh audit", audit)
+        for word in ("gradle", "docker", "continue-on-error", "if:"):
+            self.assertNotIn(word, audit)
 
-    def test_audit_path_uses_no_reference_assembly_or_device_runner(self):
-        self.assertIn("value: ${{ jobs.apksim.outputs.device-audit }}", REFERENCE)
-        self.assertIn("device-audit: ${{ steps.audit.outputs.device-audit }}", REFERENCE)
-        self.assertIn("needs.already-tested.outputs.device-full != 'true' && secrets.HOMESAFE_CACHE_READER || ''", CI)
-        for name in ("Build the test APKs", "Device tests", "Pull apksim's image"):
-            self.assertIn("if: inputs.tests != 'audit'", step(REFERENCE, name))
-        for action in ("gradle/actions/setup-gradle@", "actions/setup-java@"):
-            body = REFERENCE.split("      - uses: " + action, 1)[1].split("\n      - ", 1)[0]
-            self.assertIn("if: inputs.tests != 'audit'", body)
-        self.assertIn("inputs.tests == 'record' || inputs.tests == 'select'",
-                      step(REFERENCE, "Which tests does this change reach?"))
-        audit = step(REFERENCE, "Audit the journey model against the current UI")
-        self.assertIn("if: inputs.tests == 'audit' || inputs.tests == 'select' || inputs.tests == 'record'", audit)
-        self.assertNotIn("continue-on-error", audit)
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            output = root / "outputs"
-            audit_tool = root / "scripts/journeys.sh"
-            audit_tool.parent.mkdir()
-            audit_tool.write_text('#!/bin/bash\ntest "$*" = audit || exit 1\ntouch audited\nexit "$FAIL"\n')
-            audit_tool.chmod(0o700)
-            body = 'python3() { test "$*" = "-m pip install PyYAML==6.0.3"; }\ngit() { echo "$REV"; }\n' + script(audit)
-            for mode, rev, fail, ok in (("audit", SHA, "0", True), ("audit", SHA, "1", False),
-                                        ("audit", "b" * 40, "0", False), ("select", SHA, "0", True),
-                                        ("record", SHA, "0", True)):
-                with self.subTest(mode=mode, rev=rev, fail=fail):
-                    output.write_text("")
-                    (root / "audited").unlink(missing_ok=True)
-                    env = dict(os.environ, TESTS=mode, FAIL=fail, GITHUB_SHA=SHA, REV=rev, GITHUB_OUTPUT=str(output))
-                    result = subprocess.run(["bash", "-e", "-c", body], env=env, cwd=root, text=True, capture_output=True)
-                    self.assertEqual(result.returncode == 0, ok, result.stderr)
-                    self.assertTrue((root / "audited").is_file())
-                    self.assertEqual(output.read_text(), f"device-audit={SHA}\n" if ok and mode == "audit" else "")
+    def test_nothing_tests_android_with_gradle_and_play_waits_for_tandoor(self):
+        for name in ("testAndroidHostTest", "assembleAndroidDeviceTest"):
+            self.assertNotIn(name, CI)
+            self.assertNotIn(name, NATIVE)
+        # Axiom may record a second run, but only after the full one is done, never to narrow it.
+        self.assertNotIn("aglose/axiomatic@", CI)
+        self.assertLess(NATIVE.index("scripts/ci/tandoor_device_full.py"), NATIVE.index("aglose/axiomatic@"))
+        native = CI.split("\n  tandoor-native:\n", 1)[1].split("\n  tandoor-preview:", 1)[0]
+        self.assertIn("if: needs.already-tested.outputs.native == 'true' || (github.ref == 'refs/heads/main' && "
+                      "needs.already-tested.outputs.skip != 'true')\n", native)
+        # The nightly run on main must never cancel the one a release waits for.
+        self.assertIn("  group: tandoor-native-${{ github.workflow }}-${{ github.ref }}\n", NATIVE)
+        publish = CI.split("\n  publish-internal:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("needs: [already-tested, gradle, tandoor-native, ", publish)
+        self.assertIn("&& (needs.tandoor-native.result == 'success'\n      || (needs.tandoor-native.result == 'skipped' && "
+                      "needs.already-tested.outputs.skip == 'true'))\n", publish)
 
     def test_full_proof_requires_fresh_complete_execution_and_matching_revision(self):
         full = step(NATIVE, "Run every device suite with Tandoor APKs")
         self.assertIn("value: ${{ jobs.native.outputs.device-full }}", NATIVE)
         self.assertIn("device-full: ${{ steps.full.outputs.device-full }}", NATIVE)
-        self.assertIn("REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}", full)
+        self.assertIn("REQUIRE_DEVICE_FULL: ${{ inputs.check-edited-tests || false }}", full)
         self.assertIn("SAME_REPO_PR: ${{ github.event_name == 'pull_request' && "
                       "github.event.pull_request.head.repo.full_name == github.repository }}", full)
         self.assertIn("path: app\n          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}", NATIVE)
@@ -295,8 +222,8 @@ exit "$TEST_RESULT"
                            TEST_RESULT="1" if fault == "tests" else "0")
                 result = subprocess.run(["bash", "-e", "-c", hooks + script(full)], cwd=root, env=env,
                                         text=True, capture_output=True)
-                publish = fault in ("none", "code-only", "icons", "strings", "both")
-                self.assertEqual(result.returncode == 0, publish or fault in ("fallback", "wiring", "fork"), result.stderr)
+                publish = fault in ("none", "code-only", "icons", "strings", "both", "fallback", "wiring", "fork")
+                self.assertEqual(result.returncode == 0, publish, result.stderr)
                 self.assertEqual((root / "verified").exists(),
                                  fault in ("none", "tests", "validator", "stale", "resource", "wiring", "both"))
                 self.assertEqual((root / "icons").exists(), fault in ("icons", "icon-error", "both", "wiring"))
@@ -310,9 +237,8 @@ exit "$TEST_RESULT"
         artifact, = [a for a in NATIVE.split("\n      - ") if "name: apksim-results\n" in a]
         self.assertIn("uses: actions/upload-artifact@", artifact)
         stage = step(NATIVE, "Stage native device diagnostics")
-        self.assertIn("if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'", stage)
+        self.assertIn("if: always() && steps.fresh.outcome == 'success' && steps.full.outcome != 'skipped'", stage)
         self.assertIn("if: always() && steps.reports.outcome == 'success'", artifact)
-        self.assertIn("if: always() && inputs.tests != 'audit'", REFERENCE)
         self.assertIn("path: ${{ runner.temp }}/device-reports", artifact)
         self.assertNotIn("app/apksim-results", artifact)
         with TemporaryDirectory() as tmp:

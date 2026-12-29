@@ -402,7 +402,7 @@ class PinTest(unittest.TestCase):
                 for image in re.findall(r"ghcr\.io/aglose/apksim:[\w.-]+", f.read()):
                     pins.setdefault(image, set()).add(os.path.basename(path))
         self.assertEqual(1, len(pins), pins)
-        self.assertLessEqual({"apksim.yml", "ci.yml", "android-cli-journeys.yml"}, next(iter(pins.values())))
+        self.assertLessEqual({"tandoor-native.yml", "tandoor-nightly.yml", "ci.yml", "android-cli-journeys.yml"}, next(iter(pins.values())))
 
 
 class CheckTest(unittest.TestCase):

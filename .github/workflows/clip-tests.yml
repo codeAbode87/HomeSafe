@@ -21,6 +21,7 @@ on:
       - core-data/src/**/FrigateSession.kt
       - shared/src/androidMain/**/ui/components/**
       - scripts/run-instrumented-tests.sh
+      - scripts/ci/run_journeys_on_device.py
       - .github/workflows/clip-tests.yml
 
 permissions:
@@ -37,16 +38,40 @@ jobs:
     timeout-minutes: 45
     env:
       API_LEVEL: 34
-      CLIP_JOURNEYS: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays,com.meticulouscreations.homesafe.integration.ClipJourneyTest#aDetectionsClipDownloadsAsAVideoThatPlays
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      EDITOR_JOURNEY: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays
+      DETECTION_JOURNEY: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aDetectionsClipDownloadsAsAVideoThatPlays
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: .clip-engine
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: true
+
+      # Built before the emulator starts, so that the two don't share the runner's processors.
+      - name: Build the test APK with Tandoor
+        run: |
+          set -euo pipefail
+          mv .clip-engine "$RUNNER_TEMP/tandoor"
+          test "$(git -C "$RUNNER_TEMP/tandoor" rev-parse HEAD)" = "$ENGINE_SHA"
+          (
+            cd "$RUNNER_TEMP/tandoor/engine"
+            python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
+            cargo build --target-dir target --locked --release -j 2 -p tandoor
+          )
+          export PATH="$RUNNER_TEMP/tandoor/engine/target/release:$PATH"
+          TANDOOR_CMDLINE_TOOLS=24.0 tandoor device-test :app --variant debug --assemble-only --locked --once --json > "$RUNNER_TEMP/clip-apk.json"
+          apk=$(jq -er 'select(.ok == true) | .testApk' "$RUNNER_TEMP/clip-apk.json")
+          test -s "$apk"
+          echo "CLIP_APK=$apk" >> "$GITHUB_ENV"
 
       # KVM is what makes the x86_64 emulator usable on a hosted Linux runner.
       - name: Enable KVM
@@ -90,32 +115,17 @@ jobs:
           # losing the first journey's UI. Delay inside instrumentation, after
           # install. AndroidJUnitRunner also pauses after each of these two tests.
           script: >-
-            scripts/run-instrumented-tests.sh 30 -- :app:connectedAndroidDeviceTest
-            -Pandroid.testInstrumentationRunnerArguments.delay_msec=8000
-            -Pandroid.testInstrumentationRunnerArguments.class=${{ env.CLIP_JOURNEYS }} --stacktrace
+            scripts/run-instrumented-tests.sh 30 -- python3 -B scripts/ci/run_journeys_on_device.py
+            "$CLIP_APK" build/clip-journeys/results.xml --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+            --delay-ms 8000 "$EDITOR_JOURNEY" "$DETECTION_JOURNEY"
 
       - name: Print instrumented test failures
         if: failure()
-        run: python3 scripts/print-test-failures.py app/build/outputs/androidTest-results
-
-      - name: Verify both Downloads journeys ran
-        run: |
-          python3 - <<'EOF'
-          import glob, os, sys
-          import xml.etree.ElementTree as ET
-          expected = set(os.environ["CLIP_JOURNEYS"].split(","))
-          ran = {f"{case.get('classname')}#{case.get('name')}"
-                 for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)
-                 for case in ET.parse(path).iter("testcase") if case.find("skipped") is None}
-          if expected - ran:
-              sys.exit(f"::error::Downloads journeys missing or skipped: {sorted(expected - ran)}")
-          EOF
+        run: python3 scripts/print-test-failures.py build/clip-journeys
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: clip-journey-reports
-          path: |
-            app/build/reports/**
-            app/build/outputs/androidTest-results/**
+          path: build/clip-journeys/**
           retention-days: 7

@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Runs the instrumented suites on the connected emulator and makes a hang diagnosable from the
-# CI log alone. The connected test tasks print nothing per test while they run, and a test that
+# CI log alone. The runs print nothing per test, and a test that
 # blocks the main thread can't be interrupted, so a hung suite would otherwise sit silent until
 # the job's timeout with no clue where it stopped.
 #
-# - Before Gradle starts, the emulator is given time to finish what it began at boot (settle), and
+# - Before the tests start, the emulator is given time to finish what it began at boot (settle), and
 #   for as long as the tests run a system dialog that takes the screen is answered (the watch
 #   started by watch_for_system_dialogs).
-# - Gradle runs under a time limit shorter than the job's, so there is time left to look.
+# - They run under a time limit shorter than the job's, so there is time left to look.
 # - On a timeout, every Java thread of each app and test process is dumped (debuggerd -j), after
 #   the journey watchdog's own dump (it writes to System.err, which Android sends to logcat).
 # - Either way, the test runner's start/finish lines show which test was running last.
 #
-# Usage: scripts/run-instrumented-tests.sh [minutes] -- <gradle tasks and flags>
+# Usage: scripts/run-instrumented-tests.sh [minutes] -- <command that runs the tests>
 set -uo pipefail
 
 limit_minutes=${1:-45}
@@ -88,7 +88,7 @@ watch_for_system_dialogs &
 dialog_watch=$!
 settle
 
-timeout --signal=TERM --kill-after=60 "${limit_minutes}m" ./gradlew "$@"
+timeout --signal=TERM --kill-after=60 "${limit_minutes}m" "$@"
 status=$?
 
 kill "$dialog_watch" 2>/dev/null

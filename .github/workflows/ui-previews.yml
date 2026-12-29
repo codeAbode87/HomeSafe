@@ -10,9 +10,8 @@ name: UI previews
 #   goes into its description, between <!-- ui-previews:start/end --> markers, kept current on
 #   every push. The "App version" workflow's line at the top of the description isn't touched.
 #
-# One renderer (scripts/render-ui-previews.sh): Compose Preview Screenshot Testing draws
-# :androidApp's @PreviewTest functions through Layoutlib, exactly as Android does. (The JVM one,
-# :shared:renderPreviews, went with the JVM target.) See docs/ui-previews.md.
+# One renderer (scripts/render-ui-previews.sh): the one behind Compose Preview Screenshot Testing,
+# on Layoutlib, draws each @Preview of the app Tandoor builds. No Gradle. See docs/ui-previews.md.
 #
 # Not part of ci-green: a picture of a change is for reviewers to look at, not something to
 # gate on. Nothing is compared against committed reference images, so nothing here can go red
@@ -46,6 +45,8 @@ jobs:
     timeout-minutes: 45
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      TANDOOR_CMDLINE_TOOLS: '24.0'
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -58,9 +59,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/checkout@v7
         with:
-          cache-read-only: true
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: .tandoor-engine
+          persist-credentials: false
+      - name: Build Tandoor
+        run: |
+          set -euo pipefail
+          mv .tandoor-engine "$RUNNER_TEMP/tandoor"
+          test "$(git -C "$RUNNER_TEMP/tandoor" rev-parse HEAD)" = "$ENGINE_SHA"
+          cd "$RUNNER_TEMP/tandoor/engine"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+          echo "$RUNNER_TEMP/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
       - name: Find the pull request and the merge base
         run: |
@@ -91,7 +104,7 @@ jobs:
       - name: Draw the branch
         id: head
         continue-on-error: true
-        run: scripts/render-ui-previews.sh "$RUNNER_TEMP/previews/head" --stacktrace
+        run: scripts/render-ui-previews.sh "$RUNNER_TEMP/previews/head"
 
       # The merge base's pictures are the same on every push until the base itself moves, so a
       # later push to this branch takes them from the first one's cache. What draws them is the
@@ -102,7 +115,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/previews/base
-          key: ui-previews-base-${{ env.PREVIEW_BASE_SHA }}-${{ hashFiles('scripts/render-ui-previews.sh', '.github/workflows/ui-previews.yml') }}
+          key: ui-previews-base-${{ env.PREVIEW_BASE_SHA }}-${{ hashFiles('scripts/render-ui-previews.sh', 'scripts/ci/tandoor_previews.py', 'config/ui-previews-renderer.txt', 'tools/preview-server/PreviewServer.java', '.github/workflows/ui-previews.yml') }}
 
       # With this branch's script: the base's copy may predate it. A base that predates the
       # renderers themselves draws nothing, and every preview counts as new.
@@ -125,7 +138,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/previews/base
-          key: ui-previews-base-${{ env.PREVIEW_BASE_SHA }}-${{ hashFiles('scripts/render-ui-previews.sh', '.github/workflows/ui-previews.yml') }}
+          key: ui-previews-base-${{ env.PREVIEW_BASE_SHA }}-${{ hashFiles('scripts/render-ui-previews.sh', 'scripts/ci/tandoor_previews.py', 'config/ui-previews-renderer.txt', 'tools/preview-server/PreviewServer.java', '.github/workflows/ui-previews.yml') }}
 
       - name: Lay out the gallery
         env:
@@ -173,9 +186,7 @@ jobs:
         if: always()
         with:
           name: ui-previews
-          path: |
-            ${{ runner.temp }}/gallery/**
-            androidApp/build/reports/tests/*ScreenshotTest*/**
+          path: ${{ runner.temp }}/gallery/**
           retention-days: 7
 
       - name: Fail if the branch's previews couldn't all be drawn

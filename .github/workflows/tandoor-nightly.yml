@@ -21,7 +21,6 @@ on:
       - 'scripts/ci/tandoor_nightly_parity.py'
       - 'scripts/ci/test_tandoor_nightly_parity.py'
       - 'scripts/ci/test_tandoor_nightly_workflow.py'
-      - 'scripts/ci/test_nightly_reference.py'
 
 permissions:
   contents: read
@@ -61,7 +60,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           python3 -B -m unittest scripts.ci.test_tandoor_device_apks \
-            scripts.ci.test_tandoor_nightly_parity scripts.ci.test_tandoor_nightly_workflow scripts.ci.test_nightly_reference \
+            scripts.ci.test_tandoor_nightly_parity scripts.ci.test_tandoor_nightly_workflow \
             scripts.ci.test_tandoor_nightly_report
 
       - name: Prepare pinned tooling

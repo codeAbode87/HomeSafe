@@ -31,7 +31,7 @@ import sys
 from urllib.parse import quote
 
 SETS = [
-    ("android", "Android", "Layoutlib, through Compose Preview Screenshot Testing (`:androidApp`'s `@PreviewTest`s)"),
+    ("android", "Android", "Layoutlib, through Compose Preview Screenshot Testing's renderer, from the app Tandoor builds"),
 ]
 # Gallery only: not compared with the merge base and not in the pull request. (The JVM journeys'
 # screenshots were the one such set; they went with the JVM target.)
@@ -53,14 +53,10 @@ def pngs(directory):
 
 
 def display_name(file_name):
-    """"HomeFeed · Home" from Layoutlib's HomeFeed_Home_1a2b3c4d_0.png (or com.….SharedPreviewScreenshotsKt.HomeFeed_…)."""
+    """"Home · HomeFeedPreview_Home, loading" from Home_HomeFeedPreview_Home, loading.png."""
     name = file_name[: -len(".png")]
-    if "Kt." in name:
-        name = name.split("Kt.", 1)[1]
-    name = re.sub(r"(_[0-9a-f]{8})+_\d+$", "", name)
-    # "HomeFeed_Home, loading" (function, then the @Preview's name) reads better as "HomeFeed · Home, loading".
-    function, _, preview = name.partition("_")
-    return f"{function} · {preview}" if preview else function
+    module, _, preview = name.partition("_")
+    return f"{module} · {preview}" if preview else module
 
 
 def build(head_dir, base_dir, gallery):

@@ -22,8 +22,7 @@ class NightlyWorkflow(unittest.TestCase):
       - '.github/workflows/tandoor-nightly.yml'
       - 'scripts/ci/tandoor_nightly_parity.py'
       - 'scripts/ci/test_tandoor_nightly_parity.py'
-      - 'scripts/ci/test_tandoor_nightly_workflow.py'
-      - 'scripts/ci/test_nightly_reference.py'""")
+      - 'scripts/ci/test_tandoor_nightly_workflow.py'""")
         self.assertIn("github.event_name == 'workflow_dispatch' || "
                       "github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("permissions:\n  contents: read\n\njobs:", WORKFLOW)

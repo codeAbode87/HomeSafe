@@ -51,8 +51,7 @@ runs stay Gradle-free. That includes the standalone run on `main`, which starts 
 night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
-secrets. Gradle still supports Axiom selection and recording and the local
-Compose stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the
+secrets. Gradle still supports the local Compose stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the
 locked Tandoor debug build for its required Compose stability gate.
 
 ## Cold-launch benchmark model
@@ -141,14 +140,16 @@ tracked baselines for you.
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
-Gradle's full debug lint once and gates its XML report with Greenlight
-on the schedule and in the default manual `parity` mode.
-Tandoor then checks a private copy of the same revision against that report.
+locked Tandoor lint on `main` every night and gates its reports on
+HomeSafe's Greenlight baselines, without Gradle. Start it by hand with
+`parity` after a Tandoor or lint upgrade. That mode first runs Gradle's full
+debug lint and gates its XML report with Greenlight. Tandoor then checks a
+private copy of the same revision against that report.
 The comparison checks each module, duplicate findings and the number of
 suppressed findings at each severity. It uses the tracked debug model and
 applies the verified overlay only for a matching debug services client.
 After the findings match, Greenlight v0.6.0 checks the same native reports
-against HomeSafe’s baselines. The nightly job reuses the executable from
+against HomeSafe’s baselines. The `parity` mode reuses the executable from
 its Gradle gate. The PR comparison installs that version without running
 an extra check on the checkout. Raw native reports and Greenlight
 diagnostics stay private. Greenlight reports new warnings without failing
@@ -163,53 +164,34 @@ run. Neither lint workflow saves this cache or reuses compiled outputs.
 
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.
-For a standalone run, choose `native-only` when dispatching Nightly Android
-lint. This runs locked Tandoor lint and the same Greenlight baseline gate
-without Gradle setup, a Gradle comparison or report uploads. A successful
-standalone run leaves Gradle parity unverified.
 
 The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
 the same adapter without credentials. Its unit tests use synthetic clients.
 Run either workflow by hand to investigate a failure. Only scheduled runs
-open or update issues. The nightly artifact retains the original Gradle
+open or update issues. The `parity` artifact retains the original Gradle
 reports for 14 days. Neither workflow changes Play release behavior.
 
-## Host test parity
+## Host tests
 
-On a pull request eligible for Axiom selection, the unit job also runs
-the [path selector](../scripts/ci/tandoor_checks.py). When native CI is
-required and the build model is unchanged, the job chooses `native` and
-skips Gradle setup and compilation. The parallel Tandoor job runs every
-locked Android host test and the fake server tests. `ci-green` requires
-the independent selector to agree and that full job to succeed.
+CI runs the unit tests with Tandoor alone. A pull request or branch runs
+every locked Android host test and the fake server tests when the
+[path selector](../scripts/ci/tandoor_checks.py) says its changes can reach
+them. `main` runs them unless its pull request already passed on that exact
+tree, and Play waits for the result.
 
 The native job checks each locked module's JUnit XML against the host test
 report, then matches each directly declared JUnit 4 test method to exactly
 one executed case. Missing, extra or duplicate cases and mismatched totals
 fail the job. Inherited, ignored and parameterized tests are unsupported.
 This check covers tests that reached the compiler. A source omitted from
-the build could be missing from both inventories. The independent Gradle
-comparison below still matters. Axiom capture keeps its own report checks.
+the build could be missing from both inventories. The strict model comparison
+with Gradle, which runs on every build change, is what would show that.
 
-Other eligible pull requests keep Axiom selection. A changed build model,
-a missing golden store or a failed selector triggers a full Gradle run.
-Pushes and manual runs on `main` still capture a new Gradle baseline.
-
-On pull requests that select native CI and run the full Gradle unit suite,
-**Host test parity (shadow)** compares the passing cases for the same merge
-commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
-request a full run. The comparison
-skips selected runs because Axiomatic v0.14.0 reports requested IDs, which
-can differ from the cases executed.
-
-Each native PR run exports a digest, and a full reference run on that PR
-exports a second one. These additional artifacts contain the commit, plan,
-format version, counts and hashed module, class and test identities. They
-expire after three days. The comparison checks repeated cases as well as
-missing and extra cases. Missing evidence or a mismatch fails the separate
-shadow job and adds a warning to the run summary. The workflow allows
-that job to fail so the PR autopilot, `ci-green` and publishing gates stay
-independent of that job. Pushes and manual runs do not export these digests.
+Before Gradle's test jobs were removed, pull requests compared the cases
+both ran on the same commit. In the last 99 finished CI runs, all 29
+completed unit test comparisons and all 68 completed device test
+comparisons matched. A further device comparison stopped before comparing,
+because Gradle's side had exported nothing.
 
 The separate [Tandoor Axiom host inventory workflow](../.github/workflows/tandoor-axiom.yml)
 checks whether a native golden file still selects the same test IDs after
@@ -218,7 +200,7 @@ the same commit repeats selection with the original `golden.axb`, first
 unchanged and then with the same controlled edit. Both selections must
 match their original runs. The workflow removes its private checkouts,
 golden file and raw IDs on exit. This checks relocation within one job.
-It does not establish reuse across commits or replace required Gradle CI.
+It does not establish reuse across commits or replace the required tests.
 
 For a separate cross-run check, select [Tandoor host golden qualification](../.github/workflows/tandoor-host-record.yml)
 in GitHub Actions and run **record** on `main`. Then start a new **replay**
@@ -229,103 +211,45 @@ requires an exact hit for the same commit, Tandoor revision and Axiom
 version. It checks selections before, during and after a controlled edit.
 A missing entry fails replay. An existing entry blocks another record.
 Same-repository PRs touching the adapters run an uncached check. This
-workflow never changes the required Gradle test plan.
+workflow never changes the required tests.
 
-## Device test parity
+## Device tests
 
-On same-repository pull requests selected for native CI, the
-[device routing check](../scripts/ci/tandoor_device_route.py) compares
-the merge commit with its first parent. A production Kotlin or Java addition
-or edit in a supported Android source set can reuse the full native run.
-The same applies to regular files added or edited under
-`resources/src/commonMain/composeResources/` in these formats.
+The same job builds every device test APK, runs all suites on apksim with
+the installed-app E2Es isolated, and validates fresh reports against the
+compiled test inventory. `ci-green` requires it to report the exact commit
+it ran on. It keeps the JUnit XML, summary and results JSON as
+`apksim-results` for seven days, without raw logs. **Journey model audit**
+checks the journey model separately.
 
-- `values/` and `values-es/` XML containing supported strings and plurals
-- `drawable/` XML and JPG files, and `font/` TTF files
-- `files/` assets with bin, car, env, json, txt or webp extensions
+On same-repository pull requests it also checks supported edits against the
+APKs before the suites start:
 
-For resource edits the selector checks the entire tracked tree’s paths
-and modes and reads the values XML from Git. After staging, the
-[resource check](../scripts/ci/tandoor_device_resources.py) verifies
-the APK against the merge commit, including independently encoded values.
-This check also runs when qualifying its CI wiring. A mismatch stops the
-job before the device suites can report success.
+- [Compose assets](../scripts/ci/tandoor_device_resources.py) under
+  `resources/src/commonMain/composeResources/`, including independently
+  encoded strings and plurals
+- [launcher, notification and shortcut icons](../scripts/ci/tandoor_device_icons.py)
+  and [Android strings](../scripts/ci/tandoor_device_strings.py), linked
+  again with AAPT2
 
-Regular XML additions and edits to Android launcher icons and shared
-notification and shortcut drawables can also use the native route. The
-debug launcher background overrides the main one, so edits to the hidden
-main background keep the Gradle reference run. The [icon check](../scripts/ci/tandoor_device_icons.py)
-checks the effective sources against the merge commit and independently
-links them with AAPT2 using the staged debug APK’s resource IDs. Resource
-table entries and binary XML, including inline drawables, must match.
+The [routing check](../scripts/ci/tandoor_device_route.py) decides which of
+these apply. Edits it doesn't support still run every suite.
 
-The same route accepts edits to `strings.xml` in the app’s main and shared
-Android resources (default and Spanish) and the app’s default debug
-resources. The [text check](../scripts/ci/tandoor_device_strings.py)
-independently links strings and plurals with AAPT2 and checks the staged
-APK. Unsupported XML and edits to hidden values retain the Gradle reference
-run. Debug overrides the main `app_name` (`HomeSafe`), and the app overrides
-six shared shortcut labels in both languages.
-Each Android check runs for its eligible edits and alongside Gradle
-for changes to its verification code or workflow. A mixed PR
-must also pass the Compose check if it changes Compose assets. All
-applicable checks finish before device tests start.
-
-A PR can also add or edit Kotlin device tests without changing production
-code. The selector accepts up to 64 supported `*Test.kt` files of at most
-256 KiB each in the existing Android device suites. It checks the
-[declarations](../scripts/ci/tandoor_device_sources.py) against the merge
-commit’s file contents. Before the native run counts, the validator repeats
-that check and requires each changed test class and its methods to match
-the compiled JUnit methods and the expected suite’s XML results.
+When a PR's changes are all of a supported kind, the edited device tests
+are matched method by method too. This covers up to 64 `*Test.kt` files of
+at most 256 KiB each in the existing suites. The validator reads their
+[declarations](../scripts/ci/tandoor_device_sources.py) from the merge
+commit and requires each class and method in the compiled JUnit methods and
+in the expected suite's results.
 
 For edits to `AppHandoffJourneyTest`, each test method must run once for
 each `InnerApp` entry. For `AppReplacementJourneyTest`, it must run for
 each ordered pair of distinct entries. Both routing and final validation
 check the enum against the same merge commit. Only a simple declaration
-with 2–16 unique uppercase entries is supported. A missing or unsupported
-enum keeps these test edits on Gradle and Axiom. Changes to the checked-out
-enum after routing prevent the native job from supplying proof.
-
-Accompanying common or Android host tests and Markdown files under `docs/`
-are allowed. Device helper edits, unsupported test declarations, build
-changes, deletions, renames, unsupported resource layouts and unknown
-inputs keep the Gradle and Axiom path.
-
-When the full native run replaces Gradle, **Device tests** still audits
-the journey model. The native job launches all suites without selection,
-isolates the installed-app E2Es and validates fresh reports against the
-compiled test inventory. `ci-green` requires both jobs to pass and both to
-report the exact merge SHA. The native run retains the JUnit XML,
-summary and results JSON as `apksim-results` for seven days. It excludes raw
-logs, selection files and Axiom records.
-
-**Device test parity (shadow)** runs on pull requests that still have both
-a Gradle reference and a native run, including changes to the apksim
-workflow. Both producers use the same merge commit. The Gradle job exports
-results while the compiled classes and Axiom record are still available. When Axiom selects tests,
-the exporter reconstructs the class or method filters the runner actually
-used. The comparison checks that scope against the full native run and
-reports how many native cases were outside it. If selection fell back to
-running everything, the comparison checks every suite.
-
-Both paths run every installed-app E2E. The native runner isolates those
-tests in fresh JVMs, so the comparison reports them separately. It checks
-case identities, repeated cases and retry differences. Missing or skipped
-results cannot establish parity. The existing apksim reports stay in place.
-The shadow job downloads only the two three-day device digests containing
-suite names, run metadata, hashed identifiers and retry counts. It warns
-on failure without gating the merge. Main still records Axiom witnesses
-with Gradle.
+with 2–16 unique uppercase entries is supported. Changes to the checked-out
+enum after routing fail the job.
 
 ## Nightly device tests
-
-For pull requests changing either nightly device workflow, adapter or tests,
-the existing Gradle device job runs every suite even with a cached Axiom
-record. It checks the merge commit against its first parent. This gives
-the shadow comparison a full Gradle reference without a second Gradle
-build. The native side of that comparison still isolates installed-app
-E2Es.
 
 Scheduled and manual runs of `device-tests-nightly.yml` call
 `tandoor-nightly.yml`. The latter also runs directly on same-repository

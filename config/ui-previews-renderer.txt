@@ -1,0 +1,35 @@
+# What draws the UI previews: Google's Compose preview renderer and Layoutlib, in class path order.
+# The jars Gradle's screenshot suite resolves for libs.versions.screenshot: update them together.
+# repository group:artifact:version sha256
+google com.android.tools.screenshot:screenshot-validation-junit-engine:0.0.1-alpha17 54e41400d81c96537ca662077ea6bbaf3af8cfc5c01cd3b943c09c34611bcd97
+google com.android.tools.compose:compose-preview-detector:32.6.0-alpha02 e9b6efa9c4f582b821d74de279640d2b3af072a6cd07b064c57b26b1e78a4ade
+google com.android.tools.screenshot:screenshot-validation-api:0.0.1-alpha17 b64c98883168e00fba6b17e5572af773e67db351d2a5747b7bb35dfe2b316301
+google com.android.tools.compose:compose-preview-renderer:0.0.1-alpha17 36035813d4675c3c21174c476dbba52e582885e4dcde262a5587413add6939cb
+central org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10 cf95eccc6cc784dff479dee0b8834f3584b93292cc5d91972e82f5d7b9e13e3b
+central org.jetbrains.kotlin:kotlin-stdlib:2.2.10 9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a
+google com.android.tools.layoutlib:layoutlib-api:32.6.0-alpha02 24d9d0877a956ebd6e586640147bc6bd52ce904f0e6ab740be0899271e354543
+google com.android.tools:common:32.6.0-alpha02 44f0d86c05b8b6f8b9108ebf17d1a4c329554955f81b4e4903d178581fe449bb
+central org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10 8974bfdd08b1d81843fe8d11f0729ab6e5b3c1f88d671ebe0c006358129ce149
+central org.junit.platform:junit-platform-reporting:1.13.3 6d91fbbaf2c80946d968ddc411b5eb0b320a5ce5211819a37784a080b4ae2a23
+central org.junit.platform:junit-platform-commons:1.13.3 02cd66a55df750a123d8f761e6503e455ac108ff1b365d446e874ba3bc56ca89
+central org.junit.platform:junit-platform-launcher:1.13.3 ad624cead57eabb08113d7b61aa19f916ac725a4ee8c7fb325e2207762b0c87f
+central org.junit.platform:junit-platform-engine:1.13.3 490a2a372bd2491d0a9b3c60531d84f1381b1a1d7ca09eeb3bfe79e366f8eada
+google com.android.tools.layoutlib:layoutlib:16.1.0-jdk17 cc2f6e01c9d5904b0896a3d66d8b1b169ea8163d762d1ddd3c51548c72ca6182
+google com.android.tools.layoutlib:layoutlib-resources:16.1.0-jdk17 2f7beb5e9f441b9f32c12df0a34121155163dfd047804b116262eaad33928388
+google com.android.tools.layoutlib:layoutlib-runtime:16.1.0-jdk17 baef8b5bd54f318d8805863d6193acaf6c21efe292485747aa7362836d372f4c
+central org.ow2.asm:asm-tree:9.9 42178f3775c9c63f9e5e1446747d29b4eca4d91bd6e75e5c43cfa372a47d38c6
+central org.ow2.asm:asm:9.9 03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4
+central org.opentest4j:opentest4j:1.3.0 48e2df636cab6563ced64dcdff8abb2355627cb236ef0bf37598682ddf742f1b
+central org.opentest4j.reporting:open-test-reporting-tooling-spi:0.2.3 f0d54b46fb9e503b22abc65c45a48025aad16051903aaed11f6d974129f74252
+google com.android.tools:annotations:32.6.0-alpha02 c2c8afae90aa72cf1b94e345f793f47e4c46336f1ed5b0503afc61326035163a
+central net.sf.kxml:kxml2:2.3.0 f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2
+central org.jetbrains:annotations:23.0.0 7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05
+central com.google.guava:guava:33.4.0-jre b918c98a7e44dbe94ebd9fe3e40cddaadb5a93e6a78eb6008b42df237241e538
+central net.java.dev.jna:jna-platform:5.6.0 9ecea8bf2b1b39963939d18b70464eef60c508fed8820f9dcaba0c35518eabf7
+central com.google.guava:failureaccess:1.0.2 8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064
+central com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99
+central com.google.code.findbugs:jsr305:3.0.2 766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7
+central org.checkerframework:checker-qual:3.43.0 3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6
+central com.google.errorprone:error_prone_annotations:2.36.0 77440e270b0bc9a249903c5a076c36a722c4886ca4f42675f2903a1c53ed61a5
+central com.google.j2objc:j2objc-annotations:3.0.0 88241573467ddca44ffd4d74aa04c2bbfd11bf7c17e0c342c94c9de7a70a7c64
+central net.java.dev.jna:jna:5.6.0 5557e235a8aa2f9766d5dc609d67948f2a8832c2d796cea9ef1d6cbe0b3b7eaf

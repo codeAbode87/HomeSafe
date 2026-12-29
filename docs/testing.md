@@ -20,7 +20,7 @@ On the JVM (`./gradlew desktopTest`, CI's **Desktop app** workflow) the journeys
 under `app/build/journeys/`; see [desktop.md](desktop.md).
 
 Alongside these, previews and screenshots show what a change looks like rather than asserting on it:
-the Layoutlib screenshot tests in `:androidApp` and the before/after gallery in each pull request. See [ui-previews.md](ui-previews.md).
+the previews Layoutlib draws and the before/after gallery in each pull request. See [ui-previews.md](ui-previews.md).
 
 ## The fake Frigate (`:fake-frigate`)
 
@@ -100,7 +100,9 @@ It also checks that the app requests the selected interval and the detection’s
 
 apksim 0.104.0 also publishes both clips to Downloads and decodes the saved files.
 The [clip workflow](../.github/workflows/clip-tests.yml) repeats these checks on an API 34
-emulator for relevant pull requests and fails if either test is missing or skipped.
+emulator for relevant pull requests and fails if either test is missing or skipped. Tandoor
+builds the test APK before the emulator starts, and
+[`run_journeys_on_device.py`](../scripts/ci/run_journeys_on_device.py) runs the two journeys.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only test source sets depend on.
@@ -117,7 +119,7 @@ hand) live in `:testing`, which only test source sets depend on.
 | iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
-| Real Android lint (nightly on CI) | `./gradlew :androidApp:lintDebug` |
+| Real Android lint (nightly on CI) | `tandoor lint :androidApp --variant debug --locked` or `./gradlew :androidApp:lintDebug` |
 
 The full iOS run compiles each module’s tests with the same access to internal declarations as a
 standalone run. The native linker includes those test libraries in one executable alongside the
@@ -126,13 +128,11 @@ tests run separately from the other tests in the `uitest` package, and a third g
 outside that package. Use `./gradlew :home:iosSimulatorArm64Test` for one module or
 `./gradlew iosSimulatorArm64Test` to diagnose a failure in separate processes. When adding a tested
 library, apply [the test library script](../gradle/ios-test-klib.gradle.kts) and include the module in
-`testedLibraries` in [the app build](../app/build.gradle.kts). Also include its host test tasks in
-`AXIOM_COMPILE` and `AXIOM_EXPORT`, and any device APK in [the apksim runner](../scripts/ci/apksim-device-tests.py).
+`testedLibraries` in [the app build](../app/build.gradle.kts). Also include any device APK in
+[the apksim runner](../scripts/ci/apksim-device-tests.py).
 
-On a pull request CI runs the unit tests through [axiom](https://github.com/aglose/axiom), which
-runs only the tests whose code the change reaches. It works that out from a record of what every
-test ran, which each push to `main` writes while it runs the whole suite. A failed compile, no
-record yet, or a change to the build's own files (Gradle scripts, `gradle/`) runs every test.
+CI builds and runs the unit tests with [Tandoor](tandoor-android.md), without Gradle: all of them, on every pull
+request that changes something they can see, and on `main` when the merged tree isn't the one its pull request passed on.
 [greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks,
 and Gradle's lint on pull requests: `greenlight.toml` is its configuration,
 `config/greenlight/baseline.txt` holds the old findings (lint's are still in
@@ -149,36 +149,17 @@ instrumentation and a wiped app, because sign-in history lives in Room and there
 The two device suites can't share a connected device at the same time, because each covers the other's Activities. The build
 orders the end-to-end suite after the shared module's when you run both.
 
-On pull requests and main, CI runs them on [apksim](https://github.com/aglose/apksim)
-([`.github/workflows/apksim.yml`](../.github/workflows/apksim.yml), CI's `android-ui` job): Android's framework on the
-JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow). The same APKs, built with `assembleAndroidDeviceTest :androidApp:assembleDebug
-:androidApp:assembleDebugAndroidTest`, go to [`scripts/ci/apksim-device-tests.py`](../scripts/ci/apksim-device-tests.py),
-which runs each module's suite, the journeys package split over two processes (`--shards 2`), the rest of `:app`
-(`notPackage`), and the end-to-end tests in one process, three suites at a time, longest first (a container each; a
-4-CPU runner is full with three). A test that fails is run once more on its own; if it passes then, the job passes and
-names it as flaky in a warning and the job summary. A new test needs listing nowhere.
+CI runs them on [apksim](https://github.com/aglose/apksim) in the same job as the unit tests
+([`.github/workflows/tandoor-native.yml`](../.github/workflows/tandoor-native.yml)): Android's framework on the
+JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow).
+[`scripts/ci/tandoor_device_apks.py`](../scripts/ci/tandoor_device_apks.py) builds the APKs a device would install, and
+[`scripts/ci/apksim-device-tests.py`](../scripts/ci/apksim-device-tests.py) runs each module's suite, the journeys
+package split over two processes (`--shards 2`), the rest of `:app` (`notPackage`), and each end-to-end test in a process
+of its own, three suites at a time, longest first (a container each; a 4-CPU runner is full with three). A test that fails
+is run once more on its own; if it passes then, the job passes and names it as flaky in a warning and the job summary. A
+new test needs listing nowhere, but every compiled test class has to show up in the results or the job fails.
 
-#### Which device tests run
-
-Every pull request running this job exercises the entire installed-app E2E suite, even with an empty selection.
-The other device tests and journeys are chosen by
-[axiom](https://github.com/aglose/axiom) as the unit tests are. On every push to main it runs all of them with axiom's
-agent loaded into apksim (`apksim-device-tests.py --record`), which writes down each method, class, string, drawable and
-resource file every test used; nothing goes to Play before it passes. A pull request builds its APKs, compares the compiled code and resources with that record
-(about a second), and hands the script the tests whose code or resources differ (`--selected`). New and renamed tests,
-tests that failed on main, and tests that left no witness always run.
-
-Everything runs when there is no record yet, when the selection fails, and when a file changed that the record can't speak
-for: Gradle scripts and `gradle/` (library and plugin versions), `apksim.yml` (apksim's version) and the script. The job
-summary says how many tests were left out; `selected.txt` is in the `apksim-results` artifact.
-
-The tests of a suite share a process, so a test can use a value an earlier one left in memory, in a cache for example,
-without running the code that made it. axiom follows that through static fields, lazies, class initializers and resource
-files, not through every collection. Three things stand behind it: main runs everything and fails if the record before it
-would have left out a test that fails there, the nightly run is always complete, and "Device tests on apksim" can be run by
-hand on a branch.
-
-That job on main also saves the Gradle cache the pull requests restore, which setup-gradle keys by job and workflow.
+Every device test runs, not a selection: `ci-green` requires the job's proof that all suites ran on that very commit.
 
 Every night all of them run on main as it is, twice
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)): once as main runs them,
@@ -188,7 +169,7 @@ test that leaves something behind: a scope nobody cancels, a callback nobody unr
 one-process run such a test fails the ones after it, and a test that fails there and then passes in a process of its
 own fails the run ("look for what an earlier test left behind") where the other modes call it flaky. Anything that fails, or
 is flaky, turns the run red and goes in an issue titled "Nightly device tests failed on apksim" (a comment while it
-stays open). Run it by hand from the Actions tab, or "Device tests on apksim" with `one-process` for that half alone; on
+stays open). Run it by hand from the Actions tab; on
 the Mac, `APKSIM_INSTRUMENT="python3 $APKSIM_SCRIPTS/instrument.py" scripts/ci/apksim-device-tests.py - build/apksim-results --one-process`.
 
 ### What apksim can't tell you
@@ -315,7 +296,7 @@ adb has, with the debug APK installed: it forwards that port to the device (`adb
 each journey. Results go to `build/journeys/`, with `summary.tsv` (one line per journey: name,
 result, actions passed and in all, seconds the agent took).
 
-On CI, the **Android CLI journeys** workflow runs them in apksim's Linux image (the release `apksim.yml` pins), a
+On CI, the **Android CLI journeys** workflow runs them in apksim's Linux image (the release `tandoor-native.yml` pins), a
 container per journey on the runner's network, on demand and on a pull request that changes them or how they run. The
 **Nightly Android CLI journeys** workflow runs them on main as it is; a failure turns it red and goes in an issue, as the
 nightly device tests do. Both need the

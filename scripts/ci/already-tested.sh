@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Decides whether a run on main may skip the slow test jobs (the launch comparison and iOS) because the
+# Decides whether a run on main may skip the test jobs (Tandoor's unit, device and lint run, and iOS) because the
 # exact code it would test has already passed ci-green on its pull request (see the
 # already-tested job in .github/workflows/ci.yml). Writes skip=true|false and pr=<number> to
 # $GITHUB_OUTPUT.
@@ -45,7 +45,7 @@ trees=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_p
     run_everything "Couldn't read the statuses of #$pr's head ${head:0:7}." "$pr"
 
 if grep -qxF "tree $tree" <<< "$trees"; then
-    echo "::notice::#$pr passed ci-green on exactly this tree (${tree:0:7}), so the cold-launch comparison and the iOS jobs are skipped on main."
+    echo "::notice::#$pr passed ci-green on exactly this tree (${tree:0:7}), so Tandoor's test run and the iOS jobs are skipped on main."
     decide true "$pr"
 fi
 if [ -z "$trees" ]; then

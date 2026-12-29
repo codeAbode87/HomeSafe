@@ -1,5 +1,6 @@
-# Compare Gradle lint on main with both Greenlight's baselines and locked Tandoor lint.
-# Only scheduled failures file issues. Android release bundling disables checkReleaseBuilds.
+# Android lint on main every night, run by Tandoor and gated on Greenlight's baselines. Starting it
+# by hand with `parity` also runs Gradle's lint and requires the same findings, which is worth doing
+# after a new Tandoor or lint version. Only scheduled failures file issues. Android release bundling disables checkReleaseBuilds.
 name: Nightly Android lint
 
 on:
@@ -10,10 +11,10 @@ on:
       mode:
         description: Choose the Android lint check
         type: choice
-        default: parity
+        default: native-only
         options:
-          - parity
           - native-only
+          - parity
 
 concurrency:
   group: android-lint-nightly
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}
+      NATIVE_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'parity' }}
       ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     permissions:
       contents: read
@@ -162,26 +163,19 @@ jobs:
         if: failure() && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-          PARITY: ${{ steps.parity.outcome }}
+          TANDOOR: ${{ steps.parity.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          LINT: ${{ steps.lint.outcome }}
-          GATE: ${{ steps.gate.outcome }}
-          FINDINGS: ${{ steps.gate.outputs.findings-count }}
         run: |
           set -euo pipefail
-          if [ "$PARITY" = failure ]; then
-            TITLE='Nightly Android lint: Tandoor comparison failed'
-            detail='Gradle lint and its Greenlight gate passed. Check the locked lint comparison, its inputs and the native Greenlight gate.'
-          elif [ "$GATE" = failure ] && [[ "$FINDINGS" =~ ^[1-9][0-9]*$ ]]; then
-            TITLE='Nightly Android lint: lint found what greenlight let through'
-            detail="Review the $FINDINGS new findings in the lint-reports artifact."
+          if [ "$TANDOOR" = failure ]; then
+            TITLE='Nightly Android lint: Tandoor lint failed'
+            detail="The run names the stage that failed, and keeps the findings private. To see them, run \`tandoor lint :androidApp --variant debug --locked\` on this commit."
           else
             TITLE='Nightly Android lint: workflow failed'
-            detail='Check the failing step for setup, lint, gate or artifact errors.'
+            detail='Check the failing step for setup errors.'
           fi
           {
             echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`."
-            echo "Gradle $LINT, Greenlight $GATE, Tandoor $PARITY."
             echo "$detail"
           } > body.md
           issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \

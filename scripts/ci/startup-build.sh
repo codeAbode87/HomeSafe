@@ -4,7 +4,8 @@
 #
 #   scripts/ci/startup-build.sh <checkout> <out.apk> [more Gradle tasks ...]
 #
-# CI keys main's kept APKs by this file (ci.yml), so a change here builds the base afresh.
+# This build is only for running by hand: CI builds both APKs with Tandoor. Tandoor's harness, which
+# ci.yml's cold launch job and tandoor-benchmark.yml use, reads the sign-in below and checks its hash.
 set -euo pipefail
 checkout=${1:?checkout}
 out=${2:?out.apk}

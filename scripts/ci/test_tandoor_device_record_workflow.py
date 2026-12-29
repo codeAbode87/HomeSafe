@@ -25,10 +25,9 @@ class NativeRecordingWorkflow(unittest.TestCase):
         path.write_text("#!/bin/bash\nset -eu\n" + body)
         path.chmod(0o755)
 
-    def test_full_run_and_parity_digest_precede_optional_gate(self):
+    def test_full_run_precedes_optional_gate(self):
         full = step(NATIVE, "Run every device suite with Tandoor APKs")
         self.assertLess(NATIVE.index(full), NATIVE.index(DECIDE))
-        self.assertLess(NATIVE.index("Export native device digest"), NATIVE.index(DECIDE))
         self.assertIn("ref: ${{ github.sha }}", NATIVE)
         self.assertIn("working-directory: app", RECORD)
         self.assertNotIn("--record", full)

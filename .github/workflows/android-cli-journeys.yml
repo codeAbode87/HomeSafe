@@ -37,7 +37,7 @@ jobs:
     timeout-minutes: 85
     env:
       ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
-      # Moved with apksim.yml's: a new release can change how apps translate.
+      # Moved with tandoor-native.yml's: a new release can change how apps translate.
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

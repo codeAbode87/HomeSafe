@@ -47,9 +47,9 @@ class NightlyLintWorkflow(unittest.TestCase):
         self.assertIn("GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path || steps.standalone.outputs.binary-path }}", NIGHT)
         self.assertIn("GREENLIGHT_VERSION: ${{ steps.gate.outputs.version || steps.standalone.outputs.version }}", NIGHT)
 
-    def test_only_explicit_manual_native_run_skips_gradle_and_reports(self):
-        self.assertIn("type: choice\n        default: parity\n        options:\n          - parity\n          - native-only", NIGHT)
-        self.assertIn("NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}", NIGHT)
+    def test_gradle_and_its_reports_only_when_asked_for_by_hand(self):
+        self.assertIn("type: choice\n        default: native-only\n        options:\n          - native-only\n          - parity", NIGHT)
+        self.assertIn("NATIVE_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'parity' }}", NIGHT)
         self.assertIn("uses: gradle/actions/setup-gradle@v6\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
         self.assertIn("id: lint\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
         self.assertIn("uses: actions/upload-artifact@v7\n        if: always() && env.NATIVE_ONLY != 'true'", NIGHT)
@@ -194,19 +194,16 @@ echo '{"mode": "native-only", "warnings": 3}'
             self.assertFalse(self.services.exists())
             self.assertFalse(self.scratch.exists())
 
-    def test_issue_distinguishes_parity_failures_from_findings(self):
+    def test_issue_distinguishes_lint_from_setup_failures(self):
         gh = self.root / "gh"
         gh.write_text('#!/bin/sh\necho "$*" >> calls\n')
         gh.chmod(0o700)
-        for lint, gate, parity, findings, expected in (
-                ("success", "success", "failure", "0", "Tandoor comparison failed"),
-                ("success", "failure", "skipped", "4", "lint found what greenlight let through"),
-                ("failure", "failure", "skipped", "", "workflow failed")):
-            result = self.invoke("Report in an issue", LINT=lint, GATE=gate, PARITY=parity,
-                                 FINDINGS=findings, RUN_URL="offline")
+        for tandoor, expected in (("failure", "Tandoor lint failed"), ("skipped", "workflow failed"),
+                                  ("", "workflow failed")):
+            result = self.invoke("Report in an issue", TANDOOR=tandoor, RUN_URL="offline")
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = self.app / "calls"
             self.assertIn("issue create --title Nightly Android lint: " + expected, calls.read_text())
-            if parity == "failure":
-                self.assertIn("native Greenlight gate", (self.app / "body.md").read_text())
+            if tandoor == "failure":
+                self.assertIn("`tandoor lint :androidApp --variant debug --locked`", (self.app / "body.md").read_text())
             calls.unlink()
