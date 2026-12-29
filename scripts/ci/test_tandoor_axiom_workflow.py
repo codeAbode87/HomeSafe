@@ -1,14 +1,14 @@
 """Exercise the workflow shell with disposable Git repositories and fake tools."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
-import shutil
-
-from scripts.ci import tandoor_axiom_control as control
 import tempfile
 import textwrap
 import unittest
+
+from scripts.ci import tandoor_axiom_control as control
 
 
 WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-axiom.yml").read_text()
@@ -43,6 +43,8 @@ class AxiomWorkflow(unittest.TestCase):
                         'axiom pack --golden "$scratch/golden.axg"', "tandoor prepare-axiom --locked",
                         'axiom select --repo . --target android --manifest "$scratch/$2.tsv"'):
             self.assertIn(command, SCRIPT)
+        self.assertEqual(SCRIPT.count("tandoor prepare-axiom --locked --once --variant debug --json"), 2)
+        self.assertIn('bash -euo pipefail "$scratch/inventory.sh" </dev/null', SCRIPT)
         self.assertNotIn("--only", SCRIPT)
         self.assertNotIn("axiom run", SCRIPT)
 
@@ -61,6 +63,9 @@ echo "private test name" >&2
 echo "private test name"
 test "$PWD" = "$scratch/reference"
 test -z "${PRIVATE_SENTINEL:-}"
+# Gradle may drain stdin and exit successfully. Even so, a failed
+# selection below must fail the job, and no parent input may leak in.
+cat > "$AXIOM_HOME/stdin"
 echo gradle >> "$AXIOM_HOME/log"
 """)
             (app / "gradlew").chmod(0o755)
@@ -91,13 +96,13 @@ case "$*" in
       if [[ ${!#} == */edited.txt && $mode != miss ]]; then
         cat "$AXIOM_HOME/expected" > "${!#}"
       else
-      case "$mode" in
-        missing) ;;
-        extra) echo "Private#private test name" > "${!#}" ;;
-        failed) exit 1 ;;
-                symlink) ln -s /dev/null "${!#}" ;;
-        empty|miss) touch "${!#}" ;;
-      esac
+        case "$mode" in
+          missing) ;;
+          extra) echo "Private#private test name" > "${!#}" ;;
+          failed) exit 1 ;;
+          symlink) ln -s /dev/null "${!#}" ;;
+          empty|miss) touch "${!#}" ;;
+        esac
       fi
     fi ;;
 esac
@@ -116,17 +121,26 @@ echo "$stage" >> "$AXIOM_HOME/log"
             env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", RUNNER_TEMP=folder, GITHUB_WORKSPACE=folder,
                        AXIOM_HOME=str(tools), JAVA_HOME=folder, ANDROID_HOME=folder, TANDOOR_HEAP="3g",
                        TANDOOR_THREADS="2", TANDOOR_CMDLINE_TOOLS="24.0", PRIVATE_SENTINEL="private")
-            for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink"):
+            for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink", "truncated"):
                 with self.subTest(mode=mode):
                     (tools / "mode").write_text(mode)
                     (tools / "log").write_text("")
                     env["GITHUB_SHA"] = "0" * 40 if mode == "stale" else sha
-                    result = subprocess.run(["bash", "-c", SCRIPT], cwd=root, env=env, capture_output=True, text=True)
+                    script = SCRIPT
+                    if mode == "truncated":
+                        # Simulate a shell that stops after Gradle without failing.
+                        script = SCRIPT.replace('cd "$scratch/native"', "exit 0")
+                    result = subprocess.run(["bash", "-c", script], cwd=root, env=env,
+                                            input="parent input", capture_output=True, text=True)
                     self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
                     self.assertNotIn("private test name", result.stdout + result.stderr)
                     self.assertFalse(list(root.glob("host-inventory.*")))
                     stages = (tools / "log").read_text().splitlines()
-                    if mode == "stale":
+                    if mode != "stale":
+                        self.assertEqual((tools / "stdin").read_bytes(), b"")
+                    if mode == "truncated":
+                        self.assertEqual(stages, ["gradle", "reference"])
+                    elif mode == "stale":
                         self.assertFalse(stages)
                     elif mode == "extra":
                         self.assertIn("::warning::1 tests selected", result.stdout)

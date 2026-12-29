@@ -56,7 +56,7 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      - name: Compare full runs and check selection on unchanged inputs
+      - name: Compare full runs and check both selection controls
         run: |
           set -euo pipefail
           umask 077
@@ -67,14 +67,8 @@ jobs:
             git clone --quiet --no-local --no-tags --depth=1 app "$scratch/$tree"
             test "$(git -C "$scratch/$tree" rev-parse HEAD)" = "$GITHUB_SHA"
           done
-          # Keep raw diagnostics and IDs local, including failures from test workers.
-          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
-            HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
-            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
-            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
-            AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
-            TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" scratch="$scratch" sha="$GITHUB_SHA" \
-            bash -euo pipefail <<'CHECK' 2>"$scratch/diagnostics"
+          # A build can read stdin. Keep the rest of the checks in a separate file.
+          cat > "$scratch/inventory.sh" <<'CHECK'
           cd "$scratch/reference"
           echo 'Running the full Gradle reference'
           ./gradlew --no-daemon --no-build-cache --max-workers=2 testAndroidHostTest :fake-frigate:test > "$scratch/gradle.log"
@@ -108,4 +102,15 @@ jobs:
           python3 -B scripts/ci/tandoor_axiom_control.py edit "$scratch"
           tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/edited.tsv" > "$scratch/edited.json"
           select_tests edited edited
+          touch "$scratch/inventory-complete"
           CHECK
+          # Keep raw diagnostics and IDs local, including failures from test workers.
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
+            AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
+            TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" scratch="$scratch" sha="$GITHUB_SHA" \
+            bash -euo pipefail "$scratch/inventory.sh" </dev/null 2>"$scratch/diagnostics"
+          test -f "$scratch/inventory-complete"
+          test ! -L "$scratch/inventory-complete"
