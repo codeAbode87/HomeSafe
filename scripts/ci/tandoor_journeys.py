@@ -1,13 +1,16 @@
 """Verify the locked Android CLI inputs before running any agent journeys."""
+import argparse
 import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 from scripts.ci import tandoor_benchmark_server as server
 from scripts.ci import tandoor_device_apks as device
 from scripts.ci import tandoor_preview as preview
+from scripts.ci import tandoor_startup_server as startup
 
 
 APK = Path(".tandoor/debug/androidApp/androidApp-debug.apk")
@@ -45,6 +48,40 @@ def prepare():
     cp = server.classpath(io.BytesIO(helper))
     verified = verify_app(json.loads(app))
     preview.check_container(verified, "journey", dict(os.environ), notifications=False)
+    return cp
+
+
+def model(head):
+    root = Path.cwd()
+    tmp = Path(os.environ["TMPDIR"])
+    runtime = tmp / "runtime"
+    launcher = root / startup.LAUNCHER
+    if (not re.fullmatch(r"[a-f0-9]{40}", head)
+            or tmp.resolve(strict=True) != tmp or not tmp.is_dir() or tmp.stat().st_mode & 0o077
+            or not str(tmp).isprintable() or os.pathsep in str(tmp) or tmp.is_relative_to(root)
+            or launcher.parent.resolve() != launcher.parent
+            or any(os.path.lexists(path) for path in (root / ".tandoor", runtime, launcher))):
+        raise ValueError("expected fresh model journey inputs")
+    startup.check_revision(root, os.environ, head)
+    entries = [Path(entry) for entry in prepare().split(os.pathsep)]
+    startup.check_revision(root, os.environ, head)
+    # Both Nines plans start their own server, with scene-specific arguments.
+    # Install precisely the validated runtime, outside the uploaded reports.
+    startup.install(entries, runtime, launcher)
+    print("Verified model journey APK and installed locked fake Frigate")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--model-head")
+    args = parser.parse_args(argv)
+    if args.model_head is not None:
+        try:
+            model(args.model_head)
+        except Exception:
+            raise SystemExit("Model journey preparation failed") from None
+        return
+    cp = prepare()
     # Keep runner-local paths out of both CI logs and the uploaded results.
     with (Path(os.environ["TMPDIR"]) / "server.classpath").open("x") as output:
         output.write(cp)
@@ -52,4 +89,4 @@ def prepare():
 
 
 if __name__ == "__main__":
-    prepare()
+    main()
