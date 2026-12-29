@@ -9,6 +9,11 @@ on:
       - 'scripts/ci/tandoor_debug_services.py'
       - 'scripts/ci/test_tandoor_debug_services.py'
       - 'scripts/ci/test_tandoor_debug_services_workflow.py'
+      - 'scripts/ci/tandoor_services_*.py'
+      - 'scripts/ci/test_tandoor_services_*.py'
+      - 'scripts/ci/tandoor_services_overlay.json'
+      - '**/*.xdl'
+      - 'tandoor.lock'
 
 permissions:
   contents: read
@@ -63,5 +68,6 @@ jobs:
               TANDOOR_DEBUG_SERVICES_ENGINE="$engine" TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
               python3 -B -m "$@"
           }
-          isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services
+          isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services \
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked
           isolated scripts.ci.tandoor_debug_services --engine "$engine" --sha "$GITHUB_SHA"

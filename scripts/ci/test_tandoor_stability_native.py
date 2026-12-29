@@ -100,29 +100,114 @@ class StabilityOverlay(unittest.TestCase):
                     native.clone(ROOT, self.scratch, sha)
             self.assertIn("--no-local", run.call_args.args[0])
 
+    def test_output_directory_is_independent_and_new(self):
+        output = self.tmp / "output"
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp)
+        self.assertEqual(native.prepare_output(alias / output.name), output)
+        self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+        broken = self.tmp / "broken"
+        broken.symlink_to(self.tmp / "missing")
+        for path in (Path("relative"), output, ROOT / "test-output", broken):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                native.prepare_output(path)
+
+    @patch.object(native.artifacts, "export_apk")
     @patch.object(native.subprocess, "run")
-    def test_strict_flag_and_lock_preserved(self, run):
+    def test_strict_flag_and_lock_preserved(self, run, export):
         (self.scratch / "tandoor.lock").write_bytes(b"fixture")
-        apk = self.scratch / ".tandoor/debug/androidApp/app.apk"
+        apk = self.scratch / native.artifacts.APK
         apk.parent.mkdir(parents=True)
-        with ZipFile(apk, "w") as archive:
-            archive.writestr("AndroidManifest.xml", "manifest")
-            archive.writestr("classes.dex", "dex")
-            archive.writestr("META-INF/CERT.RSA", "signature")
-            archive.writestr("META-INF/other.version", "version")
-        report = dict(ok=True, warnings=[], apk=str(apk))
-        run.return_value.stdout = json.dumps(report)
-        env = {"TANDOOR_STRICT_IMPORT": "1"}
-        result = native.build(self.scratch, env, b"fixture", instrumented=False)
+        report = dict(ok=True, signed=True, warnings=[], apk=str(apk))
+        env = {"TANDOOR_STRICT_IMPORT": ""}
+
+        def execute(*args, **kwargs):
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", "manifest")
+                archive.writestr("classes.dex", "dex")
+                archive.writestr("META-INF/CERT.RSA", "signature")
+                archive.writestr("META-INF/other.version", "version")
+            return subprocess.CompletedProcess(args, 0, json.dumps(report))
+
+        run.side_effect = execute
+        result = native.build(self.scratch, env, b"fixture", instrumented=False, output=self.tmp)
         self.assertEqual(set(result), {"classes.dex", "AndroidManifest.xml", "META-INF/other.version"})
         self.assertIn("--locked", run.call_args.args[0])
         self.assertEqual(run.call_args.kwargs["env"]["TANDOOR_STRICT_IMPORT"], "1")
+        self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "")
+        export.assert_called_once_with(self.scratch, apk, self.tmp, run.call_args.kwargs["env"])
+        with self.assertRaisesRegex(ValueError, "pre-existing"):
+            native.build(self.scratch, env, b"fixture", instrumented=False)
+        apk.unlink()
         with self.assertRaisesRegex(ValueError, "lock changed"):
             native.build(self.scratch, env, b"other", instrumented=False)
+        apk.unlink()
+        report["signed"] = False
+        with self.assertRaisesRegex(ValueError, "build failed"):
+            native.build(self.scratch, env, b"fixture", instrumented=False, output=self.tmp)
+        apk.unlink()
+        report["signed"] = True
         report["warnings"] = [{"message": "compiler plugin inputs differ since the comparison"}]
-        run.return_value.stdout = json.dumps(report)
         with self.assertRaisesRegex(ValueError, "import comparison"):
             native.build(self.scratch, env, b"fixture", instrumented=False)
+        native.build(self.scratch, env, b"fixture", instrumented=True, output=self.tmp)
+        self.assertEqual(run.call_args.kwargs["env"], env)
+        export.assert_called_once()
         run.side_effect = subprocess.CalledProcessError(1, ["tandoor"])
         with self.assertRaises(subprocess.CalledProcessError):
             native.build(self.scratch, env, b"fixture", instrumented=True)
+
+    def test_export_order_and_failure_boundaries(self):
+        original = (ROOT / "tandoor.lock").read_bytes()
+        lock = self.scratch / "tandoor.lock"
+        lock.write_bytes(original)
+        events = []
+
+        def clone(source, checkout, sha):
+            self.assertEqual(checkout, checkout.resolve())
+            checkout.mkdir()
+            (checkout / "tandoor.lock").write_bytes(lock.read_bytes())
+
+        def build(checkout, env, expected, *, instrumented, output=None):
+            if not instrumented:
+                (output / "original").touch()
+            else:
+                self.assertIsNone(output)
+            return {}
+
+        def inputs(root, reports, marker):
+            yield "row"
+            events.append("validated")
+
+        def export(reports, output):
+            self.assertEqual(reports, reports.resolve())
+            (output / "reports").mkdir()
+            events.append("reports")
+
+        def compare(rows, comparator, stdlib):
+            self.assertEqual(rows, ["row"])
+            events.append("compare")
+            return 1
+
+        def run(name):
+            return native.main(["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / name)])
+
+        with (patch.object(native.gate, "ROOT", self.scratch), patch.object(native, "clone", clone),
+              patch.object(native, "artifact"), patch.object(native, "build", build),
+              patch.object(native, "overlay"), patch.object(native.subprocess, "run"),
+              patch.object(native, "verify_lock"), patch.object(native.gate, "compare", compare),
+              patch.object(native.artifacts, "export_reports", export)):
+            with patch.object(native.gate, "inputs", inputs):
+                self.assertEqual(run("failed"), 1)
+                self.assertEqual(events, ["validated", "reports", "compare"])
+                self.assertTrue((self.tmp / "failed/original").is_file())
+                self.assertTrue((self.tmp / "failed/reports").is_dir())
+            with patch.object(native.gate, "inputs", side_effect=ValueError("invalid report")):
+                with self.assertRaisesRegex(ValueError, "invalid report"):
+                    run("invalid")
+                self.assertTrue((self.tmp / "invalid/original").is_file())
+                self.assertFalse((self.tmp / "invalid/reports").exists())
+            lock.write_bytes(original.replace(b"[jvmApplication :fake-frigate]", b"[other]"))
+            with self.assertRaisesRegex(ValueError, "JVM runtime proof"):
+                run("missing-proof")
+            self.assertFalse((self.tmp / "missing-proof/original").exists())

@@ -12,11 +12,11 @@ import hashlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 if __package__:
@@ -45,51 +45,7 @@ def inventory():
 
 
 def class_inventory(names, native):
-    # Separate APKs can compile the same helper. Preserve every owner here
-    # and require a unique owner for each class that actually runs.
-    root = Path.cwd().resolve()
-    classes = {}
-
-    def failed(error):
-        raise error
-
-    for name in names:
-        if name == "journeys":
-            continue
-        module = "androidApp" if name == "e2e" else name
-        if native:
-            base = root / ".tandoor/debug" / (module + "@androidTest")
-            folders = [base / part for part in ("kotlin", "javac")]
-        elif name == "e2e":
-            folders = (root / module).glob("build/intermediates/*/debugAndroidTest/*/classes")
-        else:
-            base = root / module if (root / module / "build").is_dir() else root / "features" / module
-            folders = base.glob("build/classes/*/android/deviceTest")
-        for folder in folders:
-            require(not folder.is_symlink())
-            if native and not folder.exists():
-                continue  # A Kotlin-only module may have no javac output.
-            require(folder.resolve(strict=True) == folder and folder.is_dir())
-            for directory, children, files in os.walk(folder, onerror=failed):
-                require(not any((Path(directory) / child).is_symlink() for child in children))
-                for file in files:
-                    if not file.endswith(".class"):
-                        continue
-                    path = Path(directory) / file
-                    require(not path.is_symlink() and path.is_file() and path.stat().st_size)
-                    cls = ".".join(path.relative_to(folder).with_suffix("").parts)
-                    journey = name == "app" and cls.startswith(runner.JOURNEYS + ".")
-                    suite = "journeys" if journey else name
-                    owners = classes.setdefault(cls, {})
-                    require(suite not in owners)
-                    owners[suite] = path
-    require({suite for owners in classes.values() for suite in owners} == set(names))
-    if not native:
-        # The runner stores only one path per name. It must be a real
-        # candidate even when another suite compiled the same helper.
-        compiled = runner.compiled_classes(names)
-        require(compiled.keys() == classes.keys())
-        require(all(classes[cls].get(suite) == root / file for cls, (suite, file) in compiled.items()))
+    classes = runner.strict_compiled_classes(names, native)
     return {digest(cls): sorted(owners) for cls, owners in classes.items()}
 
 
@@ -254,27 +210,70 @@ def compare(native, reference, sha):
     return counts
 
 
+def check_selection(report, results):
+    """Consume a controlled selection from the full run without launching any tests."""
+    # collect and validate already checked this summary against every XML case
+    # and its compiled suite. Use ordinary methods so a class filter cannot
+    # silently stand in for a method selection.
+    records = {}
+    passing = []
+    for key, outcome in sorted(read_json(results / "results.json").items()):
+        cls, _, method = key.partition("#")
+        name, = report["classes"][digest(cls)]
+        records[key] = name
+        if name != "e2e" and outcome == "passed" and method.isidentifier():
+            passing.append(key)
+    sizes = Counter(key.partition("#")[0] for key in records)
+    selected = next((key for key in passing if sizes[key.partition("#")[0]] > 1), None)
+    require(selected is not None)
+    always = next((key for key in passing if records[key] != records[selected]), None)
+    require(always is not None)
+
+    with TemporaryDirectory() as tmp:
+        baseline, requested = Path(tmp, "suites.tsv"), Path(tmp, "selected.txt")
+        baseline.write_text("".join(f"{key}\t{name}\t{'always' if key == always else 'witness'}\n"
+                                    for key, name in records.items()), encoding="utf-8")
+        requested.write_text(selected + "\n", encoding="utf-8")
+        inputs = [(name, "", "", []) for name in report["inventory"]]
+        with redirect_stdout(io.StringIO()):
+            chosen, skipped = runner.only_selected(inputs, requested, baseline, native=True)
+
+    # A singleton unwitnessed class can legitimately use a class filter.
+    cls = always.partition("#")[0]
+    expected = {records[selected]: ["-e", "class", selected],
+                records[always]: ["-e", "class", always if sizes[cls] > 1 else cls], "e2e": []}
+    require(len(chosen) == len(expected) and {name: args for name, _, _, args in chosen} == expected)
+    require(skipped == sum(name != "e2e" for name in records.values()) - 2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
     export = commands.add_parser("export")
     export.add_argument("--plan", choices=(*REFERENCE, "native"), required=True)
-    export.add_argument("--results", type=Path, default=Path("apksim-results"))
     export.add_argument("--out", type=Path, required=True)
+    probe = commands.add_parser("check-selection")
+    for command in (export, probe):
+        command.add_argument("--results", type=Path, default=Path("apksim-results"))
+    probe.set_defaults(plan="native")
     check = commands.add_parser("compare")
     check.add_argument("--plan", choices=REFERENCE)
     check.add_argument("--native", type=Path, required=True)
     check.add_argument("--reference", type=Path, required=True)
-    for command in (export, check):
+    for command in (export, check, probe):
         command.add_argument("--sha", required=True)
     args = parser.parse_args(argv)
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.sha))
-        if args.command == "export":
+        if args.command in ("export", "check-selection"):
             head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL)
             require(head.strip() == args.sha)
             report = collect(args.plan, args.sha, args.results)
             validate(report, args.sha, (args.plan,))
+            if args.command == "check-selection":
+                check_selection(report, args.results)
+                print("Verified native method selection, unwitnessed test and full E2E scope")
+                return 0
             with args.out.open("x") as output:
                 json.dump(report, output, sort_keys=True)
             print(f"Exported {len(report['reports'])} device suites ({args.plan})")

@@ -5,9 +5,22 @@ on:
   pull_request:
     paths:
       - '.github/workflows/tandoor-stability.yml'
+      - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/tandoor_stability*.py'
       - 'scripts/ci/tandoor_stability/**'
       - 'scripts/ci/test_tandoor_stability*.py'
+      # Include new modules and removed baselines even before MODULES is updated.
+      - '**/*.stability'
+      - 'compose_stability_config.conf'
+      - '**/build.gradle'
+      - '**/build.gradle.kts'
+      - 'settings.gradle'
+      - 'settings.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - '**/tandoor.xdl'
+      - 'tandoor.lock'
+      - '**/src/commonMain/**/*.kt'
+      - '**/src/androidMain/**/*.kt'
 
 permissions:
   contents: read
@@ -46,12 +59,15 @@ jobs:
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
           import os
           from pathlib import Path
+          from scripts.ci import tandoor_stability as gate
           from scripts.ci import tandoor_stability_native as native
+          gate.check_sources(gate.ROOT)
           for name in native.ARTIFACTS:
               native.artifact(Path(os.environ["STABILITY_JARS"]), name)
           PY
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
-            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native
+            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
+            scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine
@@ -60,15 +76,44 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      # No caches, signing credentials or uploads. Neither APK leaves the temporary clone.
+      # No caches, signing credentials or uploads. Only the original debug APK and reports are staged in runner temp.
       - name: Verify locked debug, then analyze a disposable plugin overlay
         working-directory: app
         run: |
           set -euo pipefail
+          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
-            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars"
-          git diff --exit-code "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
+              --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+                echo "Native stability comparison failed"
+                exit 1
+              }
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+          from scripts.ci.tandoor_stability import MODULES
+
+          root = Path(sys.argv[1])
+          expected = {root / "reports" / module / "stability-info.json" for module in MODULES}
+          if len(expected) != 11 or root.is_symlink() or not root.is_dir():
+              sys.exit("Unexpected stability output")
+          expected.add(root / "androidApp-debug.apk")
+          for directory, dirs, files in os.walk(root, onerror=lambda _: sys.exit("Cannot inspect stability output")):
+              if any((Path(directory) / name).is_symlink() for name in dirs):
+                  sys.exit("Redirected stability output")
+              for name in files:
+                  path = Path(directory) / name
+                  if (path not in expected or path.is_symlink() or not path.is_file()
+                          or path.stat().st_nlink != 1 or not path.stat().st_size):
+                      sys.exit("Unexpected stability file")
+                  expected.remove(path)
+          if expected:
+              sys.exit("Incomplete stability output")
+          print("Verified debug APK and 11 stability reports")
+          PYTHON
+          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'

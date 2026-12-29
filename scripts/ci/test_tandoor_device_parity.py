@@ -54,7 +54,7 @@ class DeviceParity(unittest.TestCase):
             base = Path(module, "build/classes", part, "android/deviceTest")
         path = base / (cls.replace(".", "/") + ".class")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"Private bytecode first second")
+        path.write_bytes(b"\xca\xfe\xba\xbePrivate bytecode first second")
         return path
 
     def save(self):
@@ -295,7 +295,7 @@ class DeviceParity(unittest.TestCase):
             original.write_bytes(b"")
             with self.assertRaises(ValueError):
                 self.export(plan)
-            original.write_bytes(b"restored")
+            original.write_bytes(b"\xca\xfe\xba\xberestored")
             original.rename("old.class")
             with self.assertRaises(ValueError):
                 self.export(plan)
@@ -314,6 +314,54 @@ class DeviceParity(unittest.TestCase):
                         {**reference["classes"], parity.digest("Privateapp"): ["app", "shared"]}):
             with self.assertRaises(ValueError):
                 parity.compare(native, dict(reference, classes=classes), SHA)
+
+    def probe(self, expected):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            with patch.object(parity.subprocess, "check_output", return_value=SHA):
+                self.assertEqual(parity.main(["check-selection", "--sha", SHA]), expected)
+        self.assertNotIn("Private", output.getvalue())
+        self.assertEqual("Verified native method selection" in output.getvalue(), expected == 0)
+
+    def test_controlled_native_selection_consumes_full_run(self):
+        for suite in ("app", "shared"):
+            self.compile(suite, "PrivateHelper", True)
+        before = {file: file.read_bytes() for file in OUT.iterdir()}
+        self.probe(0)
+        self.assertEqual(before, {file: file.read_bytes() for file in OUT.iterdir()})
+        self.assertFalse(Path(".axiom").exists())
+        self.rows["app"].append(("Privateapp", "second", ""))
+        self.save()
+        self.probe(0)
+
+    def test_controlled_selection_rejects_false_success(self):
+        original = parity.runner.only_selected
+        for defect in ("whole_class", "wrong_method", "lost_always", "narrow_e2e", "fallback"):
+            def broken(inputs, requested, baseline, *, native):
+                self.assertTrue(native)
+                self.assertEqual(requested.read_text(), "Privateshared#first\n")
+                self.assertIn("Privateapp#first\tapp\talways\n", baseline.read_text())
+                chosen, skipped = original(inputs, requested, baseline, native=native)
+                if defect == "fallback":
+                    return inputs, 0
+                if defect == "lost_always":
+                    return [row for row in chosen if row[0] != "app"], skipped
+                for name, _, _, args in chosen:
+                    if defect == "narrow_e2e" and name == "e2e":
+                        args.extend(["-e", "class", "Privatee2e"])
+                    if name == "shared" and defect in ("whole_class", "wrong_method"):
+                        args[2] = "Privateshared" if defect == "whole_class" else "Privateshared#second"
+                return chosen, skipped
+
+            with self.subTest(defect=defect), patch.object(parity.runner, "only_selected", broken):
+                self.probe(1)
+
+    def test_controlled_selection_requires_real_multimethod_class_and_full_results(self):
+        (OUT / "app.xml").unlink()
+        self.probe(1)
+        self.rows["shared"] = self.rows["shared"][1:]  # same method twice
+        self.save()
+        self.probe(1)
 
     def test_cli_and_redaction(self):
         output = io.StringIO()

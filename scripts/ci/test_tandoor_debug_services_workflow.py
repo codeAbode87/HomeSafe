@@ -20,7 +20,12 @@ class DebugServicesWorkflow(unittest.TestCase):
       - '.github/workflows/tandoor-debug-services.yml'
       - 'scripts/ci/tandoor_debug_services.py'
       - 'scripts/ci/test_tandoor_debug_services.py'
-      - 'scripts/ci/test_tandoor_debug_services_workflow.py'""")
+      - 'scripts/ci/test_tandoor_debug_services_workflow.py'
+      - 'scripts/ci/tandoor_services_*.py'
+      - 'scripts/ci/test_tandoor_services_*.py'
+      - 'scripts/ci/tandoor_services_overlay.json'
+      - '**/*.xdl'
+      - 'tandoor.lock'""")
         self.assertIn("github.event_name == 'workflow_dispatch' || "
                       "github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("permissions:\n  contents: read\n\njobs:", WORKFLOW)
@@ -68,6 +73,9 @@ echo "$3" >> calls
 if [ "$3" = unittest ]; then
     test "$4" = scripts.ci.test_tandoor_debug_services_workflow
     test "$5" = scripts.ci.test_tandoor_debug_services
+    test "$6" = scripts.ci.test_tandoor_services_mode
+    test "$7" = scripts.ci.test_tandoor_services_overlay
+    test "$8" = scripts.ci.test_tandoor_services_locked
 else
     test "$4" = --engine
     test "$5" = "$TANDOOR_DEBUG_SERVICES_ENGINE"

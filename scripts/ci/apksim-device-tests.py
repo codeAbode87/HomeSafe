@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --selected FILE --suites FILE | --one-process | --isolate-e2e]
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
@@ -46,6 +46,11 @@ holds now is read from its compiled test classes: a selected class in none of th
 host-only test, and is dropped; where a class no longer has the selected method (renamed or deleted), the
 whole class runs, or the whole suite if the class declares no test any more. Any other suite with nothing selected isn't started.
 
+--isolate-e2e runs every installed-app test in a fresh JVM. With --selected and --suites,
+use only the Tandoor compiler outputs from the same clean locked assembly as the staged APKs.
+Invalid compiler roots block selection. An unresolved test ID runs every suite, including
+all isolated E2Es. No Gradle outputs are consulted.
+
 --check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
 selection would have left out.
 
@@ -54,6 +59,7 @@ Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (eve
 """
 import argparse, concurrent.futures, contextlib, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 JOURNEYS = "com.meticulouscreations.homesafe.integration"
 # More failures than this in one suite is not a flake: don't spend minutes rerunning them.
@@ -108,8 +114,8 @@ def main():
     parser.add_argument("--one-process", action="store_true")
     parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Tandoor")
     options = parser.parse_args()
-    if options.isolate_e2e and (options.one_process or options.selected or options.record):
-        parser.error("--isolate-e2e requires a full unrecorded run")
+    if options.isolate_e2e and (options.one_process or options.record):
+        parser.error("--isolate-e2e cannot be combined with --one-process or --record")
     if options.record and (options.selected or not options.axiom_home):
         parser.error("--record runs every test and needs --axiom-home")
     if bool(options.selected) != bool(options.suites):
@@ -168,7 +174,18 @@ def main():
 
     skipped_tests = 0
     if options.selected:
-        suites, skipped_tests = only_selected(suites, options.selected, options.suites)
+        if options.isolate_e2e:
+            from tandoor_device_apks import suites as locked_modules
+            try:
+                modules = locked_modules(Path(root).resolve(), Path("tandoor.lock").read_text())
+                expected = (set(modules) - {"androidApp"}) | {"e2e", "journeys"}
+                if {name for name, *_ in suites} != expected:
+                    raise ValueError
+                suites, skipped_tests = only_selected(suites, options.selected, options.suites, native=True)
+            except (OSError, ValueError):
+                sys.exit("Invalid or incomplete Tandoor device selection inputs")
+        else:
+            suites, skipped_tests = only_selected(suites, options.selected, options.suites)
 
     def instrument(name, app, test, args):
         start = time.time()
@@ -337,8 +354,13 @@ def check_selection(out, selected_file, suites_file):
     return 1 if missed else 0
 
 
-def only_selected(suites, selected_file, suites_file):
+def only_selected(suites, selected_file, suites_file, *, native=False):
     """The suites narrowed to the selected tests, and how many tests that leaves out."""
+    names = [suite[0] for suite in suites]
+    if native:
+        for path in (Path(selected_file), Path(suites_file)):
+            if not path.is_file() or path.is_symlink():
+                raise ValueError("Missing or redirected native selection inputs")
     with open(selected_file, encoding="utf-8") as f:
         selected = {line.rstrip("\n") for line in f if line.strip()}
     known = {}  # test -> suite
@@ -346,15 +368,42 @@ def only_selected(suites, selected_file, suites_file):
     with open(suites_file, encoding="utf-8") as f:
         for line in f:
             test, suite, kind = line.rstrip("\n").split("\t")
+            if native and (test in known or suite not in names or kind not in ("witness", "always")):
+                raise ValueError("Ambiguous device test record")
             known[test] = suite
             if kind == "always":
                 always.add(test)
-    if not known:
+    if not known and not native:
         sys.exit(f"{suites_file} lists no tests")
-    compiled = compiled_classes([s[0] for s in suites])
-    # A folder that moved would look like every test having been deleted.
-    if lost := sorted((set(known.values()) - {suite for suite, _ in compiled.values()}) & {s[0] for s in suites}):
-        sys.exit(f"no compiled device tests found for {', '.join(lost)}")
+    if native:
+        inventory = strict_compiled_classes(names, native=True)
+        compiled = {}
+        # A missing class might be a deletion or partial compiler output.
+        # Never quietly drop a selected, new or previously recorded test.
+        if "e2e" not in names or set(known.values()) != set(names):
+            raise ValueError("Incomplete device suite record")
+        unresolved = False
+        for test in selected | known.keys():
+            cls, _, method = test.partition("#")
+            if not cls.strip() or not method.split("[")[0].strip() or "\t" in test:
+                raise ValueError("Malformed device test ID")
+            owners = inventory.get(cls)
+            if not owners:
+                unresolved = True
+            elif len(owners) != 1:
+                raise ValueError("Ambiguous device test class")
+            elif test in known and known[test] not in owners:
+                unresolved = True
+            else:
+                compiled[cls], = owners.items()
+        if unresolved:  # Includes host-only Axiom IDs and deleted or moved classes.
+            print("Unresolved device test ID, running every suite", flush=True)
+            return suites, 0
+    else:
+        compiled = compiled_classes(names)
+        # Native inventory already checked every suite before resolving test IDs.
+        if lost := sorted((set(known.values()) - {suite for suite, _ in compiled.values()}) & set(names)):
+            sys.exit(f"no compiled device tests found for {', '.join(lost)}")
     wanted = {}  # suite -> the tests, or whole classes, to run there
     for test in sorted(selected | always):
         cls, _, method = test.partition("#")
@@ -409,6 +458,62 @@ def class_argument(tests, suite_tests):
         part = test.replace("\\", "\\\\").replace(",", "\\,") if cls in partial else cls
         parts[part] = None
     return ",".join(parts)
+
+
+def strict_compiled_classes(names, native):
+    """Return each class's compiler output by suite, including unselected suites."""
+    def require(condition):
+        if not condition:
+            raise ValueError("Invalid or incomplete device class inventory")
+
+    require(len(names) == len(set(names)))
+    # Separate test APKs can define the same helper. Keep every owner and
+    # reject duplicate outputs within an APK before resolving any test IDs.
+    root = Path.cwd().resolve()
+    classes = {}
+
+    def failed(error):
+        raise error
+
+    for name in names:
+        if name == "journeys":
+            continue
+        module = "androidApp" if name == "e2e" else name
+        if native:
+            base = root / ".tandoor/debug" / (module + "@androidTest")
+            folders = [base / part for part in ("kotlin", "javac")]
+        elif name == "e2e":
+            folders = (root / module).glob("build/intermediates/*/debugAndroidTest/*/classes")
+        else:
+            base = root / module if (root / module / "build").is_dir() else root / "features" / module
+            folders = base.glob("build/classes/*/android/deviceTest")
+        for folder in folders:
+            require(not folder.is_symlink())
+            if native and not folder.exists():
+                continue  # A Kotlin-only module may have no javac output.
+            require(folder.resolve(strict=True) == folder and folder.is_dir())
+            for directory, children, files in os.walk(folder, onerror=failed):
+                require(not any((Path(directory) / child).is_symlink() for child in children))
+                for file in files:
+                    if not file.endswith(".class"):
+                        continue
+                    path = Path(directory) / file
+                    require(not path.is_symlink() and path.is_file() and path.stat().st_size)
+                    if native:
+                        with path.open("rb") as bytecode:
+                            require(bytecode.read(4) == b"\xca\xfe\xba\xbe")
+                    cls = ".".join(path.relative_to(folder).with_suffix("").parts)
+                    journey = name == "app" and cls.startswith(JOURNEYS + ".")
+                    suite = "journeys" if journey else name
+                    owners = classes.setdefault(cls, {})
+                    require(suite not in owners)
+                    owners[suite] = path
+    require({suite for owners in classes.values() for suite in owners} == set(names))
+    if not native:
+        compiled = compiled_classes(names)
+        require(compiled.keys() == classes.keys())
+        require(all(classes[cls].get(suite) == root / file for cls, (suite, file) in compiled.items()))
+    return classes
 
 
 def compiled_classes(suites):
