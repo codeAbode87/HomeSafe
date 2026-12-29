@@ -66,6 +66,17 @@ class StartupOverlayTest(unittest.TestCase):
         with patch.object(overlay, "ENGINE_SHA", "0" * 40), self.assertRaises(ValueError):
             self.load()
 
+    def test_library_entries_need_a_source_repository(self):
+        entry = b"\nlibrary a:b:1 b-1.aar " + b"0" * 64 + b" %s\n"
+        for source, valid in ((b"google", True), (b"google b.aar", True), (b"?", False), (b"? b.aar", False)):
+            with self.subTest(source=source):
+                capture = self.capture._replace(lock=LOCK + entry % source)
+                if valid:
+                    overlay.encode(self.project, os.environ, capture)
+                else:
+                    with self.assertRaises(ValueError):
+                        overlay.encode(self.project, os.environ, capture)
+
     def test_reject_invalid_overrides_and_locks(self):
         for lock in (LOCK + b"[gaps]\n", LOCK.replace(b"android", b"all"),
                      LOCK.replace(b"benchmarkRelease", b"debug"), LOCK + b"/tmp/checkout", LOCK + b"../outside", LOCK * 2):

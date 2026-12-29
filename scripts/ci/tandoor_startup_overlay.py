@@ -68,6 +68,9 @@ def _encode(debug, config, captured, engine):
             and re.search(rb"^\[import\]\nbenchmarkRelease\n[0-9a-f]{32}\n(?:\n|\Z)", lock, re.M)
             and re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
             and b"[gaps]" not in lock)
+    # Offline imports with an engine lacking repository provenance record "?".
+    # CI resolves online, so such a lock can never match its strict import.
+    require(not re.search(rb"^library .* \?(?: |$)", lock, re.M))
     manifest = {"schema": 1, "engine": engine, "configuration": config,
                 "fixture": captured.fixture_digest.hex(), "debug": _hashes(debug),
                 "benchmarkRelease": _hashes(effective)}

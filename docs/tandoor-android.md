@@ -107,6 +107,8 @@ python3 -I -B scripts/ci/regenerate_startup_model.py \
 diff -ru ci/benchmarkRelease /absolute/new-output
 ```
 
+Import online. An offline import with the pinned engine can record `?`
+instead of each library's repository, and generation rejects that lock.
 Review the differences, copy only the generated files into
 `ci/benchmarkRelease/` and commit them for CI qualification.
 Keep local properties and Gradle extraction files out of the overlay.
