@@ -49,8 +49,8 @@ def checks(paths):
                 or path in ("compose_stability_config.conf", "androidApp/debug-signing.ks",
                             "androidApp/lint-baseline.xml", "greenlight.toml",
                             ".github/workflows/build-runner.yml", ".github/workflows/tandoor-nightly.yml",
-                            ".github/workflows/device-tests-nightly.yml", "scripts/ci/test_nightly_reference.py",
-                            "scripts/ci/apksim-device-tests.py", ".github/workflows/apksim.yml")
+                            ".github/workflows/device-tests-nightly.yml",
+                            "scripts/ci/apksim-device-tests.py")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
         if (path in (".github/workflows/tandoor-preview.yml", ".github/workflows/preview-apk.yml",

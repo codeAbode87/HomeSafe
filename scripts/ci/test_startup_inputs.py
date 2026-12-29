@@ -115,7 +115,7 @@ class StartupInputsTest(unittest.TestCase):
 
     def test_a_push_that_leaves_the_apk_alone_reuses_it(self):
         before = self.apk()
-        self.commit("docs/build.md", "relay/relay.py", ".github/workflows/apksim.yml", ".claude/skills/apksim/SKILL.md",
+        self.commit("docs/build.md", "relay/relay.py", ".github/workflows/tandoor-native.yml", ".claude/skills/apksim/SKILL.md",
                     "scripts/ci/startup-perf.py", "tools/nines/ci/pr.sh", "journeys/shell.yaml",
                     "fake-frigate/src/main/Server.kt", "app/src/integrationTest/Journey.kt")
         self.assertEqual(before, self.apk())

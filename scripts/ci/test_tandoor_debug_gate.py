@@ -58,18 +58,20 @@ class DebugGate(unittest.TestCase):
 
     def test_existing_merge_and_play_gates_still_require_debug_success(self):
         required = job("ci-green")
-        self.assertIn("needs: [already-tested, tandoor-native, tandoor-preview, gradle, unit-tests, greenlight, "
-                      "relay, android-ui, startup-perf, ios-runner, ios-watch, ios-hosted]", required)
+        self.assertIn("needs: [already-tested, tandoor-native, tandoor-preview, gradle, greenlight, "
+                      "relay, journey-audit, startup-perf, ios-runner, ios-watch, ios-hosted]", required)
         self.assertIn('del(."tandoor-native", ."tandoor-preview") | to_entries', required)
         self.assertIn('.value.result != "success"', required)
         self.assertNotRegex(required, r'not_run=.*gradle')
         publish = job("publish-internal")
-        self.assertIn("needs: [gradle, unit-tests, greenlight, relay, android-ui, startup-perf]", publish)
+        self.assertIn("needs: [already-tested, gradle, tandoor-native, greenlight, relay, journey-audit, startup-perf]", publish)
         self.assertIn("""    if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-      && needs.gradle.result == 'success' && needs.android-ui.result == 'success'
-      && needs.unit-tests.result == 'success' && needs.greenlight.result == 'success'
+      && needs.gradle.result == 'success' && needs.journey-audit.result == 'success'
+      && (needs.tandoor-native.result == 'success'
+      || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
+      && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
 """, publish)
         self.assertIn("environment: play-internal", publish)

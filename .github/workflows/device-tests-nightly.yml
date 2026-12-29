@@ -1,5 +1,5 @@
 # Pull requests run only the device tests their change reaches, and main runs the suites in shards,
-# each a process of its own (CI's android-ui job). Once a night, on main as it is, every device test
+# each a process of its own (tandoor-native.yml). Once a night, on main as it is, every device test
 # runs on apksim twice from the same locked Tandoor build:
 # - "all": as main runs them, so a test that has begun to fail or flake without a change shows up;
 # - "one-process": each module's tests in one process, in order, as they would on a device. A test

@@ -19,7 +19,6 @@ class NightlyReport(unittest.TestCase):
         self.assertIn("cron: '23 10 * * *'", WORKFLOW)
         self.assertIn("  workflow_dispatch:", WORKFLOW)
         self.assertNotIn("pull_request:", WORKFLOW)
-        self.assertNotIn("workflows/apksim.yml", WORKFLOW)
         self.assertEqual(WORKFLOW.count("uses: ./.github/workflows/tandoor-nightly.yml"), 1)
         self.assertIn("report: true", WORKFLOW)
         self.assertIn("needs: devices\n    if: ${{ !cancelled() }}", WORKFLOW)

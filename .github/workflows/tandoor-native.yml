@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
-      require-device-full:
+      # Also match the device tests this change edits, method by method, with what ran.
+      check-edited-tests:
         type: boolean
         default: false
       check-model:
@@ -13,14 +14,11 @@ on:
     outputs:
       device-full:
         value: ${{ jobs.native.outputs.device-full }}
-      device-digest:
-        value: ${{ jobs.native.outputs.device-digest }}
-      digest:
-        value: ${{ jobs.native.outputs.digest }}
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
-  # Pull requests run this before they merge (ci.yml). main runs it every night, and when the lock
+  # Pull requests run this before they merge, and main when that run was on another tree (both in
+  # ci.yml). main also runs it every night, and when the lock
   # changes, so that the saved downloads match it.
   schedule:
     - cron: '37 8 * * *'
@@ -32,7 +30,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tandoor-native-${{ github.ref }}
+  # By workflow too: on main the nightly run must not cancel the one CI is waiting for.
+  group: tandoor-native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,8 +47,6 @@ jobs:
     needs: runner
     outputs:
       device-full: ${{ steps.full.outputs.device-full }}
-      device-digest: device-native-${{ github.run_attempt }}
-      digest: host-native-${{ github.run_attempt }}
     runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 120
     env:
@@ -192,29 +189,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Export native host test digest
-        id: digest
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        working-directory: app
-        run: |
-          python3 -B scripts/ci/tandoor_host_parity.py export --plan native --host "$RUNNER_TEMP/host.json" --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/native.json"
-      - uses: actions/upload-artifact@v7
-        if: steps.digest.outcome == 'success'
-        continue-on-error: true
-        with:
-          name: host-native-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/native.json
-          if-no-files-found: error
-          retention-days: 3
-
       - name: Gate locked lint reports with Greenlight
         working-directory: app
         run: python3 -B scripts/ci/tandoor_greenlight.py
 
       - name: Check for a fresh native device directory
         id: fresh
-        if: github.event_name == 'pull_request'
         continue-on-error: true
         working-directory: app
         run: |
@@ -225,7 +205,7 @@ jobs:
         working-directory: app
         env:
           SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-          REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}
+          REQUIRE_DEVICE_FULL: ${{ inputs.check-edited-tests || false }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/tandoor_device_apks.py
@@ -255,19 +235,14 @@ jobs:
           touch "$RUNNER_TEMP/tandoor-device-started"
           started_ns=$(python3 -I -B -c 'import time; print(time.time_ns())')
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
-            if [ "$REQUIRE_DEVICE_FULL" = true ]; then
-              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-              echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+          TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
-      # The full run owns diagnostics when the Gradle job only audits journeys.
       # Keep raw logs, selection files and Axiom records out of the artifact.
       - name: Stage native device diagnostics
         id: reports
-        if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'
+        if: always() && steps.fresh.outcome == 'success' && steps.full.outcome != 'skipped'
         working-directory: app
         run: |
           python3 -B - <<'PYTHON'
@@ -314,23 +289,6 @@ jobs:
         run: |
           python3 -B -m unittest scripts.ci.test_tandoor_device_stage
           python3 -B -m scripts.ci.tandoor_device_stage
-
-      - name: Export native device digest
-        id: device
-        if: steps.fresh.outcome == 'success'
-        continue-on-error: true
-        working-directory: app
-        run: |
-          python3 -B scripts/ci/tandoor_device_parity.py export --plan native \
-            --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/device-native.json"
-      - uses: actions/upload-artifact@v7
-        if: steps.device.outcome == 'success'
-        continue-on-error: true
-        with:
-          name: device-native-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/device-native.json
-          if-no-files-found: error
-          retention-days: 3
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
