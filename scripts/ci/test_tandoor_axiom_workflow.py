@@ -1,6 +1,7 @@
 """Exercise the workflow shell with disposable Git repositories and fake tools."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,14 @@ SCRIPT = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
 
 
 class AxiomWorkflow(unittest.TestCase):
+    def test_relocation_only_reads_variables_the_job_passes(self):
+        # Its env -i drops everything else, and a missing one fails after half an hour of builds.
+        script = (Path(__file__).parent / "tandoor_axiom_relocation.py").read_text()
+        needed = re.findall(r'"([A-Z_]+)"', script.split("env = {k: os.environ[k] for k in (", 1)[1].split(")}", 1)[0])
+        self.assertIn("GRADLE_USER_HOME", needed)
+        passed = WORKFLOW.split("env -i ", 1)[1].split("bash -euo pipefail", 1)[0]
+        self.assertEqual([name for name in needed if f"{name}=" not in passed], [])
+
     def test_scope_pins_and_permissions(self):
         self.assertIn("  workflow_dispatch:\n  pull_request:\n    paths:", WORKFLOW)
         self.assertIn("'.github/workflows/tandoor-axiom.yml'", WORKFLOW)
