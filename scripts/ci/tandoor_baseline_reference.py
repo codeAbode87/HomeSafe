@@ -21,9 +21,8 @@ else:
 def evidence(root, fixture_weather):
     inputs = gate.inputs(root)
     gate.require((inputs["weather"] is not None) == fixture_weather, "Weather mode mismatch")
-    login = root / "local.credentials.properties"
-    gate.require(login.resolve() == login and login.is_file()
-                 and login.read_text() == "".join(f"{name}={value}\n" for name, _, value in gate.FIELDS)
+    gate.require(all((root / name).resolve() == root / name and (root / name).is_file()
+                     and (root / name).read_text() == text for name, text in gate.logins().items())
                  and gate.digest(root / gate.KEY) == gate.KEY_SHA, "Baseline fixture mismatch")
     return inputs
 
@@ -81,6 +80,7 @@ def verify(source, work, sha, fixture_weather=False, services=None):
         gate.require(staged == proof[1]["services"] and evidence(root, fixture_weather) == proof[1] and not any(
             os.path.lexists(root / module / "build") for module in ("androidApp", "baselineprofile")),
             "Unexpected reference inputs")
+        gate.engine(reference, env, "check", "--android-only", "--gradle")
         started = time.time_ns()
         subprocess.run(["./gradlew", "--no-daemon", "--no-build-cache", "--max-workers=2",
                         ":androidApp:assembleNonMinifiedRelease", ":baselineprofile:assembleNonMinifiedRelease"],
