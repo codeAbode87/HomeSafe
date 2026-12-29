@@ -104,6 +104,12 @@ diagnostics stay private. Greenlight reports new warnings without failing
 the gate. New errors fail the gate, and the native adapter also rejects
 errors before import. A warning mismatch still fails the parity check.
 
+Both lint workflows can reuse the native CI dependency downloads for the
+same runner OS, architecture and committed debug lock. They restore only
+the files directory and copy verified dependencies into an isolated store
+after checking them against the effective lock. A cache miss allows a cold
+run. Neither lint workflow saves this cache or reuses compiled outputs.
+
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.
 For a standalone run, choose `native-only` when dispatching Nightly Android

@@ -8,7 +8,7 @@ import re
 import sys
 from tempfile import TemporaryDirectory
 
-from scripts.ci import tandoor_lint_parity as parity
+from scripts.ci import tandoor_downloads, tandoor_lint_parity as parity
 from scripts.ci.tandoor_services_locked import stage_locked
 from scripts.ci.tandoor_services_mode import classify
 
@@ -79,11 +79,26 @@ def isolate(project, env):
     check_standalone(project, env)
 
 
+def seed_downloads(source, project, env, downloads):
+    # Never run the tools with a shared store. Restore only the content
+    # validated against the effective lock, including any debug overlay.
+    require(downloads.is_absolute() and downloads.resolve() == downloads)
+    for root in (source, project.parent):
+        require(not downloads.is_relative_to(root) and not root.is_relative_to(downloads))
+    store = Path(env["TANDOOR_STORE"])
+    require(store == project.parent / "store" and store.parent.resolve(strict=True) == store.parent)
+    store.mkdir(mode=0o700)
+    count = tandoor_downloads.seed(project / "tandoor.lock", downloads, store / "files")
+    require(type(count) is int and count >= 0)
+    return count
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--native-only", action="store_true", help="validate native reports without a Gradle run")
+    parser.add_argument("--downloads", type=Path, help="read-only restored downloads outside the checkout")
     args = parser.parse_args(argv)
     stage = "setup"
     try:
@@ -116,6 +131,10 @@ def main(argv=None):
             if args.native_only:
                 stage = "Gradle isolation"
                 isolate(project, env)
+
+            if args.downloads is not None:
+                stage = "download verification"
+                seeded = seed_downloads(source, project, env, args.downloads)
 
             stage = "locked debug lint"
             raw = parity.run(project, env, "tandoor", "lint", ":androidApp", "--variant", "debug",
@@ -154,6 +173,8 @@ def main(argv=None):
         label = "native lint" if args.native_only else "lint comparison"
         print(f"Nightly {label} failed during {stage}", file=sys.stderr)
         return 1
+    if args.downloads is not None:
+        print("Verified cached downloads:", seeded, file=sys.stderr)
     print(json.dumps(counts, sort_keys=True))
     return 0
 

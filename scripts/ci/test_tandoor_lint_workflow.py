@@ -19,6 +19,8 @@ class LockedLintWorkflow(unittest.TestCase):
     paths:
       - '.github/workflows/tandoor-lint-parity.yml'
       - '.github/workflows/android-lint-nightly.yml'
+      - 'scripts/ci/tandoor_downloads.py'
+      - 'scripts/ci/test_tandoor_downloads.py'
       - 'scripts/ci/tandoor_nightly_lint.py'
       - 'scripts/ci/test_tandoor_nightly_lint*.py'
       - 'scripts/ci/tandoor_services_*'
@@ -34,7 +36,7 @@ class LockedLintWorkflow(unittest.TestCase):
                       "github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("permissions:\n  contents: read\n\njobs:", WORKFLOW)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
-        for forbidden in ("secrets.", "github.token", "upload-artifact", "actions/cache", "continue-on-error",
+        for forbidden in ("secrets.", "github.token", "upload-artifact", "actions/cache/save", "actions/cache@", "continue-on-error",
                           "environment:", "issues:", "google-services.json"):
             self.assertNotIn(forbidden, WORKFLOW)
 
@@ -107,11 +109,15 @@ if [ "$3" = unittest ]; then
     test "$6" = scripts.ci.test_tandoor_nightly_lint_workflow
     test "$7" = scripts.ci.test_tandoor_nightly_lint
     test "$8" = scripts.ci.test_tandoor_greenlight
+    test "$9" = scripts.ci.test_tandoor_downloads
 else
     test "$4" = --engine
     test "$5" = "$TANDOOR_LINT_ENGINE"
     test "$6" = --sha
     test "$7" = revision
+    test "$8" = --downloads
+    test "$9" = "$(dirname "$(dirname "$TMPDIR")")/tandoor-store/files"
+    test "$#" = 9
 fi
 if [ "$3" = "$(cat fail)" ]; then exit 17; fi
 """)

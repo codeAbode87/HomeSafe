@@ -73,6 +73,17 @@ jobs:
           cache: 'false'
           args: ''
 
+      - name: Reserve fresh download staging
+        run: |
+          set -euo pipefail
+          test -s tandoor.lock && test ! -L tandoor.lock || exit 1
+          mkdir -m 700 "$RUNNER_TEMP/tandoor-store"
+
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tandoor.lock') }}
+
       - name: Write google-services.json
         if: github.repository == 'codeAbode87/HomeSafe' && github.ref == 'refs/heads/main'
         env:
@@ -129,7 +140,8 @@ jobs:
             JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
             TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
-            python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA" "$@"
+            python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA" \
+              --downloads "$RUNNER_TEMP/tandoor-store/files" "$@"
 
       - name: Remove private inputs and scratch files
         if: always()
