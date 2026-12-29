@@ -11,6 +11,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -766,6 +767,12 @@ class GateOrchestrationTests(unittest.TestCase):
             str(kp.PREVIEW_ICON_BG_REL): '<vector><item color="#7B4FD6"/><item color="#2A1458"/></vector>\n',
             str(kp.DEBUG_KEYSTORE_REL): b"public-debug-ks",
             "gradlew": "#!/bin/sh\nexit 0\n",
+            "gradlew.bat": "wrapper",
+            "gradle/wrapper/gradle-wrapper.jar": b"wrapper",
+            "gradle/wrapper/gradle-wrapper.properties": "fixture",
+            "tandoor.lock": "[libraries]\n\n[import]\ndebug\n" + "a" * 32 + "\n\n[import scope]\nandroid\n",
+            "tandoor.xdl": 'project { defaultVariant "debug" }\n',
+            "androidApp/tandoor.xdl": "androidApplication {}\n",
         }
         for rel, content in files.items():
             p = src / rel
@@ -776,7 +783,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 p.write_text(content, encoding="utf-8")
         git = ["git", "-c", "user.name=test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
         subprocess.run([*git, "init", "-q"], cwd=src, check=True)
-        subprocess.run([*git, "add", "-A"], cwd=src, check=True)
+        subprocess.run([*git, "add", "-A", "-f"], cwd=src, check=True)
         subprocess.run([*git, "commit", "-qm", "init"], cwd=src, check=True)
         return src
 
@@ -822,7 +829,7 @@ class GateOrchestrationTests(unittest.TestCase):
             self.assertEqual(gradle_called, [])
 
     @contextmanager
-    def preview_gate(self, signer=SYNTHETIC_DEBUG_FP):
+    def preview_gate(self, signer=SYNTHETIC_DEBUG_FP, *, fault=None, after_check=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             src = self._make_source_repo(root)
@@ -838,7 +845,13 @@ class GateOrchestrationTests(unittest.TestCase):
             def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
                 recorded["tandoor"].append((stage, variant, args, dict(kenv)))
                 if stage == "import":
+                    recorded["project"] = proj
+                    self.assertFalse((proj / "tandoor.lock").exists())
                     (proj / ".tandoor").mkdir(exist_ok=True)
+                    (proj / ".gradle").mkdir()
+                    (proj / "build").mkdir()
+                    (proj / "build/import-only").touch()
+                    (Path(kenv["GRADLE_USER_HOME"]) / "import-only").touch()
                     model = {
                         "modules": [{
                             "path": ":androidApp",
@@ -853,8 +866,8 @@ class GateOrchestrationTests(unittest.TestCase):
                         }],
                     }
                     (proj / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-                    (proj / "tandoor.xdl").write_text('project { name "HomeSafe" }\n', encoding="utf-8")
-                    (proj / "tandoor.lock").write_text("[import]\nrelease\nabc\n\n[import scope]\nandroid\n", encoding="utf-8")
+                    (proj / "tandoor.xdl").write_text('project {\n  defaultVariant "release"\n}\n', encoding="utf-8")
+                    (proj / "tandoor.lock").write_text("[import]\nrelease\n" + "b" * 32 + "\n\n[import scope]\nandroid\n")
                     (proj / "androidApp/tandoor.xdl").write_text(
                         'androidApplication {\n'
                         '  debugKeystore "debug-signing.ks"\n'
@@ -875,10 +888,21 @@ class GateOrchestrationTests(unittest.TestCase):
                 if stage == "check":
                     return {"ok": True, "variant": "release", "gaps": [], "order": []}
                 if stage == "build":
+                    recorded["candidate"] = proj
+                    recorded["before_build"] = {
+                        name: (proj / name).read_bytes() for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl")
+                    }
+                    for name in (".tandoor", ".gradle", "build", "androidApp/build", "local.properties",
+                                 "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar"):
+                        self.assertFalse(os.path.lexists(proj / name), name)
+                    self.assertEqual((proj / "gradle/wrapper/gradle-wrapper.properties").read_text(), "fixture")
+                    self.assertEqual(list(Path(kenv["GRADLE_USER_HOME"]).iterdir()), [])
                     out_dir = proj / ".tandoor/release/androidApp"
                     make_r8_dir(out_dir, tandoor_layout=True)
                     apk = out_dir / "androidApp-release.apk"
                     make_preview_apk(apk, res_xml_line=42)
+                    if fault:
+                        fault(proj, kenv)
                     return {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
                 raise AssertionError(stage)
 
@@ -886,6 +910,10 @@ class GateOrchestrationTests(unittest.TestCase):
 
             def fake_run(cwd, renv, args, stage):
                 if str(args[0]) == "./gradlew":
+                    self.assertTrue((cwd / "gradlew").is_file())
+                    if after_check:
+                        after_check(recorded["project"])
+                    recorded["reference"] = cwd
                     recorded["gradle"] = (list(args), dict(renv))
                     out = Path(cwd) / "androidApp/build/outputs"
                     make_r8_dir(out / "mapping/release", tandoor_layout=False)
@@ -911,6 +939,73 @@ class GateOrchestrationTests(unittest.TestCase):
             ):
                 options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env, expected_abis="arm64-v8a")
                 yield root, src, options, recorded, container, launch
+
+    def test_candidate_uses_a_fresh_checkout_and_only_the_checked_model(self):
+        with self.preview_gate() as (root, src, options, recorded, _, _):
+            (src / "untracked").touch()
+            kp.gate(src, root / "work", **options)
+            project, reference, candidate = (recorded[k] for k in ("project", "reference", "candidate"))
+            self.assertEqual(len({project, reference, candidate, src}), 4)
+            self.assertTrue((candidate / ".git").is_dir())
+            revisions = {subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder)
+                         for folder in (src, project, reference, candidate)}
+            self.assertEqual(len(revisions), 1)
+            self.assertFalse((candidate / "untracked").exists())
+            self.assertTrue((project / ".tandoor/gradle.json").is_file())
+            self.assertTrue((project / "build/import-only").is_file())
+            self.assertTrue((reference / "androidApp/build/outputs").is_dir())
+            self.assertTrue(recorded["compare"][1].is_relative_to(candidate))
+            self.assertIn(b"\ndebug\n", (src / "tandoor.lock").read_bytes())
+            self.assertIn(b"\nrelease\n", recorded["before_build"]["tandoor.lock"])
+            for name, data in recorded["before_build"].items():
+                self.assertEqual((project / name).read_bytes(), data)
+                self.assertFalse((candidate / name).samefile(project / name))
+            imported, checked, built = [step[3] for step in recorded["tandoor"]]
+            self.assertIn("--offline", recorded["tandoor"][1][2])
+            for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME"):
+                self.assertNotIn(built[key], (imported[key], checked[key], recorded["gradle"][1][key]))
+            self.assertEqual(built["TANDOOR_STORE"], imported["TANDOOR_STORE"])
+            self.assertEqual(built["TANDOOR_STRICT_IMPORT"], "1")
+
+    def reject_candidate(self, **faults):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256, **faults) as (root, src, options, seen, container, _):
+            dest = root / "output.apk"
+            with self.assertRaises(kp.Blocked):
+                kp.gate(src, root / "work", offline_notifications=True, export_apk=dest, **options)
+            self.assertFalse(dest.exists())
+            self.assertIsNotNone(seen["gradle"])
+            self.assertIsNone(seen["compare"])
+            container.assert_not_called()
+            self.assertEqual("candidate" in seen, "fault" in faults)
+
+    def test_gradle_attempts_are_blocked_even_if_exit_is_ignored(self):
+        for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+            def invoke(project, env):
+                # Never run a real tool, even if the guard was not staged.
+                guard = project.parent / "no-gradle" / name
+                self.assertEqual(shutil.which(name, path=env["PATH"]), str(guard))
+                result = subprocess.run([name], cwd=project, env=env, capture_output=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue((guard.parent / "invoked").is_file())
+
+            with self.subTest(command=name):
+                self.reject_candidate(fault=invoke)
+
+    def test_gradle_cache_and_candidate_model_changes_prevent_export(self):
+        self.reject_candidate(fault=lambda project, env: (Path(env["GRADLE_USER_HOME"]) / "cache").touch())
+        for name in ("tandoor.lock", "androidApp/tandoor.xdl", "tandoor.xdl", "extra.xdl",
+                     ".tandoor/gradle.json", ".gradle", "gradlew"):
+            with self.subTest(file=name):
+                self.reject_candidate(fault=lambda project, env: (project / name).write_bytes(b"changed"))
+
+    def test_model_edits_after_offline_check_block_candidate_before_build(self):
+        for name in ("androidApp/tandoor.xdl", "tandoor.lock"):
+            def rewrite(project):
+                path = project / name
+                path.write_bytes(path.read_bytes() + b" ")
+
+            with self.subTest(file=name):
+                self.reject_candidate(after_check=rewrite)
 
     def test_gate_passes_exact_preview_properties_and_runs_apk_parity(self):
         with self.preview_gate() as (root, src, options, recorded, container, launch):
