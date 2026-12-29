@@ -11,6 +11,7 @@ from urllib.request import urlopen
 from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability as gate
+from scripts.ci import tandoor_stability_artifacts as artifacts
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
 # Analyze @Composable function types before Compose rewrites them to regular
@@ -65,14 +66,21 @@ def overlay(root, reports, compiler):
         model.write_text(text.replace(kotlin, ordered).replace(anchor, anchor + "\n" + plugin))
 
 
-def verify_lock(original, updated):
-    """Verify a disposable relock for the local compiler overlay."""
-    # The JVM proof covers the entire imported lock. Relocking must drop
-    # it, while keeping the actual runtime and all classpath orders intact.
+def without_proof(original):
+    """Require the committed JVM proof before either building or exporting."""
     proof = r"\n\[jvmApplication :fake-frigate\]\n[a-f0-9]{32}\n(?=\n\[)"
     original, removed = re.subn(proof, "", original)
-    if (removed != 1 or "[jvmApplication " in original or "[jvmApplication " in updated
+    if (removed != 1 or "[jvmApplication " in original
             or original.count("\n[runtime :fake-frigate]\n") != 1):
+        raise ValueError("unexpected JVM runtime proof")
+    return original
+
+
+def verify_lock(original, updated):
+    # The JVM proof covers the entire imported lock. Relocking must drop
+    # it, while keeping the actual runtime and all classpath orders intact.
+    original = without_proof(original)
+    if "[jvmApplication " in updated:
         raise ValueError("unexpected JVM runtime proof")
     modules = {":" + Path(module).name for module in gate.MODULES}
     for name in modules:
@@ -127,15 +135,21 @@ def payload(apk):
     return entries
 
 
-def build(checkout, env, expected_lock, *, instrumented):
+def build(checkout, env, expected_lock, *, instrumented, output=None):
+    apk = checkout / artifacts.APK
+    if not instrumented:
+        if os.path.lexists(apk):
+            raise ValueError("pre-existing debug APK")
+        env = dict(env, TANDOOR_STRICT_IMPORT="1")
     result = subprocess.run(
         ["tandoor", "build", ":androidApp", "--variant", "debug", "--locked", "--once", "--json"],
         cwd=checkout, env=env, stdout=subprocess.PIPE, check=True,
     )
-    if (checkout / "tandoor.lock").read_bytes() != expected_lock:
+    lock = checkout / "tandoor.lock"
+    if lock.is_symlink() or lock.read_bytes() != expected_lock:
         raise ValueError("lock changed during build")
     report = json.loads(result.stdout)
-    if report["ok"] is not True:
+    if report["ok"] is not True or (not instrumented and report.get("signed") is not True):
         raise ValueError("debug build failed")
     warnings = json.dumps(report["warnings"])
     changed = "compiler plugin inputs differ since the comparison" in warnings
@@ -143,20 +157,36 @@ def build(checkout, env, expected_lock, *, instrumented):
         raise ValueError("unexpected import comparison status")
     if changed:
         print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
-    apk = (checkout / report["apk"]).resolve(strict=True)
-    if apk.parent != checkout.resolve() / ".tandoor/debug/androidApp" or apk.suffix != ".apk":
+    if (checkout / report["apk"] != apk or apk.resolve(strict=True) != apk
+            or not apk.is_file() or apk.stat().st_nlink != 1):
         raise ValueError("unexpected debug APK path")
-    return payload(apk)
+    entries = payload(apk)
+    if output is not None and not instrumented:
+        artifacts.export_apk(checkout, apk, output, env)
+    return entries
 
 
-def main():
+def prepare_output(path):
+    if not path.is_absolute():
+        raise ValueError("expected an absolute output path")
+    output = path.parent.resolve(strict=True) / path.name
+    if output.is_relative_to(gate.ROOT) or os.path.lexists(output):
+        raise ValueError("expected a new output directory outside the checkout")
+    output.mkdir(mode=0o700)
+    return output
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--jars", required=True, type=Path)
-    args = parser.parse_args()
+    parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
+    args = parser.parse_args(argv)
+    output = prepare_output(args.output) if args.output is not None else None
     compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
     with tempfile.TemporaryDirectory() as temp:
-        checkout = Path(temp) / "app"
+        scratch = Path(temp).resolve(strict=True)
+        checkout = scratch / "app"
         clone(gate.ROOT, checkout, args.sha)
         lock = checkout / "tandoor.lock"
         if lock.is_symlink() or lock.read_bytes() != (gate.ROOT / "tandoor.lock").read_bytes():
@@ -164,9 +194,12 @@ def main():
         original = lock.read_bytes()
         if not re.search(rb"\n\[import\]\ndebug\n[0-9a-f]{32}\n\n", original) or b"[gaps]" in original:
             raise ValueError("expected the committed debug comparison without gaps")
-        env = dict(os.environ, TANDOOR_STORE=str(Path(temp) / "store"))
-        before = build(checkout, env, original, instrumented=False)
-        reports = Path(temp) / "reports"
+        without_proof(original.decode())
+        env = dict(os.environ, TANDOOR_STORE=str(scratch / "store"))
+        before = build(checkout, env, original, instrumented=False, output=output)
+        # Strict import is forced only on the original. The check-only overlay
+        # retains any stricter policy explicitly supplied by the caller.
+        reports = scratch / "reports"
         reports.mkdir()
         overlay(checkout, reports, compiler)
         subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
@@ -179,7 +212,9 @@ def main():
         changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
         print(f"Normalized debug APK payload changed in {changed} entries "
               f"({len(before)} original, {len(after)} with analysis)", flush=True)
-        rows = gate.inputs(gate.ROOT, reports, marker)
+        rows = list(gate.inputs(gate.ROOT, reports, marker))
+        if output is not None:
+            artifacts.export_reports(reports, output)
         return gate.compare(rows, comparator, stdlib)
 
 
