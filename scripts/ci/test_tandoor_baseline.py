@@ -62,6 +62,14 @@ class Qualification(unittest.TestCase):
         with self.assertRaises(gate.Blocked):
             gate.snapshot(self.source, other, self.env)
 
+    def test_linux_mirror_in_isolated_environment(self):
+        with patch.dict(os.environ, RUNNER_OS="Linux", HOMESAFE_CACHE_PASSWORD="private"):
+            env = gate.environment(self.work)
+            self.assertEqual(env["RUNNER_OS"], "Linux")
+            self.assertNotIn("HOMESAFE_CACHE_PASSWORD", env)
+        with patch.dict(os.environ, RUNNER_OS="unexpected"):
+            self.assertNotIn("RUNNER_OS", gate.environment(self.work))
+
     def test_isolated_only(self):
         for path in (self.source, self.source / "generated"):
             with self.assertRaises(gate.Blocked):

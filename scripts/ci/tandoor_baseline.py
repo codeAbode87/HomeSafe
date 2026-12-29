@@ -46,6 +46,9 @@ def digest(path):
 
 def environment(work):
     env = {key: os.environ[key] for key in ("JAVA_HOME", "ANDROID_HOME", "PATH")}
+    # settings.gradle.kts prefers the Maven Central mirror on hosted Linux runners.
+    if os.environ.get("RUNNER_OS") == "Linux":
+        env["RUNNER_OS"] = "Linux"
     require(not re.search(r"\s", str(work)), "Use a session path without whitespace")
     return dict(env, HOME=str(work / "home"), TMPDIR=str(work / "tmp"),
                 JAVA_TOOL_OPTIONS=f"-Duser.home={work}/home -Djava.io.tmpdir={work}/tmp -XX:ActiveProcessorCount=2",

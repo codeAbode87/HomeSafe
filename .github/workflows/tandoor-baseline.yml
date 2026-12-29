@@ -103,7 +103,7 @@ jobs:
           cd "$scratch/server"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
             ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
             > "$scratch/server-build.log" 2>&1
           cd "$scratch"
@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build"
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
@@ -175,7 +175,7 @@ jobs:
           python3 -B scripts/ci/tandoor_baseline.py capture "$RUNNER_TEMP/baseline-build" "$2"
           CAPTURE
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             USER="$USER" RUNNER_TEMP="$RUNNER_TEMP" SYSTEM_IMAGE="$SYSTEM_IMAGE" bash "$scratch/run.sh"
           test -s "$RUNNER_TEMP/baseline-build/profiles/baseline-prof.txt"
           test -s "$RUNNER_TEMP/baseline-build/profiles/startup-prof.txt"
