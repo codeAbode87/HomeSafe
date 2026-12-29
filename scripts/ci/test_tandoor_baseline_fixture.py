@@ -12,9 +12,24 @@ WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-bas
 
 
 class BaselineFixture(unittest.TestCase):
+    def test_checkout_and_fixture_discovery(self):
+        self.assertRegex(WORKFLOW, r"ENGINE_SHA: [0-9a-f]{40}\n")
+        self.assertIn('test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"', WORKFLOW)
+        self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
+        self.assertNotIn("upload-artifact", WORKFLOW)
+        self.assertNotIn("secrets.", WORKFLOW)
+        self.assertIn('cd app\n          test -s scripts/ci/test_tandoor_baseline.py', WORKFLOW)
+        self.assertIn('discover("scripts/ci", pattern="test_tandoor_baseline*.py")', WORKFLOW)
+        self.assertIn("working-directory: tandoor/engine", WORKFLOW)
+        self.assertEqual(WORKFLOW.count("working-directory: app\n"), 2)
+
     def test_locked_server_and_emulator_arguments(self):
         self.assertNotIn("./gradlew", WORKFLOW)
         self.assertNotIn("installDist", WORKFLOW)
+        self.assertIn('git clone --quiet --no-local --no-tags --depth=1 . "$scratch/server"', WORKFLOW)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', WORKFLOW)
+        self.assertIn('TANDOOR_STORE="$scratch/store" TANDOOR_THREADS=2 TANDOOR_STRICT_IMPORT=1', WORKFLOW)
+        self.assertIn('> "$scratch/server.json" 2> "$scratch/server-build.log"', WORKFLOW)
         self.assertIn('build :fake-frigate --runtime-classpath --locked --json --once',
                       " ".join(WORKFLOW.replace("\\\n", " ").split()))
         self.assertIn('git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl', WORKFLOW)
@@ -83,25 +98,30 @@ sys.exit(value == "invalid")
         checks = run[run.index("check_services()"):]
         script = """
 set -eu
-server=11 cameras=12 scratch=/scratch
+server=11 cameras=12 scratch="$TMPDIR"
 stage=before
 kill() { test "$#" -eq 2 && test "$1" = -0 && test "$stage-$2" != "$fault"; }
 bash() {
-    test "$*" = "tandoor/engine/tests/headless.sh bash /scratch/capture.sh"
-    echo captured
+    test "$*" = "tandoor/engine/tests/headless.sh bash $scratch/capture.sh"
+    echo private-log
+    echo private-error >&2
+    echo captured >&3
     stage=after
+    test "$fault" != driver
 }
 """ + checks
-        for fault in ("none", "before-11", "before-12", "after-11", "after-12"):
-            with self.subTest(fault=fault):
+        for fault in ("none", "driver", "before-11", "before-12", "after-11", "after-12"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
                 result = subprocess.run(["bash", "-c", script], text=True, capture_output=True,
-                                        env=dict(PATH=os.environ["PATH"], fault=fault))
+                                        env=dict(PATH=os.environ["PATH"], TMPDIR=tmp, fault=fault))
+                self.assertEqual(result.stderr, "")
                 self.assertEqual(result.returncode == 0, fault == "none", result.stderr)
                 self.assertEqual(result.stdout, "" if fault.startswith("before-") else "captured\n")
 
     def test_capture_only_on_expected_emulator_and_api(self):
         capture = WORKFLOW.split("<<'CAPTURE'\n", 1)[1].split("\n          CAPTURE\n", 1)[0]
         script = """
+exec 3>&1 >/dev/null
 adb() {
     test "$1" = -s
     test "$2" = emulator-5554
