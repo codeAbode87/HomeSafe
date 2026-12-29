@@ -56,9 +56,9 @@ count. New source sets select native checks by default. Desktop, iOS, Skia,
 release-only app files, CLI journeys and screenshots stay separate.
 Source changes alone do not run the Gradle model comparison.
 
-Changes to the preview overlay, R8 rules or preview workflow require the
-preview APK comparison. Changes to `tandoor.lock`, the root or Android app
-XDL, the version catalog, Android app build script, preview comparison script
+Changes to the preview overlay, any manifest, R8 rules or preview workflow require the
+preview APK check. Changes to `tandoor.lock`, the root or Android app
+XDL, the version catalog, Android app build script, preview script
 or CI selector require both. A selected
 required job that fails, is cancelled or gets skipped blocks the merge.
 Runs started by hand on a branch other than
@@ -370,25 +370,27 @@ nothing about push notifications working.
 Add the `preview-apk` label to an open PR in this repository. The
 [preview workflow](../.github/workflows/preview-apk.yml) builds its merge
 commit on labeling, reopening and subsequent pushes. The read-only
-[comparison](../.github/workflows/tandoor-preview.yml) builds the tracked
-model's `preview` type with Tandoor, compares it with a Gradle reference APK,
-and checks first frames and offline notifications of both in headless apksim.
-Both are signed with the shared public debug key. Ordinary comparison jobs verify the exported Tandoor APK
-and discard it privately.
+[preview build](../.github/workflows/tandoor-preview.yml) builds the tracked
+model's `preview` type with Tandoor, checks the APK itself, and then its first
+frame and offline notifications in headless apksim. It is signed with the
+shared public debug key. Runs without the label do the same and discard the APK.
 
-Each side builds in its own clone of the same commit with its own home
-folder. Tandoor goes first, with `--locked`, an empty `GRADLE_USER_HOME`, no
-Gradle wrapper and the tracked `androidApp/debug-signing.ks`. The job fails if
-the build calls Gradle or changes the model or lock. CI passes the version as
+The static checks cover the signer, package, version, preview name and icon,
+the R8 mapping, unused resources being gone, the Baseline Profile, native
+libraries for all four ABIs, and the same [list of permissions and
+components](../androidApp/release-manifest.txt) as a release. So a library
+update that adds one fails here, before it merges.
+
+The build runs in its own clone of the commit with its own home folder, with
+`--locked`, an empty `GRADLE_USER_HOME`, no Gradle wrapper and the tracked
+`androidApp/debug-signing.ks`. The job fails if the build calls Gradle or
+changes the model or lock. CI passes the version as
 the `versionCode` and `appVersionBase` properties, so PR 519 becomes
 `1.0.519-preview`. To build one yourself:
 
 ```sh
 ORG_GRADLE_PROJECT_appVersionBase=1.0.519 tandoor build :androidApp --variant preview --locked --once
 ```
-
-The Gradle reference is `:androidApp:assembleRelease -PpreviewBuild=true`. It
-only checks the Tandoor APK and is never published.
 
 For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
 A separate publisher without a checkout checks its SHA-256 and confirms

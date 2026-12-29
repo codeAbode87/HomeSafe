@@ -56,7 +56,10 @@ def checks(paths):
             native = True
         if (path in (".github/workflows/tandoor-preview.yml", ".github/workflows/preview-apk.yml",
                      "scripts/ci/test_tandoor_preview_delivery.py", "androidApp/proguard-rules.pro",
-                     "scripts/ci/preview_notifications.py")
+                     "scripts/ci/preview_notifications.py", "scripts/ci/release_manifest.py",
+                     "androidApp/release-manifest.txt")
+                # Any module's manifest can change the merged one, which release-manifest.txt pins.
+                or path.endswith(("src/main/AndroidManifest.xml", "src/androidMain/AndroidManifest.xml"))
                 or path.startswith("androidApp/src/preview/")
                 or (path.startswith("scripts/ci/") and name.endswith("tandoor_preview.py"))):
             preview = True

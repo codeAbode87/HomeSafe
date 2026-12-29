@@ -13,7 +13,7 @@ from scripts.ci.tandoor_checks import checks
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 DELIVERY = (WORKFLOWS / "preview-apk.yml").read_text()
-COMPARISON = (WORKFLOWS / "tandoor-preview.yml").read_text()
+BUILD = (WORKFLOWS / "tandoor-preview.yml").read_text()
 APK = "HomeSafe-Preview-pr42.apk"
 DIGEST = hashlib.sha256(b"synthetic").hexdigest()
 HEAD = "a" * 40
@@ -39,22 +39,22 @@ class PreviewDelivery(unittest.TestCase):
         self.assertIn("needs.build.outputs.apk-sha256", publish)
         self.assertIn("github.event.pull_request.head.sha", publish)
         self.assertNotIn("checkout", publish)
-        for text in (build, COMPARISON):
+        for text in (build, BUILD):
             self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", text)
             self.assertIn("contains(github.event.pull_request.labels.*.name, 'preview-apk')", text)
             self.assertNotIn("contents: write", text)
             self.assertNotIn("github.token", text)
-        for text in (DELIVERY, COMPARISON):
+        for text in (DELIVERY, BUILD):
             self.assertNotIn("secrets:", text)
             self.assertNotIn("secrets.", text)
             self.assertNotIn("environment:", text)
             self.assertNotIn("pull_request_target", text)
-        self.assertIn("ref: ${{ github.sha }}", COMPARISON)
-        self.assertIn("default: false", COMPARISON)
-        self.assertIn("inputs.deliver && github.event_name == 'pull_request'", COMPARISON)
-        self.assertIn("retention-days: 14", COMPARISON)
-        self.assertIn("if-no-files-found: error", COMPARISON)
-        self.assertIn('if: always()\n        run: rm -rf -- "$RUNNER_TEMP/preview-export"', COMPARISON)
+        self.assertIn("ref: ${{ github.sha }}", BUILD)
+        self.assertIn("default: false", BUILD)
+        self.assertIn("inputs.deliver && github.event_name == 'pull_request'", BUILD)
+        self.assertIn("retention-days: 14", BUILD)
+        self.assertIn("if-no-files-found: error", BUILD)
+        self.assertIn('if: always()\n        run: rm -rf -- "$RUNNER_TEMP/preview-export"', BUILD)
         self.assertNotIn("deliver: true", (WORKFLOWS / "ci.yml").read_text())
 
     def setUp(self):
@@ -100,9 +100,9 @@ assert args[args.index("--release-pr")+1] == "42"
 Path(args[args.index("--export-apk")+1]).write_bytes(b"synthetic")
 print(os.environ["REPORT"])
 ''')
-        body = script(COMPARISON, "Verify both preview APKs")
-        verified = dict(abis=["private"], native_libraries=3, version_code=77, debug_signing_verified_and_matched=True,
-                        play_upload_cert_rejected=True, apksim_first_frame=True,
+        body = script(BUILD, "Build and check the preview APK")
+        verified = dict(abis=["private"], native_libraries=3, version_code=77, debug_signing_verified=True,
+                        play_upload_cert_rejected=True, resources_shrunk=True, apksim_first_frame=True,
                         apksim_offline_notifications=True, exported_sha256=DIGEST)
         for field in ("valid", *verified):
             with self.subTest(field=field), tempfile.TemporaryDirectory(dir=self.root) as tmp:
