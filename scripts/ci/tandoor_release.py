@@ -5,6 +5,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -19,6 +20,61 @@ def decode(name):
     raw = base64.b64decode("".join(os.environ.pop(name).split()), validate=True)
     require(raw)
     return raw
+
+
+# The pinned homesafe.py driver summarizes build errors as two label counters.
+# Only emit our own labels in a fixed order, never exception text or counts.
+ERRORS = (
+    "cli", "android-scope", "hot-reload", "compose", "room", "metro", "multiplatform",
+    "processor", "gradle-task", "sources", "signing", "plugin", "classpath", "lock",
+    "strict-import", "gradle", "repository", "dependency", "variant", "other",
+)
+STEPS = (
+    "ksp", "compose", "manifest", "resources", "kotlin", "java", "dex", "r8",
+    "package", "sign", "other",
+)
+
+
+def report_build_failure(error):
+    if len(error.args) != 1 or type(error.args[0]) is not str:
+        return
+    detail = error.args[0]
+    if re.fullmatch(r"build: no valid JSON report \(exit=-?[0-9]+\)", detail):
+        print("candidate.build.invalid-report", flush=True)
+        return
+    summary = re.fullmatch(
+        r"build: gaps=[0-9]+ order=[0-9]+ errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?",
+        detail,
+    )
+    if not summary:
+        return
+    for kind, allowed, counter in (("error", ERRORS, summary[1]), ("step", STEPS, summary[2])):
+        entries = (counter or "").split(", ")
+        for label in allowed:
+            if any(re.fullmatch(rf"'{label}': [0-9]+", entry) for entry in entries):
+                print(f"candidate.build.{kind}.{label}", flush=True)
+
+
+def build_candidate(driver, project, signing, lock, original, store):
+    code = "candidate.build"
+    try:
+        report = driver.tandoor(project, signing, "build", "release", ":androidApp",
+                                "--bundle", "--once", "--locked")
+        code = "candidate.signed"
+        require(report.get("signed") is True)
+        code = "candidate.lock"
+        require(lock.read_bytes() == original)
+        code = "candidate.output"
+        candidate = (project / report["bundle"]).resolve(strict=True)
+        require(candidate.is_file() and candidate.is_relative_to(project.resolve()))
+        code = "candidate.cleanup"
+        store.unlink()
+        return candidate
+    except Exception as error:
+        print(code, flush=True)
+        if code == "candidate.build" and isinstance(error, driver.Blocked):
+            report_build_failure(error)
+        raise
 
 
 def compare(work):
@@ -99,12 +155,7 @@ def compare(work):
     print("Building locked Tandoor candidate", flush=True)
     signing = dict(env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
-    report = driver.tandoor(project, signing, "build", "release", ":androidApp",
-                         "--bundle", "--once", "--locked")
-    require(report.get("signed") is True and lock.read_bytes() == original)
-    candidate = (project / report["bundle"]).resolve(strict=True)
-    require(candidate.is_file() and candidate.is_relative_to(project.resolve()))
-    store.unlink()
+    candidate = build_candidate(driver, project, signing, lock, original, store)
     print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
     result = driver.qualify(
         reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
