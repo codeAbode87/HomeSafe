@@ -191,19 +191,27 @@ test "$HOME" = "$(dirname "$PWD")/home"
                 self.assertEqual(list(temp.iterdir()), [])
                 self.assertEqual((app / "tandoor.lock").read_text(), "dirty")
 
-    def gate(self, native_result="success", preview_result="success", ref="refs/pull/1/merge", **outputs):
+    def gate(self, native_result="success", preview_result="success", ref="refs/pull/1/merge",
+             *, plan=None, unit_result="success", event=None, **outputs):
         ci = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
         gate = ci.split("      - name: Fail unless every job succeeded", 1)[1]
         script = textwrap.dedent(gate.split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
+        event = event or ("pull_request" if ref.startswith("refs/pull/") else "workflow_dispatch")
+        if plan is None:
+            plan = "capture" if ref == "refs/heads/main" else "full"
         needs = {
+            "unit-tests": {"result": unit_result, "outputs": {"plan": plan} if plan else {}},
             "already-tested": {"result": "success", "outputs": outputs},
             "android-ui": {"result": "success", "outputs": {}},
             "tandoor-native": {"result": native_result}, "tandoor-preview": {"result": preview_result},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
         }
+        if native_result is None:
+            del needs["tandoor-native"]
         return subprocess.run(["bash", "-e", "-c", script], capture_output=True,
-                              env=dict(os.environ, NEEDS=json.dumps(needs), GITHUB_REF=ref)).returncode
+                              env=dict(os.environ, NEEDS=json.dumps(needs), GITHUB_REF=ref,
+                                       GITHUB_EVENT_NAME=event)).returncode
 
     def test_gate(self):
         selected = {"native": "true", "preview": "true", "model": "true"}
@@ -223,6 +231,24 @@ test "$HOME" = "$(dirname "$PWD")/home"
         self.assertEqual(self.gate("skipped", "skipped", ref="refs/heads/main"), 0)
         self.assertNotEqual(self.gate("failure", "skipped", ref="refs/heads/main"), 0)
 
+    def test_native_host_plan_requires_the_full_native_job(self):
+        selected = dict(plan="native", native="true", model="false", preview="false", preview_result="skipped")
+        self.assertEqual(self.gate(**selected), 0)
+        for result in (None, "skipped", "failure", "cancelled"):
+            with self.subTest(result=result):
+                self.assertNotEqual(self.gate(native_result=result, **selected), 0)
+                self.assertNotEqual(self.gate(unit_result=result, **selected), 0)
+        # A skipped native job is normally valid when the selector returns
+        # false. It must fail if the independent host plan relied on that job.
+        for conflict in (dict(native="false", native_result="skipped"), dict(model="true"),
+                         dict(native=""), dict(model=""), dict(plan=""), dict(plan="unknown"),
+                         dict(ref="refs/heads/feature", event="workflow_dispatch"), dict(plan="capture")):
+            with self.subTest(conflict=conflict):
+                self.assertNotEqual(self.gate(**(selected | conflict)), 0)
+        self.assertEqual(self.gate("skipped", "skipped", native="false", model="false", preview="false",
+                                   plan="select"), 0)
+        self.assertEqual(self.gate("skipped", "skipped", ref="refs/heads/main", event="push", plan="capture"), 0)
+
     def test_selector_runs_wherever_the_gate_needs_it(self):
         ci = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
         job = ci.split("\n  already-tested:\n", 1)[1].split("\n  android-ui:\n", 1)[0]
@@ -233,5 +259,5 @@ test "$HOME" = "$(dirname "$PWD")/home"
         gate = ci.split("\n  ci-green:\n", 1)[1].split("    steps:\n", 1)[0]
         # A skipped required check counts as passed, so the gate itself must always run.
         self.assertIn("\n    if: always()\n", gate)
-        for job in ("already-tested", "tandoor-native", "tandoor-preview"):
+        for job in ("already-tested", "unit-tests", "tandoor-native", "tandoor-preview"):
             self.assertIn(job, gate.split("needs: [", 1)[1].split("]", 1)[0].split(", "))

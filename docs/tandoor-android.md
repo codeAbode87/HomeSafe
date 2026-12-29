@@ -72,10 +72,21 @@ reports for 14 days. Neither workflow changes Play release behavior.
 
 ## Host test parity
 
+On a pull request eligible for Axiom selection, the unit job also runs
+the [path selector](../scripts/ci/tandoor_checks.py). When native CI is
+required and the build model is unchanged, the job chooses `native` and
+skips Gradle setup and compilation. The parallel Tandoor job runs every
+locked Android host test and the fake server tests. `ci-green` requires
+the independent selector to agree and that full job to succeed.
+
+Other eligible pull requests keep Axiom selection. A changed build model,
+a missing golden store or a failed selector triggers a full Gradle run.
+Pushes and manual runs on `main` still capture a new Gradle baseline.
+
 On pull requests that select native CI and run the full Gradle unit suite,
 **Host test parity (shadow)** compares the passing cases for the same merge
 commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
-request a full run. Ordinary changes keep Axiom selection. The comparison
+request a full run. The comparison
 skips selected runs because Axiomatic v0.14.0 reports requested IDs, which
 can differ from the cases executed.
 

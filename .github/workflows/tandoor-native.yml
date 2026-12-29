@@ -108,13 +108,74 @@ jobs:
           echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
 
       - name: Build and run all Android host and JVM server tests
+        id: hosts
         working-directory: app
         run: |
           set -euo pipefail
           python3 -B -m unittest scripts.ci.test_tandoor_hosts
           tandoor build :androidApp --variant debug --locked --once
+          touch "$RUNNER_TEMP/native-host-started"
+          echo 'attempted=true' >> "$GITHUB_OUTPUT"
           tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
           python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"
+
+      # The engine XML includes process streams and exception messages. Keep
+      # test identities, outcomes and source locations without those payloads.
+      - name: Stage native host diagnostics
+        id: junit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.hosts.outputs.attempted == 'true' }}
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -I -B - "$RUNNER_TEMP" >> "$GITHUB_OUTPUT" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          temp = Path(sys.argv[1])
+          start = (temp / "native-host-started").stat().st_mtime_ns
+          out = temp / "native-host-junit"
+          out.mkdir(mode=0o700)
+          root = Path.cwd() / ".tandoor/debug"
+          count = 0
+          for path in root.glob("*@test/results/TEST-*.xml"):
+              if (path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1
+                      or path.stat().st_mtime_ns < start):
+                  sys.exit("Unexpected native host report")
+              source = ET.parse(path).getroot()
+              if source.tag != "testsuite":
+                  sys.exit("Invalid native host report")
+              suite = ET.Element("testsuite", {k: source.attrib[k] for k in
+                                 ("name", "tests", "failures", "errors", "skipped", "time") if k in source.attrib})
+              for case in source.findall("testcase"):
+                  item = ET.SubElement(suite, "testcase", {k: case.attrib[k] for k in
+                                       ("name", "classname", "time") if k in case.attrib})
+                  for problem in case:
+                      if problem.tag not in ("failure", "error", "skipped"):
+                          continue
+                      child = ET.SubElement(item, problem.tag)
+                      kind = problem.get("type", "")
+                      if re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", kind):
+                          child.set("type", kind)
+                      child.text = "\n".join(line.strip() for line in (problem.text or "").splitlines()
+                                             if re.fullmatch(r"at [\w.$]+\([\w$-]+\.(?:kt|java):\d+\)", line.strip()))
+              target = out / path.relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              ET.ElementTree(suite).write(target, encoding="utf-8", xml_declaration=True)
+              count += 1
+          if count:
+              print("ready=true")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.junit.outcome == 'success' && steps.junit.outputs.ready == 'true' }}
+        continue-on-error: true
+        with:
+          name: native-host-junit-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-host-junit/*@test/results/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Export native host test digest
         id: digest
