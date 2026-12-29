@@ -1,4 +1,4 @@
-"""Compare a restored benchmark model with a fresh import after a disposable Kotlin edit."""
+"""Match the tracked benchmark model to independent imports before and after a Kotlin edit."""
 import argparse
 import os
 from pathlib import Path
@@ -8,11 +8,12 @@ import sys
 import tempfile
 
 if __package__:
-    from . import tandoor_startup as startup
+    from . import tandoor_startup as startup, tandoor_startup_overlay as overlay
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import tandoor_startup as startup
+        import tandoor_startup_overlay as overlay
     finally:
         sys.path.pop(0)
 
@@ -62,21 +63,23 @@ def qualify(source, engine, head):
         startup.require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         startup.require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
         startup.require(startup.git(source, env, "rev-parse", "HEAD") == head.encode())
-        with startup.stage("model", "controlled Kotlin edit"):
-            revision, edited, changed = edit(source, work, head, env)
 
         def prepare(origin, project, sha):
             driver.checkout(origin, project, env, None)
             startup.require(startup.git(project, env, "rev-parse", "HEAD") == sha.encode())
-            if sha == edited:
+            if sha != head:
                 startup.require((project / GREETING).read_bytes() == changed)
             return driver.prepare(project)
 
         base, fresh, restored = (work / name for name in ("base", "fresh", "restored"))
-        with startup.stage("base", "strict import"):
+        with startup.stage("base", "tracked model"):
             fixture = prepare(source, base, head)
+            saved = overlay.load(base, env, fixture)
+        with startup.stage("base", "strict import"):
             lock = driver.import_check(base, env, fixture)
-            saved = startup.snapshot.capture(base, lock, fixture)
+            startup.require(startup.snapshot.capture(base, lock, fixture) == saved)
+        with startup.stage("model", "controlled Kotlin edit"):
+            revision, edited, changed = edit(source, work, head, env)
         with startup.stage("edited", "strict import"):
             fields = prepare(revision, fresh, edited)
             startup.require(fields == fixture)
@@ -89,7 +92,7 @@ def qualify(source, engine, head):
         with startup.stage("edited", "model parity"):
             startup.require(not os.path.lexists(restored / ".tandoor"))
             startup.require(startup.snapshot.capture(restored, actual, fields) == expected)
-            startup.require(properties(restored) == properties(fresh))
+            startup.require(properties(restored) == properties(fresh) == properties(base))
             startup.require(startup.git(source, env, "rev-parse", "HEAD") == head.encode())
             return len(expected.files)
 
@@ -106,7 +109,7 @@ def main(argv=None):
         label = str(error) if isinstance(error, startup.StageError) else "setup"
         print(f"Startup model qualification failed ({label})", file=sys.stderr)
         return 1
-    print(f"Matched {count} XDL files, lock and local properties against an independent edited import")
+    print(f"Matched {count} XDL files, lock and local properties against the tracked model and both independent imports")
     return 0
 
 

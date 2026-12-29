@@ -8,6 +8,8 @@ import tempfile
 import textwrap
 import unittest
 
+from scripts.ci import tandoor_startup_overlay as overlay
+
 
 ROOT = Path(__file__).resolve().parents[2]
 JOB = (ROOT / ".github/workflows/ci.yml").read_text().split("\n  startup-perf:\n", 1)[1].split("\n  # Where the iOS", 1)[0]
@@ -35,6 +37,7 @@ class StartupWorkflow(unittest.TestCase):
         self.assertNotIn("already-tested.outputs.skip", JOB)
         self.assertIn("fetch-depth: 0", JOB)
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
+        self.assertEqual(pin, overlay.ENGINE_SHA)
         self.assertIn(f"ENGINE_SHA: {pin}\n", (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text())
         steps = JOB.split("\n      - ")[1:]
         gradle = [s for s in steps if any(x in s for x in ("cache/restore@", "cache/save@", "setup-gradle@",
@@ -211,9 +214,18 @@ sys.exit(%d)
         base = self.base
         for filename in ("tandoor_startup_model.py", "tandoor_startup_snapshot.py", "qualify_startup_model.py",
                          "test_tandoor_startup_model.py", "test_tandoor_startup_snapshot.py",
-                         "test_tandoor_startup_qualification.py"):
+                         "test_tandoor_startup_qualification.py", "tandoor_startup_overlay.py",
+                         "test_tandoor_startup_overlay.py", "tandoor_startup.py"):
             with self.subTest(filename=filename):
                 head = self.commit(scripts / filename, cwd=scripts)
+                self.assertEqual(run("pull_request", base, head, True), 0)
+                base = head
+        for filename in ("ci/benchmarkRelease/manifest.json", ".github/workflows/ci.yml", "tandoor.lock",
+                         "features/home/tandoor.xdl", "gradle/libs.versions.toml", "androidApp/build.gradle.kts"):
+            with self.subTest(filename=filename):
+                path = self.app / filename
+                path.parent.mkdir(exist_ok=True, parents=True)
+                head = self.commit(path, cwd=path.parent)
                 self.assertEqual(run("pull_request", base, head, True), 0)
                 base = head
         for event in ("workflow_dispatch", "push"):
