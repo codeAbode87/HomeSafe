@@ -1,0 +1,169 @@
+"""Exercise the nightly bridge with committed model files, synthetic services and fake lint."""
+from contextlib import chdir, redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from scripts.ci import tandoor_greenlight, tandoor_lint_parity as parity, tandoor_nightly_lint as nightly
+from scripts.ci.tandoor_debug_services import synthetic_config
+
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINE = os.environ.get("TANDOOR_LINT_ENGINE")
+CONFIG = "androidApp/google-services.json"
+HINT = '<issue id="LintBaseline" severity="Hint" message="2 errors and 3 warnings were filtered out"/>'
+ISSUE = ('<issue id="PrivateRule" severity="Warning" message="Private finding">'
+         '<location file="{}" line="7" column="1"/></issue>')
+
+
+@unittest.skipUnless(ENGINE, "Set TANDOOR_LINT_ENGINE to the pinned engine directory")
+class NightlyLint(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.source = self.root / "source"
+        self.tools = self.root / "bin"
+        self.tools.mkdir()
+        self.tmp = self.root / "tmp"
+        self.tmp.mkdir()
+        names = subprocess.check_output(["git", "ls-files", "-z", "--", "*.xdl", "tandoor.lock",
+                                         "*/tandoor.lock"], cwd=ROOT).decode().split("\0")
+        self.tracked = set(filter(None, names)) | set(parity.PROTECTED)
+        for name in self.tracked:
+            path = self.source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes((ROOT / name).read_bytes() if name.endswith((".xdl", ".lock")) else b"baseline")
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.com",
+                                            "-c", "commit.gpgsign=false", *args], cwd=self.source, text=True).strip()
+
+        git("init", "-q", "--object-format=sha1")
+        git("add", ".")
+        git("commit", "-qm", "synthetic model")
+        self.sha = git("rev-parse", "HEAD")
+        self.config = self.source / CONFIG
+        self.reference = self.source / parity.REFERENCE
+        self.reference.parent.mkdir(parents=True)
+        self.reference.write_text("<issues>" + HINT + 2 * ISSUE.format("../app/src/Private.kt") + "</issues>")
+        tool = self.tools / "tandoor"
+        tool.write_text(f"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+tools = Path(__file__).parent
+fault = (tools / "fault").read_text()
+assert sys.argv[1:3] == ["lint", ":androidApp"]
+assert sys.argv[sys.argv.index("--variant") + 1] == "debug"
+assert {{"--locked", "--once", "--json"}} <= set(sys.argv)
+assert "GOOGLE_SERVICES_JSON" not in os.environ
+assert not Path({str(parity.REFERENCE)!r}).exists()
+config = Path({CONFIG!r})
+expected = tools / "expected"
+assert config.exists() == expected.exists()
+assert ("googleServices {{}}" in Path("androidApp/tandoor.xdl").read_text()) == expected.exists()
+if expected.exists():
+    assert config.read_bytes() == expected.read_bytes()
+print("Private diagnostic", file=sys.stderr)
+(tools / "ran").touch()
+if fault == "failed":
+    sys.exit(1)
+if fault == "reference":
+    # Preserve every finding but invalidate the original report hash.
+    reference = tools.parent / "source" / {str(parity.REFERENCE)!r}
+    reference.write_bytes(reference.read_bytes() + b" ")
+if fault.startswith("change:"):
+    target = Path(fault.split(":", 1)[1])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("changed")
+reports = []
+for name in {sorted(tandoor_greenlight.MODULES)!r}:
+    path = Path.cwd() / ".tandoor/debug" / name / "lint/results.xml"
+    path.parent.mkdir(parents=True)
+    findings = ""
+    if name == "androidApp":
+        findings = {HINT!r}
+        if fault == "baseline":
+            findings = findings.replace("2 errors", "1 error")
+    if name == "app":
+        findings = (1 if fault == "count" else 2) * {ISSUE!r}.format(Path.cwd() / "app/src/Private.kt")
+    path.write_text("<issues>" + findings + "</issues>")
+    reports.append(dict(module=":" + name, files=[str(path)], ok=True))
+if fault == "missing":
+    reports.pop()
+print(json.dumps(dict(ok=True, vital=False, reports=reports)))
+""")
+        tool.chmod(0o700)
+
+    def invoke(self, fault="", *, debug=False, success=False, ran=True, sha=None):
+        marker = self.tools / "ran"
+        marker.unlink(missing_ok=True)
+        (self.tools / "fault").write_text(fault)
+        expected = self.tools / "expected"
+        expected.unlink(missing_ok=True)
+        if debug:
+            expected.write_bytes(self.config.read_bytes())
+        env = dict(PATH=str(self.tools) + os.pathsep + os.environ["PATH"], HOME=str(self.root),
+                   JAVA_HOME="/jdk", ANDROID_HOME="/sdk", TMPDIR=str(self.tmp),
+                   GOOGLE_SERVICES_JSON="Private environment override")
+
+        def snapshot():
+            return {p: p.read_bytes() for p in [self.reference, self.config, *(self.source / n for n in self.tracked)]
+                    if p.is_file()}
+
+        before = snapshot()
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with chdir(self.source), patch.dict(os.environ, env, clear=True), redirect_stdout(stdout), redirect_stderr(stderr):
+            code = nightly.main(["--engine", ENGINE, "--sha", sha or self.sha])
+        logs = stdout.getvalue() + stderr.getvalue()
+        for token in ("Private", "synthetic-", str(self.root), "google-services.json"):
+            self.assertNotIn(token, logs)
+        self.assertEqual(code, 0 if success else 1, logs)
+        self.assertEqual(marker.exists(), ran, logs)
+        if fault == "reference":
+            before[self.reference] += b" "
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(list(self.tmp.iterdir()), [])
+        if success:
+            self.assertEqual(json.loads(stdout.getvalue()), dict(modules=len(tandoor_greenlight.MODULES),
+                             active=2, baseline_errors=2, baseline_warnings=3, baseline_hints=0))
+
+    def test_absent_release_only_and_matching_debug_client(self):
+        self.invoke(success=True)
+        config = synthetic_config()
+        self.config.write_text(json.dumps(dict(config, client=config["client"][:1])))
+        self.invoke(success=True)
+        self.config.write_text(json.dumps(config, indent=2))
+        self.invoke(debug=True, success=True)
+
+    def test_mismatches_missing_module_and_tool_failure_are_private(self):
+        for fault in ("baseline", "count", "missing", "failed"):
+            with self.subTest(fault=fault):
+                self.invoke(fault)
+
+    def test_rejects_reference_rewrite_even_with_identical_findings(self):
+        self.invoke("reference")
+
+    def test_disposable_model_baselines_and_services_cannot_drift(self):
+        self.config.write_text(json.dumps(synthetic_config()))
+        for name in (*parity.PROTECTED, "androidApp/tandoor.xdl", "app/tandoor.xdl", CONFIG, "unexpected/tandoor.xdl"):
+            with self.subTest(path=name):
+                self.invoke("change:" + name, debug=True)
+
+    def test_invalid_or_missing_inputs_block_before_native_lint(self):
+        self.invoke(sha="0" * 40, ran=False)
+        lock = self.source / "tandoor.lock"
+        original = lock.read_bytes()
+        lock.write_bytes(original + b"changed")
+        self.invoke(ran=False)
+        lock.write_bytes(original)
+        self.config.write_text("Private malformed config")
+        self.invoke(ran=False)
+        self.config.unlink()
+        self.reference.unlink()
+        self.invoke(ran=False)

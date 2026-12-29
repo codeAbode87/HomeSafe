@@ -1,13 +1,8 @@
 name: CI
 
-# Shape of the pipeline: every Gradle task set that can run on its own gets its own runner
-# (the `gradle` matrix below), the unit tests run under axiom (`unit-tests`), the static checks
-# under greenlight (`greenlight`), the device tests and the startup gate (both on apksim, no
-# emulator) and iOS run beside them, and ci-green fans everything back into the one required check.
-#
-# The app builds on :core-model, :core-data, :shared (core UI), the modules under features/ and :app
-# (the composition root). Task names without a project path (`testAndroidHostTest`,
-# `stabilityCheck`) run in every module that has them.
+# The locked Tandoor debug build and Compose stability gate keep the job ID
+# gradle so ci-green and Play internal publication require the same checks.
+# Unit tests, static checks, apksim, startup and iOS run alongside that gate.
 #
 # Two tools of the same author do what Gradle tasks used to:
 # - greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
@@ -43,77 +38,167 @@ permissions:
 
 jobs:
   gradle:
-    name: ${{ matrix.name }}
-    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Android build and stability gate
-            # Both share every module's Android compilation, so they belong on one runner.
-            # Each module with composables has its own stability baseline (<module>/stability).
-            tasks: :androidApp:assembleDebug stabilityCheck
-            # The debug APK it builds is kept too (homesafe-debug-apk), so a commit's build can
-            # be installed without building it again: Greenroom's ci recipe fetches it.
-            apk: androidApp/build/outputs/apk/debug/androidApp-debug.apk
-            artifact: android-reports
-            reports: |
-              core-model/build/reports/**
-              core-data/build/reports/**
-              shared/build/reports/**
-              features/*/build/reports/**
-              app/build/reports/**
+    name: Android build and stability gate
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ENGINE_SHA: 944833eb9a56f0065c3f29e63f03687d5acecbd1
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      # Same-repo runs get the real Firebase config; fork PRs get no secrets and build
-      # without it (androidApp/build.gradle.kts applies the plugin only when it exists).
-      # A Dependabot branch builds without it as well. GitHub already withholds secrets from the
-      # run a Dependabot pull request starts; a run the Dependency updates workflow starts on that
-      # branch would be handed them, and it is building versions nobody has vetted yet.
-      - name: Write google-services.json
-        if: ${{ !startsWith(github.ref, 'refs/heads/dependabot/') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      - name: Verify both commits and pin the analyzer and comparison tools
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.ci import tandoor_stability as gate
+          from scripts.ci import tandoor_stability_native as native
+          gate.check_sources(gate.ROOT)
+          for name in native.ARTIFACTS:
+              native.artifact(Path(os.environ["STABILITY_JARS"]), name)
+          PY
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
+            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
+            scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
+            scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \
+            scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_debug_gate
+
+      - name: Prepare pinned Tandoor and Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Prepare private debug inputs
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
+          mkdir -m 700 "$RUNNER_TEMP/debug-services" "$RUNNER_TEMP/debug-services/androidApp"
+
+      # Forks, Dependabot PRs and dispatches on Dependabot branches use the
+      # committed no-services model. The secret is scoped to this step only.
+      - name: Decode trusted debug services
+        if: >-
+          !startsWith(github.ref, 'refs/heads/dependabot/') &&
+          !startsWith(github.head_ref, 'dependabot/') &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+           (github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.user.login != 'dependabot[bot]'))
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
-            echo "Firebase config written."
-          else
-            echo "GOOGLE_SERVICES_JSON secret not set; building without Firebase."
+          set -euo pipefail
+          umask 077
+          set -o noclobber
+          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" | /usr/bin/base64 --decode > "$RUNNER_TEMP/debug-services/androidApp/google-services.json"
           fi
 
-      - name: ./gradlew ${{ matrix.tasks }}
-        env: &android-gradle
-          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
-          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
-          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
-          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
-          HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
-          HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
-        run: ./gradlew ${{ matrix.tasks }} --stacktrace
+      - name: Build locked debug and check Compose stability
+        id: delivery
+        working-directory: app
+        run: |
+          set -euo pipefail
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
+              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+                echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
+                exit 1
+              }
+          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+
+      - name: Remove private debug inputs
+        if: always()
+        run: |
+          rm -rf -- "${RUNNER_TEMP:?}/debug-services"
+
+      # The adapter verifies the package and public debug signer before it
+      # starts a separate analysis build. Preserve those outputs on a later
+      # failure, while rejecting partial reports, extra files and links.
+      - name: Check verified exports
+        id: exports
+        if: ${{ !cancelled() && (steps.delivery.outcome == 'success' || steps.delivery.outcome == 'failure') }}
+        working-directory: app
+        env:
+          DELIVERY_OUTCOME: ${{ steps.delivery.outcome }}
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$DELIVERY_OUTCOME" >> "$GITHUB_OUTPUT" <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+          from scripts.ci.tandoor_stability import MODULES
+
+          root = Path(sys.argv[1])
+          apk = root / "androidApp-debug.apk"
+          reports = {root / "reports" / module / "stability-info.json" for module in MODULES}
+          if len(reports) != 11 or root.is_symlink() or not root.is_dir():
+              sys.exit("No verified debug export. Check the locked model and services input.")
+          seen = set()
+          for directory, dirs, files in os.walk(root, onerror=lambda _: sys.exit("Cannot inspect debug exports")):
+              if any((Path(directory) / name).is_symlink() for name in dirs):
+                  sys.exit("Redirected debug export")
+              for name in files:
+                  path = Path(directory) / name
+                  if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+                          or not path.stat().st_size or (path != apk and path not in reports)):
+                      sys.exit("Unexpected debug export")
+                  seen.add(path)
+          if apk not in seen:
+              sys.exit("No verified debug APK. Check the locked build, services input and debug signer.")
+          if seen == reports | {apk}:
+              print("reports=true")
+              if sys.argv[2] == "failure":
+                  print("Inspect android-reports against the committed stability baselines.", file=sys.stderr)
+          elif seen != {apk} or sys.argv[2] != "failure":
+              sys.exit("Incomplete Compose stability reports")
+          else:
+              print("APK verified. Check stability overlay compilation and report validation.", file=sys.stderr)
+          print("apk=true")
+          PYTHON
 
       - uses: actions/upload-artifact@v7
-        # Kept when the stability gate fails after the APK was built: it still installs.
-        if: ${{ !cancelled() && matrix.apk && hashFiles(matrix.apk) != '' }}
+        if: ${{ !cancelled() && steps.exports.outcome == 'success' && steps.exports.outputs.apk == 'true' }}
         with:
           name: homesafe-debug-apk
-          path: ${{ matrix.apk }}
+          path: ${{ runner.temp }}/stability-output/androidApp-debug.apk
+          if-no-files-found: error
           retention-days: 14
 
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && matrix.artifact }}
+        if: ${{ !cancelled() && steps.exports.outcome == 'success' && steps.exports.outputs.reports == 'true' }}
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.reports }}
+          name: android-reports
+          path: ${{ runner.temp }}/stability-output/reports/**/stability-info.json
+          if-no-files-found: error
           retention-days: 7
 
   # greenlight: detekt's rules, ktlint, compose-rules and Android lint's checks, in one pass over
@@ -153,7 +238,9 @@ jobs:
   # as fifty journeys on apksim. The Compose UI tests and the journeys run on apksim
   # (android-ui) and the iOS simulator (ios), the runtimes that can host them.
   #
-  # Axiomatic (github.com/aglose/axiomatic) runs them. Each step below runs for one of these plans:
+  # The unit-test plan is independent of already-tested. ci-green checks that
+  # a native plan actually ran every locked host test in the parallel Tandoor job.
+  # - native (eligible PR): use that full run instead of compiling selected tests again.
   # - capture (a push to main, or a run started on main): the whole suite under Gradle with
   #   axiom's recorder, which writes down the code every test ran. The previous record is checked
   #   against this run (`axiom verify`: no test it would have skipped may fail), and the new one is
@@ -195,17 +282,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - uses: aglose/axiomatic@v0.14.0
-        with:
-          mode: install
-
       # Match Axiomatic's axiom-v3 baseline format to exclude incompatible records.
       # main's newest golden store: the one of this pull request's base if it has one, else the
       # newest saved. An older one is still sound: whatever changed since counts as changed.
@@ -247,11 +323,47 @@ jobs:
               plan=full; echo "::notice::The build's files changed since $recorded: every unit test runs."
             fi
           fi
+          # Only replace an otherwise selected PR run. Keep the full Gradle
+          # reference for model changes and any incomplete selector result.
+          if [[ "$plan" == select ]]; then
+            if ! selection="$(GITHUB_EVENT_NAME="$EVENT" python3 -I -B scripts/ci/tandoor_checks.py)"; then
+              plan=full
+            else
+              case "$selection" in
+                $'native=true\npreview=true\nmodel=false'|$'native=true\npreview=false\nmodel=false')
+                  plan=native ;;
+                $'native=false\npreview=true\nmodel=false'|$'native=false\npreview=false\nmodel=false')
+                  plan=select ;;
+                *) plan=full ;;
+              esac
+            fi
+          fi
           echo "Plan: $plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare Java for Gradle host tests
+        uses: actions/setup-java@v6
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - uses: aglose/axiomatic@v0.14.0
+        if: steps.plan.outputs.plan != 'native'
+        with:
+          mode: install
+
       - name: Run the tests this change can reach
-        env: *android-gradle
+        env: &android-gradle
+          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
+          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
+          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
+          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
+          HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
+          HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
         if: steps.plan.outputs.plan == 'select'
         uses: aglose/axiomatic@v0.14.0
         with:
@@ -333,7 +445,7 @@ jobs:
           key: axiom-v3-golden-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ always() && steps.plan.outputs.plan != 'native' }}
         with:
           name: unit-test-reports
           path: |
@@ -372,8 +484,8 @@ jobs:
 
   # On main: whether this exact code already passed ci-green on its pull request
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
-  # merge, and then the launch comparison and iOS aren't run a second time on it: the iOS jobs are skipped, and
-  # startup-perf only keeps this commit's benchmark APK for the pull requests based on it. The other
+  # merge, and then the iOS jobs are skipped. Main still compares Gradle-built APKs because
+  # a PR may have used Tandoor for the launch comparison. The other
   # jobs run either way: they keep the Gradle cache that every other branch reads up to date, and
   # unit-tests and android-ui, of which a pull request runs only the tests it can reach, run them all
   # and record what the pull requests select theirs by. Anything else (a pull request, a
@@ -393,6 +505,7 @@ jobs:
       skip: ${{ steps.decide.outputs.skip }}
       pr: ${{ steps.decide.outputs.pr }}
       native: ${{ steps.tandoor.outputs.native }}
+      device-full: ${{ steps.route.outputs.device-full }}
       model: ${{ steps.tandoor.outputs.model }}
       preview: ${{ steps.tandoor.outputs.preview }}
     steps:
@@ -404,10 +517,28 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            resources/src/commonMain/composeResources/values
+            resources/src/commonMain/composeResources/values-es
+            androidApp/src/androidTest/kotlin
+            app/src/androidDeviceTest/kotlin
+            core-data/src/androidDeviceTest/kotlin
+            core-model/src/androidDeviceTest/kotlin
+            shared/src/androidDeviceTest/kotlin
+            features/atlas/src/androidDeviceTest/kotlin
+            features/car3d/src/androidDeviceTest/kotlin
+            features/finance/src/androidDeviceTest/kotlin
+            features/fitness/src/androidDeviceTest/kotlin
+            features/home/src/androidDeviceTest/kotlin
+            features/packages/src/androidDeviceTest/kotlin
+            features/weather/src/androidDeviceTest/kotlin
       - id: tandoor
         if: github.ref != 'refs/heads/main'
         run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"
+      - id: route
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.tandoor.outputs.native == 'true'
+        run: python3 -I -B scripts/ci/tandoor_device_route.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
@@ -428,16 +559,16 @@ jobs:
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
   # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. Every night they
   # all run again, and each suite in one process besides (device-tests-nightly.yml).
-  # A pull request runs the installed-app E2Es and the tests axiom selects. Main runs them
-  # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
-  # request: setup-gradle keys it by job and workflow.
+  # Eligible PRs use the required full native run and still audit the journeys here.
+  # Other PRs run the installed-app E2Es and Axiom selection. Main records all tests.
   android-ui:
     name: Device tests
+    needs: already-tested
     uses: ./.github/workflows/apksim.yml
     secrets:
-      HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
+      HOMESAFE_CACHE_READER: ${{ needs.already-tested.outputs.device-full != 'true' && secrets.HOMESAFE_CACHE_READER || '' }}
     with:
-      tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
+      tests: ${{ needs.already-tested.outputs.device-full == 'true' && 'audit' || github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
   # release bytecode with the fake Frigate's test login), then launches both on apksim, interleaved:
@@ -453,14 +584,15 @@ jobs:
     name: Cold launch vs base (apksim)
     needs: already-tested
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
+      NATIVE_PAIR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -476,8 +608,6 @@ jobs:
             fi
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          # compare: whether to launch both. Not on a main whose pull request
-          # already did (see already-tested); this commit's APK is still built and kept below.
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
               echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
@@ -485,31 +615,28 @@ jobs:
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # What each APK is made of, which is what the kept ones are stored by.
-            HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
-            BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
-            echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
-            echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            if [ "$ALREADY_TESTED" = "true" ]; then
-              echo "::notice::Its pull request already compared this tree's cold launch; this only keeps its benchmark APK."
-              echo "compare=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "compare=true" >> "$GITHUB_OUTPUT"
+            # Never reuse a timing verdict across the two build engines.
+            if [ "$NATIVE_PAIR" != true ]; then
+              HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
+              BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
+              echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
+              echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
             fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "compare=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No base commit to compare against ($BASE_SHA); nothing to gate."
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "compare=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         if: steps.base.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-        if: steps.base.outputs.build == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -534,12 +661,63 @@ jobs:
         if: steps.base.outputs.compare == 'true'
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
 
+      # Build the same benchmarkRelease variant from both commits with one engine.
+      # Keep the second checkout outside the app before cloning either revision.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: .startup-engine-${{ github.run_id }}
+          persist-credentials: false
+
+      - name: Build both benchmark APKs with pinned Tandoor
+        id: native-pair
+        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          engine="$scratch/engine-repo"
+          mv ".startup-engine-$GITHUB_RUN_ID" "$engine"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$engine" rev-parse HEAD)" = "$ENGINE_SHA"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_startup*.py'
+          (
+            cd "$engine/engine"
+            python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools' 'ndk;28.2.13676358'
+            llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            test -x "$llvm/llvm-strip"
+            test -x "$llvm/llvm-objcopy"
+            CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
+            mkdir -p target/release
+            install -m 700 "$scratch/target/release/tandoor" target/release/tandoor
+            rm -rf -- "$scratch/target" "$scratch/cargo"
+          )
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine"
+          test -s build/startup-perf/base.apk
+          test -s build/startup-perf/head.apk
+          # The launcher needs its classpath after the build scratch is removed.
+          runtime="$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          test ! -e "$runtime" && test ! -L "$runtime" || exit 1
+          echo "cleanup=true" >> "$GITHUB_OUTPUT"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -I -B scripts/ci/tandoor_startup_server.py --head "$GITHUB_SHA" --engine "$engine" \
+              --runtime "$runtime"
+          test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
+
       # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
       # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
       # of its pull request built, or main's. The launches are compared either way. Main always
       # builds its own: that run is where the Gradle cache comes from.
       - name: This APK, if an earlier push already built it
-        if: steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
@@ -547,7 +725,7 @@ jobs:
 
       - name: Build the benchmark APK and the fake Frigate
         id: head
-        if: steps.base.outputs.build == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
         env: *android-gradle
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
@@ -568,7 +746,7 @@ jobs:
           smoke=$(python3 scripts/ci/startup-inputs.py --smoke "$BASE_SHA")
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
 
-      # Main always exercises sign-in before Play, even when the PR already timed the build.
+      # Main always exercises sign-in before Play.
       - name: Sign in and navigate the optimized APK before publishing
         id: smoke
         if: steps.base.outputs.build == 'true' && (github.ref == 'refs/heads/main' || steps.journey.outputs.smoke == 'true')
@@ -588,7 +766,7 @@ jobs:
       # covers this checkout's build script including the test login: a different recipe requires a
       # fresh build of the base.
       - name: The base's benchmark APK, if main's run kept it
-        if: steps.base.outputs.compare == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
@@ -598,7 +776,7 @@ jobs:
         env:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
-        if: steps.base.outputs.compare == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
             echo "Using the APK main's run built from $BASE_SHA."
@@ -612,12 +790,12 @@ jobs:
       # has still left its APK behind. GitHub gives main's to every run and a pull request's to that
       # pull request alone.
       - name: Keep this benchmark APK
-        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         run: |
           mkdir -p build/startup-perf/kept
           cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
       - name: Save it for later pushes and for the runs this commit is the base of
-        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
@@ -661,9 +839,14 @@ jobs:
         if: steps.base.outputs.compare == 'true'
         run: |
           # The builds' daemons would otherwise compete with the launches being timed.
-          ./gradlew --stop > /dev/null
+          if [ "$NATIVE_PAIR" != true ]; then ./gradlew --stop > /dev/null; fi
           docker pull --quiet "$APKSIM_IMAGE"
           scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
+
+      - name: Remove the locked startup server runtime
+        if: always() && steps.native-pair.outputs.cleanup == 'true'
+        run: |
+          rm -rf -- "$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.base.outputs.compare == 'true'
@@ -845,6 +1028,7 @@ jobs:
     if: needs.already-tested.outputs.native == 'true'
     uses: ./.github/workflows/tandoor-native.yml
     with:
+      require-device-full: ${{ needs.already-tested.outputs.device-full == 'true' }}
       check-model: ${{ needs.already-tested.outputs.model == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
@@ -858,7 +1042,7 @@ jobs:
     name: Device test parity (shadow)
     continue-on-error: true
     needs: [already-tested, android-ui, tandoor-native]
-    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true'
+    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true' && needs.already-tested.outputs.device-full != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -970,6 +1154,7 @@ jobs:
       # jobs were skipped instead (see already-tested), and that is a pass.
       - name: Fail unless every job succeeded
         env:
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$(jq -r '.["already-tested"].outputs.skip' <<< "$NEEDS")" = "true" ]; then
@@ -977,6 +1162,23 @@ jobs:
           else
             not_run='["ios-hosted"]'
           fi
+          # Unit tests can delegate to the existing full native run only on
+          # a PR whose independent path selectors agree. A missing plan fails.
+          host_plan=$(jq -r '.["unit-tests"].outputs.plan // ""' <<< "$NEEDS")
+          on=branch
+          if [ "$GITHUB_REF" = refs/heads/main ]; then on=main; fi
+          case "$GITHUB_EVENT_NAME/$on/$host_plan" in
+            pull_request/branch/native)
+              jq -e '.["already-tested"].outputs.native == "true" and
+                .["already-tested"].outputs.model == "false" and
+                .["tandoor-native"].result == "success"' <<< "$NEEDS" >/dev/null || {
+                echo "::error::Native host plan requires a matching selector and a successful full Tandoor run"
+                exit 1
+              } ;;
+            pull_request/branch/full|pull_request/branch/select|workflow_dispatch/branch/full) ;;
+            push/main/capture|workflow_dispatch/main/capture) ;;
+            *) echo "::error::Missing or invalid unit test plan"; exit 1 ;;
+          esac
           # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
           # selected here: tandoor-native.yml runs there by itself.
           if [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -989,13 +1191,30 @@ jobs:
           for kind in native preview; do
             selected=$(jq -r --arg kind "$kind" '.["already-tested"].outputs[$kind] // ""' <<< "$NEEDS")
             result=$(jq -r --arg job "tandoor-$kind" '.[$job].result' <<< "$NEEDS")
-            on=branch
-            if [ "$GITHUB_REF" = refs/heads/main ]; then on=main; fi
             case "$on/$selected/$result" in
               branch/true/success|branch/false/skipped|main//skipped) ;;
               *) echo "::error::Tandoor $kind selection '$selected' ended $result"; exit 1 ;;
             esac
           done
+          # An audit alone is never a device test. Require both jobs to prove
+          # they completed on this merge commit before accepting the native route.
+          jq -e --arg event "$GITHUB_EVENT_NAME" --arg same "$SAME_REPO_PR" --arg sha "$GITHUB_SHA" '
+            .["already-tested"].outputs as $selection |
+            .["android-ui"] as $ui | .["tandoor-native"] as $native |
+            ($selection["device-full"] // "") as $route |
+            ($ui.outputs["device-audit"] // "") as $audit |
+            ($native.outputs["device-full"] // "") as $full |
+            $ui.result == "success" and
+            (if $route == "true" or $audit != "" or $full != "" then
+               $event == "pull_request" and $same == "true" and $selection.native == "true" and
+               $route == "true" and $native.result == "success" and ($sha | test("^[0-9a-f]{40}$")) and
+               $audit == $sha and $full == $sha
+             elif $event == "pull_request" and $same == "true" and $selection.native == "true" then $route == "false"
+             else $route == "" or $route == "false" end)
+          ' <<< "$NEEDS" >/dev/null || {
+            echo "::error::Missing or inconsistent device test evidence"
+            exit 1
+          }
           failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::Not every job succeeded: $failed"

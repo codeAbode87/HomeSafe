@@ -1,4 +1,4 @@
-"""Run the workflow shell with stand-ins for the two Python commands."""
+"""Run the workflow shell with stand-ins for the Gradle and Python commands."""
 import os
 from pathlib import Path
 import subprocess
@@ -18,6 +18,10 @@ class LockedLintWorkflow(unittest.TestCase):
   pull_request:
     paths:
       - '.github/workflows/tandoor-lint-parity.yml'
+      - '.github/workflows/android-lint-nightly.yml'
+      - 'scripts/ci/tandoor_nightly_lint.py'
+      - 'scripts/ci/test_tandoor_nightly_lint*.py'
+      - 'scripts/ci/tandoor_services_*'
       - 'scripts/ci/tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_workflow.py'
@@ -43,7 +47,8 @@ class LockedLintWorkflow(unittest.TestCase):
         self.assertIn('test "$(git -C "$GITHUB_WORKSPACE/app" rev-parse HEAD)" = "$GITHUB_SHA"', WORKFLOW)
 
     def test_isolation_cleanup_and_error_propagation(self):
-        for fail in ("none", "unittest", "scripts.ci.tandoor_lint_parity"):
+        calls = ["unittest", "inputs", "gradle", "inputs", "scripts.ci.tandoor_nightly_lint", "inputs"]
+        for fail in ("none", "unittest", "gradle", "scripts.ci.tandoor_nightly_lint"):
             with self.subTest(fail=fail), TemporaryDirectory() as tmp:
                 workspace = Path(tmp).resolve() / "test workspace"
                 app = workspace / "app"
@@ -54,6 +59,15 @@ class LockedLintWorkflow(unittest.TestCase):
                 runner = Path(tmp) / "runner"
                 runner.mkdir()
                 (app / "fail").write_text(fail)
+                gradle = app / "gradlew"
+                gradle.write_text("""#!/bin/bash
+set -eu
+test -z "${UNRELATED_ENV-}"
+test "$*" = "--no-daemon --no-scan --no-build-cache --max-workers=2 :androidApp:lintDebug"
+echo gradle >> calls
+if [ "$(cat fail)" = gradle ]; then exit 17; fi
+""")
+                gradle.chmod(0o755)
                 binary.write_text("""#!/bin/bash
 set -eu
 test -z "${UNRELATED_ENV-}"
@@ -65,11 +79,19 @@ test "$GRADLE_USER_HOME" = "$(dirname "$HOME")/gradle"
 test "$TANDOOR_STORE" = "$(dirname "$HOME")/store"
 test "$TANDOOR_CACHE" = off
 test "$1" = -B
+if [ "$2" = - ]; then
+    test "$3" = revision
+    grep -q 'check_inputs(Path.cwd()' || exit 1
+    echo inputs >> calls
+    exit 0
+fi
 test "$2" = -m
 echo "$3" >> calls
 if [ "$3" = unittest ]; then
     test "$4" = scripts.ci.test_tandoor_lint_workflow
     test "$5" = scripts.ci.test_tandoor_lint_parity
+    test "$6" = scripts.ci.test_tandoor_nightly_lint_workflow
+    test "$7" = scripts.ci.test_tandoor_nightly_lint
 else
     test "$4" = --engine
     test "$5" = "$TANDOOR_LINT_ENGINE"
@@ -83,9 +105,7 @@ if [ "$3" = "$(cat fail)" ]; then exit 17; fi
                                         env=dict(os.environ, UNRELATED_ENV="excluded", GITHUB_SHA="revision",
                                                  GITHUB_WORKSPACE=str(workspace), RUNNER_TEMP=str(runner),
                                                  JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux"))
-                self.assertEqual(result.returncode, 0 if fail == "none" else 17, result.stderr)
-                calls = ["unittest"]
-                if fail != "unittest":
-                    calls.append("scripts.ci.tandoor_lint_parity")
-                self.assertEqual((app / "calls").read_text().splitlines(), calls)
+                expected = calls if fail == "none" else calls[:calls.index(fail) + 1]
+                self.assertEqual(result.returncode, {"none": 0, "gradle": 1}.get(fail, 17), result.stderr)
+                self.assertEqual((app / "calls").read_text().splitlines(), expected)
                 self.assertEqual(list(runner.iterdir()), [])
