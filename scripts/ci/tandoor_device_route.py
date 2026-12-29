@@ -1,4 +1,4 @@
-"""Limit full native device substitution to supported Android sources and shared Compose assets."""
+"""Limit full native device substitution to supported Android sources, icons and Compose assets."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,11 +8,13 @@ import sys
 
 if __package__:
     from .tandoor_compose_values import encode
+    from .tandoor_device_icons import ICON
     from .tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_compose_values import encode
+        from tandoor_device_icons import ICON
         from tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
     finally:
         sys.path.pop(0)
@@ -91,7 +93,7 @@ def eligible(raw, tests=None):
             return False
         if DOC.fullmatch(path):
             continue
-        if RESOURCE.fullmatch(path):
+        if RESOURCE.fullmatch(path) or ICON.fullmatch(path):
             required = True
             continue
         match = SOURCE.fullmatch(path)
@@ -117,6 +119,11 @@ def eligible(raw, tests=None):
 QUALIFY = re.compile(
     rb"(?:\.github/workflows/tandoor-native\.yml|scripts/ci/(?:test_)?tandoor_"
     rb"(?:device_route(?:_workflow)?|device_resources|compose_values)\.py)"
+)
+
+QUALIFY_ICONS = re.compile(
+    rb"(?:\.github/workflows/tandoor-native\.yml|scripts/ci/(?:test_)?tandoor_"
+    rb"(?:device_route(?:_workflow)?|device_icons|icon_link)\.py)"
 )
 
 
@@ -172,9 +179,9 @@ def resources_supported(sha):
 def decisions(tests=None, expected=None):
     parents = git("rev-list", "--parents", "-1", "HEAD").split()
     if len(parents) != 3 or len(set(parents)) != 3:
-        return False, False
+        raise ValueError("Expected a PR merge commit")
     if expected is not None and parents[0] != expected:
-        return False, False
+        raise ValueError("Unexpected PR merge revision")
     diff = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
                "--ignore-submodules=none", "-z", "HEAD^1", "HEAD", "--")
     full = eligible(diff, tests)
@@ -183,10 +190,11 @@ def decisions(tests=None, expected=None):
     wiring = any(QUALIFY.fullmatch(path) for path in paths)
     verify = (full and changed) or wiring
     if verify and not resources_supported(parents[0]):
-        return False, False
+        full = verify = False
+    icons = any(QUALIFY_ICONS.fullmatch(path) or (full and ICON.fullmatch(path)) for path in paths)
     if git("rev-parse", "HEAD").strip() != parents[0]:
         raise ValueError
-    return full, verify
+    return full, verify, icons
 
 
 def changed_tests():
@@ -209,9 +217,13 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print("device-full=" + str(route()).lower())
     elif sys.argv[1:] in (["--resources", "true"], ["--resources", "false"]):
-        full, verify = decisions()
-        if sys.argv[2] == "true" and not full:
+        try:
+            full, compose, icons = decisions(expected=os.environ.get("GITHUB_SHA", "").encode())
+        except (OSError, ValueError, subprocess.SubprocessError):
             sys.exit("Native device routing could not be confirmed")
-        print(str(verify).lower())
+        if full != (sys.argv[2] == "true"):
+            sys.exit("Native device routing changed")
+        print({(False, False): "none", (True, False): "compose",
+               (False, True): "icons", (True, True): "both"}[compose, icons])
     else:
         sys.exit("Invalid routing arguments")

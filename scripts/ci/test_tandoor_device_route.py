@@ -57,6 +57,24 @@ class DeviceRoute(unittest.TestCase):
                          b"values/strings.xml\n", b"drawable/\xff.jpg"):
             self.assertFalse(route.eligible(change() + change(root + relative)), relative)
 
+    def test_only_effective_debug_icons(self):
+        for path in (b"androidApp/src/debug/res/drawable/ic_launcher_background.xml",
+                     b"androidApp/src/main/res/drawable/ic_launcher_foreground.xml",
+                     b"androidApp/src/main/res/mipmap-anydpi/ic_launcher_round.xml",
+                     b"shared/src/androidMain/res/drawable/ic_notification_door.xml",
+                     b"shared/src/androidMain/res/drawable/ic_shortcut_camera.xml"):
+            for added in (True, False):
+                record = change(path, added)
+                self.assertTrue(route.eligible(record), path)
+                self.assertFalse(route.eligible(record.replace(b"100644", b"120000")))
+        for path in (b"androidApp/src/main/res/drawable/ic_launcher_background.xml",
+                     b"androidApp/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+                     b"androidApp/src/debug/res/drawable/ic_launcher_foreground.xml",
+                     b"shared/src/androidMain/res/drawable/ic_notification_door.png",
+                     b"shared/src/androidMain/res/drawable/ic_shortcut_camera.xml\n",
+                     b"shared/src/androidMain/res/values/text.xml"):
+            self.assertFalse(route.eligible(change() + change(path)), path)
+
     def test_limit_xml_blobs_before_requesting_contents(self):
         oid = b"b" * 40
         entry = b"100644 blob " + oid + b"\t" + route.RESOURCE_ROOT + b"/values/x.xml\0"
@@ -79,16 +97,20 @@ class DeviceRoute(unittest.TestCase):
             (root / path).write_text(data)
 
         def expect(full, verify):
-            def cli(*args):
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            def cli(*args, sha=head):
                 return subprocess.run([sys.executable, "-I", "-B", route.__file__, *args], cwd=root,
-                                      text=True, capture_output=True)
+                                      text=True, capture_output=True, env=dict(os.environ, GITHUB_SHA=sha))
             flag = str(full).lower()
             self.assertEqual(cli().stdout, f"device-full={flag}\n")
             check = cli("--resources", flag)
             self.assertEqual(check.returncode, 0, check.stderr)
-            self.assertEqual(check.stdout, f"{str(verify).lower()}\n")
-            if not full:
-                self.assertNotEqual(cli("--resources", "true").returncode, 0)
+            self.assertEqual(check.stdout, verify + "\n")
+            self.assertNotEqual(cli("--resources", str(not full).lower()).returncode, 0)
+            if verify == "icons":
+                for sha in ("", "a" * 40):
+                    self.assertNotEqual(cli("--resources", flag, sha=sha).returncode, 0)
 
         git("init", "--quiet", "-b", "main", "--object-format=sha1")
         assets = Path(route.RESOURCE_ROOT.decode())
@@ -97,19 +119,31 @@ class DeviceRoute(unittest.TestCase):
         write(assets / "font/regular.ttf", "font")
         git("add", ".")
         git("commit", "-qm", "base")
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+        no_merge = subprocess.run([sys.executable, "-I", "-B", route.__file__, "--resources", "false"],
+                                  cwd=root, env=dict(os.environ, GITHUB_SHA=head), capture_output=True)
+        self.assertNotEqual(no_merge.returncode, 0)
+        self.assertFalse(no_merge.stdout)
         for i, (path, content, full, verify) in enumerate((
-            (assets / "files/car/body.car", "edited", True, True),
-            ("scripts/ci/tandoor_device_resources.py", "qualification", False, True),
-            (strings, "<resources><array/></resources>", False, False),
-            (assets / "font/regular.ttf", "changed", False, False),
-            (strings, '<resources><string name="ok">Sí</string></resources>', True, True),
-            (assets / "unknown/data.txt", "other", False, False),
-            (assets / "font/regular.ttf", "updated", False, False),
-            (APP.decode(), "code", True, False),
+            (assets / "files/car/body.car", "edited", True, "compose"),
+            ("scripts/ci/tandoor_device_resources.py", "qualification", False, "compose"),
+            (strings, "<resources><array/></resources>", False, "none"),
+            (assets / "font/regular.ttf", "changed", False, "none"),
+            (strings, '<resources><string name="ok">Sí</string></resources>', True, "compose"),
+            ("androidApp/src/main/res/drawable/ic_launcher_foreground.xml", "icon", True, "icons"),
+            (assets / "font/regular.ttf", "mixed", True, "both"),
+            ("scripts/ci/tandoor_device_icons.py", "verifier", False, "icons"),
+            ("scripts/ci/test_tandoor_icon_link.py", "link", False, "icons"),
+            (".github/workflows/tandoor-native.yml", "wiring", False, "both"),
+            (assets / "unknown/data.txt", "other", False, "none"),
+            (assets / "font/regular.ttf", "updated", False, "none"),
+            (APP.decode(), "code", True, "none"),
         )):
             branch = f"pr-{i}"
             git("checkout", "-qb", branch)
             write(path, content)
+            if verify == "both" and full:
+                write("androidApp/src/main/res/drawable/ic_launcher_foreground.xml", "also changed")
             git("add", ".")
             git("commit", "-qm", branch)
             git("checkout", "-q", "main")

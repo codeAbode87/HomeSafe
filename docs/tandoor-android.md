@@ -136,6 +136,17 @@ the APK against the merge commit, including independently encoded values.
 This check also runs when qualifying its CI wiring. A mismatch stops the
 job before the device suites can report success.
 
+Regular XML additions and edits to Android launcher icons and shared
+notification and shortcut drawables can also use the native route. The
+debug launcher background overrides the main one, so edits to the hidden
+main background keep the Gradle reference run. The [icon check](../scripts/ci/tandoor_device_icons.py)
+checks the effective sources against the merge commit and independently
+links them with AAPT2 using the staged debug APK’s resource IDs. Resource
+table entries and binary XML, including inline drawables, must match.
+Changes to the icon verifier or its workflow also exercise this check
+alongside Gradle. A PR changing both Compose assets and Android icons must
+pass both checks before device tests start.
+
 A PR can also add or edit Kotlin device tests without changing production
 code. The selector accepts up to 64 supported `*Test.kt` files of at most
 256 KiB each in the existing Android device suites. It checks the
