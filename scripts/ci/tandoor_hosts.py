@@ -22,9 +22,9 @@ def verify(root, report, *, capture=False):
     expected = set(re.findall(r"^\[compile (:[^ ]+)@test(?: debug)?\]$", lock, re.M))
     # Detect tests added to a module before the lock has been refreshed.
     sources = {":fake-frigate"}
-    for build in root.glob("**/build.gradle.kts"):
+    for build in root.glob("**/tandoor.xdl"):
         module = build.parent
-        if "withHostTest" in build.read_text() and any(
+        if re.search(r"\bhostTest true\b", build.read_text()) and any(
             next((module / "src" / source).rglob(pattern), None)
             for source in ("commonTest", "androidHostTest")
             for pattern in ("*.kt", "*.java")

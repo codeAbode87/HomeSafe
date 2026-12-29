@@ -28,7 +28,7 @@ class DeviceApksTest(unittest.TestCase):
             module = self.root / ("features/home" if name == "home" else name)
             module.mkdir(parents=True)
             (module / "tandoor.xdl").touch()
-        (self.root / "features/home/build.gradle.kts").write_text("withDeviceTestBuilder {}")
+        (self.root / "features/home/tandoor.xdl").write_text("kmpLibrary { android { deviceTest true } }")
         self.helpers = list(driver.ORCHESTRATOR_PAIR)
         for name in self.helpers:
             (self.root / name).write_bytes(name.encode())

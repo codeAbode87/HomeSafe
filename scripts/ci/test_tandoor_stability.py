@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from scripts.ci import tandoor_stability as gate
 
-PLUGIN = "alias(libs.plugins.composeStabilityAnalyzer)"
+RUNTIME = "kmpLibrary { commonMain { implementation [:libs.compose.stability.runtime] } }"
 BASE = """// Generated fixture
 @Composable
 public fun example.Card(x: kotlin.String): kotlin.Unit
@@ -57,27 +57,27 @@ class Stability(unittest.TestCase):
             reference = root / "app/stability/app.stability"
             reference.parent.mkdir(parents=True)
             reference.write_text(BASE)
-            script = root / "app/build.gradle.kts"
-            script.write_text(f"plugins {{ {PLUGIN} }}")
-            (root / "build.gradle.kts").write_text(f"plugins {{ {PLUGIN} apply false }}")
+            script = root / "app/tandoor.xdl"
+            script.write_text(RUNTIME)
+            (root / "tandoor.xdl").write_text("project {}")
             gate.check_sources(root)
 
-            extra = root / "features/new/build.gradle.kts"
+            extra = root / "features/new/tandoor.xdl"
             extra.parent.mkdir(parents=True)
-            for plugin in (PLUGIN, 'id("com.github.skydoves.compose.stability.analyzer")'):
-                extra.write_text(f"plugins {{ {plugin} }}")
+            for runtime in (":libs.compose.stability.runtime", '"com.github.skydoves:compose-stability-runtime:0.15.0"'):
+                extra.write_text(f"kmpLibrary {{ commonMain {{ implementation [{runtime}] }} }}")
                 with self.assertRaisesRegex(ValueError, "unexpected analyzer module"):
                     gate.check_sources(root)
-            extra.write_text(f"// {PLUGIN}")
+            extra.write_text(f"// {RUNTIME}")
             duplicate = reference.with_name("extra.stability")
             duplicate.write_text(BASE)
             with self.assertRaisesRegex(ValueError, "unexpected baseline"):
                 gate.check_sources(root)
             duplicate.unlink()
-            script.write_text(f"plugins {{ /* {PLUGIN} */ }}")
+            script.write_text("kmpLibrary {}")
             with self.assertRaisesRegex(FileNotFoundError, "missing analyzer"):
                 gate.check_sources(root)
-            script.write_text(f"plugins {{ {PLUGIN} }}")
+            script.write_text(RUNTIME)
             for path in (script, reference, reference.parent, root / "app"):
                 with self.subTest(path=path):
                     saved = root / "saved"
@@ -95,7 +95,7 @@ class Stability(unittest.TestCase):
             reference = root / "app/stability/app.stability"
             reference.parent.mkdir(parents=True)
             reference.write_text(BASE)
-            (root / "app/build.gradle.kts").write_text(f"plugins {{ {PLUGIN} }}")
+            (root / "app/tandoor.xdl").write_text(RUNTIME)
             marker = root / "start"
             marker.touch()
             os.utime(marker, (100, 100))

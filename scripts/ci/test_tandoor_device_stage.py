@@ -138,8 +138,7 @@ class DeviceStage(unittest.TestCase):
     def test_feature_and_transitive_resource_paths(self):
         feature = Path("features/weather")
         feature.mkdir(parents=True)
-        (feature / "build.gradle.kts").write_text("withDeviceTestBuilder")
-        (feature / "tandoor.xdl").touch()
+        (feature / "tandoor.xdl").write_text("kmpLibrary { android { deviceTest true } }")
         Path("database").mkdir()
         Path("database/tandoor.xdl").touch()
         self.lock.write_text(self.lock.read_text() + """

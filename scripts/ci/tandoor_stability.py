@@ -119,7 +119,7 @@ def _inventory(root, *, source):
                 raise ValueError(f"redirected directory {parent / name}")
         for name in files:
             if source:
-                if name not in ("build.gradle.kts", "build.gradle") and not name.endswith(".stability"):
+                if name != "tandoor.xdl" and not name.endswith(".stability"):
                     continue
             elif name != "stability-info.json":
                 continue
@@ -138,20 +138,14 @@ def _exact(label, actual, expected):
 
 
 def check_sources(root):
-    """HomeSafe applies the analyzer by catalog alias in each participating module."""
+    """Each participating module depends on the analyzer's runtime, by catalog alias or coordinates."""
     baselines, enabled = set(), set()
     for path in _inventory(root, source=True):
         if path.suffix == ".stability":
             baselines.add(path)
             continue
-        script = (root / path).read_text(encoding="utf-8")
-        script = re.sub(r"/\*.*?\*/|//[^\n]*", "", script, flags=re.S)
-        for match in re.finditer(
-            r'alias\s*\(\s*libs\.plugins\.composeStabilityAnalyzer\s*\)'
-            r"""|\bid\s*(?:\(\s*)?["']com\.github\.skydoves\.compose\.stability\.analyzer["'](?:\s*\))?""", script
-        ):
-            if re.match(r"\s*apply\s*(?:false\b|\(\s*false\s*\))", script[match.end():]):
-                continue
+        model = re.sub(r"//[^\n]*", "", (root / path).read_text(encoding="utf-8"))
+        if re.search(r':libs\.compose\.stability\.runtime\b|"com\.github\.skydoves:compose-stability-runtime:', model):
             enabled.add(path.parent.as_posix())
     _exact("analyzer module", enabled, set(MODULES))
     _exact("baseline", baselines, {Path(m) / "stability" / (Path(m).name + ".stability") for m in MODULES})

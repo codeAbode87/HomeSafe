@@ -87,9 +87,9 @@ MIN_TESTS_TO_SHARD = 12
 
 
 def has_device_tests(feature):
-    """Whether a feature module builds a device test APK; its build file says so."""
-    with contextlib.suppress(FileNotFoundError), open(f"features/{feature}/build.gradle.kts") as build:
-        return "withDeviceTestBuilder" in build.read()
+    """Whether a feature module builds a device test APK; its Tandoor file says so."""
+    with contextlib.suppress(FileNotFoundError), open(f"features/{feature}/tandoor.xdl") as build:
+        return re.search(r"\bdeviceTest true\b", build.read()) is not None
     return False
 
 
