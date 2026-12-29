@@ -103,6 +103,68 @@ class FullDeviceEvidence(unittest.TestCase):
         self.write_summary()
         self.reject()
 
+    def test_production_first_merge_retains_test_proof_from_sparse_route_to_full_xml(self):
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                 "-c", "commit.gpgsign=false", *args], text=True).strip()
+
+        production = Path("app/src/commonMain/kotlin/example/Screen.kt")
+        directory = Path("shared/src/androidDeviceTest/kotlin")
+        test = directory / "com/meticulouscreations/homesafe/ExampleTest.kt"
+        cls = "com.meticulouscreations.homesafe.ExampleTest"
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        production.parent.mkdir(parents=True)
+        production.write_text("class Screen\n")
+        git("add", str(production))
+        git("commit", "-qm", "base")
+        git("checkout", "-qb", "mixed")
+        production.write_text("class Screen(val name: String)\n")
+        test.parent.mkdir(parents=True)
+        test.write_text("""package com.meticulouscreations.homesafe
+
+import org.junit.Test
+
+class ExampleTest {
+    @Test fun first() {}
+    @Test fun second() {}
+}
+""")
+        git("add", str(production), str(test))
+        git("commit", "-qm", "edit production and add tests")
+        git("checkout", "-q", "main")
+        git("merge", "--no-ff", "-qm", "merge", "mixed")
+        sha = git("rev-parse", "HEAD")
+        self.assertEqual(git("diff", "--name-only", "HEAD^1", "HEAD").splitlines(),
+                         [str(production), str(test)])
+        os.environ.update(GITHUB_SHA=sha, REQUIRE_DEVICE_FULL="true")
+        git("sparse-checkout", "set", "--cone", "scripts/ci", str(directory))
+        self.assertFalse(production.exists())
+        selector = [sys.executable, "-I", "-B", gate.route.__file__]
+        self.assertEqual(subprocess.check_output(selector, text=True), "device-full=true\n")
+        git("sparse-checkout", "disable")
+        self.assertTrue(production.is_file())
+        self.assertEqual(subprocess.check_output([*selector, "--resources", "true"], text=True), "none\n")
+        self.assertEqual(gate.route.changed_tests(), [("shared", cls, ("first", "second"))])
+
+        compiled = self.run_fixture.compile("shared", cls, True)
+        compiled.write_bytes(b"\xca\xfe\xba\xbeLorg/junit/Test;")
+        # Only the JVM parser is stubbed. Keep class coverage and summary
+        # consistent so a missing method must fail the edit-specific proof.
+        with patch.object(gate.methods, "declared", return_value={"first", "second"}) as declared:
+            for names in (("first", "second"), ("first",), ("first", "renamed")):
+                self.run_fixture.rows["shared"] = [(cls, name, "") for name in names]
+                self.run_fixture.save()
+                self.write_summary()
+                if names == ("first", "second"):
+                    gate.verify(self.started, sha)
+                    declared.assert_called_once_with(compiled.resolve(), cls)
+                else:
+                    with patch.dict(os.environ, REQUIRE_DEVICE_FULL="false"):
+                        gate.verify(self.started, sha)
+                    with self.assertRaises(ValueError):
+                        gate.verify(self.started, sha)
+
     def test_required_edit_matches_compiler_and_executed_ids(self):
         os.environ["REQUIRE_DEVICE_FULL"] = "true"
         edited = ("e2e", "Privatee2e", ("first",))
