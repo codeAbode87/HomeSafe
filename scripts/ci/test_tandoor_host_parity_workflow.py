@@ -69,6 +69,10 @@ class HostParityWorkflow(unittest.TestCase):
         self.assertIn("    continue-on-error: true", shadow.split("    steps:", 1)[0])
         self.assertNotIn("continue-on-error", shadow.split("    steps:", 1)[1])
         self.assertIn("if: failure()", shadow)
+        comparison = shadow.split("      - name: Compare host test results for this commit", 1)[1]
+        comparison = comparison.split("\n      - name:", 1)[0]
+        self.assertIn("PLAN: ${{ needs.unit-tests.outputs.plan }}", comparison)
+        self.assertIn('tandoor_host_parity.py compare --sha "$GITHUB_SHA" --plan "$PLAN"', comparison)
         self.assertNotIn("tandoor-host-parity", CI.split("\n  ci-green:", 1)[1])
         for workflow, source in ((CI, "reference"), (NATIVE, "native")):
             export = workflow.split("      - name: Export ", 1)[1].split("\n      - name:", 1)[0]
