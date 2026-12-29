@@ -135,3 +135,19 @@ machine paths and sensitive values before committing. Never commit .tandoor/.
 The manual Android comparison checks the tracked debug model separately.
 Its Gradle reference builds and the signed comparison import fresh models
 inside disposable clones. A successful debug build does not qualify a release.
+
+## Nightly Android lint
+
+[Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
+Gradle's full debug lint once and gates its XML report with Greenlight.
+Tandoor then checks a private copy of the same revision against that report.
+The comparison checks each module, duplicate findings and the number of
+suppressed findings at each severity. It uses the tracked debug model and
+applies the verified overlay only for a matching debug services client.
+
+Only HomeSafe's main branch receives the optional services configuration.
+The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
+the same adapter without credentials. Its unit tests use synthetic clients.
+Run either workflow by hand to investigate a failure. Only scheduled runs
+open or update issues. The nightly artifact retains the original Gradle
+reports for 14 days. Neither workflow changes Play release behavior.
