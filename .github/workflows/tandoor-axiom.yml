@@ -62,7 +62,7 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      - name: Compare full runs and check both selection controls
+      - name: Compare full runs and verify selected test execution
         run: |
           set -euo pipefail
           umask 077
@@ -125,6 +125,9 @@ jobs:
           stage='edited preparation'
           tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/edited.tsv" > "$scratch/edited.json"
           select_tests edited edited
+          stage='selected test execution'
+          python3 -B scripts/ci/tandoor_axiom_execution.py "$scratch" > "$scratch/execution.log"
+          echo 'Verified selected test execution after the controlled edit'
           touch "$scratch/inventory-complete"
           CHECK
           # Keep raw diagnostics and IDs local, including failures from test workers.

@@ -90,6 +90,14 @@ esac
 echo "private test name" >&2
 case "$*" in
   *host_parity.py*) test "$PWD" = "$scratch/reference"; stage=reference ;;
+  *execution.py*)
+    test "$PWD" = "$scratch/native"
+    test "$*" = "-B scripts/ci/tandoor_axiom_execution.py $scratch"
+    test ! -e "$scratch/inventory-complete"
+    cmp "$scratch/edited.txt" "$AXIOM_HOME/expected"
+    echo "private test name"
+    if [[ $(cat "$AXIOM_HOME/mode") == rejected ]]; then exit 1; fi
+    stage=execution ;;
   *inventory.py*) test "$PWD" = "$scratch/native"; stage=inventory ;;
   *)
     test "$PWD" = "$scratch/native"
@@ -106,7 +114,7 @@ case "$*" in
           extra) echo "Private#private test name" > "${!#}" ;;
           failed) exit 1 ;;
           symlink) ln -s /dev/null "${!#}" ;;
-          empty|miss) touch "${!#}" ;;
+          empty|miss|rejected) touch "${!#}" ;;
         esac
       fi
     fi ;;
@@ -126,7 +134,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
             env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", RUNNER_TEMP=folder, GITHUB_WORKSPACE=folder,
                        AXIOM_HOME=str(tools), JAVA_HOME=folder, ANDROID_HOME=folder, TANDOOR_HEAP="3g",
                        TANDOOR_THREADS="2", TANDOOR_CMDLINE_TOOLS="24.0", PRIVATE_SENTINEL="private")
-            for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink", "truncated"):
+            for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink", "truncated", "rejected"):
                 with self.subTest(mode=mode):
                     (tools / "mode").write_text(mode)
                     (tools / "log").write_text("")
@@ -139,6 +147,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                                             input="parent input", capture_output=True, text=True)
                     self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
                     failures = {
+                        "rejected": "Failed during selected test execution",
                         "missing": "unchanged selection validation", "failed": "unchanged selection",
                         "stale": "Application revision mismatch", "miss": "edited selection validation",
                         "symlink": "unchanged selection validation", "truncated": "Inventory script did not complete",
@@ -146,6 +155,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                     if mode in failures:
                         self.assertIn("::error::", result.stdout)
                         self.assertIn(failures[mode], result.stdout)
+                    self.assertEqual("Verified selected test execution" in result.stdout, mode in ("empty", "extra"))
                     self.assertNotIn("private test name", result.stdout + result.stderr)
                     self.assertFalse(list(root.glob("host-inventory.*")))
                     stages = (tools / "log").read_text().splitlines()
@@ -159,4 +169,5 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         self.assertIn("::warning::1 tests selected", result.stdout)
                     elif mode == "empty":
                         self.assertEqual(stages, ["gradle", "reference", "test", "inventory", "snapshot", "pack",
-                                                  "prepare-axiom", "inventory", "select", "prepare-axiom", "select"])
+                                                  "prepare-axiom", "inventory", "select", "prepare-axiom", "select",
+                                                  "execution"])
