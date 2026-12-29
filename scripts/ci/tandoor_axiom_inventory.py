@@ -1,7 +1,7 @@
 """Check a local prepare-axiom export against actual full host runs.
 
-Use fresh checkouts of the same commit. Supply the Gradle full/capture artifact
-from tandoor_host_parity.py export and a fresh unfiltered native test --json.
+Use fresh checkouts of the same commit. Supply the export of an ordinary run from
+tandoor_host_parity.py and a fresh unfiltered native test --json.
 Selected Axiom 0.14 XML records requests, so it cannot establish this inventory.
 Keep the TSV, native report and XML local. This checks coverage, not JVM parity.
 """
@@ -23,8 +23,7 @@ else:
 
 
 def locked_tasks(root):
-    # The Gradle reference exporter uses exactly these two task selectors and
-    # checks every nonempty module against the same lock before hashing cases.
+    # The manifest names Gradle's tasks, which Axiom also uses for other projects.
     tasks = {}
     for line in (root / "tandoor.lock").read_text().splitlines():
         if not line.startswith("[compile ") or "@test" not in line:
@@ -107,7 +106,7 @@ def check(root, sha, manifest, host, reference, capture, preparation=None):
     if preparation is not None:
         parity.require(not preparation.is_symlink())
         check_preparation(parity.read_json(preparation), tasks)
-    native = parity.collect(root, "native", sha, host, native_capture=capture)
+    native = parity.collect(root, sha, host, native_capture=capture)
     parity.require(not reference.is_symlink())
     missing, extra = parity.compare(native, parity.read_json(reference), sha)
     parity.require(missing == extra == 0)
