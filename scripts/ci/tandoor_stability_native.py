@@ -1,0 +1,180 @@
+"""Generate Android stability reports in an isolated copy of a pinned HomeSafe commit."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from urllib.request import urlopen
+from zipfile import ZipFile
+
+from scripts.ci import tandoor_stability as gate
+
+PLUGIN = "com.skydoves.compose.stability.compiler"
+# Analyze @Composable function types before Compose rewrites them to regular
+# function types. Otherwise Skydoves can infer STABLE for an UNKNOWN wrapper.
+ORDER = f"-Xcompiler-plugin-order={PLUGIN}>androidx.compose.compiler.plugins.kotlin"
+COMPILER = "c522f110bb8e9d87a19cfa38a4acc7a3920f40bfad6158abf20ee46f9f7aa460"
+ARTIFACTS = {
+    "compose-stability-compiler": ("com/github/skydoves", "0.15.0", COMPILER),
+    "compose-stability-gradle": ("com/github/skydoves", "0.15.0", gate.COMPARATOR),
+    "kotlin-stdlib": ("org/jetbrains/kotlin", "2.5.0", gate.STDLIB),
+}
+
+
+def artifact(directory, name):
+    group, version, digest = ARTIFACTS[name]
+    path = directory / f"{name}-{version}.jar"
+    if not path.exists():
+        url = f"https://repo.maven.apache.org/maven2/{group}/{name}/{version}/{path.name}"
+        with urlopen(url, timeout=60) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"unexpected download checksum for {name}")
+        with path.open("xb") as jar:
+            jar.write(data)
+    if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"unexpected checksum for {path}")
+    return path
+
+
+def overlay(root, reports, compiler):
+    if root.resolve() == gate.ROOT or not reports.is_absolute():
+        raise ValueError("expected a disposable checkout and absolute report path")
+    anchor = '  compose { stabilityFiles ["compose_stability_config.conf"] }'
+    kotlin = '  kotlin { compilerArguments ["-Xexpect-actual-classes"] }'
+    ordered = f'  kotlin {{ compilerArguments ["-Xexpect-actual-classes", "{ORDER}"] }}'
+    for module in gate.MODULES:
+        model = root / module / "tandoor.xdl"
+        if model.resolve() != root.resolve() / module / model.name:
+            raise ValueError(f"redirected model {model}")
+        text = model.read_text()
+        if (not text.startswith("kmpLibrary {\n") or text.splitlines().count(anchor) != 1
+                or text.splitlines().count(kotlin) != 1 or text.count("compilerArguments") != 1
+                or "-Xcompiler-plugin-order" in text or "compilerPlugins" in text):
+            raise ValueError(f"unexpected KMP configuration for {module}")
+        target = model.parent / compiler.name
+        with target.open("xb") as jar:
+            jar.write(compiler.read_bytes())
+        options = ["enabled=true", f"stabilityOutputDir={reports / module}",
+                   "traceAll=false", "traceAllThreshold=2", "strongSkipping=true"]
+        plugin = (f'  compilerPlugins [{{ id "{PLUGIN}", jar "{target.name}", '
+                  f'options {json.dumps(options)} }}]')
+        model.write_text(text.replace(kotlin, ordered).replace(anchor, anchor + "\n" + plugin))
+
+
+def verify_lock(original, updated):
+    """Only local compiler pins and their module declaration hashes may change."""
+    modules = {":" + Path(module).name for module in gate.MODULES}
+    for name in modules:
+        pin = f"\n[plugin {name} {PLUGIN}]\n{COMPILER}\n"
+        if updated.count(pin) != 1:
+            raise ValueError(f"missing or duplicate compiler pin for {name}")
+        updated = updated.replace(pin, "")
+    start = "\n[made for]\n"
+    if original.count(start) != 1 or updated.count(start) != 1:
+        raise ValueError("expected one declaration section")
+    before, rest = original.split(start)
+    old, after = rest.split("\n\n", 1)
+    new = updated.split(start)[1].split("\n\n", 1)[0]
+    expected = modules | {name + "@test" for name in modules if f"\n{name}@test " in old}
+    changed = set()
+    for prior, current in zip(old.splitlines(), new.splitlines(), strict=True):
+        if prior == current:
+            continue
+        name = prior.split(" ")[0]
+        if (name.removesuffix("@test") not in modules or name in changed
+                or not re.fullmatch(re.escape(name) + r" [0-9a-f]{16}", current)):
+            raise ValueError("unexpected module declaration change")
+        changed.add(name)
+    if changed != expected or updated != before + start + new + "\n\n" + after:
+        raise ValueError("unexpected lock change outside the stability overlay")
+
+
+def clone(root, scratch, sha):
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("expected a full commit SHA")
+    subprocess.run(["git", "clone", "--no-local", "--no-tags", "--depth=1", str(root), str(scratch)],
+                   check=True)
+    for path in (root, scratch):
+        if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip() != sha:
+            raise ValueError("unexpected HomeSafe revision")
+
+
+def payload(apk):
+    # Exclude signature records, ZIP timestamps and compression. Keep all other META-INF files.
+    entries = {}
+    with ZipFile(apk) as archive:
+        for info in archive.infolist():
+            name = info.filename
+            if info.is_dir() or re.fullmatch(r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))", name, re.I):
+                continue
+            if name in entries or (name in ("classes.dex", "AndroidManifest.xml") and not info.file_size):
+                raise ValueError("invalid debug APK")
+            with archive.open(info) as stream:
+                entries[name] = hashlib.file_digest(stream, "sha256").digest()
+    if not {"classes.dex", "AndroidManifest.xml"}.issubset(entries):
+        raise ValueError("missing required APK entries")
+    return entries
+
+
+def build(checkout, env, expected_lock, *, instrumented):
+    result = subprocess.run(
+        ["tandoor", "build", ":androidApp", "--variant", "debug", "--locked", "--once", "--json"],
+        cwd=checkout, env=env, stdout=subprocess.PIPE, check=True,
+    )
+    if (checkout / "tandoor.lock").read_bytes() != expected_lock:
+        raise ValueError("lock changed during build")
+    report = json.loads(result.stdout)
+    if report["ok"] is not True:
+        raise ValueError("debug build failed")
+    warnings = json.dumps(report["warnings"])
+    changed = "compiler plugin inputs differ since the comparison" in warnings
+    if changed != instrumented or "not as Gradle builds it" in warnings:
+        raise ValueError("unexpected import comparison status")
+    if changed:
+        print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
+    apk = (checkout / report["apk"]).resolve(strict=True)
+    if apk.parent != checkout.resolve() / ".tandoor/debug/androidApp" or apk.suffix != ".apk":
+        raise ValueError("unexpected debug APK path")
+    return payload(apk)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--jars", required=True, type=Path)
+    args = parser.parse_args()
+    compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
+    with tempfile.TemporaryDirectory() as temp:
+        checkout = Path(temp) / "app"
+        clone(gate.ROOT, checkout, args.sha)
+        lock = checkout / "tandoor.lock"
+        if lock.is_symlink() or lock.read_bytes() != (gate.ROOT / "tandoor.lock").read_bytes():
+            raise ValueError("unexpected original lock")
+        original = lock.read_bytes()
+        if not re.search(rb"\n\[import\]\ndebug\n[0-9a-f]{32}\n\n", original) or b"[gaps]" in original:
+            raise ValueError("expected the committed debug comparison without gaps")
+        env = dict(os.environ, TANDOOR_STORE=str(Path(temp) / "store"))
+        before = build(checkout, env, original, instrumented=False)
+        reports = Path(temp) / "reports"
+        reports.mkdir()
+        overlay(checkout, reports, compiler)
+        subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
+                       check=True, cwd=checkout, env=env)
+        locked = lock.read_bytes()
+        verify_lock(original.decode(), locked.decode())
+        marker = reports / "started"
+        marker.touch(exist_ok=False)
+        after = build(checkout, env, locked, instrumented=True)
+        changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
+        print(f"Normalized debug APK payload changed in {changed} entries "
+              f"({len(before)} original, {len(after)} with analysis)", flush=True)
+        rows = gate.inputs(gate.ROOT, reports, marker)
+        return gate.compare(rows, comparator, stdlib)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
