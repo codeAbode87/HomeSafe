@@ -4,7 +4,7 @@ import re
 import subprocess
 
 
-# Reviewed at d5926e3f64190dbe136c164fd258bdc748cd0664. Check configuration-time
+# Reviewed at 95d6ed4852e89beed389122100c935b74f4b785a. Check configuration-time
 # source reads before updating this pin. The preview scanner runs as a task
 # action, outside benchmarkRelease model extraction.
 CONFIG_SHA256 = "f1597a1c1fd0f319f9c829bc7152e18c21bc1700166154a791730ed10a0562bb"

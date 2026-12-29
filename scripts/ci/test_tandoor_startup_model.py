@@ -14,7 +14,7 @@ SOURCE = "app/src/commonMain/kotlin/com/example/Example.kt"
 class ModelReuse(unittest.TestCase):
     def test_reviewed_configuration_pin(self):
         source = Path(__file__).resolve().parents[2]
-        reviewed = "d5926e3f64190dbe136c164fd258bdc748cd0664"
+        reviewed = "95d6ed4852e89beed389122100c935b74f4b785a"
         if subprocess.run(["git", "cat-file", "-e", reviewed], cwd=source, stderr=subprocess.DEVNULL).returncode:
             self.skipTest("Reviewed revision unavailable in this checkout")
         self.assertEqual(model.configuration(source, os.environ, reviewed), model.CONFIG_SHA256)
