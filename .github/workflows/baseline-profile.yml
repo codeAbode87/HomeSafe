@@ -113,8 +113,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          [[ "$ARTIFACT" =~ ^baseline-profile-${GITHUB_SHA}-${GITHUB_RUN_ID}-[1-9][0-9]*$ ]]
-          [[ "$PROFILE_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARTIFACT" =~ ^baseline-profile-${GITHUB_SHA}-${GITHUB_RUN_ID}-[1-9][0-9]*$ ]] || exit 1
+          [[ "$PROFILE_DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 1
           mkdir -m 700 "$RUNNER_TEMP/profile-install"
 
       - uses: actions/download-artifact@v8

@@ -307,7 +307,7 @@ jobs:
             RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             python3 -B scripts/ci/tandoor_baseline_delivery.py export "$RUNNER_TEMP/baseline-build" \
               "$RUNNER_TEMP/profile-export" --sha "$GITHUB_SHA" --services-mode "$SERVICES_MODE")
-          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "artifact=baseline-profile-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
