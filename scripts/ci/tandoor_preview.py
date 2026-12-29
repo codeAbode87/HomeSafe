@@ -4,7 +4,7 @@ Drives and qualifies a Tandoor-built preview release APK against the Gradle
 reference preview release APK (`:androidApp:assembleRelease -PpreviewBuild=true`)
 without accessing any release signing keys, Play credentials, or Firebase
 configs, and without publishing or uploading. The hosted gate also opts into
-a headless apksim first-frame check after static comparison.
+headless first-frame and offline notification checks after static comparison.
 
 Respects HomeSafe's actual preview build properties from
 `androidApp/build.gradle.kts`, `gradle.properties`, and
@@ -26,7 +26,7 @@ overlay resources, missing R8/profile evidence, or wrong signer identity).
 Unverified runtime limits:
 - Static structural, signing, resource-overlay, ABI, baseline-profile, and R8
   parity does not prove bytecode or runtime execution equivalence.
-- Device installation, on-device launch, UI flows, crash symbolication, push
+- Device installation, on-device launch, UI flows, crash symbolication, live push
   delivery, and backend/Firebase integrations are not verified.
 - Passing this check does not publish, distribute, or authorize any release.
 """
@@ -119,7 +119,7 @@ KNOWN_ABIS = frozenset({
 
 UNVERIFIED_RUNTIME_LIMITS = (
     "Bytecode and runtime execution equivalence are not verified (static preview APK structural, signing, overlay, ABI, profile, and R8 parity only).",
-    "Device installation, on-device launch, UI flows, release crash symbolication, push delivery, and backend/Firebase integrations are not verified.",
+    "Device installation, on-device launch, UI flows, release crash symbolication, live push delivery, and backend/Firebase integrations are not verified.",
     "Preview builds use the repository's public debug signing key and never exercise Play upload signing, Play App Signing, or AAB split delivery.",
     "No release artifact is published or distributed; passing this check does not authorize publication.",
 )
@@ -1776,6 +1776,10 @@ def compare_preview_apks(
 # ---- End-to-end Gradle vs Tandoor preview release APK parity gate ----
 
 def check_first_frame(apk, side, env):
+    check_container(apk, side, env, notifications=False)
+
+
+def check_container(apk, side, env, *, notifications):
     """Run only the verified APK in a fresh offline container. Keep its output private."""
     if any(c in str(apk) for c in ',"\r\n'):
         raise Blocked(f"{side} preview APK mount path unsupported")
@@ -1795,16 +1799,30 @@ def check_first_frame(apk, side, env):
         return result
 
     # Create separately so even a killed attach client leaves a known ID to remove.
-    container = docker(
+    command = [
         "create", "--network", "none", "--log-driver", "none",
         "--mount", f"type=bind,src={apk},dst=/work/preview.apk,readonly",
-        APKSIM_IMAGE, "--headless", "--fresh", "--exit-after-first-frame",
-        "/work/preview.apk", timeout=300, stdout=subprocess.PIPE,
-    ).stdout.strip()
+    ]
+    if notifications:
+        helper = Path(__file__).resolve().with_name("preview_notifications.py")
+        if any(c in str(helper) for c in ',"\r\n') or not helper.is_file() or helper.is_symlink():
+            raise Blocked("invalid preview notification helper")
+        command.extend([
+            "--mount", f"type=bind,src={helper},dst=/work/check.py,readonly",
+            "--entrypoint", "python3", APKSIM_IMAGE, "-I", "-B", "/work/check.py",
+        ])
+    else:
+        command.extend([APKSIM_IMAGE, "--headless", "--fresh", "--exit-after-first-frame", "/work/preview.apk"])
+    container = docker(*command, timeout=300, stdout=subprocess.PIPE).stdout.strip()
     if not re.fullmatch(rb"[0-9a-f]{64}", container):
         raise Blocked(f"{side} preview container ID missing")
     container = container.decode("ascii")
     try:
+        if notifications:
+            result = docker("start", "--attach", container, timeout=180, stdout=subprocess.PIPE)
+            if result.stdout.strip() != b"offline notifications passed":
+                raise Blocked(f"{side} preview offline notification check incomplete")
+            return
         # The marker immediately precedes exit. Inspect only the tail of an
         # anonymous file so a noisy startup cannot exhaust memory or leak logs.
         with tempfile.TemporaryFile(dir=env["TMPDIR"]) as log:
@@ -1831,6 +1849,7 @@ def gate(
     expected_abis=None,
     base_env=None,
     first_frame=False,
+    offline_notifications=False,
 ):
     """Clone committed HEAD, import/build preview release APK with Gradle & Tandoor, and compare."""
     version_code, release_pr = validate_version_inputs(version_code, release_pr)
@@ -1941,11 +1960,16 @@ def gate(
         env=base,
     )
 
-    if first_frame:
+    if first_frame or offline_notifications:
         check_first_frame(apks[0], "Gradle", base)
         check_first_frame(candidate_apk, "Tandoor", base)
         result["scope"] = "preview-apk-parity-and-first-frame"
         result["checks"]["apksim_first_frame"] = True
+    if offline_notifications:
+        check_container(apks[0], "Gradle", base, notifications=True)
+        check_container(candidate_apk, "Tandoor", base, notifications=True)
+        result["scope"] = "preview-apk-parity-first-frame-and-offline-notifications"
+        result["checks"]["apksim_offline_notifications"] = True
     return result
 
 
@@ -1966,6 +1990,8 @@ def _format_human_summary(result):
     ]
     if checks.get("apksim_first_frame"):
         lines.append("Gradle and Tandoor preview APKs each rendered a first frame on headless apksim.")
+    if checks.get("apksim_offline_notifications"):
+        lines.append("Both preview APKs posted and replaced synthetic notifications and ignored a stale update offline.")
     lines.append("Unverified runtime limits:")
     lines.extend(f"- {limit}" for limit in result["unverified_limits"])
     return "\n".join(lines)
@@ -1990,6 +2016,10 @@ def main(argv=None):
         type=Path,
         default=_default_repo_root(),
         help="Trusted local HomeSafe Git checkout (default: repository root).",
+    )
+    gate_parser.add_argument(
+        "--offline-notifications", action="store_true",
+        help="After both first frames, test data-only pushes on both APKs in offline apksim containers.",
     )
     gate_parser.add_argument(
         "--first-frame", action="store_true",
@@ -2077,6 +2107,8 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     scope = "preview-apk-parity-and-first-frame" if getattr(args, "first_frame", False) else "static-preview-apk-parity"
+    if getattr(args, "offline_notifications", False):
+        scope = "preview-apk-parity-first-frame-and-offline-notifications"
     try:
         if args.command == "compare":
             expected_fp = args.expected_cert_sha256
@@ -2103,6 +2135,7 @@ def main(argv=None):
                     args.source.resolve(),
                     Path(tmp).resolve(),
                     first_frame=args.first_frame,
+                    offline_notifications=args.offline_notifications,
                     version_code=args.version_code,
                     release_pr=args.release_pr,
                     tandoor_bin=args.tandoor,

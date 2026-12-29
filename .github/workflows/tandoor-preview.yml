@@ -39,7 +39,7 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      - name: Verify both preview APKs and launch headlessly to first frame
+      - name: Verify both preview APKs, first frames and offline notifications
         working-directory: app
         env:
           PREVIEW_PR: ${{ github.event.pull_request.number || github.run_number }}
@@ -47,6 +47,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_preview.py'
-          python3 -I -B scripts/ci/tandoor_preview.py gate "$PWD" --first-frame \
+          python3 -I -B scripts/ci/tandoor_preview.py gate "$PWD" --first-frame --offline-notifications \
             --tandoor "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
             --build-tools 36.0.0 --version-code "$GITHUB_RUN_NUMBER" --release-pr "$PREVIEW_PR"
