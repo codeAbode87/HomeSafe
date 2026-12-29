@@ -1,6 +1,7 @@
 """Small fixtures for the native lint handoff. No Android SDK or Gradle required."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -83,6 +84,38 @@ class GreenlightGate(unittest.TestCase):
                     lint.gate_report(self.root, merged, env=env, quiet=True)
                 run.assert_called_once()
             self.assertEqual(list(output.iterdir()), [output / "debug"])
+
+    @unittest.skipUnless(shutil.which("greenlight"), "Greenlight is not installed")
+    def test_real_quiet_import_policy_and_cleanup(self):
+        source = self.root / "app/src/main/java/com/example/Fixture.kt"
+        source.parent.mkdir(parents=True)
+        source.write_text("package com.example\nclass Fixture\n")
+        config = self.root / "greenlight.toml"
+        config.write_text("[lint]\nmin-sdk = 33\n")
+        env = {"PATH": str(Path(shutil.which("greenlight")).parent), "HOME": str(self.root)}
+        output = self.root / ".tandoor"
+
+        def check():
+            try:
+                lint.gate_report(self.root, merged, env=env, quiet=True)
+            finally:
+                self.assertEqual(list(output.iterdir()), [output / "debug"])
+
+        merged = lint.collect(self.root, self.report)
+        check()
+        self.lib.write_text(f'<issues><issue id="NewApi" severity="Warning" message="Fixture warning">'
+                            f'<location file="{source}" line="2" column="1"/></issue></issues>')
+        merged = lint.collect(self.root, self.report)
+        check()  # Greenlight 0.6.0 permits imported warnings.
+        # collect() blocks errors upstream. Exercise the importer directly too.
+        merged[0].set("severity", "Error")
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            check()
+        self.assertEqual(error.exception.returncode, 1)
+        merged = ET.Element("issues", format="6")
+        config.write_text("[lint\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            check()
 
     def test_rejects_redirected_directory_before_running_tools(self):
         merged = lint.collect(self.root, self.report)
