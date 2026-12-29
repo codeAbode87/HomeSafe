@@ -79,6 +79,24 @@ class SelectionTest(unittest.TestCase):
         for tests in ((), ("a.SharedTest#one",)):
             self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select(*tests, native=True))
 
+    def test_native_duplicate_helpers_are_allowed_only_outside_test_ids(self):
+        self.stage_native()
+        for module in ("app", "shared"):
+            folder = Path(".tandoor/debug", module + "@androidTest", "kotlin/a")
+            (folder / "Helper.class").write_bytes(b"\xca\xfe\xba\xbeone")
+        self.assertEqual(self.select("a.SharedTest#one"), self.select("a.SharedTest#one", native=True))
+        with self.assertRaises(ValueError):
+            self.select("a.Helper#one", native=True)
+        self.recorded["a.Helper#one"] = "shared"
+        with self.assertRaises(ValueError):
+            self.select(native=True)
+
+    def test_native_moved_recorded_class_runs_every_suite(self):
+        self.stage_native()
+        self.recorded["a.SharedTest#one"] = "app"
+        for tests in ((), ("a.SharedTest#one",)):
+            self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select(*tests, native=True))
+
     def test_native_host_only_selection_runs_every_suite(self):
         self.stage_native()
         self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select("a.HostOnlyTest#runs", native=True))

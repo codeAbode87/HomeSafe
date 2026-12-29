@@ -376,7 +376,8 @@ def only_selected(suites, selected_file, suites_file, *, native=False):
     if not known and not native:
         sys.exit(f"{suites_file} lists no tests")
     if native:
-        compiled = strict_compiled_classes(names, native=True)
+        inventory = strict_compiled_classes(names, native=True)
+        compiled = {}
         # A missing class might be a deletion or partial compiler output.
         # Never quietly drop a selected, new or previously recorded test.
         if "e2e" not in names or set(known.values()) != set(names):
@@ -386,16 +387,23 @@ def only_selected(suites, selected_file, suites_file, *, native=False):
             cls, _, method = test.partition("#")
             if not cls.strip() or not method.split("[")[0].strip() or "\t" in test:
                 raise ValueError("Malformed device test ID")
-            if cls not in compiled:
+            owners = inventory.get(cls)
+            if not owners:
                 unresolved = True
-        if unresolved:  # Includes host-only Axiom IDs and deleted classes.
+            elif len(owners) != 1:
+                raise ValueError("Ambiguous device test class")
+            elif test in known and known[test] not in owners:
+                unresolved = True
+            else:
+                compiled[cls], = owners.items()
+        if unresolved:  # Includes host-only Axiom IDs and deleted or moved classes.
             print("Unresolved device test ID, running every suite", flush=True)
             return suites, 0
     else:
         compiled = compiled_classes(names)
-    # A folder that moved would look like every test having been deleted.
-    if lost := sorted((set(known.values()) - {suite for suite, _ in compiled.values()}) & {s[0] for s in suites}):
-        sys.exit(f"no compiled device tests found for {', '.join(lost)}")
+        # Native inventory already checked every suite before resolving test IDs.
+        if lost := sorted((set(known.values()) - {suite for suite, _ in compiled.values()}) & set(names)):
+            sys.exit(f"no compiled device tests found for {', '.join(lost)}")
     wanted = {}  # suite -> the tests, or whole classes, to run there
     for test in sorted(selected | always):
         cls, _, method = test.partition("#")
@@ -453,14 +461,14 @@ def class_argument(tests, suite_tests):
 
 
 def strict_compiled_classes(names, native):
-    """Require one compiler output per class, including suites outside the selection."""
+    """Return each class's compiler output by suite, including unselected suites."""
     def require(condition):
         if not condition:
             raise ValueError("Invalid or incomplete device class inventory")
 
     require(len(names) == len(set(names)))
-    # compiled_classes silently overwrites duplicate names. Walk the compiler
-    # roots first so a class must identify exactly one file in exactly one suite.
+    # Separate test APKs can define the same helper. Keep every owner and
+    # reject duplicate outputs within an APK before resolving any test IDs.
     root = Path.cwd().resolve()
     classes = {}
 
@@ -495,12 +503,16 @@ def strict_compiled_classes(names, native):
                         with path.open("rb") as bytecode:
                             require(bytecode.read(4) == b"\xca\xfe\xba\xbe")
                     cls = ".".join(path.relative_to(folder).with_suffix("").parts)
-                    require(cls not in classes)
                     journey = name == "app" and cls.startswith(JOURNEYS + ".")
-                    classes[cls] = ("journeys" if journey else name, path)
-    require({suite for suite, _ in classes.values()} == set(names))
+                    suite = "journeys" if journey else name
+                    owners = classes.setdefault(cls, {})
+                    require(suite not in owners)
+                    owners[suite] = path
+    require({suite for owners in classes.values() for suite in owners} == set(names))
     if not native:
-        require(classes == {cls: (suite, root / file) for cls, (suite, file) in compiled_classes(names).items()})
+        compiled = compiled_classes(names)
+        require(compiled.keys() == classes.keys())
+        require(all(classes[cls].get(suite) == root / file for cls, (suite, file) in compiled.items()))
     return classes
 
 

@@ -46,7 +46,7 @@ def inventory():
 
 def class_inventory(names, native):
     classes = runner.strict_compiled_classes(names, native)
-    return {digest(cls): suite for cls, (suite, _) in classes.items()}
+    return {digest(cls): sorted(owners) for cls, owners in classes.items()}
 
 
 def filters(names, results):
@@ -139,21 +139,25 @@ def collect(plan, sha, results):
         for cls, key, failed, attempts in rows:
             # results.json loses duplicates. Retain all occurrences from XML,
             # rejecting collisions where the summary could hide a failure.
+            require(classes.get(digest(cls)) == [name])
             outcome = "flaky" if failed else "passed"
             require(outcomes.setdefault(key, outcome) == outcome)
             cases.append([digest(cls), digest(key), attempts, reruns[key] if failed else None])
         reports[name] = sorted(cases)
     require(set(results.glob("*.xml")) == expected and read_json(summary) == outcomes)
-    return dict(version=2, sha=sha, plan=plan, inventory=names, classes=classes, filters=scope, reports=reports)
+    return dict(version=3, sha=sha, plan=plan, inventory=names, classes=classes, filters=scope, reports=reports)
 
 
 def validate(data, sha, plans):
     require(set(data) == {"version", "sha", "plan", "inventory", "classes", "filters", "reports"})
-    require(type(data["version"]) is int and data["version"] == 2 and data["sha"] == sha and data["plan"] in plans)
+    require(type(data["version"]) is int and data["version"] == 3 and data["sha"] == sha and data["plan"] in plans)
     names, scope, reports = data["inventory"], data["filters"], data["reports"]
     require(names == sorted(set(names)) and {"core-model", "core-data", "shared", "app", "e2e", "journeys"} <= set(names))
     classes = data["classes"]
-    require(isinstance(classes, dict) and set(classes.values()) == set(names))
+    require(isinstance(classes, dict))
+    for owners in classes.values():
+        require(isinstance(owners, list) and owners and owners == sorted(set(owners)))
+    require({suite for owners in classes.values() for suite in owners} == set(names))
     require(all(re.fullmatch("[0-9a-f]{64}", cls) for cls in classes))
     require(isinstance(scope, dict) and isinstance(reports, dict) and reports.keys() == scope.keys() <= set(names))
     require(scope.get("e2e") == [])
@@ -169,7 +173,7 @@ def validate(data, sha, plans):
             cls, key, first, retry = row
             require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (cls, key)))
             require(type(first) is int and first >= 0 and (retry is None or type(retry) is int and retry >= 0))
-            require(classes.get(cls) == name)
+            require(classes.get(cls) == [name])
             require(not tokens or cls in tokens or key in tokens)
             seen.update((cls, key))
         require(set(tokens) <= seen)
@@ -215,7 +219,7 @@ def check_selection(report, results):
     passing = []
     for key, outcome in sorted(read_json(results / "results.json").items()):
         cls, _, method = key.partition("#")
-        name = report["classes"][digest(cls)]
+        name, = report["classes"][digest(cls)]
         records[key] = name
         if name != "e2e" and outcome == "passed" and method.isidentifier():
             passing.append(key)
