@@ -1,5 +1,4 @@
-"""Every workflow and script must build the same Tandoor revision."""
-import json
+"""Every workflow and script must build the Tandoor revision in tandoor.version."""
 from pathlib import Path
 import re
 import unittest
@@ -21,9 +20,7 @@ class TandoorVersionTest(unittest.TestCase):
                 self.assertTrue(found, f"{path.name} checks out Tandoor without a full commit ID")
             for pin in found:
                 pins.setdefault(pin, set()).add(path.name)
-        manifest = json.loads((ROOT / "ci/benchmarkRelease/manifest.json").read_text())
-        pins.setdefault(manifest["engine"], set()).add("ci/benchmarkRelease/manifest.json")
-        self.assertEqual(len(pins), 1, f"Tandoor revisions differ: {pins}")
+        self.assertEqual(set(pins), {(ROOT / "tandoor.version").read_text().strip()}, f"Tandoor revisions differ: {pins}")
 
 
 if __name__ == "__main__":

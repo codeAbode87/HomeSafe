@@ -11,7 +11,9 @@ import unittest
 from scripts.ci import tandoor_axiom_control as control
 
 
-WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-axiom.yml").read_text()
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = (ROOT / ".github/workflows/tandoor-axiom.yml").read_text()
+REV = (ROOT / "tandoor.version").read_text().strip()
 SCRIPT = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
 
 
@@ -31,7 +33,7 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
         self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
-        self.assertIn("TANDOOR_REV: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55\n", WORKFLOW)
+        self.assertIn(f"TANDOOR_REV: {REV}\n", WORKFLOW)
         self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
         self.assertIn("version: v0.14.0", WORKFLOW)
         for line in WORKFLOW.splitlines():
