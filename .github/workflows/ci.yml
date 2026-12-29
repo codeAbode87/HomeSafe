@@ -168,6 +168,9 @@ jobs:
   # broken.
   unit-tests:
     name: Unit tests
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      reference: host-reference-${{ github.run_attempt }}
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     env:
@@ -190,6 +193,8 @@ jobs:
         :fake-frigate:axiomExportClasspath
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -225,6 +230,8 @@ jobs:
             plan=capture
           elif [ "$EVENT" != pull_request ]; then
             plan=full; echo "::notice::Not a pull request: every unit test runs."
+          elif ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/ci.yml .github/workflows/tandoor-native.yml 'scripts/ci/*tandoor_host_parity*.py'; then
+            plan=full; echo "::notice::Exercise the host comparison with every unit test."
           elif [ -z "$GOLDEN_KEY" ]; then
             plan=full; echo "::notice::No golden store from main yet: every unit test runs."
           else
@@ -261,6 +268,28 @@ jobs:
         run: |
           read -ra tests <<< "$AXIOM_TEST_TASKS"
           ./gradlew "${tests[@]}" --continue --stacktrace
+
+      # Keep the existing test and publish jobs independent of already-tested.
+      # If a shadow step fails, the comparison job reports the missing digest.
+      - name: Export Gradle host test digest
+        id: reference
+        if: github.event_name == 'pull_request' && steps.plan.outputs.plan == 'full'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          selection="$(python3 -I -B scripts/ci/tandoor_checks.py)"
+          if grep -qx 'native=true' <<< "$selection"; then
+            python3 -B scripts/ci/tandoor_host_parity.py export --plan "${{ steps.plan.outputs.plan }}" --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/reference.json"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: steps.reference.outputs.ready == 'true'
+        continue-on-error: true
+        with:
+          name: host-reference-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/reference.json
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Run every test, recording what each one runs
         env: *android-gradle
@@ -824,6 +853,53 @@ jobs:
     needs: already-tested
     if: needs.already-tested.outputs.preview == 'true'
     uses: ./.github/workflows/tandoor-preview.yml
+
+  # Axiomatic's selected IDs do not identify executed JUnit cases. Only
+  # compare full Gradle reports. Keep this shadow check out of ci-green.
+  tandoor-host-parity:
+    name: Host test parity (shadow)
+    # Autopilot also reads the whole workflow conclusion, independently of ci-green.
+    continue-on-error: true
+    needs: [already-tested, unit-tests, tandoor-native]
+    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true' && needs.unit-tests.outputs.plan == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
+      - name: Test the comparison and its workflow
+        run: python3 -B -m unittest scripts.ci.test_tandoor_host_parity scripts.ci.test_tandoor_host_parity_workflow
+      # A missing name would download every artifact from this run.
+      - name: Require both producer attempts
+        env:
+          REFERENCE: ${{ needs.unit-tests.outputs.reference }}
+          NATIVE: ${{ needs.tandoor-native.outputs.digest }}
+        run: |
+          [[ "$REFERENCE" =~ ^host-reference-[0-9]+$ ]] || exit 1
+          [[ "$NATIVE" =~ ^host-native-[0-9]+$ ]] || exit 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.unit-tests.outputs.reference }}
+          path: ${{ runner.temp }}/reference
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.tandoor-native.outputs.digest }}
+          path: ${{ runner.temp }}/native
+      - name: Compare host test results for this commit
+        run: |
+          python3 -B scripts/ci/tandoor_host_parity.py compare --sha "$GITHUB_SHA" \
+            --native "$RUNNER_TEMP/native/native.json" --reference "$RUNNER_TEMP/reference/reference.json"
+      - name: Report a shadow failure
+        if: failure()
+        run: |
+          echo "::warning::Host parity failed. Inspect the comparison and digest exports."
+          echo "Host test parity failed. See the shadow job and both digest export steps." >> "$GITHUB_STEP_SUMMARY"
 
   ci-green:
     name: ci-green

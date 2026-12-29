@@ -34,10 +34,10 @@ release-only app files, CLI journeys and screenshots stay separate.
 Source changes alone do not run the Gradle model comparison.
 
 Changes to the preview overlay, R8 rules or preview workflow require the
-preview APK comparison. Changes to
-the version catalog, Android app build script, preview comparison script or
-CI selector require both. A selected job that fails, is cancelled or
-gets skipped blocks the merge. Runs started by hand on a branch other than
+preview APK comparison. Changes to the version catalog, Android app build
+script, preview comparison script or CI selector require both. A selected
+required job that fails, is cancelled or gets skipped blocks the merge.
+Runs started by hand on a branch other than
 `main` follow the same rules against its merge base with `main`, because the
 PR autopilot and dependency updates merge on them. See [the path rules](../scripts/ci/tandoor_checks.py).
 
@@ -52,6 +52,24 @@ runs, including the standalone push to `main`, stay Gradle-free.
 The native job runs full suites. Keep the existing required Gradle CI jobs
 for Axiom selection and recording, Compose stability, startup comparison
 and publishing. The native workflow does not publish or use release secrets.
+
+## Host test parity
+
+On pull requests that select native CI and run the full Gradle unit suite,
+**Host test parity (shadow)** compares the passing cases for the same merge
+commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
+request a full run. Ordinary changes keep Axiom selection. The comparison
+skips selected runs because Axiomatic v0.14.0 reports requested IDs, which
+can differ from the cases executed.
+
+Each native PR run exports a digest, and a full reference run on that PR
+exports a second one. These additional artifacts contain the commit, plan,
+format version, counts and hashed module, class and test identities. They
+expire after three days. The comparison checks repeated cases as well as
+missing and extra cases. Missing evidence or a mismatch fails the separate
+shadow job and adds a warning to the run summary. The workflow allows
+that job to fail so the PR autopilot, `ci-green` and publishing gates stay
+independent of that job. Pushes and manual runs do not export these digests.
 
 ## Updating the model
 

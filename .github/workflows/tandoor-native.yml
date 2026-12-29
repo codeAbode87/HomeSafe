@@ -7,6 +7,9 @@ on:
       check-model:
         type: boolean
         required: true
+    outputs:
+      digest:
+        value: ${{ jobs.native.outputs.digest }}
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
@@ -31,6 +34,8 @@ jobs:
   native:
     name: Locked Android debug build, host tests, lint and apksim
     needs: runner
+    outputs:
+      digest: host-native-${{ github.run_attempt }}
     runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 120
     env:
@@ -98,6 +103,22 @@ jobs:
           tandoor build :androidApp --variant debug --locked --once
           tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
           python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"
+
+      - name: Export native host test digest
+        id: digest
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: app
+        run: |
+          python3 -B scripts/ci/tandoor_host_parity.py export --plan native --host "$RUNNER_TEMP/host.json" --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/native.json"
+      - uses: actions/upload-artifact@v7
+        if: steps.digest.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: host-native-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native.json
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Gate locked lint reports with Greenlight
         working-directory: app
