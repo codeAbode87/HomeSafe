@@ -8,6 +8,10 @@ from unittest.mock import patch
 from scripts.ci import tandoor_bundle_model as model
 
 
+def application(field):
+    return b'androidApplication {\n  signing [\n    release: {\n      ' + field + b'\n    },\n  ]\n}\n'
+
+
 class BundleModel(unittest.TestCase):
     def setUp(self):
         self.work = Path(self.enterContext(TemporaryDirectory())).resolve()
@@ -18,7 +22,7 @@ class BundleModel(unittest.TestCase):
         self.files = {
             "tandoor.lock": self.lock,
             "tandoor.xdl": b'project { defaultVariant "release" }',
-            "androidApp/tandoor.xdl": b'androidApplication { storeFile "' + bytes(store) + b'" }',
+            "androidApp/tandoor.xdl": application(b'storeFile "' + bytes(store) + b'"'),
             "features/example/tandoor.xdl": b'androidLibrary {}',
             "shared/tandoor.xdl": b'kmpLibrary { resources ["../database/schemas"] }',
         }
@@ -48,8 +52,52 @@ class BundleModel(unittest.TestCase):
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertFalse(output.samefile(self.source / name))
         self.assertFalse((self.target / "fixture.ks").exists())
+        self.assertFalse(model.portable(self.target))
         with self.assertRaises(ValueError):
             self.stage()
+
+    def test_exact_environment_binding_and_recheck_before_move(self):
+        name = "androidApp/tandoor.xdl"
+        data = application(b'storeFile { env "RELEASE_STORE_FILE" }')
+        (self.source / name).write_bytes(data)
+        self.stage()
+        self.assertEqual((self.target / name).read_bytes(), data)
+        self.assertTrue(model.portable(self.target))
+        (self.target / name).write_bytes(data.replace(b"RELEASE_", b"OTHER_"))
+        with self.assertRaises(ValueError):
+            model.portable(self.target)
+
+    def test_missing_ambiguous_or_unexpected_binding(self):
+        name = "androidApp/tandoor.xdl"
+        env = b'storeFile { env "RELEASE_STORE_FILE" }'
+        literal = b'storeFile "' + bytes(self.work / "fixture.ks") + b'"'
+        for field in (b"", env + b"\n" + env, literal + b"\n" + env, literal + b"\n" + literal,
+                      env.replace(b"RELEASE_", b"DEBUG_"), env.replace(b"env", b"property"),
+                      env + b" otherwise", b"// " + env, b"other" + literal, literal + b"extra"):
+            with self.subTest(field=field):
+                (self.source / name).write_bytes(application(field))
+                with self.assertRaises(ValueError):
+                    self.stage()
+                self.assertFalse(model.inventory(self.target))
+
+    def test_extra_binding_outside_application(self):
+        (self.source / "features/example/tandoor.xdl").write_bytes(application(model.PORTABLE_STORE))
+        with self.assertRaises(ValueError):
+            self.stage()
+
+    def test_both_bindings_require_regular_public_fixture(self):
+        name = "androidApp/tandoor.xdl"
+        store = self.work / "fixture.ks"
+        original = store.rename(self.work / "original")
+        for data in (self.files[name], application(b'storeFile { env "RELEASE_STORE_FILE" }')):
+            (self.source / name).write_bytes(data)
+            for link in (store.symlink_to, store.hardlink_to):
+                link(original)
+                with self.assertRaises(ValueError):
+                    self.stage()
+                store.unlink()
+            with self.assertRaises(OSError):
+                self.stage()
 
     def test_wrong_headers_gaps_pending_and_lock_drift(self):
         original = self.lock

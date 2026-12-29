@@ -54,6 +54,39 @@ def standalone(work, target, env):
     return signing, guard / "invoked"
 
 
+def report_model_failure(error):
+    """Emit only fixed labels from the pinned driver's import/check summaries."""
+    detail = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ""
+    for stage in ("import", "check"):
+        prefix = f"fixture.{stage}"
+        if not detail.startswith(stage + ": "):
+            continue
+        body = detail[len(stage) + 2:]
+        if re.fullmatch(r"no valid JSON report \(exit=-?[0-9]+\)", body):
+            print(f"{prefix}.invalid-report", flush=True)
+            return
+        if body == "executable not found":
+            print(f"{prefix}.missing-executable", flush=True)
+            return
+        if body == "incomplete comparison":
+            print(f"{prefix}.incomplete-comparison", flush=True)
+            return
+        summary = re.fullmatch(
+            r"gaps=([0-9]+) order=([0-9]+) errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?", body)
+        print(f"{prefix}.blocked", flush=True)
+        if summary:
+            for kind, count in (("gaps", summary[1]), ("order", summary[2])):
+                if count.strip("0"):
+                    print(f"{prefix}.{kind}", flush=True)
+            for kind, allowed, counter in (("error", release.ERRORS, summary[3]), ("step", release.STEPS, summary[4])):
+                entries = (counter or "").split(", ")
+                for label in allowed:
+                    if any(re.fullmatch(rf"'{label}': [1-9][0-9]*", entry) for entry in entries):
+                        print(f"{prefix}.{kind}.{label}", flush=True)
+        return
+    print("fixture.model.blocked", flush=True)
+
+
 def compare(work, app, engine, driver, verify):
     env = driver.sanitized_env(work, base_env={
         key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_CMDLINE_TOOLS")
@@ -85,7 +118,11 @@ def compare(work, app, engine, driver, verify):
 
     print("Checking strict Android release import", flush=True)
     shutil.copytree(project, reference, symlinks=True)
-    _, original = release.import_release_model(driver, project, env, store, alias, version)
+    try:
+        _, original = release.import_release_model(driver, project, env, store, alias, version)
+    except driver.Blocked as error:
+        report_model_failure(error)
+        raise
 
     print("Building independent Gradle fixture bundle", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
@@ -105,12 +142,27 @@ def compare(work, app, engine, driver, verify):
     release.require((target / preview.DEBUG_KEYSTORE_REL).read_bytes() == store.read_bytes())
     lock = tandoor_bundle_model.stage(project, target, original)
     release.require(lock == target / "tandoor.lock" and lock.read_bytes() == original)
+    # Prove a portable import can sign after its original store disappears.
+    # Older engines still require the literal, independently checked path.
+    portable = tandoor_bundle_model.portable(target)
+    release.require(type(portable) is bool)
+    if portable:
+        print("Relocating the environment-bound public signing fixture", flush=True)
+        directory = work / "candidate-signing"
+        directory.mkdir(mode=0o700)
+        release.require(store.resolve(strict=True) == store and store.is_file() and store.stat().st_nlink == 1)
+        store = store.rename(directory / "fixture.ks")
+        store.chmod(0o600)
+        release.require(not os.path.lexists(work / "fixture.ks"))
+        release.require(preview.export_debug_keystore_sha256(store, env) == preview.PUBLIC_DEBUG_CERT_SHA256)
+    else:
+        print("Keeping the literal public signing fixture path for this engine", flush=True)
     print("Building locked Tandoor fixture bundle without Gradle", flush=True)
     signing, attempted = standalone(work, target, env)
     signing.update(**version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=password)
     candidate = release.build_candidate(driver, target, signing, lock, original, store)
-    release.require(not os.path.lexists(attempted))
+    release.require(not os.path.lexists(attempted) and not os.path.lexists(work / "fixture.ks"))
     release.require(not any(Path(signing["GRADLE_USER_HOME"]).iterdir()))
     release.require(not any(os.path.lexists(target / name) for name in (*WRAPPERS, ".gradle")))
     print("Verifying public fixture bundle evidence", flush=True)

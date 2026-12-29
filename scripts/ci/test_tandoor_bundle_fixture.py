@@ -37,6 +37,8 @@ class BundleFixtureTest(unittest.TestCase):
         wrapper.mkdir(parents=True)
         (wrapper / "gradle-wrapper.jar").write_bytes(b"wrapper")
         (wrapper / "gradle-wrapper.properties").write_text("fixture")
+        self.failure = None
+        self.stages = []
         self.probes = []
         self.checkouts = []
         self.candidate_sha = None
@@ -45,6 +47,8 @@ class BundleFixtureTest(unittest.TestCase):
         self.gradle_home_write = False
         self.sha = "a" * 40
         self.signed = True
+        self.portable = False
+        self.built_store = None
         self.verify = Mock()
         self.driver = SimpleNamespace(
             __file__=str(self.engine / "tests/homesafe_release.py"),
@@ -85,6 +89,7 @@ class BundleFixtureTest(unittest.TestCase):
             if root.name == "candidate" and self.candidate_sha:
                 return self.candidate_sha.encode()
             return self.sha.encode()
+        self.stages.append(stage)
         self.assertEqual(stage, "reference")
         self.assertEqual(root, self.project.parent / "reference")
         self.assertTrue((root / "gradlew").exists())
@@ -103,6 +108,9 @@ class BundleFixtureTest(unittest.TestCase):
         (outputs / "bundle/release/app.aab").write_bytes(b"reference")
 
     def tandoor(self, root, env, stage, variant, *args):
+        self.stages.append(stage)
+        if self.failure and stage == self.failure[0]:
+            raise self.driver.Blocked(*self.failure[1:])
         self.assertEqual(variant, "release")
         self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "1")
         self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
@@ -128,7 +136,15 @@ class BundleFixtureTest(unittest.TestCase):
         else:
             self.assertEqual(stage, "build")
             self.assertEqual(args, (":androidApp", "--bundle", "--once", "--locked"))
-            self.assertEqual(env["RELEASE_STORE_FILE"], self.store)
+            self.built_store = Path(env["RELEASE_STORE_FILE"])
+            if self.portable:
+                self.assertFalse(os.path.lexists(self.store))
+                self.assertNotEqual(self.built_store.parent, Path(self.store).parent)
+                self.assertEqual(self.built_store.parent.stat().st_mode & 0o777, 0o700)
+                self.assertEqual(self.built_store.stat().st_mode & 0o777, 0o600)
+            else:
+                self.assertEqual(self.built_store, Path(self.store))
+            self.assertEqual(self.built_store.read_bytes(), b"fixture")
             self.assertEqual(env["RELEASE_KEY_ALIAS"], "androiddebugkey")
             self.assertEqual(env["RELEASE_STORE_PASSWORD"], "android")
             self.assertEqual(env["RELEASE_KEY_PASSWORD"], "android")
@@ -154,7 +170,7 @@ class BundleFixtureTest(unittest.TestCase):
             (root / ".tandoor/test.aab").write_bytes(b"candidate")
             return dict(signed=self.signed, bundle=".tandoor/test.aab")
 
-    def invoke(self, *, pin=fixture.preview.PUBLIC_DEBUG_CERT_SHA256, fail=False):
+    def invoke(self, *, pin=fixture.preview.PUBLIC_DEBUG_CERT_SHA256, fail=False, moved_pin=None):
         env = dict(PATH=os.environ["PATH"], GITHUB_WORKSPACE=str(self.root), GITHUB_RUN_NUMBER="7",
                    GITHUB_SHA="a" * 40, JAVA_HOME="/jdk", ANDROID_HOME="/sdk", TANDOOR_CMDLINE_TOOLS="24.0",
                    TMPDIR=str(self.tmp), ANDROID_KEYSTORE_PASSWORD="private", GOOGLE_SERVICES_JSON="private")
@@ -165,17 +181,47 @@ class BundleFixtureTest(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, modules), \
                 patch.object(sys, "path", sys.path.copy()), patch.object(Path, "cwd", return_value=self.app), \
                 patch.object(fixture.tandoor_bundle_model, "stage", side_effect=self.stage), \
+                patch.object(fixture.tandoor_bundle_model, "portable", return_value=self.portable) as portable, \
                 patch.object(os, "umask"), redirect_stdout(logs), redirect_stderr(logs), \
-                patch.object(fixture.preview, "export_debug_keystore_sha256", return_value=pin) as cert:
+                patch.object(fixture.preview, "export_debug_keystore_sha256",
+                             side_effect=[pin, moved_pin or pin]) as cert:
             if fail:
                 with self.assertRaisesRegex(SystemExit, "^Public bundle fixture blocked at the last reported stage[.]$"):
                     fixture.main()
             else:
                 fixture.main()
-                cert.assert_called_once()
-                self.assertEqual(str(cert.call_args.args[0]), self.store)
+                portable.assert_called_once_with(self.project.parent / "candidate")
+                expected = [Path(self.store)] + ([self.built_store] if self.portable else [])
+                self.assertEqual([c.args[0] for c in cert.call_args_list], expected)
+                self.assertNotIn(self.store, logs.getvalue())
         self.assertNotIn("private", logs.getvalue())
         self.assertEqual(list(self.tmp.iterdir()), [])
+        return logs.getvalue()
+
+    def test_import_check_failures_are_allowlisted_and_never_start_either_build(self):
+        for failure, expected in (
+            (("import", "import: gaps=123 order=456 errors={'lock': 899, 'private': 7, 'gradle': 2} "
+                        "failed={'private': 1, 'r8': 12}"),
+             ["import.blocked", "import.gaps", "import.order", "import.error.lock",
+              "import.error.gradle", "import.step.r8"]),
+            (("check", "check: gaps=0 order=1 errors={'dependency': 42, 'processor-private': 3}"),
+             ["check.blocked", "check.order", "check.error.dependency"]),
+            (("import", "import: gaps=0 order=0 errors={}"), ["import.blocked"]),
+            (("import", "import: no valid JSON report (exit=-137)"), ["import.invalid-report"]),
+            (("check", "check: executable not found"), ["check.missing-executable"]),
+            (("check", "check: incomplete comparison"), ["check.incomplete-comparison"]),
+            (("import", "import: gaps=3 order=0 errors={'gradle': 1}\n::error::private"), ["import.blocked"]),
+            (("check", "private", 42), ["model.blocked"]),
+        ):
+            with self.subTest(expected=expected):
+                self.failure = failure
+                self.stages.clear()
+                logs = self.invoke(fail=True)
+                self.assertEqual([s for s in logs.splitlines() if s.startswith("fixture.")],
+                                 ["fixture." + label for label in expected])
+                self.assertEqual(self.stages, ["import"] if failure[0] == "import" else ["import", "check"])
+                self.assertEqual(self.checkouts, ["project"])
+                self.verify.assert_not_called()
 
     def test_signed_pair_and_evidence(self):
         def verify(driver, reference, candidate, reference_r8, candidate_r8, version, env):
@@ -188,8 +234,29 @@ class BundleFixtureTest(unittest.TestCase):
             self.assertEqual((version.code, version.name), (8, "2.0.7"))
             self.assertNotIn("RELEASE_STORE_FILE", env)
         self.verify.side_effect = verify
-        self.invoke()
+        self.assertIn("Keeping the literal public signing fixture path", self.invoke())
         self.verify.assert_called_once()
+
+    def test_portable_store_is_moved_and_reverified_before_candidate(self):
+        self.portable = True
+        self.assertIn("Relocating the environment-bound public signing fixture", self.invoke())
+        self.assertNotEqual(self.built_store, Path(self.store))
+        self.verify.assert_called_once()
+
+    def test_unknown_binding_cannot_fall_back_to_literal(self):
+        self.portable = None
+        log = self.invoke(fail=True)
+        self.assertNotIn("Keeping the literal public signing fixture path", log)
+        self.assertIsNone(self.built_store)
+        self.verify.assert_not_called()
+
+    def test_moved_store_certificate_mismatch_blocks_build(self):
+        self.portable = True
+        log = self.invoke(moved_pin="0" * 64, fail=True)
+        self.assertIn("Relocating the environment-bound public signing fixture", log)
+        self.assertNotIn("Building locked Tandoor fixture bundle", log)
+        self.assertIsNone(self.built_store)
+        self.verify.assert_not_called()
 
     def test_ignored_gradle_exit_still_rejects_candidate(self):
         for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
