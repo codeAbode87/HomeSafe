@@ -8,6 +8,12 @@ on:
       - .github/workflows/tandoor-release.yml
       - scripts/ci/tandoor_bundle_*.py
       - scripts/ci/test_tandoor_bundle_*.py
+      - scripts/ci/tandoor_debug_services.py
+      - scripts/ci/tandoor_services_locked.py
+      - scripts/ci/tandoor_services_mode.py
+      - scripts/ci/tandoor_services_overlay.py
+      - androidApp/build.gradle.kts
+      - gradle/libs.versions.toml
       - scripts/ci/tandoor_preview.py
       - scripts/ci/tandoor_release.py
       - scripts/ci/tandoor_release_import.py

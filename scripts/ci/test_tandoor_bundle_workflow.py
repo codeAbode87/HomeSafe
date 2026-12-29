@@ -17,8 +17,12 @@ SCRIPT = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
 class BundleWorkflow(unittest.TestCase):
     def test_routes_and_isolation(self):
         paths = WORKFLOW.split("    paths:\n", 1)[1].split("\npermissions:", 1)[0]
-        for path in ("tandoor_bundle_*.py", "test_tandoor_bundle_*.py", "tandoor_preview.py"):
-            self.assertIn(f"      - scripts/ci/{path}\n", paths)
+        for path in ("scripts/ci/tandoor_bundle_*.py", "scripts/ci/test_tandoor_bundle_*.py",
+                     "scripts/ci/tandoor_preview.py", "scripts/ci/tandoor_debug_services.py",
+                     "scripts/ci/tandoor_services_locked.py", "scripts/ci/tandoor_services_mode.py",
+                     "scripts/ci/tandoor_services_overlay.py", "androidApp/build.gradle.kts",
+                     "gradle/libs.versions.toml"):
+            self.assertIn(f"      - {path}\n", paths)
         self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
                       "github.ref_protected", WORKFLOW)
         self.assertIn("github.event_name == 'pull_request' && "
@@ -58,6 +62,7 @@ set -eu
 test "$PWD" = "$GITHUB_WORKSPACE/app"
 test "${PATH%%:*}" = "$GITHUB_WORKSPACE/tandoor/engine/target/release"
 test -z "${UNRELATED_ENV-}${RUNNER_TEMP-}${MODE-}"
+test -z "${GOOGLE_SERVICES_JSON-}${ANDROID_KEYSTORE_BASE64-}"
 test "$GITHUB_SHA/$GITHUB_RUN_NUMBER" = revision/39
 test "$JAVA_HOME/$ANDROID_HOME/$TANDOOR_CMDLINE_TOOLS" = java/sdk/24.0
 test -d "$HOME" && test -d "$TMPDIR"
@@ -74,6 +79,7 @@ if [ "$stage" = "$(cat fail)" ]; then exit 17; fi
                 env = dict(os.environ, GITHUB_SHA="wrong" if failure == "sha" else "revision",
                            GITHUB_RUN_NUMBER="39", GITHUB_WORKSPACE=str(workspace), RUNNER_TEMP=str(runner),
                            TANDOOR_CMDLINE_TOOLS="24.0", JAVA_HOME="java", ANDROID_HOME="sdk",
+                           GOOGLE_SERVICES_JSON="excluded", ANDROID_KEYSTORE_BASE64="excluded",
                            UNRELATED_ENV="excluded", MODE="release-fixture")
                 commands = 'git() { echo revision; }\n' + SCRIPT
                 result = subprocess.run(["bash", "-c", commands], cwd=engine, env=env, capture_output=True,
