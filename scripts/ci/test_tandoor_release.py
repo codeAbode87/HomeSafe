@@ -220,6 +220,8 @@ class VerificationTest(unittest.TestCase):
             ("native", "AAB native library payload differs (count=123)"),
             ("assets", "AAB assets.pb metadata differs"),
             ("services", "AAB service loader entries differ (count=123)"),
+            ("services", "service loader provider missing from candidate DEX"),
+            ("services", "service loader provider missing from reference DEX"),
             ("dependencies", "AAB dependencies.pb library digests differ (count=123)"),
             ("app-metadata", "AAB app-metadata.properties differs"),
             ("compression", "AAB ZIP compression differs ({'private': 9})"),
