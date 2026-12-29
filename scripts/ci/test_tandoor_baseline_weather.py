@@ -75,7 +75,7 @@ class WeatherSource(unittest.TestCase):
             self.assertEqual(self.api.read_text(), text)
 
     def test_rejects_links_and_non_archive_inputs(self):
-        for name in (".git", ".gradle", ".tandoor", "tandoor.lock"):
+        for name in (".git", ".gradle", ".tandoor"):
             marker = self.root / name
             marker.touch()
             with self.subTest(name=name), self.assertRaises(ValueError):

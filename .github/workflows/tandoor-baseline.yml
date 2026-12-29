@@ -22,6 +22,8 @@ on:
       - 'scripts/ci/tandoor_baseline*.py'
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
+      - 'androidApp/tandoor.xdl'
+      - 'tandoor.xdl'
       - 'features/weather/src/commonMain/**/WeatherApis.kt'
       - 'scripts/ci/tandoor_benchmark_native.py'
       - 'scripts/ci/tandoor_preview.py'
@@ -133,7 +135,7 @@ jobs:
             "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
           echo "$GO2RTC_SHA256  $scratch/go2rtc" | sha256sum --check
           chmod 700 "$scratch/go2rtc"
-          # Keep the tracked JVM lock separate from the fresh Android import.
+          # Build the server in its own clone, away from the qualification source.
           git clone --quiet --no-local --no-tags --depth=1 . "$scratch/server"
           cd -P "$scratch/server"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

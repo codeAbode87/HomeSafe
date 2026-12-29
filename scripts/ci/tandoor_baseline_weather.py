@@ -24,7 +24,7 @@ DENVER = dict(name="Denver", country="United States", admin1="Colorado", latitud
 
 
 def stage(root: Path) -> None:
-    """Redirect just the four provider constants before importing the clean archive."""
+    """Redirect just the four provider constants before building the clean archive."""
     if root.is_symlink():
         raise ValueError("Unexpected archive link")
     root = root.resolve()
@@ -32,7 +32,7 @@ def stage(root: Path) -> None:
     if (source.resolve() != source or not source.is_file()
             or source.stat().st_nlink != 1
             or any(os.path.lexists(parent / ".git") for parent in source.parents)
-            or any(os.path.lexists(root / marker) for marker in ("tandoor.lock", ".tandoor", ".gradle"))):
+            or any(os.path.lexists(root / marker) for marker in (".tandoor", ".gradle"))):
         raise ValueError("Expected a fresh disposable weather source archive")
     lines = source.read_bytes().splitlines(keepends=True)
     for name, origin in ORIGINS.items():

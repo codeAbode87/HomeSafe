@@ -43,6 +43,7 @@ class Reference(unittest.TestCase):
         self.enterContext(patch.object(gate, "snapshot", self.snapshot))
         self.enterContext(patch.object(gate, "run", self.tool))
         self.build = self.enterContext(patch.object(subprocess, "run", side_effect=self.gradle))
+        self.model = self.enterContext(patch.object(gate, "engine"))
         self.compare = self.enterContext(patch.object(reference, "compare"))
         self.origin = SHA
 
@@ -53,7 +54,8 @@ class Reference(unittest.TestCase):
         root = work / "app"
         for path, data in (
                 (gate.KEY, b"debug"),
-                ("local.credentials.properties", "".join(f"{k}={v}\n" for k, _, v in gate.FIELDS).encode()),
+                ("androidApp/tandoor.xdl", b"model"),
+                *((name, text.encode()) for name, text in gate.logins().items()),
                 (gate.weather.WEATHER_API, (Path(__file__).resolve().parents[2] / gate.weather.WEATHER_API).read_bytes())):
             file = root / path
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -105,6 +107,7 @@ class Reference(unittest.TestCase):
         self.compare.side_effect = compare
         reference.verify(self.source, self.work, SHA)
         self.compare.assert_called_once()
+        self.model.assert_called_once_with(self.ref.parent, self.env, "check", "--android-only", "--gradle")
         self.assertFalse(self.ref.exists())
         self.assertTrue(self.lock.is_file())
         self.assertEqual((self.work / "reference.sha256").read_text(), gate.digest(self.proof) + "\n")
@@ -145,11 +148,9 @@ class Reference(unittest.TestCase):
         self.assertTrue((self.work / "reference.sha256").is_file())
 
     def test_fixture_must_match(self):
-        self.lock.unlink()
         (self.root / ".tandoor").rename(self.work / "native")
         gate.weather.stage(self.root)
         (self.work / "native").rename(self.root / ".tandoor")
-        self.lock.write_bytes(b"lock")
         self.write_proof()
         with self.assertRaises(gate.Blocked):
             reference.verify(self.source, self.work, SHA)
@@ -161,7 +162,7 @@ class Reference(unittest.TestCase):
     def test_rejects_wrong_head_and_changed_qualification_before_build(self):
         with self.assertRaises(gate.Blocked):
             reference.verify(self.source, self.work, "b" * 40)
-        for path in (self.lock, *self.native.values()):
+        for path in (self.lock, self.root / "androidApp/tandoor.xdl", self.root / "local.properties", *self.native.values()):
             original = path.read_bytes()
             path.write_bytes(b"changed")
             with self.assertRaises(gate.Blocked):
@@ -177,6 +178,13 @@ class Reference(unittest.TestCase):
             with self.assertRaisesRegex(gate.Blocked, "Changed qualified pair"):
                 reference.verify(self.source, self.work, SHA)
         self.build.assert_not_called()
+
+    def test_model_differing_from_gradle_blocks_before_build(self):
+        self.model.side_effect = gate.Blocked("Gradle comparison differs")
+        with self.assertRaisesRegex(gate.Blocked, "Gradle comparison"):
+            reference.verify(self.source, self.work, SHA)
+        self.build.assert_not_called()
+        self.assertFalse((self.work / "reference.sha256").exists())
 
     def test_gradle_output_metadata_is_authoritative(self):
         for issue in ("variant", "package", "extra", "redirect", "old", "symlink", "split"):
