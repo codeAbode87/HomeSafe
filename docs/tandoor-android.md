@@ -66,9 +66,18 @@ configuration, public test fixture and Tandoor pin. Both `benchmarkRelease`
 APKs build with the lock enforced, Gradle wrappers removed and an empty
 Gradle home. Tandoor also builds the fake Frigate server.
 
-Only a base whose full Git history predates the overlay can use a fresh
-strict Gradle import in a separate checkout. A missing or invalid base,
-a deleted or stale model, or an absent head overlay fails the gate. Fork PRs
+The head must have an overlay for the current engine pin. Both timed APKs
+use that engine. Two base cases require an independent strict Gradle import
+in a separate checkout.
+
+- If full Git history proves the base predates the overlay, the import
+  supplies its model.
+- When upgrading Tandoor, the base overlay must match its own revision’s
+  `startup-perf` workflow pin and inputs exactly. The current engine must
+  reproduce every base XDL file, lock and fixture digest from the import.
+  Any difference blocks the upgrade.
+
+A missing or invalid base or a deleted or stale model fails the gate. Fork PRs
 and manual CI runs outside `main` retain Gradle builds. Release signing
 and Play publishing stay in the existing release job.
 

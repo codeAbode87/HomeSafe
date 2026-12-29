@@ -193,10 +193,12 @@ publication remain separate.
 [`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) restores each revision’s own
 [tracked benchmark model](tandoor-android.md#cold-launch-benchmark-model) in a clean
 checkout. Both builds run in strict mode with Gradle wrappers removed, check the fake
-login and public debug signer, and build and inspect their own locked APK. During the
-transition, only a base with full history showing it predates the overlay can get a
-fresh Gradle import in a separate checkout. A stale or deleted overlay fails the
-comparison. The head always needs its own overlay.
+login and public debug signer, and build and inspect their own locked APK. The head
+overlay must match the current engine pin. For an older engine pin, CI verifies the
+base manifest against its own workflow pin and requires a fresh strict Gradle import
+with the current engine to reproduce the base model exactly. Only a base whose full
+history predates the overlay can use an import in place of the tracked model. A stale
+or deleted overlay fails the comparison.
 
 On same-repository PRs, model or tooling changes trigger the sign-in smoke test and
 [model qualification](../scripts/ci/qualify_startup_model.py). CI compares the tracked
