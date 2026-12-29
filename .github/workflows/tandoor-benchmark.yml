@@ -6,6 +6,18 @@ on:
     paths:
       - '.github/workflows/tandoor-benchmark.yml'
       - 'scripts/ci/test_tandoor_benchmark.py'
+      - 'scripts/ci/tandoor_benchmark_native.py'
+      - 'scripts/ci/tandoor_benchmark_server.py'
+      - 'scripts/ci/tandoor_benchmark_smoke.py'
+      - 'scripts/journeys.sh'
+      - 'scripts/ci/apksim'
+      - 'scripts/ci/nines-bin/**'
+      - 'tools/nines/src/**'
+      - 'journeys/*.yaml'
+      - 'fake-frigate/src/main/**'
+      - 'fake-frigate/build.gradle.kts'
+      - 'fake-frigate/tandoor.xdl'
+      - 'tandoor.lock'
       - 'scripts/ci/startup-build.sh'
       - 'scripts/ci/startup-perf.py'
       - 'scripts/ci/go2rtc-testsrc.sh'
@@ -22,9 +34,9 @@ jobs:
   compare:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 235
     env:
-      ENGINE_SHA: 2c09ccd2e65023678dd97c72a38784756e2cce1b
+      ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -63,7 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/benchmark"
-          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools' 'ndk;28.2.13676358'
+          llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$llvm/llvm-strip"
+          test -x "$llvm/llvm-objcopy"
           CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
           install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
           # Discard the job's compiler intermediates before the two R8 builds.
@@ -83,6 +98,9 @@ jobs:
             python3 -B tandoor/engine/tests/homesafe_benchmark.py app --startup-output "$scratch/apks"
           test -s "$scratch/apks/gradle.apk"
           test -s "$scratch/apks/tandoor.apk"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -I -B app/scripts/ci/tandoor_benchmark_native.py "$scratch/apks"
+          (cd "$scratch/apks" && shasum -a 256 gradle.apk tandoor.apk > "$scratch/qualified.sha256")
           git -C app diff --exit-code --quiet "$GITHUB_SHA"
 
       - name: Prepare the headless camera fixture
@@ -91,44 +109,83 @@ jobs:
           set -euo pipefail
           sudo timeout 300 apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update
           sudo timeout 480 apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          scratch="$RUNNER_TEMP/benchmark"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -m venv "$scratch/nines"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            timeout --kill-after=10s 2m "$scratch/nines/bin/python3" -m pip install \
+            --no-cache-dir --only-binary=:all: PyYAML==6.0.3 > "$scratch/pip.log" 2>&1
           docker pull --quiet "$APKSIM_IMAGE"
 
       # Only a disposable clone is mounted by the existing headless launcher.
       # Its normal thresholds, sample count and retry behavior stay in force.
       - name: Compare Gradle and Tandoor cold launches with fake Frigate
-        timeout-minutes: 55
+        timeout-minutes: 80
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/benchmark"
-          # Keep the script off stdin. Gradle may consume all remaining input.
+          # Keep the script off stdin even if a child reads to EOF.
           cat > "$scratch/startup.sh" <<'STARTUP'
           scratch=$1
           git clone --quiet --no-local --no-tags --depth=1 app "$scratch/fixture"
-          cd "$scratch/fixture"
+          cd -P "$scratch/fixture"
           test "$(git rev-parse HEAD)" = "$2"
           command -v adb >/dev/null
           mkdir -m 700 build build/startup-perf
           mv "$scratch/apks" build/qualified
-          ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
-            > "$scratch/server-build.log" 2>&1
-          fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
+          timeout --kill-after=10s 10m "$scratch/bin/tandoor" build :fake-frigate \
+            --runtime-classpath --locked --json --once \
+            > "$scratch/server.json" 2> "$scratch/server-build.log"
+          git diff --quiet "$2" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+          cp_server=$(python3 -I -B scripts/ci/tandoor_benchmark_server.py \
+            < "$scratch/server.json" 2>> "$scratch/server-build.log")
+          # Nines starts its own service on 8971. Adapt the model's launcher in
+          # this disposable clone and finish both walks before the timing server.
+          test -x scripts/ci/apksim
+          test -x scripts/ci/nines-bin/nines
+          launcher=fake-frigate/build/install/fake-frigate/bin/fake-frigate
+          mkdir -p "$(dirname "$launcher")"
+          test ! -e "$launcher" && test ! -L "$launcher" || exit 1
+          cat > "$launcher" <<'SERVER'
+          #!/bin/bash
+          set -eu
+          exec "$JAVA_HOME/bin/java" -cp "$SERVER_CP" com.meticulouscreations.homesafe.fakefrigate.MainKt "$@"
+          SERVER
+          chmod 700 "$launcher"
+          python3 -I -B scripts/ci/tandoor_benchmark_smoke.py > "$scratch/port.log" 2>&1
+          for side in gradle tandoor; do
+            (cd build/qualified && shasum -a 256 -c "$scratch/qualified.sha256" >/dev/null)
+            mkdir -m 700 build/nines
+            env -i PATH="$scratch/nines/bin:$PATH" HOME="$scratch/home" JAVA_HOME="$JAVA_HOME" \
+              SERVER_CP="$cp_server" APKSIM_IMAGE="${3:?}" NINES_JOBS=1 \
+              NINES_APK="$PWD/build/qualified/$side.apk" \
+              timeout --kill-after=10s 10m scripts/journeys.sh smoke > "$scratch/$side-smoke.log" 2>&1
+            python3 -I -B scripts/ci/tandoor_benchmark_smoke.py --verify >> "$scratch/$side-smoke.log" 2>&1
+            mv build/nines "$scratch/$side-nines"
+          done
+          (cd build/qualified && shasum -a 256 -c "$scratch/qualified.sha256" >/dev/null)
+          "$JAVA_HOME/bin/java" -cp "$cp_server" com.meticulouscreations.homesafe.fakefrigate.MainKt \
+            --port 8971 --host :: --advertise localhost \
             > "$scratch/server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
             --max-time 3 --retry-max-time 60 http://localhost:8971/api/version >/dev/null
+          kill -0 "$server"
           scripts/ci/go2rtc-testsrc.sh build/startup-perf > "$scratch/camera.log" 2>&1
           scripts/ci/startup-perf.py "$3" build/qualified/gradle.apk build/qualified/tandoor.apk \
             > "$scratch/launch.log" 2>&1
+          kill -0 "$server"
           touch "$scratch/launch-complete"
           STARTUP
           env -i PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            TANDOOR_STORE="$scratch/store" TANDOOR_THREADS=2 TANDOOR_STRICT_IMPORT=1 \
             bash -euo pipefail "$scratch/startup.sh" "$scratch" "$GITHUB_SHA" "$APKSIM_IMAGE" </dev/null
 
           # Check completion and the measurements independently of the child exit code.
           test -f "$scratch/launch-complete"
-          cd "$scratch/fixture"
+          cd -P "$scratch/fixture"
           # Emit only the three gated medians. Never print a raw record or exception.
           env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
             python3 -I -B - <<'SUMMARY'

@@ -59,14 +59,25 @@ class StabilityOverlay(unittest.TestCase):
 
     def test_lock_allows_only_pinned_overlay(self):
         original = (ROOT / "tandoor.lock").read_text()
-        updated = original
+        proof = re.search(r"\n\[jvmApplication :fake-frigate\]\n[^\n]+\n", original).group()
+        updated = original.replace(proof, "")
         for module in MODULES:
             name = ":" + Path(module).name
             updated = re.sub(rf"^({name}(?:@test)?) [a-f0-9]{{16}}$", r"\1 aaaaaaaaaaaaaaaa",
                              updated, flags=re.MULTILINE)
             updated += f"\n[plugin {name} {native.PLUGIN}]\n{native.COMPILER}\n"
         native.verify_lock(original, updated)
-        for broken in (updated.replace(native.COMPILER, "0" * 64, 1),
+        runtime = re.search(r"\[runtime :fake-frigate\]\n(.+?)\n\n", original, re.S).group(1)
+        reordered = "\n".join(reversed(runtime.splitlines()))
+        for bad in (original.replace(proof, ""), original.replace(proof, proof * 2),
+                    original.replace(proof, "\n[jvmApplication :fake-frigate]\ninvalid\n")):
+            with self.assertRaises(ValueError):
+                native.verify_lock(bad, updated)
+        for broken in (updated + proof, updated + proof.replace(":fake-frigate", ":other"),
+                       updated.replace("[runtime :fake-frigate]", "[runtime :other]"),
+                       updated.replace("[runtime :fake-frigate]\n" + runtime,
+                                       "[runtime :fake-frigate]\n" + reordered),
+                       updated.replace(native.COMPILER, "0" * 64, 1),
                        updated.replace("[import]\ndebug", "[import]\nrelease"),
                        updated.replace("library ", "library changed:", 1),
                        updated.replace("[runtime :app debug]", "[runtime :app debug]\n:other"),
