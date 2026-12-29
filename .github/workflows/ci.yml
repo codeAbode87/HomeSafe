@@ -433,6 +433,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Check there is a base to compare against
         id: base
         run: |
@@ -528,15 +529,25 @@ jobs:
           scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
           echo "built=true" >> "$GITHUB_OUTPUT"
 
-      # On main this also runs when the PR already timed the build. Play depends on this job.
+      - name: Check for changes to the optimized journey on same-repository pull requests
+        id: journey
+        if: >-
+          steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          smoke=$(python3 scripts/ci/startup-inputs.py --smoke "$BASE_SHA")
+          echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+
+      # Main always exercises sign-in before Play, even when the PR already timed the build.
       - name: Sign in and navigate the optimized APK before publishing
-        if: steps.base.outputs.build == 'true' && github.ref == 'refs/heads/main'
+        id: smoke
+        if: steps.base.outputs.build == 'true' && (github.ref == 'refs/heads/main' || steps.journey.outputs.smoke == 'true')
         run: |
           python3 -m pip install PyYAML==6.0.3
           docker pull --quiet "$APKSIM_IMAGE"
           NINES_APK="$PWD/build/startup-perf/head.apk" scripts/journeys.sh smoke
       - uses: actions/upload-artifact@v7
-        if: failure() && github.ref == 'refs/heads/main'
+        if: failure() && steps.smoke.outcome == 'failure'
         with:
           name: optimized-journey
           path: build/nines/smoke

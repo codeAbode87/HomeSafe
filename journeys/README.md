@@ -56,6 +56,7 @@ dialog or state the model does not claim, a new surface that is only `pending`, 
 whole core plan with re-planning rounds, samples the deeper levels with the day as its seed, audits the model against
 the inventory, and compares coverage with the night before. Neither uses a language model: a run replays planned
 walks. The nightly workflow runs `session` and `nightly` and uploads their reports as model-journeys.
-On main, startup-perf runs `smoke` on the optimized benchmark APK before Play. Set `NINES_APK` to an
+On main, startup-perf runs `smoke` on the optimized benchmark APK before Play. Pull requests from this repository
+also run it when the journey model or its test harness changes. Set `NINES_APK` to an
 absolute APK path to reproduce it. Set `NINES_HOME` to use a local checkout with its own virtual environment.
 An inventory match means a surface is accounted for. Only executed walks demonstrate coverage.

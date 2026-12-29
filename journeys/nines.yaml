@@ -43,11 +43,14 @@ scene:
     fresh: true
     options: ["--no-network"]      # the debug build has the household's LAN address compiled in
   start:
+    # Answer only the LAN permission before sign-in. apksim still blocks external traffic.
+    - device: permission grant ACCESS_LOCAL_NETWORK
     - type: {into: {id: sign_in_server_url}, text: "http://localhost:8971", clear: true}
     - type: {into: {id: sign_in_username}, text: "{role.username}", clear: true}
     - type: {into: {id: sign_in_password}, text: "{role.password}", clear: true}
     - tap: {id: sign_in_connect}
-    - wait: {present: {id: bottom_nav_home}, timeout_ms: 30000}
+    # The loading shell already shows the Home tab while authentication is pending.
+    - wait: {present: {id: home_feed}, timeout_ms: 30000}
 
 oracles:
   log_fail: ["FATAL EXCEPTION"]

@@ -746,7 +746,7 @@ edges:
   # ---- Sign-in ----
   # The way back to the sign-in screen: a killed process returns to it, with the last server filled in.
   - {id: home.restart_app, from: home, to: sign_in, do: [{device: "process-death"}]}
-  - {id: sign_in.connect, from: sign_in, to: home, set: {tab: home}, do: [{type: {into: {id: sign_in_username}, text: "{role.username}", clear: true}}, {type: {into: {id: sign_in_password}, text: "{role.password}", clear: true}}, {tap: {id: sign_in_connect}}, {wait: {present: {id: bottom_nav_home}, timeout_ms: 30000}}]}
+  - {id: sign_in.connect, from: sign_in, to: home, set: {tab: home}, do: [{type: {into: {id: sign_in_username}, text: "{role.username}", clear: true}}, {type: {into: {id: sign_in_password}, text: "{role.password}", clear: true}}, {tap: {id: sign_in_connect}}, {wait: {present: {id: home_feed}, timeout_ms: 30000}}]}
   - {id: sign_in.connect_refused, from: sign_in, to: "=", do: [{tap: {id: sign_in_connect}}]}
   - {id: sign_in.offer_biometrics, from: sign_in, to: sign_in_biometric_offer, pending: "needs a device capability", do: [{tap: {id: sign_in_connect}}]}
   - {id: sign_in.sign_in_with_biometrics, from: sign_in, to: home, pending: "needs a device capability", do: [{tap: {text_contains: "Sign in with"}}]}

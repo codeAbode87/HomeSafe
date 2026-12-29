@@ -3,6 +3,7 @@
 
     startup-inputs.py <base>       false if the complete diff from <base> cannot change either
                                    benchmark APK, so there is nothing to compare; otherwise true
+    startup-inputs.py --smoke <base>  whether the optimized sign-in journey or its harness changed
     startup-inputs.py --apk <rev>  a hash of every file of <rev> that can reach its benchmark APK:
                                    commits with the same hash build the same APK, given the same
                                    startup-build.sh (ci.yml builds both with the head's, so its
@@ -38,7 +39,16 @@ def reaches_benchmark(path):
     )
 
 
-def needs_benchmark(base):
+def reaches_smoke(path):
+    return (
+        path.startswith(b"journeys/") and path.endswith(b".yaml")
+        or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
+        or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-build.sh",
+                    b"scripts/ci/startup-inputs.py")
+    )
+
+
+def needs_benchmark(base, matches=reaches_benchmark):
     # Compare the actual merge tree. A rename out of production code must count as a deletion.
     diff = subprocess.run(
         ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
@@ -47,7 +57,7 @@ def needs_benchmark(base):
     if diff.returncode:
         return True
     paths = diff.stdout.rstrip(b"\0").split(b"\0")
-    return any(reaches_benchmark(path) for path in paths)
+    return any(matches(path) for path in paths)
 
 
 def apk_inputs(rev):
@@ -64,5 +74,7 @@ def apk_inputs(rev):
 if __name__ == "__main__":
     if sys.argv[1] == "--apk":
         print(apk_inputs(sys.argv[2]))
+    elif sys.argv[1] == "--smoke":
+        print("true" if needs_benchmark(sys.argv[2], reaches_smoke) else "false")
     else:
         print("true" if needs_benchmark(sys.argv[1]) else "false")

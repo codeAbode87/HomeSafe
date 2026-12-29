@@ -35,6 +35,27 @@ class StartupInputsTest(unittest.TestCase):
             [sys.executable, SCRIPT, base], cwd=self.root, text=True, stderr=subprocess.PIPE,
         ).strip()
 
+    def test_smoke_only_for_journey_and_harness_inputs(self):
+        def smoke(base="HEAD^"):
+            return subprocess.check_output(
+                [sys.executable, SCRIPT, "--smoke", base], cwd=self.root, text=True, stderr=subprocess.PIPE,
+            ).strip()
+
+        self.commit("journeys/README.md", "app/src/Main.kt", "scripts/ci/startup-perf.py",
+                    "fake-frigate/src/test/ServerTest.kt", "scripts/ci/apksim-device-tests.py")
+        self.assertEqual("false", smoke())
+        for path in ("journeys/nines.yaml", "journeys/shell.yaml", "scripts/journeys.sh", "scripts/ci/apksim",
+                     "scripts/ci/nines-bin/nines", "tools/nines/src/nines/runner.py", "scripts/ci/startup-build.sh",
+                     "fake-frigate/src/main/Server.kt", "scripts/ci/startup-inputs.py"):
+            with self.subTest(path=path):
+                self.commit(path)
+                self.assertEqual("true", self.decision())
+                self.assertEqual("true", smoke())
+        (self.root / "journeys/nines.yaml").unlink()
+        self.commit("docs/notes.md")
+        self.assertEqual("true", smoke())
+        self.assertEqual("true", smoke("missing"))
+
     def test_docs_and_relay_only(self):
         self.commit("README.md", "docs/build.md", "relay/relay.py")
         self.assertEqual("false", self.decision())
