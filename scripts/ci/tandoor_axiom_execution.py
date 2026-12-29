@@ -31,17 +31,15 @@ def read(path):
 
 
 def selected_methods(path, methods):
-    ids = read(path).decode().splitlines()
-    require(len(ids) == len(set(ids)))
     selected = set()
-    for case in ids:
+    for case in control.read_ids(path):
         cls, _, method = case.partition("#")
         if cls == CLASS:
             require(method in methods)
             selected.add(method)
         else:
-            require(CLASS not in case and ((cls.strip() and method.strip()) or case.startswith("[engine:")))
-    require(EXPECTED in selected and selected < set(methods))
+            require(CLASS not in case)
+    require(EXPECTED in selected)
     return selected
 
 
@@ -120,13 +118,18 @@ def check(scratch):
     try:
         require(os.environ["TANDOOR_OUT"] == str(root / "build/classes/tandoor"))
         methods = set(re.findall(r"@Test\s+fun (\w+)\(\)", test.decode()))
-        require(len(methods) == test.count(b"@Test") > 0)
+        require(len(methods) == test.count(b"@Test") > 1)
         selected = selected_methods(scratch / "edited.txt", methods)
         failures = run(root, methods, full=True)
         require(failures.keys() <= selected)
         require(failures[EXPECTED] == "java.lang.AssertionError: expected:<1498.0> but was:<1499.0>")
         require(read(source) == edited and read(root / control.TEST) == test)
         require(run(root, selected, full=False) == failures)
+        # A conservative selection can include every method. Prove filtering
+        # separately in that case, using the same full-class assertion.
+        if selected == methods:
+            require(read(source) == edited and read(root / control.TEST) == test)
+            require(run(root, {EXPECTED}, full=False) == {EXPECTED: failures[EXPECTED]})
     finally:
         require(read(source) == edited)
         source.write_bytes(pristine)
@@ -135,6 +138,9 @@ def check(scratch):
     require(read(source) == pristine and read(root / control.TEST) == test)
     require(not run(root, selected, full=False))
     require(read(source) == pristine and read(root / control.TEST) == test)
+    if selected == methods:
+        require(not run(root, {EXPECTED}, full=False))
+        require(read(source) == pristine and read(root / control.TEST) == test)
     return len(selected), len(methods), len(failures)
 
 

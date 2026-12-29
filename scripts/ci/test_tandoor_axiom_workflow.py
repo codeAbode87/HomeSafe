@@ -53,6 +53,23 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertNotIn("--only", SCRIPT)
         self.assertNotIn("axiom run", SCRIPT)
 
+    def test_reason_totals_are_allowlisted_and_match_selection(self):
+        header = "tasks\treason\tlane\tselected\thistorical_us\n"
+        row = ":Private\tcode-change\theavy\t2\t1024\n"
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "selection.reasons.tsv"
+            path.write_text(header)
+            self.assertEqual(control.reason_summary(path, 0), "")
+            path.write_text(header + row + ":Other\tcode-change\tfast\t1\t98\n"
+                            + "(unattributed)\tunsealed\tfast\t5\t0\n")
+            self.assertEqual(control.reason_summary(path, 8), "code-change=3, unsealed=5")
+            for data in (header + row, row, header + row.replace("code-change", "private test name"),
+                         header + row.replace("heavy", "unknown"), header + row.replace("1024", "-1"),
+                         header + row.replace("\t2\t", "\t-2\t"), header + row.replace("1024", "0\t1")):
+                with self.subTest(data=data), self.assertRaises(ValueError):
+                    path.write_text(data)
+                    control.reason_summary(path, 1 if data == header + row else 2)
+
     def test_revision_outputs_redaction_and_cleanup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
@@ -94,7 +111,7 @@ case "$*" in
     test "$PWD" = "$scratch/native"
     test "$*" = "-B scripts/ci/tandoor_axiom_execution.py $scratch"
     test ! -e "$scratch/inventory-complete"
-    cmp "$scratch/edited.txt" "$AXIOM_HOME/expected"
+    tail -n 1 "$scratch/edited.txt" | cmp - "$AXIOM_HOME/expected"
     echo "private test name"
     if [[ $(cat "$AXIOM_HOME/mode") == rejected ]]; then exit 1; fi
     stage=execution ;;
@@ -121,16 +138,29 @@ case "$*" in
       cp "$scratch/capture/classpaths.tsv" "${!#}"
       if [[ ${!#} == */"$mode".tsv ]]; then echo "private test name change" >> "${!#}"; fi
     elif [[ $stage == select ]]; then
+      reasons="${!#%.txt}.reasons.tsv"
+      test "${10}" = "--reasons-out"
+      test "${11}" = "$reasons"
       if [[ ${!#} == */edited.txt && $mode != miss ]]; then
-        cat "$AXIOM_HOME/expected" > "${!#}"
+        if [[ $mode == extra ]]; then cat "$scratch/unchanged.txt" > "${!#}"; fi
+        cat "$AXIOM_HOME/expected" >> "${!#}"
       else
         case "$mode" in
           missing) ;;
-          extra) echo "Private#private test name" > "${!#}" ;;
+          extra|dropped) echo "Private#private test name" > "${!#}" ;;
+          always) cat "$AXIOM_HOME/expected" > "${!#}" ;;
+          same_class) sed 's/#.*/#unrelated/' "$AXIOM_HOME/expected" > "${!#}" ;;
           failed) exit 1 ;;
           symlink) ln -s /dev/null "${!#}" ;;
           empty|miss|rejected|edited|prepared) touch "${!#}" ;;
         esac
+      fi
+      if [[ -f ${!#} ]]; then
+        echo 'tasks\treason\tlane\tselected\thistorical_us' > "$reasons"
+        count=$(awk 'END {print NR}' "${!#}")
+        if [[ $count != 0 ]]; then
+          echo "private test name\tcode-change\tfast\t$count\t0" >> "$reasons"
+        fi
       fi
     fi ;;
 esac
@@ -150,7 +180,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                        AXIOM_HOME=str(tools), JAVA_HOME=folder, ANDROID_HOME=folder, TANDOOR_HEAP="3g",
                        TANDOOR_THREADS="2", TANDOOR_CMDLINE_TOOLS="24.0", PRIVATE_SENTINEL="private")
             for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink", "truncated", "rejected",
-                         "edited", "prepared"):
+                         "edited", "prepared", "dropped", "always", "same_class"):
                 with self.subTest(mode=mode):
                     (tools / "mode").write_text(mode)
                     (tools / "log").write_text("")
@@ -161,9 +191,11 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         script = SCRIPT.replace('cd "$scratch/native"', "exit 0")
                     result = subprocess.run(["bash", "-c", script], cwd=root, env=env,
                                             input="parent input", capture_output=True, text=True)
-                    self.assertEqual(result.returncode == 0, mode == "empty", result.stderr)
+                    self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
                     failures = {
-                        "extra": "unchanged selection validation",
+                        "dropped": "edited selection validation",
+                        "always": "unchanged selection validation",
+                        "same_class": "unchanged selection validation",
                         "prepared": "prepared inventory comparison",
                         "edited": "edited inventory comparison",
                         "rejected": "Failed during selected test execution",
@@ -174,7 +206,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                     if mode in failures:
                         self.assertIn("::error::", result.stdout)
                         self.assertIn(failures[mode], result.stdout)
-                    self.assertEqual("Verified selected test execution" in result.stdout, mode == "empty")
+                    self.assertEqual("Verified selected test execution" in result.stdout, mode in ("empty", "extra"))
                     self.assertNotIn("private test name", result.stdout + result.stderr)
                     self.assertFalse(list(root.glob("host-inventory.*")))
                     stages = (tools / "log").read_text().splitlines()
@@ -184,6 +216,10 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         self.assertEqual(stages, ["gradle", "reference"])
                     elif mode == "stale":
                         self.assertFalse(stages)
+                    elif mode == "extra":
+                        self.assertIn("::warning::1 unrelated tests selected", result.stdout)
+                        self.assertIn("code-change=1", result.stdout)
+                        self.assertIn("code-change=2", result.stdout)
                     elif mode == "empty":
                         self.assertEqual(stages, ["gradle", "reference", "test", "inventory", "snapshot", "pack",
                                                   "prepare-axiom", "inventory", "select", "prepare-axiom", "inventory", "select",

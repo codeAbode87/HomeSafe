@@ -33,6 +33,8 @@ class Execution(unittest.TestCase):
         self.output = self.root / "build/classes/tandoor"
         self.folder = self.output / "debug/core-model@test/results"
         self.calls = []
+        self.probes = []
+        self.ignore_probe = False
         self.modify = lambda report, suite: None
         self.status = None
         self.write_xml = True
@@ -44,10 +46,14 @@ class Execution(unittest.TestCase):
         edited = self.source.read_bytes() != self.clean
         filters = [args[i + 1] for i, flag in enumerate(args) if flag == "--only"]
         full = filters == [execution.CLASS]
-        if not full:
+        methods = self.methods if full else self.selected
+        if self.selected == self.methods and filters == [f"{execution.CLASS}.{execution.EXPECTED}"]:
+            self.probes.append(edited)
+            if not self.ignore_probe:
+                methods = [execution.EXPECTED]
+        elif not full:
             self.assertEqual(filters, sorted(f"{execution.CLASS}.{m}" for m in self.selected))
         self.calls.append((edited, full))
-        methods = self.methods if full else self.selected
         suite = ET.Element("testsuite", name=execution.CLASS, tests=str(len(methods)), errors="0", skipped="0")
         failures = []
         for name in methods:
@@ -99,11 +105,34 @@ class Execution(unittest.TestCase):
         self.assertEqual(self.calls, [(True, True)])
         self.assertEqual(self.source.read_bytes(), self.clean)
 
-    def test_reject_full_class_selection_before_replay(self):
+    def select_full_class(self):
+        self.selected = self.methods
         self.selection.write_text("".join(f"{execution.CLASS}#{name}\n" for name in self.methods))
-        self.invoke()
-        self.assertFalse(self.calls)
+
+    def test_full_selection_replays_every_method_and_probes_filtering(self):
+        self.select_full_class()
+        self.invoke(0)
+        self.assertEqual(self.probes, [True, False])
+        self.assertEqual(self.calls, [(True, True), (True, False), (True, False),
+                                      (False, True), (False, False), (False, False)])
         self.assertEqual(self.source.read_bytes(), self.clean)
+
+    def test_full_selection_rejects_class_fallback_on_subset_probe(self):
+        self.select_full_class()
+        self.ignore_probe = True
+        self.invoke()
+        self.assertEqual(self.probes, [True])
+        self.assertEqual(self.source.read_bytes(), self.clean)
+
+    def test_unique_selection_ids(self):
+        valid = ["pkg.Outer$Nested#has spaces[0]", "[engine:junit-jupiter]/[class:test.C]/[method:a()]"]
+        self.selection.write_text("\n".join(valid))
+        self.assertEqual(control.read_ids(self.selection), set(valid))
+        for text in ("[engine:", "[engine:test]", "[engine:test]/[class:]", "a#b#c",
+                     "Name# ", "#name", "a..b#c", "Name#test\nName#test", "Name#test\n\n"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.selection.write_text(text)
+                control.read_ids(self.selection)
 
     def test_bad_selections(self):
         for text in ("", "Other#test", control.EXPECTED + "\n" + control.EXPECTED,

@@ -120,8 +120,10 @@ jobs:
             stage="$1 selection"
             test ! -e "$scratch/$1.txt"
             test ! -L "$scratch/$1.txt"
+            test ! -e "$scratch/$1.reasons.tsv"
+            test ! -L "$scratch/$1.reasons.tsv"
             axiom select --repo . --target android --manifest "$scratch/$2.tsv" \
-              --golden "$scratch/golden.axb" --out "$scratch/$1.txt" > "$scratch/$1.log"
+              --golden "$scratch/golden.axb" --reasons-out "$scratch/$1.reasons.tsv" --out "$scratch/$1.txt" > "$scratch/$1.log"
             stage="$1 selection validation"
             python3 -B scripts/ci/tandoor_axiom_control.py "$1" "$scratch"
           }
