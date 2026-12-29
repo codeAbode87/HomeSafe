@@ -8,6 +8,18 @@ on:
       - 'scripts/ci/tandoor_stability*.py'
       - 'scripts/ci/tandoor_stability/**'
       - 'scripts/ci/test_tandoor_stability*.py'
+      # Include new modules and removed baselines even before MODULES is updated.
+      - '**/*.stability'
+      - 'compose_stability_config.conf'
+      - '**/build.gradle'
+      - '**/build.gradle.kts'
+      - 'settings.gradle'
+      - 'settings.gradle.kts'
+      - 'gradle/libs.versions.toml'
+      - '**/tandoor.xdl'
+      - 'tandoor.lock'
+      - '**/src/commonMain/**/*.kt'
+      - '**/src/androidMain/**/*.kt'
 
 permissions:
   contents: read
@@ -46,12 +58,15 @@ jobs:
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
           import os
           from pathlib import Path
+          from scripts.ci import tandoor_stability as gate
           from scripts.ci import tandoor_stability_native as native
+          gate.check_sources(gate.ROOT)
           for name in native.ARTIFACTS:
               native.artifact(Path(os.environ["STABILITY_JARS"]), name)
           PY
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
-            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native
+            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
+            scripts.ci.test_tandoor_stability_workflow
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine
