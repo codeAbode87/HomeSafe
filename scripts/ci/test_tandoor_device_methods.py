@@ -26,6 +26,11 @@ class DeviceMethods(unittest.TestCase):
             "RunWith": """package org.junit.runner;
                 @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
                 public @interface RunWith { Class<?> value(); }""",
+            "Parameterized": """package org.junit.runners;
+                public class Parameterized {
+                    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                    public @interface Parameters { String name(); }
+                }""",
             "AndroidJUnit4": "package androidx.test.ext.junit.runners; public final class AndroidJUnit4 {}",
             "Edited": """package sample;
                 import org.junit.*;
@@ -39,6 +44,17 @@ class DeviceMethods(unittest.TestCase):
                     public void helper() { }
                 }""",
         }
+        for name, provider, template in (("AppHandoffJourneyTest", "apps", "{0}"),
+                                         ("AppReplacementJourneyTest", "switches", "{0} to {1}"),
+                                         ("UnlistedTest", "apps", "{0}")):
+            sources[name] = f"""package com.meticulouscreations.homesafe.integration;
+                import org.junit.runners.Parameterized;
+                @org.junit.runner.RunWith(Parameterized.class)
+                public final class {name} {{
+                    @Parameterized.Parameters(name="{template}")
+                    public static final java.util.List<?> {provider}() {{ throw new AssertionError(); }}
+                    @org.junit.Test public void first() {{ }}
+                }}"""
         for name, declaration in {
             "Literal": 'public String text = "Lorg/junit/Test;"; public void first() {}',
             "Ignored": "@Ignore @Test public void first() {}",
@@ -48,8 +64,10 @@ class DeviceMethods(unittest.TestCase):
             "Hidden": "@Test private void first() {}",
             "BadRunner": "@Test public void first() {}",
             "IgnoredClass": "@Test public void first() {}",
+            "UnexpectedRunner": "@Test public void first() {}",
         }.items():
             annotation = {"BadRunner": "@org.junit.runner.RunWith(Object.class)",
+                          "UnexpectedRunner": "@org.junit.runner.RunWith(org.junit.runners.Parameterized.class)",
                           "IgnoredClass": "@Ignore"}.get(name, "")
             sources[name] = f"package sample; import org.junit.*; {annotation} public class {name} {{ {declaration} }}"
         for name, code in sources.items():
@@ -65,7 +83,8 @@ class DeviceMethods(unittest.TestCase):
             methods.declared(self.edited, "sample.Other")
 
     def test_invalid_method_declarations(self):
-        for name in ("Ignored", "Static", "WithArg", "Nonvoid", "Hidden", "Literal", "BadRunner", "IgnoredClass"):
+        for name in ("Ignored", "Static", "WithArg", "Nonvoid", "Hidden", "Literal", "BadRunner", "IgnoredClass",
+                     "UnexpectedRunner"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 methods.declared(self.root / f"sample/{name}.class", "sample." + name)
 
@@ -77,3 +96,31 @@ class DeviceMethods(unittest.TestCase):
             tmp.write_bytes(data)
             with self.assertRaises(ValueError):
                 methods.declared(tmp, "sample.Edited")
+
+    def test_only_audited_parameterized_classes_with_exact_static_providers(self):
+        prefix = "com.meticulouscreations.homesafe.integration."
+        for name, provider in (("AppHandoffJourneyTest", b"apps"), ("AppReplacementJourneyTest", b"switches")):
+            cls = prefix + name
+            path = self.root / (cls.replace(".", "/") + ".class")
+            self.assertEqual(methods.declared(path, cls), {"first"})
+            raw = path.read_bytes()
+            tmp = self.root / "mismatch.class"
+            reader = methods.Reader(raw)
+            reader.read(8)
+            strings, _ = methods.constants(reader)
+            index, = [key for key, text in strings.items() if text == provider]
+            public_static_final = b"\x00\x19" + index.to_bytes(2, "big")
+            public_final = b"\x00\x11" + index.to_bytes(2, "big")
+            for old, new in ((public_static_final, public_final), (b"{0}", b"{9}"), (provider, provider.upper()),
+                             (methods.PARAMETERS, methods.PARAMETERS.upper()),
+                             (methods.RUN_WITH, methods.RUN_WITH.upper()),
+                             (methods.PARAMETERIZED, methods.PARAMETERIZED.upper()),
+                             (b"()Ljava/util/List;", b"()Ljava/util/Sets;")):
+                with self.subTest(name=name, old=old):
+                    self.assertIn(old, raw)
+                    tmp.write_bytes(raw.replace(old, new))
+                    with self.assertRaises(ValueError):
+                        methods.declared(tmp, cls)
+        other = prefix + "UnlistedTest"
+        with self.assertRaises(ValueError):
+            methods.declared(self.root / (other.replace(".", "/") + ".class"), other)
