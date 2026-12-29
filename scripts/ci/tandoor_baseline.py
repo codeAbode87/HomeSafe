@@ -1,9 +1,11 @@
 """Qualify a synthetic HomeSafe baseline profile pair, then capture on a fresh CI emulator.
 
 Run assemble NEW_SESSION followed by capture SESSION emulator-5554. The caller
-owns the temporary session. Only profiles/*.txt should leave it.
+owns the temporary session. Use assemble --fixture-weather for synthetic CI
+qualification only. Never publish those profiles.
 """
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -32,6 +34,12 @@ FIELDS = (("test.serverUrl", "TEST_SERVER_URL", "http://10.0.2.2:8971"),
           ("test.username", "TEST_USERNAME", "admin"),
           ("test.password", "TEST_PASSWORD", "correct-horse"))
 PROFILES = {"baseline-prof.txt", "startup-prof.txt"}
+
+
+if __package__:
+    from . import tandoor_baseline_weather as weather
+else:
+    import tandoor_baseline_weather as weather
 
 
 class Blocked(Exception):
@@ -260,13 +268,31 @@ def inspect_pair(work, env, report):
     return hashes
 
 
-def assemble(source, work):
+def weather_evidence(root):
+    source = root / weather.WEATHER_API
+    require(source.is_file() and source.resolve() == source and source.stat().st_nlink == 1,
+            "Missing or redirected weather client")
+    try:
+        return digest(source) if weather.fixture_staged(root) else None
+    except ValueError:
+        raise Blocked("Invalid weather configuration") from None
+
+
+def assemble(source, work, *, fixture_weather=False):
     require(not work.is_relative_to(source), "Session must be outside the checkout")
     work.mkdir(mode=0o700)
     for name in ("tmp", "home"):
         (work / name).mkdir()
     env = environment(work)
     snapshot(source, work, env)
+    root = work / "app"
+    if fixture_weather:
+        try:
+            weather.stage(root)
+        except ValueError:
+            raise Blocked("Cannot stage synthetic weather") from None
+    fixture = weather_evidence(root)
+    require((fixture is not None) == fixture_weather, "Wrong weather mode")
     import_project(work, env)
     args = ("device-test", ":baselineprofile", "--assemble-only")
     original = inspect_pair(work, env, engine(work, env, *args))
@@ -277,7 +303,8 @@ def assemble(source, work):
     clean = dict(env, TANDOOR_OUT=str(replay))
     rebuilt = inspect_pair(work, clean, engine(work, clean, *args, "--locked", "--offline"))
     require(original == rebuilt and digest(lock) == locked, "Clean replay changed APKs or lock")
-    (work / "qualified.json").write_text(json.dumps({"lock": locked, "pair": original}))
+    require(weather_evidence(root) == fixture, "Weather changed during qualification")
+    (work / "qualified.json").write_text(json.dumps({"lock": locked, "pair": original, "weather": fixture}))
     print("Signed APKs matched a clean locked offline build", original)
 
 
@@ -319,14 +346,23 @@ def capture(work, serial):
     require(prop("ro.build.version.sdk") == "34" and (prop("ro.boot.qemu") == "1" or prop("ro.kernel.qemu") == "1"),
             "Expected API 34 emulator")
     proof = json.loads((work / "qualified.json").read_text())
+    fixture = weather_evidence(work / "app")
+    require("weather" in proof and proof["weather"] == fixture, "Changed qualified weather mode")
     lock = work / "app/tandoor.lock"
     require(digest(lock) == proof["lock"], "Changed qualification lock")
     require({key: digest(path) for key, path in apk_paths(work, env).items()} == proof["pair"],
             "Qualified APKs changed before capture")
     output = work / "capture"
     require(not output.exists() and not (work / "profiles").exists(), "Stale profile output")
-    report = engine(work, env, "device-test", ":baselineprofile", "--locked", "--offline", "--device", serial,
-                    "--only", GENERATOR, "--profile-output", str(output), "--keep-profile-inputs")
+    with weather.weather_server() if fixture else nullcontext() as server:
+        report = engine(work, env, "device-test", ":baselineprofile", "--locked", "--offline", "--device", serial,
+                        "--only", GENERATOR, "--profile-output", str(output), "--keep-profile-inputs")
+        if fixture:
+            try:
+                server.verify()
+            except ValueError:
+                raise Blocked("Synthetic weather search or forecast was not verified") from None
+    require(weather_evidence(work / "app") == fixture, "Weather changed during capture")
     require(inspect_pair(work, env, report) == proof["pair"] and digest(lock) == proof["lock"],
             "Capture differed from qualified APKs")
     try:
@@ -348,7 +384,10 @@ def capture(work, serial):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(required=True, dest="mode")
-    modes.add_parser("assemble").add_argument("session", type=Path)
+    build = modes.add_parser("assemble")
+    build.add_argument("session", type=Path)
+    build.add_argument("--fixture-weather", action="store_true",
+                       help="Use synthetic weather in the disposable qualification only. Do not publish.")
     device = modes.add_parser("capture")
     device.add_argument("session", type=Path)
     device.add_argument("serial")
@@ -356,7 +395,7 @@ if __name__ == "__main__":
     try:
         work = options.session.resolve()
         if options.mode == "assemble":
-            assemble(Path.cwd().resolve(), work)
+            assemble(Path.cwd().resolve(), work, fixture_weather=options.fixture_weather)
         else:
             capture(work, options.serial)
     except Blocked as error:

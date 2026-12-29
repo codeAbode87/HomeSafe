@@ -8,6 +8,7 @@ on:
       - 'scripts/ci/tandoor_baseline*.py'
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
+      - 'features/weather/src/commonMain/**/WeatherApis.kt'
       - 'scripts/ci/tandoor_benchmark_server.py'
       - 'scripts/ci/tandoor_benchmark_smoke.py'
       - 'fake-frigate/src/main/**'
@@ -63,6 +64,7 @@ jobs:
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
           cd app
           test -s scripts/ci/test_tandoor_baseline.py
+          test -s scripts/ci/test_tandoor_baseline_weather.py
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
             python3 -B - <<'PY'
           import unittest
@@ -124,20 +126,25 @@ jobs:
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
           df -h "$scratch"
 
-      - name: Build the producer and target APKs with Tandoor
+      - name: Build qualification APKs with fixture weather on PRs and live weather on manual runs
         working-directory: app
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
+          set --
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            set -- --fixture-weather
+            echo "Synthetic weather qualification only. Do not publish these profiles."
+          fi
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
             RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
-            python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build"
+            python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build" "$@"
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
           df -h "$scratch"
 
       # Keep the emulator, servers and producer in a single step with local-only logs.
-      - name: Capture and validate AndroidX profiles on a fresh headless API 34 emulator
+      - name: Verify the weather journey and AndroidX profiles on a fresh headless API 34 emulator
         timeout-minutes: 60
         run: |
           set -euo pipefail

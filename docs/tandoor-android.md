@@ -144,6 +144,13 @@ builds the fake Frigate JVM server from the committed Tandoor lock and
 launches it with the verified `--runtime-classpath`. go2rtc supplies test
 camera streams.
 
+Pull requests pass `--fixture-weather` to `assemble` to redirect the weather client
+in the disposable source archive. Capture checks that the same client is
+still present and requires both place search and forecast requests to reach
+the local fixture during the real UI journey. This qualifies synthetic
+weather only. Never publish the resulting profiles. Manual runs omit the flag
+and keep the live weather endpoints.
+
 In a separate copy, the [adapter](../scripts/ci/tandoor_baseline.py)
 uses Gradle to import and check a fresh `nonMinifiedRelease` model with
 synthetic sign-in details. Tandoor builds the profile producer and target
