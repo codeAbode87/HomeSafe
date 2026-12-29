@@ -9,7 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import tandoor_baseline as gate
+if __package__:
+    from . import tandoor_baseline as gate
+else:
+    import tandoor_baseline as gate
 
 
 class Qualification(unittest.TestCase):
