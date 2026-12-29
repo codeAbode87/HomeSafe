@@ -2,12 +2,12 @@
 # framework running on the JVM in one Linux container, no KVM, no boot, no installs. Every module's
 # device tests, the whole-app journeys and the end-to-end tests, the same APKs a device installs.
 # CI's android-ui job calls it on every pull request and push to main (it is what ci-green waits
-# for), and the nightly run (device-tests-nightly.yml) calls it for every test. apksim is pinned to a release of its published image (APKSIM_IMAGE);
-# a new release can change how apps translate, so move it on purpose.
+# for). Nightly uses tandoor-nightly.yml. Keep both workflows on the same pinned apksim image
+# (APKSIM_IMAGE). A new release can change how apps translate, so move it on purpose.
 #
 # tests says which tests run (docs/testing.md, "Only the device tests a change reaches"):
-# - all (the default; the nightly run, a run by hand): every test.
-# - one-process (the nightly run, a run by hand): every test, each suite in one process and in order,
+# - all (the default for a manual run) runs every test.
+# - one-process runs every test, each suite in one process and in order,
 #   which is where a test that leaves something behind for the next one fails.
 # - record (CI on main): every test, with axiom's agent writing down the code and resources each one
 #   used. The record goes into the Actions cache, keyed by the commit, for the pull requests. Main also
@@ -123,10 +123,11 @@ jobs:
           }
           # Check the merge against its first parent, independently of the cached Axiom baseline.
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+              .github/workflows/device-tests-nightly.yml scripts/ci/test_tandoor_nightly_report.py \
               .github/workflows/tandoor-nightly.yml scripts/ci/tandoor_nightly_parity.py \
               scripts/ci/test_tandoor_nightly_parity.py scripts/ci/test_tandoor_nightly_workflow.py \
               scripts/ci/test_nightly_reference.py; then
-            everything "Nightly qualification changed or its merge diff is unavailable."
+            everything "Nightly device tests changed or its merge diff is unavailable."
           fi
           [ -n "$GOLDEN_KEY" ] || everything "There is no record from main yet."
           recorded="${GOLDEN_KEY##*-}"
@@ -209,7 +210,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          # The nightly run has two of these jobs.
+          # Keep the manual artifact names aligned with the nightly reports.
           name: apksim-results${{ inputs.tests == 'one-process' && '-one-process' || '' }}
           path: apksim-results/**
           retention-days: 7
