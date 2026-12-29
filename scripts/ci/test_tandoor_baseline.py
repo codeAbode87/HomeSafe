@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from unittest.mock import patch
 
@@ -153,9 +154,88 @@ class Qualification(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["timeout"], 2700)
         self.assertNotIn("private", self.logs.getvalue())
 
+    def weather_source(self, root):
+        path = root / gate.weather.WEATHER_API
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f'        private const val {k} = "{v}"\n' for k, v in gate.weather.ORIGINS.items()))
+        return path
+
+    def test_only_pr_workflow_requests_synthetic_weather(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-baseline.yml").read_text()
+        self.assertIn("features/weather/src/commonMain/**/WeatherApis.kt", workflow)
+        self.assertIn("test -s scripts/ci/test_tandoor_baseline_weather.py", workflow)
+        self.assertNotIn("upload-artifact", workflow)
+        block = workflow.split("- name: Build qualification APKs", 1)[1].split("        run: |\n", 1)[1]
+        body = textwrap.dedent(block.split("          # Capture rechecks", 1)[0])
+        fake = self.base / "qualification/bin/python3"
+        fake.parent.mkdir(parents=True)
+        fake.write_text('#!/bin/sh\necho "$@"\n')
+        fake.chmod(0o700)
+        for event in ("pull_request", "workflow_dispatch"):
+            env = dict(self.env, GITHUB_EVENT_NAME=event, RUNNER_TEMP=str(self.base), RUNNER_OS="Linux")
+            result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            suffix = " --fixture-weather" if event == "pull_request" else ""
+            self.assertEqual(result.stdout.splitlines()[-1],
+                             f"-B scripts/ci/tandoor_baseline.py assemble {self.base}/baseline-build{suffix}")
+
+    def test_fixture_is_archived_before_import_and_bound_to_capture(self):
+        source = self.weather_source(self.source)
+        original = source.read_bytes()
+        root = self.work / "app"
+
+        def snapshot(*args):
+            self.weather_source(root)
+
+        def imported(*args):
+            self.assertTrue(gate.weather.fixture_staged(root))
+            (root / "tandoor.lock").write_text("locked")
+
+        def inspect(*args):
+            pair = {}
+            for name, path in gate.apk_paths(self.work, self.env).items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(name)
+                pair[name] = gate.digest(path)
+            return pair
+
+        with patch.object(gate, "snapshot", snapshot), patch.object(gate, "import_project", imported), \
+                patch.object(gate, "engine"), patch.object(gate, "inspect_pair", inspect):
+            gate.assemble(self.source, self.work, fixture_weather=True)
+        self.assertEqual(source.read_bytes(), original)
+        proof = self.work / "qualified.json"
+        qualified = json.loads(proof.read_text())
+        api = root / gate.weather.WEATHER_API
+        self.assertEqual(qualified["weather"], gate.digest(api))
+        self.enterContext(patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"))
+        launch = self.enterContext(patch.object(gate.weather, "weather_server"))
+        runner = self.enterContext(patch.object(gate, "engine"))
+        for invalid in (None, False, "wrong"):
+            proof.write_text(json.dumps({**qualified, "weather": invalid}))
+            with self.assertRaisesRegex(gate.Blocked, "weather mode"):
+                gate.capture(self.work, "emulator-5554")
+        proof.write_text(json.dumps(qualified))
+        staged = api.read_bytes()
+        for changed in (original, staged + b"// changed"):
+            api.write_bytes(changed)
+            with self.assertRaisesRegex(gate.Blocked, "weather mode"):
+                gate.capture(self.work, "emulator-5554")
+        launch.assert_not_called()
+        runner.assert_not_called()
+        api.write_bytes(staged)
+        server = launch.return_value.__enter__.return_value
+        server.verify.side_effect = ValueError("private")
+        with self.assertRaisesRegex(gate.Blocked, "^Synthetic weather search or forecast was not verified$"):
+            gate.capture(self.work, "emulator-5554")
+        runner.assert_called_once()
+        server.verify.assert_called_once()
+        launch.return_value.__exit__.assert_called_once()
+        self.assertFalse((self.work / "profiles").exists())
+        self.assertNotIn("private", self.logs.getvalue())
+
     def test_clean_replay(self):
         def snapshot(source, work, env):
-            (work / "app").mkdir()
+            self.weather_source(work / "app")
             (work / "app/tandoor.lock").write_text("original")
 
         self.enterContext(patch.object(gate, "snapshot", snapshot))
@@ -251,7 +331,9 @@ class Qualification(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text("apk")
             pair[key] = gate.digest(path)
-        (self.work / "qualified.json").write_text(json.dumps(dict(lock=gate.digest(lock), pair=pair)))
+        self.weather_source(self.work / "app")
+        self.enterContext(patch.object(gate.weather, "weather_server", side_effect=AssertionError("live mode")))
+        (self.work / "qualified.json").write_text(json.dumps(dict(lock=gate.digest(lock), pair=pair, weather=None)))
         runner = self.enterContext(patch.object(gate, "engine", side_effect=lambda *args: self.profiles()[1]))
         self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
         with patch.object(gate, "run", return_value="33"):
