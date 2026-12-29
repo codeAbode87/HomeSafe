@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import time
 import unittest
@@ -28,7 +29,7 @@ class DeviceSnapshot(unittest.TestCase):
         self.folder = recording / "witness"
         self.folder.mkdir(parents=True)
         self.started = time.time_ns() - 1_000_000_000
-        self.results = parity.OUT.rename(self.scratch / "results")
+        self.results = shutil.copytree(parity.OUT, self.scratch / "results")
         self.index = recording / "suites.tsv"
         self.ids = {}
         lines = []
@@ -59,6 +60,38 @@ class DeviceSnapshot(unittest.TestCase):
         self.assertIn(self.test, self.evidence()[-1])
         self.shared.unlink()
         self.assertIn(self.test, self.evidence()[-1])
+
+    def test_consistent_recording_missing_one_invocation(self):
+        # A parameterized case occurs twice with the same ID. Both TSV and
+        # results.json still match when the recording silently drops one.
+        path = self.results / "shared.xml"
+        xml = path.read_text()
+        case = '<testcase classname="Privateshared" name="second"></testcase>'
+        self.assertEqual(xml.count(case), 2)
+        path.write_text(xml.replace(case, "", 1).replace('tests="3"', 'tests="2"'))
+        probe.collect("native", parity.SHA, self.results)
+        with self.assertRaises(ValueError):
+            self.evidence()
+
+    def test_complete_omission_across_all_recording_files(self):
+        path = self.results / "shared.xml"
+        omitted = '<testcase classname="Privateshared" name="first"></testcase>'
+        path.write_text(path.read_text().replace(omitted, "").replace('tests="3"', 'tests="2"'))
+        summary = self.results / "results.json"
+        outcomes = json.loads(summary.read_text())
+        del outcomes[self.test]
+        summary.write_text(json.dumps(outcomes))
+        for source in (self.index, self.shared):
+            source.write_text("".join(line for line in source.read_text().splitlines(True) if self.test not in line))
+        probe.collect("native", parity.SHA, self.results)
+        with self.assertRaises(ValueError):
+            self.evidence()
+
+    def test_reference_cannot_redirect_to_the_recording(self):
+        parity.OUT.rename("saved")
+        parity.OUT.symlink_to(self.results)
+        with self.assertRaises(ValueError):
+            self.evidence()
 
     def test_malformed_misattributed_and_stale(self):
         for line in ("{", witness(self.test, sealed=1), witness(self.test, capture_v=4),

@@ -1,6 +1,7 @@
 """Probe Axiom 0.14.0 immediately after a full native recording in a clean checkout.
 
-Supply the private scratch directory containing results/ and recording/, and
+Keep the unrecorded full run in apksim-results/. Supply the private scratch
+directory containing results/ and recording/, and
 the wall clock time just before recording. Each snapshot lives for one suite
 of this build only. This cannot establish coverage across builds. Never
 publish a baseline or use this probe to narrow a run.
@@ -29,6 +30,11 @@ def fresh(path, started):
     require(info.st_nlink == 1 and started <= info.st_mtime_ns <= time.time_ns())
 
 
+def case_counts(reports):
+    # Recording can change retry behaviour. Compare original invocations only.
+    return Counter((suite, cls, key) for suite, rows in reports.items() for cls, key, *_ in rows)
+
+
 def evidence(scratch, sha, started):
     scratch = scratch.absolute()
     require(scratch.parent == Path.cwd() and scratch.is_dir() and not scratch.is_symlink())
@@ -44,6 +50,8 @@ def evidence(scratch, sha, started):
 
     # The XML preserves retries and repeated IDs which results.json loses.
     reports = collect("native", sha, results)["reports"]
+    reference = collect("native", sha, Path("apksim-results"))["reports"]
+    require(case_counts(reports) == case_counts(reference))
     expected = {key: suite for suite, rows in reports.items() for _, key, *_ in rows}
     repeated = Counter(key for rows in reports.values() for _, key, *_ in rows)
     unsafe = {key for suite, rows in reports.items() for _, key, attempts, retry in rows
