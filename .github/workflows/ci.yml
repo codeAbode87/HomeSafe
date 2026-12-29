@@ -939,8 +939,10 @@ jobs:
           name: ${{ needs.tandoor-native.outputs.digest }}
           path: ${{ runner.temp }}/native
       - name: Compare host test results for this commit
+        env:
+          PLAN: ${{ needs.unit-tests.outputs.plan }}
         run: |
-          python3 -B scripts/ci/tandoor_host_parity.py compare --sha "$GITHUB_SHA" \
+          python3 -B scripts/ci/tandoor_host_parity.py compare --sha "$GITHUB_SHA" --plan "$PLAN" \
             --native "$RUNNER_TEMP/native/native.json" --reference "$RUNNER_TEMP/reference/reference.json"
       - name: Report a shadow failure
         if: failure()
