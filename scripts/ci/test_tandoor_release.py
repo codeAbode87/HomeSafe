@@ -4,6 +4,7 @@ from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import json
+import os
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -320,11 +321,27 @@ class CandidateTest(unittest.TestCase):
         self.assertBlocked("candidate.cleanup")
 
 
+class ReleaseWorkflowTest(unittest.TestCase):
+    def test_pinned_bundletool_precedes_signing_inputs(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-release.yml"
+        preparation, separator, _ = workflow.read_text().partition("${{ secrets.")
+        self.assertTrue(separator)
+        self.assertIn('cd "$RUNNER_TEMP"', preparation)
+        self.assertIn("--retry 3", preparation)
+        self.assertIn("--output bundletool.jar https://github.com/google/bundletool/releases/download/"
+                      "1.18.3/bundletool-all-1.18.3.jar", preparation)
+        self.assertIn("a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
+                      "  bundletool.jar' | sha256sum --check", preparation)
+
+
 class VerificationTest(unittest.TestCase):
     def setUp(self):
         self.driver = SimpleNamespace(Blocked=Blocked, qualify=Mock())
+        environment = patch.dict(os.environ, RUNNER_TEMP="/private/runner")
+        environment.start()
+        self.addCleanup(environment.stop)
         self.checks = {"identity_matched": True, "signing_verified_and_pinned": True,
-                       "baseline_profile_present": True}
+                       "baseline_profile_present": True, "bundletool": {"devices": 2, "apks": 4}}
         self.options = dict(expected_cert_sha256="private-pin", expected_package="private-package",
                             expected_version_code=43, expected_version_name="2.3.42",
                             reference_r8="private-ref", candidate_r8="private-candidate", env={})
@@ -347,10 +364,26 @@ class VerificationTest(unittest.TestCase):
         with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
             self.verify()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
-        self.driver.qualify.assert_called_once_with("reference", "candidate", **self.options)
+        self.driver.qualify.assert_called_once_with(
+            "reference", "candidate", bundletool=Path("/private/runner/bundletool.jar"), **self.options
+        )
+
+    def test_split_report_requires_two_devices_and_at_least_four_matched_pairs(self):
+        self.driver.qualify.return_value = {"ok": True, "checks": self.checks}
+        for report in (None, {}, [], {"devices": 2}, {"apks": 4},
+                       *({"devices": d, "apks": 4} for d in (True, 1, 3, "2", 2.0)),
+                       *({"devices": 2, "apks": a} for a in (True, -1, 0, 3, "private", 4.0))):
+            with self.subTest(report=report):
+                self.checks["bundletool"] = report
+                self.assertFailure("invalid-report")
+        self.checks["bundletool"] = {"devices": 2, "apks": 7}
+        self.verify()
 
     def test_fixed_categories_discard_counts_and_details(self):
         for category, reason in (
+            ("bundletool", "bundletool SHA-256 mismatch"),
+            ("bundletool", "split signer differs (private 123)"),
+            ("bundletool", "APK splits, launchers or native libraries differ"),
             ("signer", "candidate AAB signing certificate fingerprint does not match expected"),
             ("signer", "unsigned manifest entries in reference AAB (count=123)"),
             ("identity", "AAB identity differs (versionCode)"),

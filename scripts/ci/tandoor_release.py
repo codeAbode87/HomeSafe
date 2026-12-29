@@ -214,6 +214,7 @@ def build_candidate(driver, project, signing, lock, original, store):
 # sometimes containing counts. Only the fixed labels below may be emitted.
 # Specific checks precede shared terms like DEX and payload.
 VERIFICATION = (
+    ("bundletool", ("bundletool", "split", "apk description", "unexpected selected native abi")),
     ("signer", ("signer", "certificate", "fingerprint", "keytool", "jar signature", "signed jar",
                 "signature block", "meta-inf/manifest.mf", "unsigned manifest", "strong digest")),
     ("identity", ("identity", "aab package", "versioncode", "versionname", "expected package")),
@@ -245,9 +246,17 @@ def verification_category(error):
     return "other"
 
 
+def valid_split_report(report):
+    # The pinned driver counts matched pairs. Each device needs a base and a config APK.
+    return (type(report) is dict
+            and type(report.get("devices")) is int and report["devices"] == 2
+            and type(report.get("apks")) is int and report["apks"] >= 4)
+
+
 def verify_bundles(driver, reference, candidate, **options):
     try:
-        result = driver.qualify(reference, candidate, **options)
+        bundletool = Path(os.environ["RUNNER_TEMP"]) / "bundletool.jar"
+        result = driver.qualify(reference, candidate, bundletool=bundletool, **options)
     except Exception as error:
         label = verification_category(error) if isinstance(error, driver.Blocked) else "other"
         print(f"verification.{label}", flush=True)
@@ -256,7 +265,8 @@ def verify_bundles(driver, reference, candidate, **options):
             and type(result.get("checks")) is dict
             and result["checks"].get("identity_matched") is True
             and result["checks"].get("baseline_profile_present") is True
-            and result["checks"].get("signing_verified_and_pinned") is True):
+            and result["checks"].get("signing_verified_and_pinned") is True
+            and valid_split_report(result["checks"].get("bundletool"))):
         print("verification.invalid-report", flush=True)
         raise ValueError("comparison blocked")
 
@@ -327,7 +337,7 @@ def compare(work):
     signing = dict(env, **version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
     candidate = build_candidate(driver, project, signing, lock, original, store)
-    print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
+    print("Verifying both signers, payloads, profiles, R8 reports and device splits", flush=True)
     verify_bundles(
         driver, reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
         expected_version_code=version.code, expected_version_name=version.name,
@@ -349,4 +359,4 @@ if __name__ == "__main__":
     except Exception:
         # Never echo child output, exception text, paths or private identities.
         sys.exit("Release comparison blocked at the last reported stage.")
-    print("Static signed bundle comparison passed. No distribution or device testing performed.")
+    print("Signed bundles and local APK splits matched for two device specs. No distribution or device testing performed.")
