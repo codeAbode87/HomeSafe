@@ -17,6 +17,13 @@ env:
 
 jobs:
   preflight:
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -49,6 +56,30 @@ jobs:
               exit 1
             }
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/tandoor_release.py
+            gradle.properties
+          sparse-checkout-cone-mode: false
+      - name: Read CI runs and associated pull requests for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=repos/codeAbode87/HomeSafe
+          gh api -H "Cache-Control: no-cache" \
+            "$repo/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&per_page=100" > "$RUNNER_TEMP/runs.json"
+          gh api -H "Cache-Control: no-cache" --paginate --slurp \
+            "$repo/commits/$GITHUB_SHA/pulls?per_page=100" > "$RUNNER_TEMP/pulls.json"
+      - name: Resolve the CI version for comparison
+        id: version
+        env:
+          OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
+        run: python3 -I -B scripts/ci/tandoor_release.py --version-preflight
+
   approve:
     needs: preflight
     environment: kiln-comparison
@@ -63,7 +94,7 @@ jobs:
         run: test "$REVIEWED_PIN" = "$UPLOAD_CERT_SHA256"
 
   compare:
-    needs: approve
+    needs: [preflight, approve]
     # A partial rerun could reuse an earlier successful approval job.
     # Require a new dispatch and review for every retry.
     if: needs.approve.result == 'success' && github.run_attempt == 1
@@ -90,7 +121,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: ba27247e777f241c45cf64e1e0710e9d3d4f96bd
+          ref: 2c09ccd2e65023678dd97c72a38784756e2cce1b
           path: tandoor
           persist-credentials: false
 
@@ -103,13 +134,14 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = ba27247e777f241c45cf64e1e0710e9d3d4f96bd
+          test "$(git rev-parse HEAD)" = 2c09ccd2e65023678dd97c72a38784756e2cce1b
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - *verify-policy
       - name: Check upload identity and compare signed AABs without publishing
         env:
+          CI_RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
