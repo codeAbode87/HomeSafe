@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -97,6 +98,42 @@ class DeviceStage(unittest.TestCase):
                 self.assertEqual((repo / service).is_file(), suite != "e2e")
                 for path in (target, fixture):
                     self.assertEqual((repo / path).is_file(), suite == "e2e")
+
+    @unittest.skipUnless(os.environ.get("AXIOM_DEVICE_TEST_BIN"), "set AXIOM_DEVICE_TEST_BIN for Axiom 0.14.0")
+    def test_axiom_selects_only_reader_of_changed_compose_string(self):
+        # AxiomSoundnessSuiteTest trap 5, across independently staged repos.
+        axiom = os.environ["AXIOM_DEVICE_TEST_BIN"]
+
+        def invoke(*args):
+            return subprocess.run(args, check=True, capture_output=True, text=True, timeout=120).stdout
+
+        self.assertEqual(invoke(axiom, "--version").strip(), "axiom 0.14.0")
+        Path("Suite.java").write_text("package demo; public class Suite {"
+                                      "public void readsA() {} public void readsB() {} }")
+        Path("Shared.java").write_text("package demo; public class Shared {}")
+        invoke("javac", "-d", self.test.parents[1], "Suite.java")
+        invoke("javac", "-d", self.prod.parents[1], "Shared.java")
+        witnesses = Path("witnesses")
+        witnesses.mkdir()
+        with (witnesses / "shared-12.jsonl").open("w") as stream:
+            for key in ("a", "b"):
+                row = dict(test="demo.Suite#reads" + key.upper(), passed=True, sealed=True,
+                           capture_v=5, atoms=["R:compose:" + key])
+                stream.write(json.dumps(row) + "\n")
+        xml = '<resources><string name="a">Hello</string><string name="b">World</string></resources>'
+        path = self.resource("shared/src/commonMain/composeResources/values/strings.xml", xml.encode())
+        with staging.stage("shared") as repo:
+            invoke(axiom, "snapshot", "--repo", repo, "--target", "android",
+                   "--witness-dir", witnesses, "--out", "golden.axg")
+        invoke(axiom, "pack", "--golden", "golden.axg", "--out", "golden.axb")
+        for contents, expected in ((xml, []), (xml.replace("Hello", "Hello v2"), ["demo.Suite#readsA"]),
+                                   (xml.replace("World", "World v2"), ["demo.Suite#readsB"])):
+            path.write_text(contents)
+            with staging.stage("shared") as repo:
+                invoke(axiom, "select", "--repo", repo, "--target", "android",
+                       "--golden", "golden.axb", "--out", "selected")
+            self.assertEqual(Path("selected").read_text().splitlines(), expected)
+            Path("selected").unlink()
 
     def test_feature_and_transitive_resource_paths(self):
         feature = Path("features/weather")
