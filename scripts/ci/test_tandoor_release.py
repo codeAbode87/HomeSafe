@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from scripts.ci.tandoor_release import (
-    ReleaseVersion, build_candidate, check_release_signing, representative_version, verify_bundles,
+    ReleaseVersion, build_candidate, check_release_signing, ci_version, ci_version_inputs,
+    representative_version, verify_bundles, version_preflight,
 )
 
 
@@ -50,6 +51,96 @@ class ReleaseVersionTest(unittest.TestCase):
             self.properties.write_text(contents)
             with self.assertRaises(ValueError):
                 ReleaseVersion(self.project, 42)
+
+
+class CiVersionTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.project = Path(scratch.name)
+        (self.project / "gradle.properties").write_text("appVersionBase=2.4\n")
+        self.sha = "ab" * 20
+        self.run = {"path": ".github/workflows/ci.yml", "head_branch": "main",
+                    "head_sha": self.sha, "event": "push", "run_number": 300}
+        self.pull = {"base": {"ref": "main"}, "number": 47,
+                     "merge_commit_sha": self.sha, "merged_at": "2026-10-17T06:10:00Z"}
+        self.runs = {"total_count": 1, "workflow_runs": [self.run]}
+        self.pages = [[self.pull]]
+
+    def inputs(self, offset=""):
+        return ci_version_inputs(self.sha, self.runs, self.pages, offset)
+
+    def test_ci_run_offset_merged_pr_and_preflight_handoff(self):
+        for event, conclusion in (("push", None), ("workflow_dispatch", "failure")):
+            self.run.update(event=event, conclusion=conclusion)
+            self.runs.update(total_count=2, workflow_runs=[dict(self.run, event="pull_request"), self.run])
+            output = self.project / "outputs"
+            output.write_text("")
+            (self.project / "runs.json").write_text(json.dumps(self.runs))
+            (self.project / "pulls.json").write_text(json.dumps(self.pages))
+            with patch.dict("os.environ", GITHUB_SHA=self.sha, GITHUB_RUN_NUMBER="99", OFFSET="22",
+                            RUNNER_TEMP=str(self.project), GITHUB_OUTPUT=str(output)), patch.object(Path, "cwd", return_value=self.project):
+                version_preflight()
+                self.assertEqual(output.read_text(), f'version={{"sha":"{self.sha}","code":322,"pr":47}}\n')
+                version = ci_version(self.project, json.loads(output.read_text().removeprefix("version=")))
+            self.assertEqual((version.code, version.name), (322, "2.4.47"))
+            self.assertEqual(version.flags, ["-PversionCode=322", "-PreleasePr=47"])
+
+    def test_no_matching_merge_uses_base(self):
+        for pages in ([[]], [[dict(self.pull, merged_at=None)], [dict(self.pull, base={"ref": "develop"})]]):
+            self.pages = pages
+            with patch.dict("os.environ", GITHUB_SHA=self.sha, RELEASE_PR="1000"):
+                version = ci_version(self.project, self.inputs())
+            self.assertEqual((version.code, version.name), (300, "2.4"))
+            self.assertEqual(version.flags, ["-PversionCode=300"])
+
+    def test_invalid_main_sha(self):
+        for sha in (None, "a" * 39, "f" * 41, "g" * 40, self.sha + "\n"):
+            with self.assertRaises(ValueError):
+                ci_version_inputs(sha, self.runs, self.pages, "")
+
+    def test_missing_ambiguous_or_truncated_ci_results(self):
+        for records in (None, {}, {"total_count": 0, "workflow_runs": []},
+                        {"total_count": 2, "workflow_runs": [self.run]},
+                        {"total_count": True, "workflow_runs": [self.run]},
+                        {"total_count": 2, "workflow_runs": [self.run, dict(self.run, event="workflow_dispatch")]}):
+            self.runs = records
+            with self.assertRaises(ValueError):
+                self.inputs()
+
+    def test_invalid_or_wrong_ci_run(self):
+        for key, invalid in (("path", ["ci.yml", ".github/workflows/tandoor-release.yml"]),
+                             ("event", ["pull_request", "", "schedule"]), ("head_branch", ["other"]),
+                             ("head_sha", ["f" * 40]), ("run_number", [True, 0, -1, 3.2, "1", 2100000001])):
+            for value in invalid + [None]:
+                self.runs["workflow_runs"] = [dict(self.run, **{key: value})]
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    self.inputs()
+
+    def test_bad_or_multiple_merged_prs(self):
+        for pages in (None, [], [None], [[{}]], [[self.pull], [dict(self.pull, number=52)]],
+                      [[dict(self.pull, merge_commit_sha="1" * 40)]], [[dict(self.pull, base={})]],
+                      [[dict(self.pull, merged_at="invalid")]], [[dict(self.pull, number=True)]],
+                      [[dict(self.pull, number=0)]], [[dict(self.pull, number="1")]],
+                      [[{k: v for k, v in self.pull.items() if k != "merged_at"}]]):
+            self.pages = pages
+            with self.assertRaises(ValueError):
+                self.inputs()
+
+    def test_offset_and_play_limits(self):
+        self.assertEqual(self.inputs("0")["code"], 300)
+        self.assertEqual(self.inputs("2099999700")["code"], 2100000000)
+        for offset in ("2099999701", "001", " 2", "3\n", "+2", "-1", "１", "2+3", None, True):
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                self.inputs(offset)
+
+    def test_signed_version_has_no_synthetic_fallback(self):
+        inputs = self.inputs()
+        with patch.dict("os.environ", GITHUB_SHA=self.sha, GITHUB_RUN_NUMBER="99"):
+            for data in (None, {}, {"code": 300, "sha": self.sha}, dict(inputs, sha="1" * 40),
+                         dict(inputs, code=2100000001), dict(inputs, pr="47")):
+                with self.assertRaises(ValueError):
+                    ci_version(self.project, data)
 
 
 class SigningModelTest(unittest.TestCase):

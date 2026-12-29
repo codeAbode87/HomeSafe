@@ -1,5 +1,6 @@
 """Protected manual CI only. Compare committed release bundles without publishing."""
 import base64
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -56,9 +57,12 @@ def report_build_failure(error):
                 print(f"candidate.build.{kind}.{label}", flush=True)
 
 
+MAX_VERSION_CODE = 2_100_000_000  # Google Play versionCode limit
+
+
 class ReleaseVersion:
     def __init__(self, project, code, pr=None):
-        require(type(code) is int and 1 <= code <= 2147483647)
+        require(type(code) is int and 1 <= code <= MAX_VERSION_CODE)
         require(pr is None or (type(pr) is int and pr > 0))
         lines = (project / "gradle.properties").read_text(encoding="utf-8").splitlines()
         base, = (line.removeprefix("appVersionBase=") for line in lines if line.startswith("appVersionBase="))
@@ -78,6 +82,63 @@ def representative_version(project):
     run = os.environ.get("GITHUB_RUN_NUMBER", "")
     require(re.fullmatch(r"[1-9][0-9]{0,9}", run))
     return ReleaseVersion(project, int(run) + 1, int(run))
+
+
+def ci_version_inputs(sha, runs, pull_pages, offset):
+    """Match ci.yml's version calculation, regardless of the CI run's conclusion."""
+    require(type(sha) is str and re.fullmatch(r"[0-9a-f]{40}", sha))
+    # The workflow endpoint is filtered by SHA and branch. Reject truncated
+    # responses so a second eligible run cannot be hidden on another page.
+    require(type(runs) is dict and type(runs.get("workflow_runs")) is list)
+    records = runs["workflow_runs"]
+    require(type(runs.get("total_count")) is int and runs["total_count"] == len(records))
+    numbers = []
+    for run in records:
+        require(type(run) is dict and run.get("path") == ".github/workflows/ci.yml")
+        require(run.get("head_sha") == sha and run.get("head_branch") == "main")
+        require(type(run.get("event")) is str and run["event"])
+        if run["event"] in ("push", "workflow_dispatch"):
+            require(type(run.get("run_number")) is int and run["run_number"] > 0)
+            numbers.append(run["run_number"])
+    require(len(numbers) == 1)
+    require(type(offset) is str and re.fullmatch(r"(?:0|[1-9][0-9]{0,9})?", offset))
+    code = numbers[0] + int(offset or "0")
+    require(code <= MAX_VERSION_CODE)
+
+    # An empty successful response means plain appVersionBase. Malformed
+    # responses must never silently remove the PR suffix.
+    require(type(pull_pages) is list and pull_pages)
+    merged = []
+    for page in pull_pages:
+        require(type(page) is list)
+        for pull in page:
+            require(type(pull) is dict and "merged_at" in pull and type(pull.get("base")) is dict)
+            base = pull["base"].get("ref")
+            require(type(base) is str and base)
+            if pull["merged_at"] is None or base != "main":
+                continue
+            require(type(pull["merged_at"]) is str)
+            datetime.strptime(pull["merged_at"], "%Y-%m-%dT%H:%M:%SZ")
+            require(pull.get("merge_commit_sha") == sha)
+            require(type(pull.get("number")) is int and pull["number"] > 0)
+            merged.append(pull["number"])
+    require(len(merged) <= 1)
+    return {"sha": sha, "code": code, "pr": merged[0] if merged else None}
+
+
+def ci_version(project, inputs):
+    require(type(inputs) is dict and set(inputs) == {"sha", "code", "pr"})
+    require(inputs["sha"] == os.environ["GITHUB_SHA"])
+    return ReleaseVersion(project, inputs["code"], inputs["pr"])
+
+
+def version_preflight():
+    scratch = Path(os.environ["RUNNER_TEMP"])
+    inputs = ci_version_inputs(os.environ["GITHUB_SHA"], json.loads((scratch / "runs.json").read_bytes()),
+                               json.loads((scratch / "pulls.json").read_bytes()), os.environ["OFFSET"])
+    ci_version(Path.cwd(), inputs)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+        print("version=" + json.dumps(inputs, separators=(",", ":")), file=output)
 
 
 def check_release_signing(model_file, store, alias, version):
@@ -224,6 +285,7 @@ def compare(work):
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
 
+    version = ci_version(app, json.loads(os.environ.pop("CI_RELEASE_VERSION")))
     print("Checking upload certificate", flush=True)
     pin = driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
     alias = os.environ.pop("ANDROID_KEY_ALIAS")
@@ -248,7 +310,6 @@ def compare(work):
     project, reference = work / "project", work / "reference"
     driver.checkout(app, project, env, services)
     shutil.copytree(project, reference, symlinks=True)
-    version = representative_version(project)
     lock, original = import_release_model(driver, project, env, store, alias, version)
 
     print("Building Gradle reference", flush=True)
@@ -276,6 +337,12 @@ def compare(work):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:] == ["--version-preflight"]:
+        try:
+            version_preflight()
+        except Exception:
+            sys.exit("Cannot establish a unique CI version for the current main commit.")
+        sys.exit(0)
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
             compare(Path(scratch))
