@@ -17,12 +17,14 @@ import tempfile
 if __package__:
     from .tandoor_benchmark_native import inventory
     from . import tandoor_startup_overlay as overlay
+    from . import tandoor_release as release
     from . import tandoor_startup_model as model, tandoor_startup_snapshot as snapshot
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_benchmark_native import inventory
         import tandoor_startup_overlay as overlay
+        import tandoor_release as release
         import tandoor_startup_model as model
         import tandoor_startup_snapshot as snapshot
     finally:
@@ -66,8 +68,10 @@ def stage(side, name):
         yield
     except overlay.EngineMismatch:
         raise StageError(f"{side}: engine upgrade changed the committed model") from None
-    except Exception:
-        raise StageError(f"{side}: {name}") from None
+    except Exception as error:
+        labels = release.model_failure(error)
+        detail = "" if labels == ["model.blocked"] else f" [{', '.join(labels)}]"
+        raise StageError(f"{side}: {name}{detail}") from None
 
 
 WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")

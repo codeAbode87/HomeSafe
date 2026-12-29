@@ -45,6 +45,10 @@ def import_check(project, env, fields):
     fault = FAULT if project.name == "fresh" else ""
     if project.name == "base" and FAULT.startswith("base-"):
         fault = FAULT.removeprefix("base-")
+    if fault == "blocked":
+        raise RuntimeError("import: gaps=0 order=0 errors={'repository': 3, 'private-driver-detail': 1}")
+    if fault == "crash":
+        raise RuntimeError("private-driver-detail")
     lock = b"[import]\nbenchmarkRelease\n" + (b"b" if fault == "lock" else b"a") * 32 + b"\n\n[import scope]\nandroid\n\n"
     (project / "tandoor.lock").write_bytes(lock)
     (project / "tandoor.xdl").write_text('defaultVariant "benchmarkRelease"')
@@ -146,8 +150,17 @@ class StartupQualification(unittest.TestCase):
                 trace.unlink(missing_ok=True)
                 result = self.run_probe(fault)
                 self.assertEqual(result.returncode, 1, result)
-                self.assertIn("base: strict import", result.stderr)
+                self.assertIn("(base: tracked model parity)", result.stderr)
                 self.assertEqual(trace.read_text().splitlines(), ["base"])
+
+    def test_import_failures_report_only_allowlisted_causes(self):
+        for fault, side, cause in (("base-blocked", "base", " [import.blocked, import.error.repository]"),
+                                   ("blocked", "edited", " [import.blocked, import.error.repository]"),
+                                   ("base-crash", "base", "")):
+            with self.subTest(fault=fault):
+                result = self.run_probe(fault)
+                self.assertEqual(result.returncode, 1, result)
+                self.assertIn(f"({side}: strict import{cause})", result.stderr)
 
     def test_rejects_drift_and_gradle_transfer(self):
         for fault in ("xdl", "lock", "props", "base-props", "fixture", "leak"):

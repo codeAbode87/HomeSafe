@@ -77,6 +77,7 @@ def qualify(source, engine, head):
             saved = overlay.load(base, env, fixture)
         with startup.stage("base", "strict import"):
             lock = driver.import_check(base, env, fixture)
+        with startup.stage("base", "tracked model parity"):
             startup.require(startup.snapshot.capture(base, lock, fixture) == saved)
         with startup.stage("model", "controlled Kotlin edit"):
             revision, edited, changed = edit(source, work, head, env)

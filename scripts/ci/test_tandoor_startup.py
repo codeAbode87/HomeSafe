@@ -173,7 +173,7 @@ class StartupPair(unittest.TestCase):
         config = overlay.model.configuration(self.app, self.env, "HEAD")
         # Use the real codec and snapshot checks with pins for these synthetic Git trees.
         self.adapter = self.root / ADAPTER.name
-        for name in (ADAPTER.name, "tandoor_startup_snapshot.py", "tandoor_startup_overlay.py",
+        for name in (ADAPTER.name, "tandoor_startup_snapshot.py", "tandoor_startup_overlay.py", "tandoor_release.py",
                      "tandoor_startup_model.py", "tandoor_benchmark_native.py"):
             shutil.copyfile(ADAPTER.with_name(name), self.root / name)
         with (self.root / "tandoor_startup_overlay.py").open("a") as script:
