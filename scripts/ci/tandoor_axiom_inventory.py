@@ -87,27 +87,37 @@ def check_manifest(root, path, capture):
         parity.require(re.fullmatch("forkEvery=[0-9]+", fields[end + 1]))
         parity.require(all(field.startswith("jvmArg=") for field in fields[end + 2:]))
     parity.require(not remaining)
-    return Counter(tasks.values())
+    return tasks
 
 
-def check(root, sha, manifest, host, reference, capture):
+def check_preparation(report, tasks):
+    parity.require(report["ok"] is True and report["testsRun"] is False and "errors" not in report)
+    modules = report["modulesPrepared"]
+    parity.require(isinstance(modules, list) and sorted(modules) == sorted(name + "@test" for name in tasks))
+
+
+def check(root, sha, manifest, host, reference, capture, preparation=None):
     parity.require(re.fullmatch("[0-9a-f]{40}", sha))
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, stderr=subprocess.DEVNULL)
     parity.require(head.decode().strip() == sha)
     lock = root / "tandoor.lock"
     parity.require(not lock.is_symlink() and lock.read_bytes() == subprocess.check_output(
         ["git", "show", "HEAD:tandoor.lock"], cwd=root, stderr=subprocess.DEVNULL))
-    counts = check_manifest(root, manifest, capture)
+    tasks = check_manifest(root, manifest, capture)
+    if preparation is not None:
+        parity.require(not preparation.is_symlink())
+        check_preparation(parity.read_json(preparation), tasks)
     native = parity.collect(root, "native", sha, host, native_capture=capture)
     parity.require(not reference.is_symlink())
     missing, extra = parity.compare(native, parity.read_json(reference), sha)
     parity.require(missing == extra == 0)
-    return counts, native["passed"]
+    return Counter(tasks.values()), native["passed"]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--preparation", type=Path, help="validate a prepare-axiom --json report against the lock")
     parser.add_argument("--capture", action="store_true",
                         help="require native --capture-axiom output under build/classes/tandoor")
     for option in ("--manifest", "--host", "--reference"):

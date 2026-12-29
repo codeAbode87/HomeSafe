@@ -99,6 +99,12 @@ class Execution(unittest.TestCase):
         self.assertEqual(self.calls, [(True, True)])
         self.assertEqual(self.source.read_bytes(), self.clean)
 
+    def test_reject_full_class_selection_before_replay(self):
+        self.selection.write_text("".join(f"{execution.CLASS}#{name}\n" for name in self.methods))
+        self.invoke()
+        self.assertFalse(self.calls)
+        self.assertEqual(self.source.read_bytes(), self.clean)
+
     def test_bad_selections(self):
         for text in ("", "Other#test", control.EXPECTED + "\n" + control.EXPECTED,
                      control.EXPECTED + "\n" + execution.CLASS + "#*",

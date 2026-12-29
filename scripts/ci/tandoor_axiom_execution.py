@@ -41,7 +41,7 @@ def selected_methods(path, methods):
             selected.add(method)
         else:
             require(CLASS not in case and ((cls.strip() and method.strip()) or case.startswith("[engine:")))
-    require(EXPECTED in selected)
+    require(EXPECTED in selected and selected < set(methods))
     return selected
 
 

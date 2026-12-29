@@ -37,9 +37,8 @@ def selection(path, edited):
     if edited:
         require(EXPECTED in ids)
         print(f"Edited selection included the affected test ({len(ids)} selected)")
-    elif ids:
-        print(f"::warning::{len(ids)} tests selected on unchanged inputs")
     else:
+        require(not ids)
         print("Unchanged selection was empty")
 
 

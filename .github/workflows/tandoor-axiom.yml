@@ -93,10 +93,17 @@ jobs:
             --locked --again --once --variant debug --json > "$scratch/host.json"
           inventory() {
             python3 -B scripts/ci/tandoor_axiom_inventory.py --capture --sha "$sha" \
-              --host "$scratch/host.json" --reference "$scratch/reference.json" --manifest "$1"
+              --host "$scratch/host.json" --reference "$scratch/reference.json" "$@"
           }
           stage='capture inventory comparison'
-          inventory "$scratch/capture/classpaths.tsv"
+          captured="$scratch/capture/classpaths.tsv"
+          inventory --manifest "$captured"
+          # Capture exports the normal launch settings. The control edits only
+          # a method body, so neither preparation may change the launch plan.
+          check_preparation() {
+            inventory --manifest "$1" --preparation "$2"
+            cmp -s "$captured" "$1"
+          }
           echo 'Checking the unchanged selection'
           stage='Axiom snapshot'
           axiom snapshot --repo . --target android --manifest "$scratch/capture/classpaths.tsv" \
@@ -106,7 +113,7 @@ jobs:
           stage='unchanged preparation'
           tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/prepared.tsv" > "$scratch/prepare.json"
           stage='prepared inventory comparison'
-          inventory "$scratch/prepared.tsv"
+          check_preparation "$scratch/prepared.tsv" "$scratch/prepare.json"
           stage='unchanged checkout check'
           git diff --quiet "$sha" --
           select_tests() {
@@ -124,6 +131,8 @@ jobs:
           python3 -B scripts/ci/tandoor_axiom_control.py edit "$scratch"
           stage='edited preparation'
           tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/edited.tsv" > "$scratch/edited.json"
+          stage='edited inventory comparison'
+          check_preparation "$scratch/edited.tsv" "$scratch/edited.json"
           select_tests edited edited
           stage='selected test execution'
           python3 -B scripts/ci/tandoor_axiom_execution.py "$scratch" > "$scratch/execution.log"
@@ -135,7 +144,7 @@ jobs:
             HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
             GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
-            AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
+            TANDOOR_STRICT_IMPORT=1 AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
             TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" scratch="$scratch" sha="$GITHUB_SHA" \
             bash -euo pipefail "$scratch/inventory.sh" </dev/null 2>"$scratch/diagnostics"
           if [[ ! -f "$scratch/inventory-complete" || -L "$scratch/inventory-complete" ]]; then

@@ -65,11 +65,14 @@ class AxiomInventory(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True)
 
-    def run_cli(self, status=1, capture=False):
+    def run_cli(self, status=1, capture=False, preparation=None):
         output = StringIO()
+        extra = ["--capture"] if capture else []
+        if preparation is not None:
+            extra.extend(["--preparation", str(preparation)])
         with patch.object(Path, "cwd", return_value=self.root), redirect_stdout(output), redirect_stderr(output):
             result = inventory.main(["--sha", self.sha, "--manifest", str(self.manifest),
-                                     "--host", str(self.host), "--reference", str(self.ref)] + (["--capture"] if capture else []))
+                                     "--host", str(self.host), "--reference", str(self.ref)] + extra)
         self.assertEqual(result, status)
         self.assertNotIn("private", output.getvalue().lower())
         self.assertNotIn("home", output.getvalue().lower())
@@ -79,6 +82,21 @@ class AxiomInventory(unittest.TestCase):
         for plan in ("full", "capture"):
             self.ref.write_text(json.dumps(parity.collect(self.root, plan, self.sha)))
             self.assertIn("2 Android host tasks, 1 JVM task and 6 passing host cases", self.run_cli(0))
+
+    def test_preparation_requires_exact_locked_modules_and_no_test_execution(self):
+        report = self.root / "prepare.json"
+        names = [":shared@test", ":fake-frigate@test", ":home@test"]
+        valid = dict(ok=True, testsRun=False, modulesPrepared=names, warnings=[])
+        report.write_text(json.dumps(valid))
+        self.run_cli(0, preparation=report)
+        for change in (dict(ok=False), dict(testsRun=True), dict(testsRun=0), dict(errors=["private"]),
+                       dict(modulesPrepared=names[:-1]), dict(modulesPrepared=names + names[:1]),
+                       dict(modulesPrepared=names[:-1] + [":other@test"])):
+            with self.subTest(change=change):
+                report.write_text(json.dumps({**valid, **change}))
+                self.run_cli(preparation=report)
+        report.write_text('{"ok":true,"ok":false}')
+        self.run_cli(preparation=report)
 
     def test_manifest_must_match_tasks_and_discovery_roots(self):
         first, second, server = self.rows
