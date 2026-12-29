@@ -4,10 +4,22 @@ from pathlib import PurePosixPath
 import subprocess
 
 
+def build_logic(path):
+    # A root or module's build logic can itself contain src/. Stop at ordinary
+    # application sources before mistaking a package named plugins for a build.
+    for directory in path.parts[:-1]:
+        if directory == "src":
+            break
+        if directory in ("gradle", "buildSrc", "build-logic", "build-plugin", "plugins"):
+            return True
+    return False
+
+
 def checks(paths):
     native = preview = model = False
     for path in paths:
-        name = PurePosixPath(path).name
+        file = PurePosixPath(path)
+        name = file.name
         wiring = path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
                           "scripts/ci/test_tandoor_checks.py")
         if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml"):
@@ -17,7 +29,7 @@ def checks(paths):
                 or name in ("tandoor.xdl", "gradle.properties", "gradle.lockfile", "versions.properties",
                             "refreshVersions-extra-rules.txt")
                 or name.endswith((".gradle", ".gradle.kts"))
-                or path.startswith(("gradle/", "buildSrc/", "build-logic/", "build-plugin/", "plugins/"))):
+                or build_logic(file)):
             model = True
         if (path.startswith("config/greenlight/")
                 or path in ("androidApp/lint-baseline.xml", "greenlight.toml",

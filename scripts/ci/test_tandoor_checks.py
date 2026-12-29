@@ -35,6 +35,18 @@ class TandoorSelection(unittest.TestCase):
             self.assertEqual(checks([name]), (True, True, True))
         self.assertEqual(checks(["scripts/ci/tandoor_preview.py"]), (True, True, False))
 
+    def test_module_build_logic_excludes_source_packages(self):
+        for path in ("features/home/build-logic/src/main/kotlin/Android.kt",
+                     "shared/buildSrc/src/main/groovy/Rules.groovy",
+                     "app/gradle/dependencies.toml", "features/atlas/plugins/src/Main.java",
+                     "core-data/build-plugin/src/Plugin.kt"):
+            with self.subTest(path=path):
+                self.assertEqual(checks([path]), (True, False, True))
+        for path in ("shared/src/commonMain/kotlin/example/plugins/Plugin.kt",
+                     "features/home/src/androidMain/kotlin/example/gradle/Config.kt"):
+            with self.subTest(path=path):
+                self.assertEqual(checks([path]), (False, False, False))
+
     def test_rename_out_of_preview_on_a_two_commit_checkout(self):
         selector = Path(__file__).with_name("tandoor_checks.py").resolve()
         with TemporaryDirectory() as folder:
