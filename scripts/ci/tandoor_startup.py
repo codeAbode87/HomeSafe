@@ -1,0 +1,140 @@
+"""Build a private pair of benchmarkRelease APKs for the existing cold-launch gate.
+
+Both commits use the workflow's pinned engine. Gradle supplies the import
+model for each revision. Only Tandoor assembles the timed APKs.
+"""
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+if __package__:
+    from .tandoor_benchmark_native import inventory
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from tandoor_benchmark_native import inventory
+    finally:
+        sys.path.pop(0)
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid startup build evidence")
+
+
+def load_driver(engine):
+    tests = engine / "engine/tests"
+    sys.path.insert(0, str(tests))
+    try:
+        import homesafe_benchmark as driver
+        require(Path(driver.__file__).resolve(strict=True) == tests / "homesafe_benchmark.py")
+        return driver
+    finally:
+        sys.path.pop(0)
+
+
+def git(root, env, *args):
+    return subprocess.run(["git", *args], cwd=root, env=env, check=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
+
+
+def digest(apk):
+    require(apk.is_file() and apk.resolve(strict=True) == apk and apk.stat().st_size)
+    with apk.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def build_one(driver, source, sha, work, env, dest):
+    # The pinned checkout helper clones HEAD and removes only the tracked
+    # debug model. Select the commit in a separate clone before calling it.
+    revision = work / "revision"
+    project = work / "project"
+    git(source, env, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(revision))
+    git(revision, env, "checkout", "--quiet", "--detach", sha)
+    driver.checkout(revision, project, env, None)
+    require(git(project, env, "rev-parse", "HEAD") == sha.encode())
+
+    # prepare validates the pinned fake login and public debug keystore.
+    fixture = driver.prepare(project)
+    require(fixture)
+    lock = driver.import_check(project, env, fixture)
+    report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
+    tracked = project / "tandoor.lock"
+    require(lock and tracked.resolve(strict=True) == tracked and tracked.read_bytes() == lock)
+    apk = project / ".tandoor/benchmarkRelease/androidApp/androidApp-benchmarkRelease.apk"
+    require(report.get("signed") is True and project / report["apk"] == apk)
+    before = digest(apk)
+    # Inspect each build independently. A PR may legitimately change native
+    # library hashes, R8 classes and resources between the two revisions.
+    driver.inspect(apk, apk.parent, env, fixture)
+    require(inventory(apk))
+    require(git(project, env, "rev-parse", "HEAD") == sha.encode())
+    with apk.open("rb") as src, dest.open("xb") as out:
+        shutil.copyfileobj(src, out)
+    require(digest(dest) == before == digest(apk))
+    return fixture, before
+
+
+def build_pair(source, engine, base, head):
+    require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)) and base != head)
+    require(source.resolve(strict=True) == source and engine.resolve(strict=True) == engine)
+    binary = engine / "engine/target/release/tandoor"
+    require(binary.resolve(strict=True) == binary and binary.is_file() and os.access(binary, os.X_OK))
+    driver = load_driver(engine)
+    build = source / "build"
+    build.mkdir(mode=0o700, exist_ok=True)
+    require(build.resolve(strict=True) == build)
+    output = build / "startup-perf"
+    require(not os.path.lexists(output))
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=build) as stage:
+        work = Path(tmp).resolve()
+        require(not work.is_relative_to(source))
+        # A single private store, no inherited Gradle credentials or override
+        # flags. Each checkout and its generated model remain independent.
+        settings = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_CMDLINE_TOOLS")
+                    if k in os.environ}
+        settings["PATH"] = str(binary.parent) + os.pathsep + settings["PATH"]
+        env = driver.environment(work, settings)
+        require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
+        require(git(source, env, "rev-parse", "HEAD") == head.encode())
+        git(source, env, "merge-base", "--is-ancestor", base, head)
+        expected = {}
+        fixtures = []
+        for side, sha in (("base", base), ("head", head)):
+            with tempfile.TemporaryDirectory(dir=work) as directory:
+                dest = Path(stage) / f"{side}.apk"
+                fixture, expected[dest] = build_one(driver, source, sha, Path(directory), env, dest)
+                fixtures.append(fixture)
+        require(fixtures[0] == fixtures[1])
+        require(git(source, env, "rev-parse", "HEAD") == head.encode())
+        require(set(Path(stage).iterdir()) == set(expected))
+        require(all(digest(path) == value for path, value in expected.items()))
+        require(build.resolve(strict=True) == build and not os.path.lexists(output))
+        Path(stage).rename(output)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", type=Path, required=True)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--head", required=True)
+    args = parser.parse_args(argv)
+    try:
+        with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+            build_pair(Path.cwd(), args.engine, args.base, args.head)
+    except Exception:
+        print("Tandoor startup APK pair verification failed", file=sys.stderr)
+        return 1
+    print("Verified both locked benchmarkRelease APKs for cold-launch comparison")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
