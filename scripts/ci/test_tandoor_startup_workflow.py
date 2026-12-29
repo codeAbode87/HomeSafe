@@ -159,6 +159,33 @@ esac""")
             self.env["PARENT"] = parent
             self.route("workflow_dispatch", "true", fail=True)
 
+    def test_go2rtc_uses_only_verified_ffmpeg_directory(self):
+        step = shell("Start the fake Frigate and go2rtc test patterns")
+        for removed in ("apt-get", "pkill", "dpkg", "ffmpeg-install", "GITHUB_PATH"):
+            self.assertNotIn(removed, JOB)
+        self.assertIn("unittest discover -s scripts/ci -p 'test_tandoor_startup*.py'", JOB)
+        (self.app / "build/startup-perf").mkdir(parents=True)
+        scripts = self.app / "scripts/ci"
+        executable(scripts / "startup-ffmpeg.sh", 'echo "$BIN"; exit "$STATUS"')
+        executable(self.root / "nohup", ":")
+        executable(self.root / "curl", ":")
+        executable(self.root / "ffmpeg", "exit 99")
+        executable(scripts / "go2rtc-testsrc.sh", 'test "$1" = build/startup-perf; ffmpeg')
+        good = self.root / "verified bin"
+        executable(good / "ffmpeg", 'touch "$RUNNER_TEMP/patterns"')
+        disabled = self.root / "disabled"
+        disabled.mkdir()
+        (disabled / "ffmpeg").touch()
+        for directory, status in (("", 0), ("relative", 0), (str(good) + ":" + str(self.root), 0),
+                                  (str(good) + "\nextra", 0), (str(disabled), 0), (str(good), 19),
+                                  (str(good), 0)):
+            with self.subTest(directory=directory, status=status):
+                result = subprocess.run(["bash", "-e", "-c", step], cwd=self.app, capture_output=True,
+                                        env=dict(self.env, BIN=directory, STATUS=str(status)), timeout=5)
+                passed = directory == str(good) and status == 0
+                self.assertEqual(result.returncode == 0, passed, result.stderr)
+                self.assertEqual((self.root / "patterns").exists(), passed)
+
     def test_native_smoke_and_timings_use_fresh_output_and_propagate_failures(self):
         output = self.app / "build/startup-perf"
         output.mkdir(parents=True)

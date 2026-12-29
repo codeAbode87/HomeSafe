@@ -63,7 +63,8 @@ def reaches_smoke(path):
         reaches_model(path)
         or path.startswith(b"journeys/") and path.endswith(b".yaml")
         or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
-        or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/tandoor_benchmark_server.py")
+        or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-ffmpeg.sh",
+                    b"scripts/ci/tandoor_benchmark_server.py")
     )
 
 

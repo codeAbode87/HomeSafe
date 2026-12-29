@@ -659,23 +659,6 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      # ffmpeg draws the test patterns. It is a few dozen packages (20 to 70 seconds), so it
-      # installs beside the builds below instead of after them; "Start the fake Frigate" waits
-      # for it, and installs it itself if this didn't work.
-      #
-      # The Azure mirror sometimes stalls partway through a package and apt-get waits on it for
-      # good, holding dpkg's lock all the while. So downloads time out and are retried, the whole
-      # install gives up after ten minutes, and only what ffmpeg needs is fetched (its
-      # recommends are the VA and VDPAU drivers, which the test patterns don't use).
-      - name: Install ffmpeg in the background
-        if: steps.base.outputs.compare == 'true'
-        env:
-          APT_OPTIONS: -o Acquire::http::Timeout=30 -o Acquire::Retries=3
-        run: |
-          nohup sh -c "sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg; echo \$? > '$RUNNER_TEMP/ffmpeg-install.status'" \
-            > "$RUNNER_TEMP/ffmpeg-install.log" 2>&1 &
-
-      # Pulled beside the builds too, so it is ready when the APKs are.
       - name: Pull apksim's image in the background
         if: steps.base.outputs.compare == 'true'
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
@@ -824,29 +807,15 @@ jobs:
 
       - name: Start the fake Frigate and go2rtc test patterns
         if: steps.base.outputs.compare == 'true'
-        env:
-          APT_OPTIONS: -o Acquire::http::Timeout=30 -o Acquire::Retries=3 -o DPkg::Lock::Timeout=60
         run: |
-          # "Install ffmpeg in the background" has normally finished long before the builds have.
-          for _ in $(seq 1 180); do
-            [ -f "$RUNNER_TEMP/ffmpeg-install.status" ] && break
-            sleep 1
-          done
-          if ! command -v ffmpeg > /dev/null; then
-            echo "::warning::The background ffmpeg install didn't finish; installing it now."
-            cat "$RUNNER_TEMP/ffmpeg-install.log" || true
-            # A background apt-get still stuck on a download holds dpkg's lock, and would until
-            # its timeout: stop it. A dpkg it had already started is left to finish (killing that
-            # is what breaks a package database), then whatever is half-unpacked is finished.
-            sudo pkill -x apt-get || true
-            for _ in $(seq 1 180); do
-              pgrep -x apt-get > /dev/null || pgrep -x dpkg > /dev/null || break
-              sleep 1
-            done
-            sudo dpkg --configure -a
-            # shellcheck disable=SC2086 # APT_OPTIONS is several options
-            sudo timeout 600 apt-get $APT_OPTIONS update && sudo timeout 600 apt-get $APT_OPTIONS install -y --no-install-recommends ffmpeg
+          set -euo pipefail
+          ffmpeg_bin=$(bash scripts/ci/startup-ffmpeg.sh)
+          if [[ "$ffmpeg_bin" != /* || "$ffmpeg_bin" == *:* || "$ffmpeg_bin" =~ [[:cntrl:]] ||
+                ! -f "$ffmpeg_bin/ffmpeg" || ! -x "$ffmpeg_bin/ffmpeg" ]]; then
+            echo "::error::Expected a directory containing the verified FFmpeg executable."
+            exit 1
           fi
+          export PATH="$ffmpeg_bin:$PATH"
           nohup fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
             > build/startup-perf/fake-frigate.log 2>&1 &
           for i in $(seq 1 30); do
