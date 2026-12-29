@@ -90,7 +90,7 @@ jobs:
       - name: Look for this commit's golden
         id: lookup
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/host-record-cache
           key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
@@ -138,7 +138,7 @@ jobs:
 
       - name: Save this run's golden and receipt
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/host-record-cache
           key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
@@ -152,7 +152,7 @@ jobs:
       - name: Read back this run's cache entry
         id: saved
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
-        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/host-record-cache
           key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
