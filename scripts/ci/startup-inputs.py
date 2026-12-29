@@ -45,6 +45,8 @@ def reaches_smoke(path):
         or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
         or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-build.sh",
                     b"scripts/ci/startup-inputs.py", WORKFLOW, b"scripts/ci/tandoor_startup.py",
+                    b"scripts/ci/tandoor_startup_server.py", b"scripts/ci/tandoor_benchmark_server.py",
+                    b"scripts/ci/test_tandoor_startup_server.py",
                     b"scripts/ci/test_tandoor_startup.py", b"scripts/ci/test_tandoor_startup_workflow.py")
     )
 

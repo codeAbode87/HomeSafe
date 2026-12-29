@@ -58,7 +58,7 @@ class StartupWorkflow(unittest.TestCase):
         self.app.mkdir()
         self.env = dict(PATH=f"{self.root}:{os.environ['PATH']}", RUNNER_TEMP=str(self.root),
                         HOME=str(self.root), GITHUB_OUTPUT=str(self.root / "output"),
-                        GITHUB_ENV=str(self.root / "env"), GITHUB_RUN_ID="101",
+                        GITHUB_ENV=str(self.root / "env"), GITHUB_RUN_ID="101", GITHUB_RUN_ATTEMPT="2",
                         ANDROID_HOME=str(self.root / "sdk"), JAVA_HOME=str(self.root / "java"),
                         HOMESAFE_CACHE_PASSWORD="must-not-reach-either-build", ALREADY_TESTED="true")
         self.git("init", "-q")
@@ -97,7 +97,7 @@ class StartupWorkflow(unittest.TestCase):
                     self.assertEqual(f"{side}=" in env, native == "false")
         self.assertIn("compare=false", self.route("push", "false", "0" * 40)[0])
 
-    def test_native_step_uses_private_pair_and_only_installs_the_gradle_server(self):
+    def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
         head = self.commit(self.app / "runtime.kt")
         engine = self.app / ".startup-engine-101"
         sdk = engine / "engine/tests/install_sdk.py"
@@ -108,11 +108,30 @@ class StartupWorkflow(unittest.TestCase):
         for binary in ("llvm-strip", "llvm-objcopy"):
             executable(self.root / "sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" / binary, ":")
         executable(self.root / "cargo", 'mkdir -p "$3/release"\necho fixture > "$3/release/tandoor"')
-        executable(self.app / "gradlew", '''test -z "${HOMESAFE_CACHE_PASSWORD-}"
-test "$*" = "--no-daemon :fake-frigate:installDist --stacktrace"
-test -s build/startup-perf/base.apk
-test -s build/startup-perf/head.apk
-touch fixture-installed''')
+        self.assertNotIn("gradlew", shell("Build both benchmark APKs"))
+        (self.app / "scripts/ci/tandoor_startup_server.py").write_text('''import os, sys
+from pathlib import Path
+assert sys.flags.isolated and sys.dont_write_bytecode
+required = {"PATH", "HOME", "TMPDIR", "RUNNER_TEMP", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_CMDLINE_TOOLS"}
+assert required <= set(os.environ) <= required | {"LC_CTYPE", "__CF_USER_TEXT_ENCODING"}
+assert os.environ["TANDOOR_CMDLINE_TOOLS"] == "24.0"
+assert sys.argv[1:4] == ["--head", %r, "--engine"]
+assert (Path(sys.argv[4]) / "engine/target/release/tandoor").is_file()
+assert sys.argv[5] == "--runtime"
+runtime = Path(sys.argv[6])
+assert runtime == Path(os.environ["RUNNER_TEMP"]) / "startup-server-101-2"
+for key in ("HOME", "TMPDIR"):
+    assert Path(os.environ[key]).is_relative_to(runtime.parent)
+    assert not Path(os.environ[key]).is_relative_to(Path.cwd())
+for side in ("base", "head"):
+    assert Path(f"build/startup-perf/{side}.apk").read_text() == side
+runtime.mkdir(mode=0o700)
+(runtime / "fixture").touch()
+launcher = Path("fake-frigate/build/install/fake-frigate/bin/fake-frigate")
+launcher.parent.mkdir(parents=True)
+launcher.write_text(f'#!/bin/sh\\ntest -f "{runtime}/fixture"\\n')
+launcher.chmod(0o700)
+''' % head)
         # Exercise the real discovery glob. Python 3.14 returns 5 for an empty suite.
         (self.app / "scripts/ci/test_tandoor_startup_fixture.py").write_text("""import unittest
 from pathlib import Path
@@ -141,5 +160,16 @@ for side in ("base", "head"):
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.app / "fixture-tested").is_file())
-        self.assertTrue((self.app / "fixture-installed").exists())
         self.assertFalse(list(self.root.glob("startup-pair.*")))
+
+        launcher = "fake-frigate/build/install/fake-frigate/bin/fake-frigate"
+        self.assertIn(launcher, (ROOT / "journeys/nines.yaml").read_text())
+        self.assertIn("nohup " + launcher, JOB)
+        subprocess.run([self.app / launcher], cwd=self.app, check=True)
+        self.assertIn("cleanup=true", (self.root / "output").read_text().splitlines())
+        self.assertIn("if: always() && steps.native-pair.outputs.cleanup == 'true'", JOB)
+        cleanup = "Remove the locked startup server runtime"
+        self.assertLess(JOB.index("scripts/journeys.sh smoke"), JOB.index(cleanup))
+        self.assertLess(JOB.index("scripts/ci/startup-perf.py"), JOB.index(cleanup))
+        subprocess.run(["bash", "-e", "-c", shell(cleanup)], env=self.env, cwd=self.app, check=True)
+        self.assertFalse((self.root / "startup-server-101-2").exists())
