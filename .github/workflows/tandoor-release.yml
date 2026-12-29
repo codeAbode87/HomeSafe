@@ -50,7 +50,11 @@ jobs:
               .can_admins_bypass == false and
               .deployment_branch_policy.protected_branches == true and
               any(.protection_rules[]; .type == "required_reviewers" and
-                .prevent_self_review == true and ([.reviewers[].reviewer.id] == [355892328]))
+                .prevent_self_review == true and
+                # codeAbode87, with aglose as an optional second reviewer. Neither can approve their own run.
+                ([.reviewers[] | select(.type == "User") | .reviewer.id] | sort) as $ids |
+                (.reviewers | length) == ($ids | length) and
+                ($ids == [355892328] or $ids == [7216340, 355892328]))
             ' >/dev/null || {
               echo "::error::Cannot verify kiln-comparison branch protection and independent approval."
               exit 1
