@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     env:
-      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
       # Moved with tandoor-native.yml's: a new release can change how apps translate.
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:

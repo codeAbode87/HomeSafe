@@ -40,7 +40,7 @@ jobs:
           ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
               '["debug-lint","device","release-import","tracked-model","release-fixture"]' || '["release-import","tracked-model","release-fixture"]') }}
     env:
-      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
