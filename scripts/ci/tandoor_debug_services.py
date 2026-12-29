@@ -11,6 +11,8 @@ import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
+from scripts.ci.tandoor_services_locked import stage_locked
+
 
 ENGINE_SHA = "4a4d6b99694928f16d0de7ba0a8f02c45617fbc1"
 PACKAGE = "com.meticulouscreations.homesafe"
@@ -63,6 +65,50 @@ def revision(folder, sha):
         raise ValueError
 
 
+def locked_environment(driver, work):
+    # Match homesafe.gate's isolated homes and store. Never carry credentials
+    # from the calling shell, or copy the imported project's build outputs.
+    env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
+                                           "LANG", "TMPDIR", "TANDOOR_CMDLINE_TOOLS", "RUNNER_OS") if key in os.environ}
+    if "ANDROID_HOME" not in env and "ANDROID_SDK_ROOT" in env:
+        env["ANDROID_HOME"] = env["ANDROID_SDK_ROOT"]
+    if "JAVA_HOME" in env:
+        java = str(Path(env["JAVA_HOME"]) / "bin")
+        env["PATH"] = os.pathsep.join([java, *env.get("PATH", "").split(os.pathsep)])
+    driver.isolate_build_home(env, work)
+    (work / "android-home").mkdir(mode=0o700, exist_ok=True)
+    env.update(TANDOOR_THREADS="2", TANDOOR_HEAP="3g",
+               TANDOOR_STRICT_IMPORT="1", TANDOOR_STORE=str(work / "store"), TANDOOR_CACHE="off",
+               ANDROID_USER_HOME=str(work / "android-home"), GRADLE_USER_HOME=str(work / "gradle-home"),
+               GRADLE_OPTS="-Dorg.gradle.daemon=false")
+    return env
+
+
+def compare_locked(driver, source, sha, work):
+    env = locked_environment(driver, work)
+    # driver.checkout removes tracked models for reimport. Keep this clone intact.
+    project = work / "locked"
+    driver.run(source, env, ["git", "clone", "--quiet", "--local", "--shared", "--", str(source), str(project)],
+               "clone locked model")
+    revision(project, sha)
+    imported = work / "project"
+    if stage_locked(imported, project) != "debug":
+        raise ValueError
+    if (project / "androidApp/google-services.json").read_bytes() != json.dumps(synthetic_config()).encode():
+        raise ValueError
+    lock = project / "tandoor.lock"
+    before = lock.read_bytes()
+    report = driver.tandoor(project, env, "build", "debug", ":androidApp", "--once", "--locked")
+    if lock.is_symlink() or lock.read_bytes() != before or report.get("signed") is not True:
+        raise ValueError
+    verify_values(project / NATIVE.relative_to("project"))
+    apk = project / ".tandoor/debug/androidApp/androidApp-debug.apk"
+    if not apk.is_file() or (project / report["apk"]).resolve(strict=True) != apk:
+        raise ValueError
+    reference, = (work / "reference/androidApp/build/outputs/apk/debug").glob("*.apk")
+    driver.compare(reference, apk, env)
+
+
 def qualify(source, engine, sha):
     revision(source, sha)
     if not engine.is_absolute():
@@ -85,6 +131,7 @@ def qualify(source, engine, sha):
                 raise ValueError
             for output in (GRADLE, NATIVE):
                 verify_values(work / output)
+            compare_locked(driver, source, sha, work)
             revision(source, sha)
             return count
     finally:
@@ -103,7 +150,7 @@ def main(argv=None):
     except Exception:
         print("Synthetic Google Services debug comparison failed", file=sys.stderr)
         return 1
-    print(f"Verified both debug resource sets, APK comparison and {count} matching host tests")
+    print(f"Verified three debug resource sets, imported and locked APK comparisons and {count} matching host tests")
     return 0
 
 
