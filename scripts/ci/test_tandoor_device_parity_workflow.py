@@ -82,6 +82,15 @@ esac
         self.assertIn('tandoor_device_parity.py check-selection --sha "$GITHUB_SHA"', check)
         self.assertNotIn("apksim-device-tests.py", check)
 
+    def test_staging_probe_is_bounded_and_advisory_after_execution(self):
+        probe = "Check native device class staging"
+        self.assertLess(NATIVE.index("Run every device suite with Tandoor APKs"), NATIVE.index(probe))
+        check = step(NATIVE, probe)
+        self.assertIn("continue-on-error: true", check)
+        self.assertIn("timeout-minutes: 5", check)
+        self.assertIn("python3 -B -m scripts.ci.tandoor_device_stage", check)
+        self.assertNotIn("apksim-device-tests.py", check)
+
     def test_only_named_device_digests_on_selected_prs(self):
         self.assertIn("needs: [already-tested, android-ui, tandoor-native]", SHADOW)
         self.assertIn("github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true'", SHADOW)

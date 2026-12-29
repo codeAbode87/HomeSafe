@@ -10,9 +10,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
+import xml.etree.ElementTree as ET
 from tempfile import TemporaryDirectory
 
-from scripts.ci.tandoor_device_parity import inventory, runner
+from scripts.ci.tandoor_device_parity import collect, digest, inventory, runner
 
 
 def require(condition):
@@ -112,3 +114,32 @@ def stage(suite):
             with source.open("rb") as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst)
         yield repo
+
+
+def check_stages(reports):
+    total = 0
+    for suite, rows in reports.items():
+        with stage(suite) as repo:
+            folder = repo / "build/classes"
+            staged = {digest(".".join(path.relative_to(folder).with_suffix("").parts))
+                      for path in folder.rglob("*.class")}
+            require(all(row[0] in staged for row in rows))
+            total += len(staged)
+    return total
+
+
+def main():
+    try:
+        # collect verifies each executed class belongs only to its reported
+        # suite, including the two logical suites sharing the app test APK.
+        reports = collect("native", os.environ["GITHUB_SHA"], Path("apksim-results"))["reports"]
+        total = check_stages(reports)
+    except (OSError, RuntimeError, ET.ParseError, ValueError, TypeError, AttributeError, LookupError):
+        print("Native device class staging check failed", file=sys.stderr)
+        return 1
+    print(f"Verified {len(reports)} suites and {total} staged class copies")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

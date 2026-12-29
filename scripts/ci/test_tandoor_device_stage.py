@@ -1,9 +1,14 @@
 import contextlib
+import io
+import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.ci import tandoor_device_stage as staging
+from scripts.ci.test_tandoor_device_parity import OUT, SHA, write
 
 
 def bytecode(module, name, compiler="kotlin"):
@@ -110,3 +115,32 @@ class DeviceStage(unittest.TestCase):
             self.reject("app")
         self.lock.write_text(original + "\n[runtime :shared debug]")
         self.reject()
+
+    def test_staged_files_cover_executed_classes_in_their_own_suite(self):
+        reports = {"shared": [[staging.digest("demo.Suite")]],
+                   "journeys": [[staging.digest(staging.runner.JOURNEYS + ".Trip")]]}
+        self.assertEqual(staging.check_stages(reports), 6)
+        reports["shared"] = reports["journeys"]
+        with self.assertRaises(ValueError):
+            staging.check_stages(reports)
+
+    def test_smoke_checks_every_suite_and_redacts_failures(self):
+        cases = {"shared": "demo.PrivateShared", "app": "PrivateApp", "e2e": "Instrument",
+                 "journeys": staging.runner.JOURNEYS + ".Trip"}
+        bytecode("app@androidTest", "PrivateApp")
+        self.test.rename(self.test.with_name("PrivateShared.class"))
+        for name in ("core-data", "core-model"):
+            cases[name] = name.replace("-", "")
+            bytecode(name, cases[name] + "Main")
+            bytecode(name + "@androidTest", cases[name])
+        OUT.mkdir()
+        for suite, cls in cases.items():
+            write(suite, [(cls, "first", "")])
+        (OUT / "results.json").write_text(json.dumps({cls + "#first": "passed" for cls in cases.values()}))
+        with patch.dict(os.environ, GITHUB_SHA=SHA), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(staging.main(), 0)
+            self.assertRegex(output.getvalue(), r"^Verified 6 suites and \d+ staged class copies\n$")
+            write("shared", [("PrivateApp", "first", "")])
+            with contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(staging.main(), 1)
+                self.assertNotIn("Private", errors.getvalue() + output.getvalue())

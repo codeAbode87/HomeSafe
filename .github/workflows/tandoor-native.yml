@@ -151,6 +151,14 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_device_parity scripts.ci.test_tandoor_device_parity_workflow
           python3 -B scripts/ci/tandoor_device_parity.py check-selection --sha "$GITHUB_SHA"
 
+      - name: Check native device class staging
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: app
+        run: |
+          python3 -B -m unittest scripts.ci.test_tandoor_device_stage
+          python3 -B -m scripts.ci.tandoor_device_stage
+
       - name: Export native device digest
         id: device
         if: steps.fresh.outcome == 'success'
