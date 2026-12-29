@@ -175,20 +175,32 @@ meant, raise `MAX_MORE_CLASSES` in the same pull request.
 A run that breaks before sign-in is taken once more. One that signs in and draws no camera within a minute fails
 the job. Either way it is in the summary.
 
-On same-repository pull requests that need a comparison, `scripts/ci/tandoor_startup.py` builds the
-exact base commit and the PR merge commit with the same pinned Tandoor engine. Gradle supplies
-each revision's Android model. Tandoor assembles both APKs from fresh, checked locks.
-`scripts/ci/tandoor_startup_server.py` builds the merge commit's fake Frigate server with
-Tandoor using the tracked lock. The sign-in smoke test and cold launches use the same launcher.
-CI removes its private runtime after the comparison, including on failure.
-Neither APK is read from or saved to the Actions APK cache. A failure
-on either side stops the comparison. The separate `tandoor-benchmark.yml` workflow compares
-Gradle and Tandoor builds of a single commit.
+The gate uses one pinned Tandoor engine for both APKs on these CI runs.
 
-Pushes to main, fork pull requests and manual runs use Gradle for both APKs. On main, the base
-is the commit before the push. Gradle runs can reuse a cached APK keyed by its inputs
-(`scripts/ci/startup-inputs.py --apk`) and the build script. Both APKs still run on the same
-runner when the comparison is required.
+| Run | Base | Head |
+|---|---|---|
+| Same-repository PR that needs a comparison | PR base commit | PR merge commit |
+| Push to `main` | Previous tip of `main` before the push | New tip |
+| Manual CI run on `main` | First parent of the selected commit | Selected commit |
+
+The native gate requires the checked-out head to match the event SHA and the base to be a
+distinct ancestor. Missing or invalid history fails the gate, even before the PR input filter.
+On `main`, the job always builds the pair, runs the optimized sign-in and navigation smoke
+test on the head APK, and compares launches. Play internal testing still requires this job
+to succeed. The benchmark uses the public debug signer and fake login. Release signing and
+publication remain separate.
+
+[`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) imports and checks each revision’s
+Android model with Gradle in a separate checkout. Tandoor builds each APK from its fresh lock.
+[`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
+tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
+the same launcher. CI removes its private runtime after the comparison, including on failure.
+The native gate bypasses the Actions APK cache. A build failure stops the comparison.
+The separate `tandoor-benchmark.yml` workflow compares Gradle and Tandoor builds of one commit.
+
+Fork PRs and manual CI runs outside `main` keep Gradle for both APKs. Manual branch runs use
+the merge base with `main`. Gradle can reuse a previously cached APK keyed by its inputs
+(`scripts/ci/startup-inputs.py --apk`) and the build script. Both APKs run on the same runner.
 
 The medians land in the job summary. The `startup-perf` artifact contains the raw runs
 (`runs.jsonl`), the app's logs and, for failed runs, the screen and logcat.

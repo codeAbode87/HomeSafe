@@ -49,9 +49,18 @@ inherited tokens. Gradle downloads its wrapper distribution, daemon JDK
 and dependencies as needed. A mismatch fails the native job. Other native
 runs, including the standalone push to `main`, stay Gradle-free.
 
-The native job runs full suites. Keep the existing required Gradle CI jobs
-for Axiom selection and recording, Compose stability, startup comparison
-and publishing. The native workflow does not publish or use release secrets.
+The native workflow runs full suites without publishing or using release
+secrets. The separate [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci)
+uses pinned Tandoor on same-repository PR comparisons and on every push
+or manual CI run on `main`. Gradle supplies the Android models. Tandoor
+builds both `benchmarkRelease` APKs and the fake Frigate server. A missing
+or invalid base fails the native gate. Fork PRs and manual CI runs outside
+`main` retain Gradle builds. Release signing and Play publishing stay in
+the existing release job.
+
+Gradle still supports Axiom selection and recording and the local Compose
+stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the locked
+Tandoor debug build for its required Compose stability gate.
 
 ## Nightly Android lint
 
