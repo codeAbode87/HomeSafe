@@ -1,5 +1,6 @@
 """How the device tests run on apksim: which ones axiom's selection leaves in, what a failure counts as, and the
 release every workflow pins."""
+from pathlib import Path
 import contextlib, glob, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,14 +41,90 @@ class SelectionTest(unittest.TestCase):
         with open(path, "wb") as f:
             f.write(b"\0".join(m.encode() for m in (*methods, *(["Lorg/junit/Test;"] if methods else []))))
 
-    def select(self, *tests):
+    def select(self, *tests, native=False):
         with open("selected.txt", "w") as f:
             f.writelines(f"{t}\n" for t in tests)
         with open("suites.tsv", "w") as f:
             f.writelines(f"{t}\t{s}\t{'always' if t in self.always else 'witness'}\n" for t, s in self.recorded.items())
         with contextlib.redirect_stdout(io.StringIO()):
-            suites, skipped = script.only_selected(self.suites, "selected.txt", "suites.tsv")
+            suites, skipped = script.only_selected(self.suites, "selected.txt", "suites.tsv", native=native)
         return {name: args for name, _, _, args in suites}, skipped
+
+    def stage_native(self):
+        for cls, (suite, path) in script.compiled_classes([s[0] for s in self.suites]).items():
+            module = {"journeys": "app", "e2e": "androidApp"}.get(suite, suite)
+            part = "javac" if suite == "home" else "kotlin"
+            target = Path(".tandoor/debug", module + "@androidTest", part, cls.replace(".", "/") + ".class")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"\xca\xfe\xba\xbe" + Path(path).read_bytes())
+
+    def test_native_and_gradle_filter_parity(self):
+        self.stage_native()
+        for tests in ((), ("a.SharedTest#one",), ("a.SharedTest#one", "a.SharedTest#two"),
+                      ("a.HomeTest#opens", f"{JOURNEY}#plays", "a.EndToEndTest#signsIn"),
+                      ("a.SharedTest#removed",)):
+            with self.subTest(tests=tests):
+                self.assertEqual(self.select(*tests), self.select(*tests, native=True))
+        self.always.add("a.HomeTest#opens")
+        expected = self.select("a.SharedTest#one")
+        shutil.rmtree("shared/build")
+        self.assertEqual(expected, self.select("a.SharedTest#one", native=True))
+
+    def test_native_never_substitutes_gradle_or_drops_a_missing_class(self):
+        with self.assertRaises(ValueError):
+            self.select("a.SharedTest#one", native=True)
+        self.stage_native()
+        Path(".tandoor/debug/shared@androidTest/kotlin/a/Other.class").write_bytes(b"\xca\xfe\xba\xbeworks")
+        Path(".tandoor/debug/shared@androidTest/kotlin/a/SharedTest.class").unlink()
+        for tests in ((), ("a.SharedTest#one",)):
+            self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select(*tests, native=True))
+
+    def test_native_duplicate_helpers_are_allowed_only_outside_test_ids(self):
+        self.stage_native()
+        for module in ("app", "shared"):
+            folder = Path(".tandoor/debug", module + "@androidTest", "kotlin/a")
+            (folder / "Helper.class").write_bytes(b"\xca\xfe\xba\xbeone")
+        self.assertEqual(self.select("a.SharedTest#one"), self.select("a.SharedTest#one", native=True))
+        with self.assertRaises(ValueError):
+            self.select("a.Helper#one", native=True)
+        self.recorded["a.Helper#one"] = "shared"
+        with self.assertRaises(ValueError):
+            self.select(native=True)
+
+    def test_native_moved_recorded_class_runs_every_suite(self):
+        self.stage_native()
+        self.recorded["a.SharedTest#one"] = "app"
+        for tests in ((), ("a.SharedTest#one",)):
+            self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select(*tests, native=True))
+
+    def test_native_host_only_selection_runs_every_suite(self):
+        self.stage_native()
+        self.assertEqual(({s[0]: [] for s in self.suites}, 0), self.select("a.HostOnlyTest#runs", native=True))
+
+    def test_native_rejects_corrupt_or_missing_compiler_output(self):
+        self.stage_native()
+        path = Path(".tandoor/debug/home@androidTest/javac/a/HomeTest.class")
+        path.write_bytes(b"broken")
+        with self.assertRaises(ValueError):
+            self.select("a.SharedTest#one", native=True)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            self.select("a.SharedTest#one", native=True)
+
+    def test_native_rejects_malformed_and_ambiguous_inputs(self):
+        self.stage_native()
+        for test in ("a.SharedTest", "a.SharedTest#"):
+            with self.assertRaises(ValueError):
+                self.select(test, native=True)
+        self.select()
+        with open("suites.tsv", "a") as record:
+            record.write("a.SharedTest#one\tapp\twitness\n")
+        with self.assertRaises(ValueError):
+            script.only_selected(self.suites, "selected.txt", "suites.tsv", native=True)
+        shutil.copy(".tandoor/debug/shared@androidTest/kotlin/a/SharedTest.class",
+                    ".tandoor/debug/app@androidTest/kotlin/a")
+        with self.assertRaises(ValueError):
+            self.select("a.SharedTest#one", native=True)
 
     def test_nothing_selected_still_runs_the_entire_e2e_suite(self):
         self.assertEqual(({"e2e": []}, 5), self.select())
@@ -109,21 +186,54 @@ with open(args[args.index("--xml") + 1], "w") as f:
 class OneProcessTest(unittest.TestCase):
     """The whole script over a stand-in for instrument.py in which core-data's one test fails beside the others."""
 
-    def run_script(self, *options, mode=""):
+    def run_script(self, *options, mode="", prepare=None):
         with tempfile.TemporaryDirectory() as root:
             os.makedirs(f"{root}/scripts/ci")
             shutil.copy(f"{HERE}/apksim-device-tests.py", f"{root}/scripts/ci")
             for name, text in (("instrument.py", FAKE_INSTRUMENT), ("mode", mode)):
                 with open(f"{root}/{name}", "w") as f:
                     f.write(text)
+            if prepare:
+                options = (*options, *prepare(Path(root)))
             env = {**os.environ, "APKSIM_INSTRUMENT": f"{sys.executable} {root}/instrument.py"}
             env.pop("GITHUB_STEP_SUMMARY", None)
             done = subprocess.run([sys.executable, f"{root}/scripts/ci/apksim-device-tests.py", "-", f"{root}/out", *options],
                                   env=env, capture_output=True, text=True)
+            self.assertTrue(Path(root, "calls.jsonl").exists(), done.stderr)
             with open(f"{root}/calls.jsonl") as f:
                 calls = [json.loads(line) for line in f]
             with open(f"{root}/out/results.json") as f:
                 return done, calls, json.load(f)
+
+    def test_native_selection_keeps_all_installed_app_tests_isolated(self):
+        def prepare(root):
+            shutil.copy(f"{HERE}/tandoor_device_apks.py", root / "scripts/ci")
+            lock = "[import scope]\nandroid\n"
+            record = []
+            for suite in ("core-model", "core-data", "shared", "app", "journeys", "e2e"):
+                module = {"e2e": "androidApp", "journeys": "app"}.get(suite, suite)
+                if suite != "journeys":
+                    lock += f"[compile :{module}@androidTest debug]\n"
+                    (root / module).mkdir()
+                    (root / module / "tandoor.xdl").touch()
+                cls = JOURNEY if suite == "journeys" else "a." + suite.replace("-", "")
+                path = root / ".tandoor/debug" / (module + "@androidTest") / "kotlin" / (cls.replace(".", "/") + ".class")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"\xca\xfe\xba\xbeone two")
+                record.extend(f"{cls}#{method}\t{suite}\twitness\n" for method in ("one", "two"))
+            (root / "tandoor.lock").write_text(lock)
+            (root / "suites.tsv").write_text("".join(record))
+            (root / "selected.txt").write_text("a.shared#one\na.e2e#one\n")
+            return ["--selected", str(root / "selected.txt"), "--suites", str(root / "suites.tsv")]
+
+        done, calls, _ = self.run_script("--isolate-e2e", prepare=prepare)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(len(calls), 2)
+        shared, = [call for call in calls if call[0] == call[1]]
+        self.assertEqual(shared[shared.index("-e"):], ["-e", "class", "a.shared#one"])
+        e2e, = [call for call in calls if call[0] != call[1]]
+        self.assertNotIn("-e", e2e)
+        self.assertEqual(e2e[e2e.index("--isolate"):], [*script.isolation_args(True), "--grant-permissions"])
 
     def test_tandoor_orchestration_isolates_app_tests_and_retries_only(self):
         done, calls, _ = self.run_script("--isolate-e2e", mode="E2E_RETRY FAILS_ALONE")

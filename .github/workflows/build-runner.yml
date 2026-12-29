@@ -16,25 +16,25 @@ permissions: {}
 jobs:
   pick:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 7
+    env:
+      TRUSTED: >-
+        ${{ github.repository_id == '1353053709' &&
+            (github.actor_id == '7216340' || github.actor_id == '355892328') &&
+            ((github.event_name == 'pull_request' &&
+              github.event.pull_request.head.repo.full_name == github.repository &&
+              (github.event.pull_request.user.id == 7216340 || github.event.pull_request.user.id == 355892328) &&
+              !startsWith(github.head_ref, 'dependabot/')) ||
+             ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+              github.ref == 'refs/heads/main' && github.ref_protected)) }}
+      HOSTED: ${{ vars.HOMESAFE_HOSTED_ONLY }}
     outputs:
-      runner: ${{ steps.select.outputs.runner }}
+      runner: ${{ steps.select.outputs.runner || steps.defaults.outputs.fallback }}
     steps:
-      # No checkout. Only owner-maintained branches may use a personal machine.
-      - id: select
+      # No checkout. Untrusted jobs get only the hosted default, without a token.
+      - id: defaults
         env:
           TARGET: ${{ inputs.target }}
-          TRUSTED: >-
-            ${{ github.repository_id == '1353053709' &&
-                (github.actor_id == '7216340' || github.actor_id == '355892328') &&
-                ((github.event_name == 'pull_request' &&
-                  github.event.pull_request.head.repo.full_name == github.repository &&
-                  (github.event.pull_request.user.id == 7216340 || github.event.pull_request.user.id == 355892328) &&
-                  !startsWith(github.head_ref, 'dependabot/')) ||
-                 ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-                  github.ref == 'refs/heads/main' && github.ref_protected)) }}
-          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-          HOSTED: ${{ vars.HOMESAFE_HOSTED_ONLY }}
         run: |
           set -euo pipefail
           case "$TARGET" in
@@ -42,11 +42,48 @@ jobs:
             android) label=homesafe-android; fallback=ubuntu-24.04 ;;
             *) exit 1 ;;
           esac
-          runner="$fallback"
-          if [[ "$TRUSTED" == true && "$HOSTED" != true && -n "$GH_TOKEN" ]] &&
-             gh api "repos/$GITHUB_REPOSITORY/actions/runners?per_page=100" |
-               jq -e --arg label "$label" 'any(.runners[]; .status == "online" and .busy == false and any(.labels[]; .name == $label))' >/dev/null; then
-            runner="$label"
-          fi
-          echo "Selected $runner for $TARGET"
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+          echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+
+      - id: select
+        if: env.TRUSTED == 'true' && env.HOSTED != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          LABEL: ${{ steps.defaults.outputs.label }}
+        shell: python
+        run: |
+          import json
+          import os
+          import subprocess
+          import time
+
+          label = os.environ["LABEL"]
+          endpoint = "repos/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runners?per_page=100"
+          deadline = time.monotonic() + 300
+          selected = False
+          # Only a busy, online Air warrants waiting. Bound both wall time and
+          # inventory calls. Android still takes just one snapshot.
+          for attempt in range(11):
+              remaining = deadline - time.monotonic()
+              if remaining <= 0 or not os.environ.get("GH_TOKEN"):
+                  break
+              try:
+                  raw = subprocess.check_output(["gh", "api", endpoint], timeout=min(10, remaining),
+                                                stderr=subprocess.DEVNULL)
+                  matches = [r["busy"] for r in json.loads(raw)["runners"]
+                             if r["status"] == "online" and any(item["name"] == label for item in r["labels"])]
+              except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                  break
+              if any(busy is False for busy in matches):
+                  with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                      print("runner=" + label, file=output)
+                  selected = True
+                  break
+              if label != "homesafe-dmg" or not any(busy is True for busy in matches) or attempt == 10:
+                  break
+              # Leave time for the last request even if earlier calls ran slowly.
+              delay = min(30, deadline - time.monotonic() - 10)
+              if delay <= 0:
+                  break
+              time.sleep(delay)
+          print("Selected", label if selected else "hosted fallback")

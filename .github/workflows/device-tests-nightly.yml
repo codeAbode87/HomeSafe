@@ -1,6 +1,6 @@
 # Pull requests run only the device tests their change reaches, and main runs the suites in shards,
 # each a process of its own (CI's android-ui job). Once a night, on main as it is, every device test
-# runs on apksim twice:
+# runs on apksim twice from the same locked Tandoor build:
 # - "all": as main runs them, so a test that has begun to fail or flake without a change shows up;
 # - "one-process": each module's tests in one process, in order, as they would on a device. A test
 #   that leaves something behind (a scope, a callback, a static) fails the ones after it here, and
@@ -23,21 +23,14 @@ permissions:
   contents: read
 
 jobs:
-  all:
-    name: Every test
-    uses: ./.github/workflows/apksim.yml
+  devices:
+    uses: ./.github/workflows/tandoor-nightly.yml
     with:
-      tests: all
-
-  one-process:
-    name: Each suite in one process
-    uses: ./.github/workflows/apksim.yml
-    with:
-      tests: one-process
+      report: true
 
   report:
     name: Report
-    needs: [all, one-process]
+    needs: devices
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -51,6 +44,7 @@ jobs:
           sparse-checkout-cone-mode: false
       # Into results/apksim-results and results/apksim-results-one-process.
       - uses: actions/download-artifact@v8
+        id: download
         with:
           pattern: apksim-results*
           path: results
@@ -58,23 +52,60 @@ jobs:
       - name: Did anything fail or flake?
         id: check
         env:
-          ALL: ${{ needs.all.result }}
-          ONE_PROCESS: ${{ needs.one-process.result }}
+          BUILD_AND_PARITY: ${{ needs.devices.result }}
+          SHARDED: ${{ needs.devices.outputs.sharded }}
+          SINGLE: ${{ needs.devices.outputs.single }}
+          DOWNLOAD: ${{ steps.download.outcome }}
         run: |
-          status=0
-          run() { # what the run is called, its job's result, its results' folder
-            [ "$2" = success ] || status=1
-            # No results is not a pass. A flaky test doesn't fail its job.
-            [ -s "$3/results.json" ] || status=1
-            ! grep -qs '"flaky"' "$3/results.json" || status=1
-            echo "## $1: $2"
-            echo
-            cat "$3/summary.md" 2> /dev/null || echo "No results; see the run's log."
-            echo
-          }
-          run "Every test" "$ALL" results/apksim-results > report.md
-          run "Each suite in one process" "$ONE_PROCESS" results/apksim-results-one-process >> report.md
-          exit "$status"
+          python3 -I -B - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          def unique(pairs):
+              if len(dict(pairs)) != len(pairs):
+                  raise ValueError("Duplicate outcome")
+              return dict(pairs)
+
+          # The build can fail its APK or XML parity checks even if both test runs pass.
+          job = os.environ["BUILD_AND_PARITY"]
+          download = os.environ["DOWNLOAD"]
+          failed = job != "success" or download != "success"
+          lines = [f"Locked build and parity checks — {job}", f"Result download — {download}", ""]
+          expected = None
+          for title, status, name in (
+              ("Every test", os.environ["SHARDED"], "apksim-results"),
+              ("Each suite in one process", os.environ["SINGLE"], "apksim-results-one-process"),
+          ):
+              folder = Path("results") / name
+              lines.extend([f"## {title} — {status or 'unavailable'}", ""])
+              failed |= status != "success"
+              try:
+                  outcomes = json.loads((folder / "results.json").read_bytes(), object_pairs_hook=unique)
+                  if not isinstance(outcomes, dict) or not outcomes or set(outcomes.values()) != {"passed"}:
+                      failed = True
+                      lines.append("Expected a complete run with no failures, flakes or skips.")
+                  elif expected is None:
+                      expected = outcomes.keys()
+                  elif outcomes.keys() != expected:
+                      failed = True
+                      lines.append("The downloaded runs covered different tests.")
+              except (OSError, ValueError, TypeError, RecursionError):
+                  failed = True
+                  lines.append("Missing or unreadable test results.")
+              try:
+                  summary = (folder / "summary.md").read_text().strip()
+              except (OSError, UnicodeError):
+                  summary = ""
+              failed |= not summary
+              lines.extend([summary or "Missing test summary. See the run log.", ""])
+
+          report = "\n".join(lines)
+          Path("report.md").write_text(report)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(report, file=summary)
+          raise SystemExit(int(failed))
+          PYTHON
       - name: Report in an issue
         # Only the scheduled run files it: each run's own summary already has the results.
         if: failure() && steps.check.outcome == 'failure' && github.event_name == 'schedule'

@@ -44,7 +44,8 @@ class NightlyReference(unittest.TestCase):
 
     def test_nightly_changes_run_every_test(self):
         self.assertIn("fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}", WORKFLOW)
-        for path in (".github/workflows/tandoor-nightly.yml", "scripts/ci/tandoor_nightly_parity.py",
+        for path in (".github/workflows/device-tests-nightly.yml", "scripts/ci/test_tandoor_nightly_report.py",
+                     ".github/workflows/tandoor-nightly.yml", "scripts/ci/tandoor_nightly_parity.py",
                      "scripts/ci/test_tandoor_nightly_parity.py", "scripts/ci/test_tandoor_nightly_workflow.py",
                      "scripts/ci/test_nightly_reference.py"):
             with self.subTest(path=path):
