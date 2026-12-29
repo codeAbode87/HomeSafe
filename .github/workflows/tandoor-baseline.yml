@@ -1,0 +1,158 @@
+name: Tandoor Baseline Profile qualification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-baseline.yml'
+      - 'scripts/ci/tandoor_baseline*.py'
+      - 'scripts/ci/test_tandoor_baseline*.py'
+      - 'baselineprofile/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tandoor-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      ENGINE_SHA: a4310d3833be619f5ea0ca2f4cf137cf3502f565
+      SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: tandoor
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify revisions and prepare a private scratch directory
+        run: |
+          set -euo pipefail
+          test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          scratch="$RUNNER_TEMP/qualification"
+          mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
+          cd app
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
+            python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_baseline*.py'
+
+      - name: Build the pinned engine and prepare Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' \
+            'cmdline-tools;24.0' 'ndk;28.2.13676358' 'platform-tools' emulator "$SYSTEM_IMAGE"
+          CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
+          install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
+          rm -rf -- "$scratch/target" "$scratch/cargo"
+
+      - name: Build the producer and target APKs with Tandoor
+        working-directory: app
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build"
+
+      - name: Prepare the fake Frigate and test-pattern cameras
+        working-directory: app
+        env:
+          GO2RTC_VERSION: v1.9.14
+          GO2RTC_SHA256: 32d616af226bd731678ffde328b94cfb94e30339bfefc469cfb76323144615a6
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          curl -fsSL --retry 3 -o "$scratch/go2rtc" \
+            "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
+          echo "$GO2RTC_SHA256  $scratch/go2rtc" | sha256sum --check
+          chmod 700 "$scratch/go2rtc"
+          # Only the fake server uses Gradle. Keep its build and caches separate.
+          git clone --quiet --no-local --depth=1 . "$scratch/server"
+          cd "$scratch/server"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
+            > "$scratch/server-build.log" 2>&1
+
+      # Keep the emulator, servers and producer in a single step with local-only logs.
+      - name: Capture and validate AndroidX profiles on a fresh headless API 34 emulator
+        timeout-minutes: 60
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          cat > "$scratch/run.sh" <<'RUN'
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          "$scratch/server/fake-frigate/build/install/fake-frigate/bin/fake-frigate" \
+            --port 8971 --host 127.0.0.1 --advertise 10.0.2.2 > "$scratch/server.log" 2>&1 &
+          server=$!
+          # Same candidate and stream names as baseline-profile.yml. The emulator
+          # reaches the host's loopback over 10.0.2.2, including WebRTC on UDP 8555.
+          streams=(front_door driveway driveway_sub back_yard)
+          {
+            echo 'api: {listen: "127.0.0.1:1984"}'
+            echo 'rtsp: {listen: "127.0.0.1:8554"}'
+            echo 'webrtc: {listen: "127.0.0.1:8555", candidates: ["10.0.2.2:8555"], ice_servers: []}'
+            echo 'streams:'
+            for name in "${streams[@]}"; do
+              echo "  $name: exec:ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc=size=640x360:rate=15 -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -pix_fmt yuv420p -g 15 -keyint_min 15 -sc_threshold 0 -an -rtsp_transport tcp -f rtsp {output}"
+            done
+          } > "$scratch/go2rtc.yaml"
+          "$scratch/go2rtc" -config "$scratch/go2rtc.yaml" > "$scratch/cameras.log" 2>&1 &
+          cameras=$!
+          trap 'kill "$server" "$cameras" 2>/dev/null || true' EXIT
+          for url in 8971/api/version 1984/api/streams; do
+            curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --max-time 3 \
+              "http://127.0.0.1:$url" >/dev/null
+          done
+          for name in "${streams[@]}"; do
+            # A working stream is endless, so curl can time out after receiving data.
+            curl -fsS --max-time 8 -o "$scratch/$name.mp4" \
+              "http://127.0.0.1:1984/api/stream.mp4?src=$name" || test "$?" = 28
+            test -s "$scratch/$name.mp4"
+          done
+          bash tandoor/engine/tests/headless.sh bash "$scratch/capture.sh"
+          kill -0 "$server" "$cameras"
+          RUN
+          cat > "$scratch/capture.sh" <<'CAPTURE'
+          set -euo pipefail
+          test "$1" = --device
+          test "$2" = emulator-5554
+          test "$(adb -s "$2" shell getprop ro.build.version.sdk)" = 34
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb -s "$2" shell settings put global "$setting" 0
+          done
+          cd app
+          python3 -B scripts/ci/tandoor_baseline.py capture "$RUNNER_TEMP/baseline-build" "$2"
+          CAPTURE
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$ANDROID_HOME/platform-tools:$PATH" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            USER="$USER" RUNNER_TEMP="$RUNNER_TEMP" SYSTEM_IMAGE="$SYSTEM_IMAGE" bash "$scratch/run.sh"
+          test -s "$RUNNER_TEMP/baseline-build/profiles/baseline-prof.txt"
+          test -s "$RUNNER_TEMP/baseline-build/profiles/startup-prof.txt"
+          git -C app diff --exit-code --quiet "$GITHUB_SHA"
