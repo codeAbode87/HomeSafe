@@ -37,6 +37,8 @@ class BundleFixtureTest(unittest.TestCase):
         wrapper.mkdir(parents=True)
         (wrapper / "gradle-wrapper.jar").write_bytes(b"wrapper")
         (wrapper / "gradle-wrapper.properties").write_text("fixture")
+        self.failure = None
+        self.stages = []
         self.probes = []
         self.checkouts = []
         self.candidate_sha = None
@@ -87,6 +89,7 @@ class BundleFixtureTest(unittest.TestCase):
             if root.name == "candidate" and self.candidate_sha:
                 return self.candidate_sha.encode()
             return self.sha.encode()
+        self.stages.append(stage)
         self.assertEqual(stage, "reference")
         self.assertEqual(root, self.project.parent / "reference")
         self.assertTrue((root / "gradlew").exists())
@@ -105,6 +108,9 @@ class BundleFixtureTest(unittest.TestCase):
         (outputs / "bundle/release/app.aab").write_bytes(b"reference")
 
     def tandoor(self, root, env, stage, variant, *args):
+        self.stages.append(stage)
+        if self.failure and stage == self.failure[0]:
+            raise self.driver.Blocked(*self.failure[1:])
         self.assertEqual(variant, "release")
         self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "1")
         self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
@@ -191,6 +197,31 @@ class BundleFixtureTest(unittest.TestCase):
         self.assertNotIn("private", logs.getvalue())
         self.assertEqual(list(self.tmp.iterdir()), [])
         return logs.getvalue()
+
+    def test_import_check_failures_are_allowlisted_and_never_start_either_build(self):
+        for failure, expected in (
+            (("import", "import: gaps=123 order=456 errors={'lock': 899, 'private': 7, 'gradle': 2} "
+                        "failed={'private': 1, 'r8': 12}"),
+             ["import.blocked", "import.gaps", "import.order", "import.error.lock",
+              "import.error.gradle", "import.step.r8"]),
+            (("check", "check: gaps=0 order=1 errors={'dependency': 42, 'processor-private': 3}"),
+             ["check.blocked", "check.order", "check.error.dependency"]),
+            (("import", "import: gaps=0 order=0 errors={}"), ["import.blocked"]),
+            (("import", "import: no valid JSON report (exit=-137)"), ["import.invalid-report"]),
+            (("check", "check: executable not found"), ["check.missing-executable"]),
+            (("check", "check: incomplete comparison"), ["check.incomplete-comparison"]),
+            (("import", "import: gaps=3 order=0 errors={'gradle': 1}\n::error::private"), ["import.blocked"]),
+            (("check", "private", 42), ["model.blocked"]),
+        ):
+            with self.subTest(expected=expected):
+                self.failure = failure
+                self.stages.clear()
+                logs = self.invoke(fail=True)
+                self.assertEqual([s for s in logs.splitlines() if s.startswith("fixture.")],
+                                 ["fixture." + label for label in expected])
+                self.assertEqual(self.stages, ["import"] if failure[0] == "import" else ["import", "check"])
+                self.assertEqual(self.checkouts, ["project"])
+                self.verify.assert_not_called()
 
     def test_signed_pair_and_evidence(self):
         def verify(driver, reference, candidate, reference_r8, candidate_r8, version, env):

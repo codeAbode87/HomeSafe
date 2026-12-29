@@ -54,6 +54,39 @@ def standalone(work, target, env):
     return signing, guard / "invoked"
 
 
+def report_model_failure(error):
+    """Emit only fixed labels from the pinned driver's import/check summaries."""
+    detail = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ""
+    for stage in ("import", "check"):
+        prefix = f"fixture.{stage}"
+        if not detail.startswith(stage + ": "):
+            continue
+        body = detail[len(stage) + 2:]
+        if re.fullmatch(r"no valid JSON report \(exit=-?[0-9]+\)", body):
+            print(f"{prefix}.invalid-report", flush=True)
+            return
+        if body == "executable not found":
+            print(f"{prefix}.missing-executable", flush=True)
+            return
+        if body == "incomplete comparison":
+            print(f"{prefix}.incomplete-comparison", flush=True)
+            return
+        summary = re.fullmatch(
+            r"gaps=([0-9]+) order=([0-9]+) errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?", body)
+        print(f"{prefix}.blocked", flush=True)
+        if summary:
+            for kind, count in (("gaps", summary[1]), ("order", summary[2])):
+                if count.strip("0"):
+                    print(f"{prefix}.{kind}", flush=True)
+            for kind, allowed, counter in (("error", release.ERRORS, summary[3]), ("step", release.STEPS, summary[4])):
+                entries = (counter or "").split(", ")
+                for label in allowed:
+                    if any(re.fullmatch(rf"'{label}': [1-9][0-9]*", entry) for entry in entries):
+                        print(f"{prefix}.{kind}.{label}", flush=True)
+        return
+    print("fixture.model.blocked", flush=True)
+
+
 def compare(work, app, engine, driver, verify):
     env = driver.sanitized_env(work, base_env={
         key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_CMDLINE_TOOLS")
@@ -85,7 +118,11 @@ def compare(work, app, engine, driver, verify):
 
     print("Checking strict Android release import", flush=True)
     shutil.copytree(project, reference, symlinks=True)
-    _, original = release.import_release_model(driver, project, env, store, alias, version)
+    try:
+        _, original = release.import_release_model(driver, project, env, store, alias, version)
+    except driver.Blocked as error:
+        report_model_failure(error)
+        raise
 
     print("Building independent Gradle fixture bundle", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
