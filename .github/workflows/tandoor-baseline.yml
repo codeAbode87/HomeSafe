@@ -8,6 +8,10 @@ on:
       - 'scripts/ci/tandoor_baseline*.py'
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
+      - 'scripts/ci/tandoor_benchmark_server.py'
+      - 'fake-frigate/src/main/**'
+      - 'fake-frigate/tandoor.xdl'
+      - 'tandoor.lock'
 
 permissions:
   contents: read
@@ -48,6 +52,12 @@ jobs:
           set -euo pipefail
           test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          # Integrate after HomeSafe #457 and an engine pin containing Tandoor #70 and #72.
+          test -s app/scripts/ci/tandoor_benchmark_server.py
+          grep -Fxq '[jvmApplication :fake-frigate]' app/tandoor.lock
+          grep -Fxq '[runtime :fake-frigate]' app/tandoor.lock
+          grep -Fq -- '--runtime-classpath' tandoor/engine/crates/tandoor/src/main.rs
+          grep -Fq -- '--profile-output' tandoor/engine/crates/tandoor/src/main.rs
           scratch="$RUNNER_TEMP/qualification"
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
           cd app
@@ -98,17 +108,17 @@ jobs:
             "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
           echo "$GO2RTC_SHA256  $scratch/go2rtc" | sha256sum --check
           chmod 700 "$scratch/go2rtc"
-          # Use a separate Gradle checkout for the fake server.
-          git clone --quiet --no-local --depth=1 . "$scratch/server"
-          cd "$scratch/server"
+          # Keep the tracked JVM lock separate from the fresh Android import.
+          git clone --quiet --no-local --no-tags --depth=1 . "$scratch/server"
+          cd -P "$scratch/server"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
-            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
-            ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
-            > "$scratch/server-build.log" 2>&1
-          cd "$scratch"
-          mv server/fake-frigate/build/install/fake-frigate .
-          rm -rf -- server gradle
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            TANDOOR_STORE="$scratch/store" TANDOOR_THREADS=2 TANDOOR_STRICT_IMPORT=1 \
+            timeout --kill-after=10s 10m "$scratch/bin/tandoor" build :fake-frigate \
+              --runtime-classpath --locked --json --once \
+              > "$scratch/server.json" 2> "$scratch/server-build.log"
+          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
           df -h "$scratch"
 
       - name: Build the producer and target APKs with Tandoor
@@ -132,7 +142,14 @@ jobs:
           cat > "$scratch/run.sh" <<'RUN'
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
-          "$scratch/fake-frigate/bin/fake-frigate" \
+          cp_server=$(
+            cd -P "$scratch/server" || exit 1
+            TANDOOR_STORE="$scratch/store" GRADLE_USER_HOME="$scratch/gradle" \
+              python3 -I -B scripts/ci/tandoor_benchmark_server.py \
+                < "$scratch/server.json" 2>> "$scratch/server-build.log"
+          )
+          test -n "$cp_server"
+          "$JAVA_HOME/bin/java" -cp "$cp_server" com.meticulouscreations.homesafe.fakefrigate.MainKt \
             --port 8971 --host 127.0.0.1 --advertise 10.0.2.2 > "$scratch/server.log" 2>&1 &
           server=$!
           # Same candidate and stream names as baseline-profile.yml. The emulator
