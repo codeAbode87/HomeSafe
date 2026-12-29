@@ -78,7 +78,7 @@ class DebugDeliveryTest(unittest.TestCase):
     def test_only_synthetic_input_and_verified_output(self):
         self.execute(0, self.driver)
         self.assertEqual(self.argv, self.args + ["--services-root", str(self.fixture)])
-        self.assertEqual(self.config, delivery.services.synthetic_config())
+        self.assertEqual(self.config, delivery.synthetic_config())
         self.assertEqual(len(list(self.output.rglob("*.json"))), 11)
 
     def test_refuse_existing_output(self):

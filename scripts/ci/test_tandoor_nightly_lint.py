@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from scripts.ci import tandoor_greenlight, tandoor_nightly_lint as nightly
-from scripts.ci.tandoor_debug_services import synthetic_config
+from scripts.ci.tandoor_services_mode import synthetic_config
 
 
 ROOT = Path(__file__).resolve().parents[2]

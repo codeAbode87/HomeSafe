@@ -21,7 +21,6 @@ class StabilityWorkflowTest(unittest.TestCase):
         self.assertEqual(paths, {
             ".github/workflows/tandoor-stability.yml", "scripts/ci/tandoor_preview.py",
             "scripts/ci/tandoor_debug_delivery.py", "scripts/ci/test_tandoor_debug_delivery.py",
-            "scripts/ci/tandoor_debug_services.py", "scripts/ci/test_tandoor_debug_services.py",
             "scripts/ci/tandoor_services_*.py", "scripts/ci/test_tandoor_services_*.py",
             "scripts/ci/tandoor_stability*.py",
             "scripts/ci/tandoor_stability/**", "scripts/ci/test_tandoor_stability*.py",
@@ -45,7 +44,7 @@ class StabilityWorkflowTest(unittest.TestCase):
                           'scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native '
                           'scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export '
                           'scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow '
-                          'scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services '
+                          'scripts.ci.test_tandoor_debug_delivery '
                           'scripts.ci.test_tandoor_services_mode')
         compare = job.index('python3 -B -m "$module" --sha "$GITHUB_SHA" '
                             '--jars "$RUNNER_TEMP/jars" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1')

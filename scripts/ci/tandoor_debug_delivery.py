@@ -9,9 +9,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from scripts.ci import tandoor_debug_services as services
 from scripts.ci import tandoor_stability as gate
 from scripts.ci import tandoor_stability_native as native
+from scripts.ci.tandoor_services_mode import synthetic_config
 
 
 APK = Path("androidApp-debug.apk")
@@ -82,7 +82,7 @@ def qualify(sha, jars, output):
         root = Path(scratch)
         config = root / "androidApp/google-services.json"
         config.parent.mkdir()
-        config.write_text(json.dumps(services.synthetic_config()))
+        config.write_text(json.dumps(synthetic_config()))
         started = config.stat().st_mtime_ns
         result = native.main(["--sha", sha, "--jars", str(jars), "--output", str(output),
                               "--services-root", str(root)])
