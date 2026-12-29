@@ -241,7 +241,7 @@ exit "$TEST_RESULT"
                 runner.chmod(0o700)
                 if fault == "stale":
                     (root / "apksim-results").symlink_to("missing")
-                env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA,
+                env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA, RUNNER_TEMP=tmp,
                            GITHUB_OUTPUT=str(output), REQUIRE_DEVICE_FULL="false" if fault == "fallback" else "true",
                            REV="b" * 40 if fault == "sha" else SHA, VALIDATION="1" if fault == "validator" else "0",
                            TEST_RESULT="1" if fault == "tests" else "0")
@@ -255,8 +255,38 @@ exit "$TEST_RESULT"
     def test_reused_run_owns_only_allowlisted_fresh_diagnostics_even_on_failure(self):
         artifact, = [a for a in NATIVE.split("\n      - ") if "name: apksim-results\n" in a]
         self.assertIn("uses: actions/upload-artifact@", artifact)
-        self.assertIn("if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'", artifact)
+        stage = step(NATIVE, "Stage native device diagnostics")
+        self.assertIn("if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'", stage)
+        self.assertIn("if: always() && steps.reports.outcome == 'success'", artifact)
         self.assertIn("if: always() && inputs.tests != 'audit'", REFERENCE)
-        self.assertEqual({line.strip() for line in artifact.split("path: |\n", 1)[1].split("retention-days:", 1)[0]
-                          .splitlines() if line.strip()},
-                         {"app/apksim-results/" + mask for mask in ("*.xml", "*.log", "results.json", "summary.md")})
+        self.assertIn("path: ${{ runner.temp }}/device-reports", artifact)
+        self.assertNotIn("app/apksim-results", artifact)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = root / "apksim-results"
+            result.mkdir()
+            scripts = root / "scripts/ci"
+            scripts.mkdir(parents=True)
+            (scripts.parent / "__init__.py").touch()
+            (scripts / "__init__.py").touch()
+            (scripts / "tandoor_device_parity.py").write_text(
+                "def inventory(): return ['app', 'e2e', 'journeys', 'weather']\n")
+            marker = root / "tandoor-device-started"
+            expected = {"app.xml", "app-rerun.xml", "journeys.xml", "summary.md", "results.json"}
+            for name in expected | {"selected.txt", "app.log", "unknown.xml", "suites.tsv", "weather.xml"}:
+                (result / name).write_text(name)
+            os.utime(result / "weather.xml", (50, 50))
+            (result / "e2e.xml").symlink_to("selected.txt")
+            (result / "e2e-rerun.xml").hardlink_to(result / "suites.tsv")
+            env = dict(os.environ, RUNNER_TEMP=tmp)
+            command = ["bash", "-e", "-c", script(stage)]
+            self.assertNotEqual(subprocess.run(command, cwd=root, env=env, capture_output=True).returncode, 0)
+            self.assertFalse((root / "device-reports").exists())
+            marker.touch()
+            os.utime(marker, (100, 100))
+            staged = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
+            self.assertEqual(staged.returncode, 0, staged.stderr)
+            reports = root / "device-reports"
+            self.assertEqual({p.name: p.read_text() for p in reports.iterdir()}, {n: n for n in expected})
+            # A stale destination cannot be mixed with new evidence.
+            self.assertNotEqual(subprocess.run(command, cwd=root, env=env, capture_output=True).returncode, 0)
