@@ -86,6 +86,7 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
             scripts.ci.test_tandoor_device_route_workflow
           python3 -B -m unittest scripts.ci.test_tandoor_device_sources scripts.ci.test_tandoor_device_methods
+          python3 -B -m unittest scripts.ci.test_tandoor_device_icons scripts.ci.test_tandoor_icon_link
           python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
 
       - name: Install Greenlight
@@ -160,10 +161,16 @@ jobs:
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
             resources=$(python3 -I -B scripts/ci/tandoor_device_route.py --resources "$REQUIRE_DEVICE_FULL")
             case "$resources" in
-              true) python3 -I -B scripts/ci/tandoor_device_resources.py ;;
-              false) ;;
+              compose|icons|both|none) ;;
               *) exit 1 ;;
             esac
+            if [[ "$resources" == compose || "$resources" == both ]]; then
+              python3 -I -B scripts/ci/tandoor_device_resources.py
+            fi
+            if [[ "$resources" == icons || "$resources" == both ]]; then
+              test -n "$ANDROID_HOME"
+              python3 -I -B scripts/ci/tandoor_device_icons.py
+            fi
           elif [ "$REQUIRE_DEVICE_FULL" = true ]; then
             exit 1
           fi

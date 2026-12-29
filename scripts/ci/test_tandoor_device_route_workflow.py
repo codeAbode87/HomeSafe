@@ -210,7 +210,7 @@ class DeviceRouting(unittest.TestCase):
         for module in ("app", "shared", "core-data", "core-model", "features/atlas", "features/car3d",
                        "features/finance", "features/fitness", "features/home", "features/packages", "features/weather"):
             self.assertIn(f"{module}/src/androidDeviceTest/kotlin\n", selector)
-        for module in ("device_resources", "compose_values", "device_sources", "device_methods"):
+        for module in ("device_resources", "compose_values", "device_sources", "device_methods", "device_icons", "icon_link"):
             self.assertIn(f"scripts.ci.test_tandoor_{module}", step(NATIVE, "Test CI adapters"))
         self.assertNotIn("continue-on-error", full)
         self.assertNotIn("--selected", full)
@@ -236,6 +236,11 @@ python3() {
       touch verified
       return "$RESOURCE_RESULT"
       ;;
+    "-I -B scripts/ci/tandoor_device_icons.py")
+      test -f assembled && test ! -e ran || return 1
+      touch icons
+      return "$ICON_RESULT"
+      ;;
     "-I -B -c "*) echo 123 ;;
     "-I -B scripts/ci/tandoor_device_full.py")
       test "$TANDOOR_DEVICE_STARTED_NS" = 123 && test -f ran || return 3
@@ -248,7 +253,8 @@ python3() {
 }
 """
         for fault in ("none", "tests", "validator", "sha", "stale", "fallback", "fork",
-                      "untrusted", "bad-route", "resource", "wiring", "code-only"):
+                      "untrusted", "bad-route", "empty", "resource", "icons", "icon-error",
+                      "wiring", "code-only", "both"):
             with self.subTest(fault=fault), TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 output = root / "outputs"
@@ -269,18 +275,21 @@ exit "$TEST_RESULT"
                            GITHUB_OUTPUT=str(output), SAME_REPO_PR="false" if fault in ("fork", "untrusted") else "true",
                            REQUIRE_DEVICE_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
                            EXPECTED_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
-                           RESOURCE_ROUTE=("bad" if fault == "bad-route" else
-                                           "false" if fault in ("fallback", "code-only") else "true"),
+                           ANDROID_HOME="/sdk", ICON_RESULT="1" if fault == "icon-error" else "0",
+                           RESOURCE_ROUTE={"bad-route": "bad", "empty": "", "fallback": "none",
+                                           "icons": "icons", "icon-error": "icons", "both": "both",
+                                           "code-only": "none", "wiring": "both"}.get(fault, "compose"),
                            RESOURCE_RESULT="1" if fault == "resource" else "0",
                            REV="b" * 40 if fault == "sha" else SHA, VALIDATION="1" if fault == "validator" else "0",
                            TEST_RESULT="1" if fault == "tests" else "0")
                 result = subprocess.run(["bash", "-e", "-c", hooks + script(full)], cwd=root, env=env,
                                         text=True, capture_output=True)
-                publish = fault in ("none", "code-only")
+                publish = fault in ("none", "code-only", "icons", "both")
                 self.assertEqual(result.returncode == 0, publish or fault in ("fallback", "wiring", "fork"), result.stderr)
                 self.assertEqual((root / "verified").exists(),
-                                 fault not in ("sha", "bad-route", "fallback", "fork", "untrusted", "code-only"))
-                ran = fault not in ("sha", "stale", "untrusted", "bad-route", "resource")
+                                 fault in ("none", "tests", "validator", "stale", "resource", "wiring", "both"))
+                self.assertEqual((root / "icons").exists(), fault in ("icons", "icon-error", "both", "wiring"))
+                ran = fault not in ("sha", "stale", "untrusted", "bad-route", "empty", "resource", "icon-error")
                 self.assertEqual((root / "ran").exists(), ran)
                 self.assertEqual((root / "validated").exists(), ran and fault != "tests")
                 self.assertEqual(output.read_text(), f"device-full={SHA}\n" if publish else "")
