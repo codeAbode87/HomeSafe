@@ -1,4 +1,4 @@
-# Written by Kiln; do not edit. Every file from outside with its checksum and where it comes from, and the class paths in order.
+# Written by Tandoor; do not edit. Every file from outside with its checksum and where it comes from, and the class paths in order.
 library androidx.activity:activity-compose:1.13.0 activity-compose-1.13.0.aar 2b5da3033d4924e833868e140c3edfc0c03208710b6b9fb2c9d9a47560ba55fa google
 library androidx.activity:activity-ktx:1.13.0 activity-ktx-1.13.0.aar b5541dc5f74e35389f1e9fdca8b5770c49d2c1360de16f398ce5c1e07a003244 google
 library androidx.activity:activity-ktx:1.7.0 activity-ktx-1.7.0.aar fce317d61a22f12967b475bfcb80c89dda66e418975e890ea703cb74e12b5b11 google

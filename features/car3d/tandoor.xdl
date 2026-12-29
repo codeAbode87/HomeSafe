@@ -4,6 +4,7 @@ kmpLibrary {
     hostTest true
     deviceTest true
     deviceRunner "androidx.test.runner.AndroidJUnitRunner"
+    moduleName "HomeSafe:car3d"
     namespace "com.meticulouscreations.homesafe.car3d"
     compileSdk 37
     minSdk 33
