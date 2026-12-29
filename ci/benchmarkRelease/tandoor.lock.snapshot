@@ -3889,7 +3889,7 @@ androidx.test.services:test-services:1.6.0
 
 [import]
 benchmarkRelease
-33a2d263e798022e63e40dc8cf27b80c
+a592cb5ab4a263c0bb4f8c33bfee8818
 
 [import scope]
 android
@@ -3898,7 +3898,7 @@ android
 desktopApp
 
 [jvmApplication :fake-frigate]
-0c153e1eda7a85528f3d142be1576082
+d683b23b12fff22a6c4398ac59a26386
 
 [made for]
 bb636861172a2e5c
