@@ -190,16 +190,21 @@ test on the head APK, and compares launches. Play internal testing still require
 to succeed. The benchmark uses the public debug signer and fake login. Release signing and
 publication remain separate.
 
-[`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) imports the base Android model
-from Gradle and checks it before the first build. When only existing production Kotlin
-files in [approved source sets](../scripts/ci/tandoor_startup_model.py) changed and the
-reviewed build configuration still matches, the head checkout restores the verified
-model and lock from memory. Other changes and uncertain diffs get a second Gradle import.
-A failed restore stops the comparison. The job reports which route succeeded.
+[`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) restores each revision’s own
+[tracked benchmark model](tandoor-android.md#cold-launch-benchmark-model) in a clean
+checkout. Both builds run in strict mode with Gradle wrappers removed, check the fake
+login and public debug signer, and build and inspect their own locked APK. During the
+transition, only a base with full history showing it predates the overlay can get a
+fresh Gradle import in a separate checkout. A stale or deleted overlay fails the
+comparison. The head always needs its own overlay.
 
-Both builds require strict import mode. Each uses its own clean checkout, checks the
-fake login and public debug signer, and builds and inspects its own locked APK.
-The snapshot lasts only for this comparison.
+On same-repository PRs, model or tooling changes trigger the sign-in smoke test and
+[model qualification](../scripts/ci/qualify_startup_model.py). CI compares the tracked
+XDL and lock with an independent Gradle import, makes a controlled Kotlin edit in an
+[approved source set](../scripts/ci/tandoor_startup_model.py) and verifies the restored
+model and local fixture properties against a second independent import. Timings use
+the original base and head. See [how to refresh the overlay](tandoor-android.md#refresh-the-benchmark-overlay).
+
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.

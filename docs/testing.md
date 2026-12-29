@@ -223,8 +223,10 @@ The cold-launch job skips the benchmark build and the launches for pull requests
 relay code, test sources and recognized iOS or desktop sources. The [input filter](../scripts/ci/startup-inputs.py)
 keeps the full measurement for build scripts, shared production code, mixed or unknown changes, and
 unreadable diffs. Device tests still run on apksim. Same-repository PR comparisons and every
-push or manual CI run on `main` build both benchmark APKs with pinned Tandoor after Gradle
-model import. These runs bypass the Actions APK cache and fail if the base is unavailable.
+push or manual CI run on `main` build both benchmark APKs with pinned Tandoor using
+[each revision’s tracked model](tandoor-android.md#cold-launch-benchmark-model).
+Only a historical base predating the overlay can use a fresh Gradle import for the timed
+pair. These runs bypass the Actions APK cache and fail if the base is unavailable.
 Fork PRs and manual CI runs outside `main` use Gradle and can reuse matching cached APKs. The
 [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both builds on apksim outside
 the test runner, so it times real work and not the tests' simulated clock.
