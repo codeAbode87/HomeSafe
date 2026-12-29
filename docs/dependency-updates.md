@@ -12,6 +12,8 @@ The pieces:
   happens to each pull request once CI has finished on it.
 - [`scripts/ci/dependency_gate.py`](../scripts/ci/dependency_gate.py): the script that decides
   whether a pull request is "only version numbers".
+- [`scripts/ci/dependency_lock.py`](../scripts/ci/dependency_lock.py): makes `tandoor.lock` again
+  for the new versions, and commits it to the pull request.
 
 ## What gets updated
 
@@ -31,7 +33,8 @@ Not updated, because Dependabot can't read them: the go2rtc build CI downloads
 (`scripts/ci/go2rtc-testsrc.sh`, pinned with a checksum), the iOS app's WebRTC Swift package (it
 is in the Xcode project, with no `Package.swift`), and anything installed at `latest`.
 
-One library is left out on purpose (`ignore` in `dependabot.yml`): `material3` is never proposed a
+Two things are left out on purpose (`ignore` in `dependabot.yml`). The Android Gradle Plugin waits
+for Tandoor; see [below](#taking-a-new-android-gradle-plugin). And `material3` is never proposed a
 new minor version. It is numbered after the Compose it is built for and is still an alpha, so the
 next one is on offer while `composeMultiplatform` stays on the stable release, and taking it
 brings that whole alpha Compose in over the pinned version (1.13.0-alpha01 did, and broke the iOS
@@ -43,7 +46,8 @@ against the packages that were installed.
 
 ## What happens to a pull request
 
-Each time CI finishes on a Dependabot branch, the workflow looks at the pull request:
+Each time CI finishes on a Dependabot branch, the workflow looks at the pull request. If the version
+catalog changed, it first sees to [`tandoor.lock`](#the-tandoor-lock), and CI goes round again. Then:
 
 1. **CI is green and the diff is only version numbers.** If there is an agent key (below), an
    agent reads the release notes Dependabot put in the description and checks them against what
@@ -65,10 +69,71 @@ Each time CI finishes on a Dependabot branch, the workflow looks at the pull req
 
 The repair job tries at most twice per pull request.
 
+## The Tandoor lock
+
+Android is built by Tandoor from `tandoor.lock`, which lists every library file with its checksum. A
+new version in `gradle/libs.versions.toml` needs a new lock, and Dependabot doesn't know that. So a
+catalog update's first CI run is usually red, and then:
+
+1. The **lock** job checks out `main`, puts the pull request's catalog in it and runs `tandoor lock`
+   with the pinned engine. No Gradle is involved. The catalog has to differ from `main`'s in nothing
+   but versions, each of them one exact version.
+2. If the pull request's lock is not the same, the **refresh** job commits the new one to the branch
+   and starts CI on it.
+3. When CI has finished, all of this happens again. The lock is made a second time, and the gate
+   goes on only if the pull request's is the same, byte for byte.
+
+The two jobs are apart because of what each could do if something went wrong in it. The lock job
+reads what Maven repositories answer, so it has no secret and a token that can only read. The
+refresh job can push, so it runs only `main`'s script and gets nothing but the lock. It checks that
+the file looks like a lock, uses only repositories `main`'s does and gives no file `main` already
+has another checksum. It never checks the branch out, and its push goes through only if the branch
+hasn't moved.
+
+A lock is refreshed once for each Dependabot or repair commit. If one that was just committed is
+wrong again, it is left for you rather than tried for ever. The commit's message has
+`[dependabot skip]` in it, which lets Dependabot go on rebasing the pull request over it. When two
+catalog updates are open and one merges, the other's lock conflicts; Dependabot rebases it, and the
+new head gets a lock of its own.
+
+The workflow won't refresh the lock, and labels the pull request for you, when:
+
+- **`main` changed the lock, the catalog, `gradle.properties` or a `tandoor.xdl` since the branch
+  started.** Comment `@dependabot recreate`.
+- **The pull request changes one of those itself**, other than the catalog's versions. Finish it by
+  hand: `tandoor lock` at the root, with the engine at the commit in the workflow's `ENGINE_SHA`.
+- **The lock job failed.** Its log says why.
+
+What it relies on, all of it about `main`:
+
+- **`tandoor.lock` has no `[import]` record.** That record ties the lock to one Gradle import, and a
+  strict build refuses any other catalog until someone imports again. `[import scope]` stays. The
+  lock job stops if the record is back, for instance after a `tandoor import`.
+- **`tandoor lock` with no update changes nothing.** The lock job tries that first and stops
+  otherwise, since the difference would ride along with the update. A new engine can cause it: commit
+  the lock it writes together with the new pin.
+- **The `tandoor.xdl` files take their versions from the catalog.** `tandoor lock` can't see that a
+  version written out in one should have moved too. The Gradle comparison in CI is what catches that.
+
+### Taking a new Android Gradle Plugin
+
+Tandoor accepts only the plugin versions it has been taught, so Dependabot doesn't propose any. Once
+an engine release supports the one you want:
+
+1. Move every Tandoor pin in the workflows and scripts to that engine
+   (`scripts/ci/test_tandoor_version.py` finds one you missed).
+2. Set `agp` in `gradle/libs.versions.toml`, and `androidPlugin` in `tandoor.xdl` if it is written
+   out there.
+3. Run `tandoor lock` and commit all of it as one pull request of your own.
+
+To have Dependabot propose them again, delete the four `com.android.*` entries under `ignore` in
+`dependabot.yml`, and the test for them in `scripts/ci/test_dependency_lock.py`. An update to a
+version the engine doesn't know then fails in the lock job and waits for you.
+
 ## What counts as only version numbers
 
 [`dependency_gate.py`](../scripts/ci/dependency_gate.py) reads the difference between `main` and
-the pull request's head, and says yes only if both of these hold:
+the pull request's head, and says yes only if all of these hold:
 
 - Every changed file is a manifest it knows, and every changed line is a version in it: a
   `[versions]` entry in the catalog, the tag after `uses: some/action@`, a `name==version` line in
@@ -79,6 +144,7 @@ the pull request's head, and says yes only if both of these hold:
 - If the branch has commits that aren't Dependabot's, each line is either what `main` has or what
   Dependabot proposed. So the repair job can take an update out, but it cannot pick a different
   version or slip in an update of its own and still have the pull request merge.
+- If the catalog or `tandoor.lock` changed, the lock is byte for byte the one the lock job made.
 
 Every commit the script takes for Dependabot's has to be one GitHub itself attributes to
 Dependabot and marks as signed. The Gradle wrapper's jar and scripts count only when the Gradle
@@ -116,9 +182,10 @@ tells whether it was right. Holding an update back always builds, since `main` d
 ## When something needs you
 
 Look for the `dependencies: needs a human` label. Each labelled pull request has a comment saying
-why: what in the diff isn't a version number, what the review found in the release notes, or what
+why: what is wrong with the lock, what in the diff isn't a version number, what the review found in the release notes, or what
 failed and what the repair job made of it. Review it, push to it or merge it like any other pull
-request. Once you have pushed to a Dependabot branch, Dependabot stops rebasing it.
+request. Once you have pushed to a Dependabot branch, Dependabot stops rebasing it. (The workflow's
+own lock commits don't count.)
 
 To look at a pull request again after rerunning CI by hand, run the **Dependency updates** workflow
 (Actions → Dependency updates → Run workflow) with its number.
@@ -136,10 +203,14 @@ grouped one. To pause everything, set `open-pull-requests-limit: 0` on an ecosys
 - **Merged by the workflow, not by GitHub's auto-merge.** Auto-merge is switched on when a pull
   request opens and stays on for whatever is pushed later. Here the decision is made about the
   exact commit CI just passed, and the merge names that commit.
-- **CI is started by hand in two places.** GitHub starts no `push` or `pull_request` run for
-  something done with a workflow's own token. So after the repair job's commit is pushed, the
-  workflow starts CI on the branch, and after a merge it starts CI on `main`; that is why `ci.yml`
-  has a `workflow_dispatch` trigger and publishes for one on `main`.
+- **CI is started by hand in three places.** GitHub starts no `push` or `pull_request` run for
+  something done with a workflow's own token. So the workflow
+  starts CI on the branch after it pushes a lock or a repair, and on `main` after a merge; that is
+  why `ci.yml` has a `workflow_dispatch` trigger and publishes for one on `main`.
+- **A job that waits for CI.** Nor does GitHub start a `workflow_run` when a CI run started that way
+  ends: four pull requests the repair job had pushed to in November and December 2026 were never
+  looked at again, green ones included. So after a push, or a rerun of such a run, the **follow** job waits for CI, then starts
+  this workflow by hand. That needs no other token, since `workflow_dispatch` is the exception.
 - **`DEPENDENCY_UPDATES_TOKEN`** is an optional secret the merge uses instead of the workflow's
   token when it is set. It is only there in case GitHub refuses a merge with the workflow's token
   (which is not allowed to push changes to workflow files); the comment on the pull request shows
