@@ -58,7 +58,7 @@ class HostMethods(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
-        (self.root / "tandoor.lock").write_text("[compile :atlas@test debug]\n[compile :fake-frigate@test]\n")
+        (self.root / "tandoor.lock").write_text("[compile :atlas@test debug release]\n[compile :fake-frigate@test]\n")
         self.base = self.root / ".tandoor/debug"
         self.atlas = self.base / "atlas@test"
         self.java = self.atlas / "javac/sample/OtherTest.class"

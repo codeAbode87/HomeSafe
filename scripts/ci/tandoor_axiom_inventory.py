@@ -29,7 +29,7 @@ def locked_tasks(root):
     for line in (root / "tandoor.lock").read_text().splitlines():
         if not line.startswith("[compile ") or "@test" not in line:
             continue
-        match = re.fullmatch(r"\[compile (:[\w-]+)@test( debug)?\]", line)
+        match = re.fullmatch(r"\[compile (:[\w-]+)@test( (?:\w+ )*debug(?: \w+)*)?\]", line)
         parity.require(match)
         module, variant = match.groups()
         parity.require(module not in tasks and bool(variant) == (module != ":fake-frigate"))

@@ -26,7 +26,7 @@ def suites(root, lock):
                 raise ValueError(f"duplicate device module {feature.name}")
             modules[feature.name] = feature
 
-    locked = set(re.findall(r"^\[compile :([^ ]+)@androidTest debug\]$", lock, re.MULTILINE))
+    locked = set(re.findall(r"^\[compile :([^ ]+)@androidTest (?:\w+ )*debug(?: \w+)*\]$", lock, re.MULTILINE))
     if "[import scope]\nandroid\n" not in lock or locked != set(modules):
         raise ValueError("Android device suites differ from tandoor.lock. Refresh the debug model.")
     for name, module in modules.items():

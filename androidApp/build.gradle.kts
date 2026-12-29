@@ -280,8 +280,23 @@ android {
     }
 }
 
+// tandoor.xdl has preview as a build type of its own. -PpreviewType=true gives Gradle the same one, so
+// `tandoor check --gradle` can compare the two. The APK still comes from -PpreviewBuild=true.
+val previewType = providers.gradleProperty("previewType").orNull == "true"
+
 androidComponents {
     finalizeDsl { extension ->
+        // Made here and not above, or the Baseline Profile plugin would add its two build types for it.
+        if (previewType) {
+            extension.buildTypes.create("preview") {
+                initWith(extension.buildTypes.getByName("release"))
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-preview"
+                signingConfig = extension.signingConfigs.getByName("debug")
+                matchingFallbacks += "release"
+            }
+            extension.sourceSets.getByName("preview").baselineProfiles.srcDir("src/release/generated/baselineProfiles")
+        }
         // benchmarkRelease is the plugin-made "release bytecode, debug signing, profileable"
         // variant that Macrobenchmark runs against. The journeys have
         // to get past the sign-in screen unattended, so this variant alone also gets the local

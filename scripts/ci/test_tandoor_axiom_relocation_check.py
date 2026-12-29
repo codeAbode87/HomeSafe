@@ -24,7 +24,7 @@ class RelocatedEvidence(unittest.TestCase):
         self.other = self.scratch / "relocated"
         self.original.mkdir()
         (self.original / "tandoor.lock").write_text(
-            "[compile :core-model@test debug]\n[compile :fake-frigate@test]\n")
+            "[compile :core-model@test debug release]\n[compile :fake-frigate@test]\n")
 
         def git(*args):
             return subprocess.check_output(["git", *args], cwd=self.original).decode().strip()

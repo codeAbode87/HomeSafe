@@ -9,13 +9,12 @@ import sys
 from tempfile import TemporaryDirectory
 
 from scripts.ci import tandoor_downloads, tandoor_lint_parity as parity
-from scripts.ci.tandoor_services_locked import stage_locked
-from scripts.ci.tandoor_services_mode import classify
+from scripts.ci.tandoor_services_mode import classify, stage as stage_services
 
 
 SERVICES = "androidApp/google-services.json"
 WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
-OVERLAY = {"tandoor.lock", "androidApp/tandoor.xdl"}
+MODEL = {"tandoor.lock", "androidApp/tandoor.xdl"}
 
 
 def require(condition):
@@ -29,21 +28,21 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def snapshot(root, env, sha, *, overlay=False, standalone=False):
-    """Allow only validated debug overlay changes and deliberate wrapper removal."""
+def snapshot(root, env, sha, *, standalone=False):
+    """Allow only deliberate wrapper removal."""
     def git(*args):
         return parity.run(root, env, "git", *args, capture=True)
 
     require(git("rev-parse", "HEAD").strip() == sha.encode())
-    exclusions = [f":(exclude){name}" for name in OVERLAY] if overlay else []
+    exclusions = []
     if standalone:
-        exclusions.extend(f":(exclude){name}" for name in WRAPPERS)
+        exclusions = [f":(exclude){name}" for name in WRAPPERS]
         check_standalone(root, env)
     git("diff", "--quiet", sha, "--", ".", *exclusions)
     paths = (*parity.PROTECTED, "*.xdl", "**/tandoor.lock")
     require(not git("ls-files", "--others", "-z", "--", *paths))
     tracked = set(os.fsdecode(git("ls-files", "-z", "--", *paths)).split("\0")) - {""}
-    require(tracked.issuperset(parity.PROTECTED) and tracked.issuperset(OVERLAY))
+    require(tracked.issuperset(parity.PROTECTED) and tracked.issuperset(MODEL))
     for name in ("local.properties", "local.credentials.properties", "keystore.properties", "androidApp/keystore"):
         require(not os.path.lexists(root / name))
     result = {name: digest(root / name) for name in tracked}
@@ -81,7 +80,7 @@ def isolate(project, env):
 
 def seed_downloads(source, project, env, downloads):
     # Never run the tools with a shared store. Restore only the content
-    # validated against the effective lock, including any debug overlay.
+    # validated against the committed lock.
     require(downloads.is_absolute() and downloads.resolve() == downloads)
     for root in (source, project.parent):
         require(not downloads.is_relative_to(root) and not root.is_relative_to(downloads))
@@ -112,19 +111,13 @@ def main(argv=None):
             project, env = parity.checkout(source, scratch, "locked", args.sha)
             original = snapshot(source, env, args.sha)
             reference = None if args.native_only else digest(source / parity.REFERENCE)
-            stage = "debug model staging"
-            mode = stage_locked(source, project)
+            stage = "services staging"
+            mode = stage_services(source, project)
             require(mode == classify(source))
-            overlay = mode == "debug"
-            effective = snapshot(project, env, args.sha, overlay=overlay)
-            # An unmatched client remains solely in the source checkout. The
-            # pinned overlay validates both model digests before any writes.
+            effective = snapshot(project, env, args.sha)
+            # An unmatched client remains solely in the source checkout.
             expected = dict(original)
-            if overlay:
-                for name in OVERLAY:
-                    require(effective[name] != original[name])
-                    expected[name] = effective[name]
-            else:
+            if mode != "debug":
                 expected.pop(SERVICES, None)
             require(effective == expected)
 
@@ -145,7 +138,7 @@ def main(argv=None):
                 require(original == snapshot(source, env, args.sha))
                 if not args.native_only:
                     require(reference == digest(source / parity.REFERENCE))
-                require(effective == snapshot(project, env, args.sha, overlay=overlay, standalone=args.native_only))
+                require(effective == snapshot(project, env, args.sha, standalone=args.native_only))
 
             def reports():
                 return {name: digest(project / ".tandoor/debug" / name / "lint/results.xml")

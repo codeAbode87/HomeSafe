@@ -28,7 +28,7 @@ class DeviceStage(unittest.TestCase):
         for name in ("core-model", "core-data", "app", "shared", "androidApp"):
             Path(name).mkdir()
             Path(name, "tandoor.xdl").touch()
-            sections.extend([f"[compile :{name}@androidTest debug]", f"[compile :{name} debug]",
+            sections.extend([f"[compile :{name}@androidTest debug]", f"[compile :{name} debug release]",
                              f"[runtime :{name} debug]"])
             if name in ("app", "androidApp"):
                 sections.append(":shared")

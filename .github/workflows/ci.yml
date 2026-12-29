@@ -78,8 +78,7 @@ jobs:
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
-            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \
-            scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_debug_gate
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_debug_gate
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine

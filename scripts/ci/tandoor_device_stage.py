@@ -31,7 +31,11 @@ def runtime_modules(lock, module):
     for line in lock.splitlines():
         if line.startswith("["):
             header = line
-            if header.startswith(("[runtime ", "[compile ")):
+            kind, *names = line.strip("[]").split()
+            # Build types with the same class path share one section.
+            if "debug" in names:
+                header = f"[{kind} {names[0]} debug]"
+            if kind in ("runtime", "compile"):
                 require(header not in sections)
                 sections[header] = []
         elif header in sections and line.lstrip().startswith(":"):

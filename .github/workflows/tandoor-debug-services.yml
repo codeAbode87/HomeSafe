@@ -12,7 +12,6 @@ on:
       - 'scripts/ci/test_tandoor_debug_services_workflow.py'
       - 'scripts/ci/tandoor_services_*.py'
       - 'scripts/ci/test_tandoor_services_*.py'
-      - 'scripts/ci/tandoor_services_overlay.json'
       - '**/*.xdl'
       - 'tandoor.lock'
 
@@ -70,7 +69,6 @@ jobs:
               python3 -B -m "$@"
           }
           isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services \
-            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked \
-            scripts.ci.test_tandoor_services_unmatched
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_unmatched
           isolated scripts.ci.tandoor_debug_services --engine "$engine" --sha "$GITHUB_SHA"
           isolated scripts.ci.tandoor_services_unmatched --engine "$engine" --sha "$GITHUB_SHA"

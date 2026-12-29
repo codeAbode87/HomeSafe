@@ -77,7 +77,6 @@ jobs:
           test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           test -s app/scripts/ci/tandoor_benchmark_server.py
-          grep -Fxq '[jvmApplication :fake-frigate]' app/tandoor.lock
           grep -Fxq '[runtime :fake-frigate]' app/tandoor.lock
           grep -Fq -- '--runtime-classpath' tandoor/engine/crates/tandoor/src/main.rs
           grep -Fq -- '--profile-output' tandoor/engine/crates/tandoor/src/main.rs

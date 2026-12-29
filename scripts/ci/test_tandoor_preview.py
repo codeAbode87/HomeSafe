@@ -405,7 +405,7 @@ class CheckoutAndTandoorTests(unittest.TestCase):
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-qm", "init"], cwd=root, check=True)
 
-    def test_checkout_strips_committed_android_debug_model_in_disposable_clone(self):
+    def test_checkout_strips_tracked_android_model_in_disposable_clone(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             src = work / "src"
@@ -414,7 +414,7 @@ class CheckoutAndTandoorTests(unittest.TestCase):
                 "gradle.properties": "appVersionBase=1.0\n",
                 "tandoor.xdl": 'project { name "HomeSafe" }\n',
                 "androidApp/tandoor.xdl": "androidApplication {}\n",
-                "tandoor.lock": "[libraries]\n\n[import]\ndebug\nabc\n\n[import scope]\nandroid\n",
+                "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
             })
             kp.checkout(src, dest, dict(os.environ))
             self.assertFalse((dest / "tandoor.xdl").exists())
@@ -423,7 +423,7 @@ class CheckoutAndTandoorTests(unittest.TestCase):
             # Source checkout stays untouched.
             self.assertTrue((src / "tandoor.lock").is_file())
 
-    def test_checkout_rejects_secrets_and_non_debug_tandoor_lock(self):
+    def test_checkout_rejects_secrets_and_imported_tandoor_lock(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for idx, extra in enumerate((
@@ -770,7 +770,7 @@ class GateOrchestrationTests(unittest.TestCase):
             "gradlew.bat": "wrapper",
             "gradle/wrapper/gradle-wrapper.jar": b"wrapper",
             "gradle/wrapper/gradle-wrapper.properties": "fixture",
-            "tandoor.lock": "[libraries]\n\n[import]\ndebug\n" + "a" * 32 + "\n\n[import scope]\nandroid\n",
+            "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
             "tandoor.xdl": 'project { defaultVariant "debug" }\n',
             "androidApp/tandoor.xdl": "androidApplication {}\n",
         }
@@ -955,7 +955,7 @@ class GateOrchestrationTests(unittest.TestCase):
             self.assertTrue((project / "build/import-only").is_file())
             self.assertTrue((reference / "androidApp/build/outputs").is_dir())
             self.assertTrue(recorded["compare"][1].is_relative_to(candidate))
-            self.assertIn(b"\ndebug\n", (src / "tandoor.lock").read_bytes())
+            self.assertIn(b"[import scope]\nandroid\n", (src / "tandoor.lock").read_bytes())
             self.assertIn(b"\nrelease\n", recorded["before_build"]["tandoor.lock"])
             for name, data in recorded["before_build"].items():
                 self.assertEqual((project / name).read_bytes(), data)

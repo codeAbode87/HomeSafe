@@ -14,8 +14,7 @@ from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability as gate
 from scripts.ci.tandoor_preview import FORBIDDEN_CHECKOUT_ENTRIES
-from scripts.ci.tandoor_services_locked import stage_locked
-from scripts.ci.tandoor_services_mode import classify
+from scripts.ci.tandoor_services_mode import classify, stage
 from scripts.ci import tandoor_stability_artifacts as artifacts
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
@@ -71,22 +70,7 @@ def overlay(root, reports, compiler):
         model.write_text(text.replace(kotlin, ordered).replace(anchor, anchor + "\n" + plugin))
 
 
-def without_proof(original):
-    """Require the committed JVM proof before either building or exporting."""
-    proof = r"\n\[jvmApplication :fake-frigate\]\n[a-f0-9]{32}\n(?=\n\[)"
-    original, removed = re.subn(proof, "", original)
-    if (removed != 1 or "[jvmApplication " in original
-            or original.count("\n[runtime :fake-frigate]\n") != 1):
-        raise ValueError("unexpected JVM runtime proof")
-    return original
-
-
 def verify_lock(original, updated):
-    # The JVM proof covers the entire imported lock. Relocking must drop
-    # it, while keeping the actual runtime and all classpath orders intact.
-    original = without_proof(original)
-    if "[jvmApplication " in updated:
-        raise ValueError("unexpected JVM runtime proof")
     modules = {":" + Path(module).name for module in gate.MODULES}
     for name in modules:
         pin = f"\n[plugin {name} {PLUGIN}]\n{COMPILER}\n"
@@ -156,11 +140,7 @@ def build(checkout, env, expected_lock, *, instrumented, output=None):
     report = json.loads(result.stdout)
     if report["ok"] is not True or (not instrumented and report.get("signed") is not True):
         raise ValueError("debug build failed")
-    warnings = json.dumps(report["warnings"])
-    changed = "compiler plugin inputs differ since the comparison" in warnings
-    if changed != instrumented or "not as Gradle builds it" in warnings:
-        raise ValueError("unexpected import comparison status")
-    if changed:
+    if instrumented:
         print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
     if (checkout / report["apk"] != apk or apk.resolve(strict=True) != apk
             or not apk.is_file() or apk.stat().st_nlink != 1):
@@ -192,11 +172,10 @@ def checked_clone(checkout, sha):
     return lock
 
 
-def debug_lock(lock):
+def tracked_lock(lock):
     data = lock.read_bytes()
-    if not re.search(rb"\n\[import\]\ndebug\n[0-9a-f]{32}\n\n", data) or b"[gaps]" in data:
-        raise ValueError("expected the committed debug comparison without gaps")
-    without_proof(data.decode())
+    if any(section in data for section in (b"[import]", b"[gaps]", b"[jvmApplication ")):
+        raise ValueError("expected the tracked model without import records")
     return data
 
 
@@ -217,9 +196,9 @@ def run(args):
             with tempfile.TemporaryDirectory(dir=scratch) as delivery:
                 project = Path(delivery) / "app"
                 tracked = checked_clone(project, args.sha)
-                original = debug_lock(tracked)
-                stage_locked(args.services_root, project)
-                build(project, env, debug_lock(tracked), instrumented=False, output=output)
+                original = tracked_lock(tracked)
+                stage(args.services_root, project)
+                build(project, env, tracked_lock(tracked), instrumented=False, output=output)
             checkout = scratch / "analysis"
             lock = checked_clone(checkout, args.sha)
             if lock.read_bytes() != original or classify(checkout) != "absent":
@@ -227,7 +206,7 @@ def run(args):
         else:
             checkout = scratch / "app"
             lock = checked_clone(checkout, args.sha)
-            original = debug_lock(lock)
+            original = tracked_lock(lock)
             before = build(checkout, env, original, instrumented=False, output=output)
         # Strict import is forced only on the original. The check-only overlay
         # retains any stricter policy explicitly supplied by the caller.

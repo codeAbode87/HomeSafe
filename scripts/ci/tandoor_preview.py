@@ -490,17 +490,16 @@ def checkout(source, dest, env):
         if entry.exists() or entry.is_symlink():
             raise Blocked("unexpected credential or local configuration file in checkout")
 
-    # HomeSafe may carry a committed Android debug Tandoor model alongside Gradle.
-    # Mirror Tandoor's own homesafe.py: unlink the disposable copy of that debug
-    # model in this scratch clone so preview release imports independently.
+    # HomeSafe's own Tandoor model is tracked alongside Gradle. Unlink its
+    # disposable copy so this preview release imports independently.
     lock = dest / "tandoor.lock"
     model = dest / "tandoor.xdl"
     if lock.is_file() and model.is_file() and not lock.is_symlink() and not model.is_symlink():
         data = lock.read_bytes()
-        if b"\n[import]\ndebug\n" in data and b"\n[import scope]\nandroid\n" in data:
+        if b"[import]" not in data and b"\n[import scope]\nandroid\n" in data:
             files = list(dest.rglob("tandoor.xdl"))
             if any(path.is_symlink() or not path.is_file() for path in files):
-                raise Blocked("expected regular Android debug model files")
+                raise Blocked("expected regular Android model files")
             for path in files:
                 path.unlink()
             lock.unlink()
@@ -512,7 +511,7 @@ def checkout(source, dest, env):
         or (dest / "tandoor.xdl").is_symlink()
         or any(dest.rglob("tandoor.xdl"))
     ):
-        raise Blocked("expected a fresh Gradle checkout or committed Android debug model")
+        raise Blocked("expected a fresh Gradle checkout or tracked Android model")
 
 
 def classify_message(message):
@@ -1908,7 +1907,7 @@ WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
 
 
 def _preview_models(root, env):
-    # checkout() removed the committed debug model, leaving the reviewed
+    # checkout() removed the tracked model, leaving the reviewed
     # module inventory in the Git index. Only those paths may be restaged.
     raw = run(root, env, ["git", "ls-files", "-z", "--", "tandoor.lock", "*.xdl"], "preview model inventory")
     paths = set(os.fsdecode(raw).split("\0")) - {""}

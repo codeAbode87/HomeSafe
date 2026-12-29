@@ -10,7 +10,7 @@ class HostCoverage(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        (self.root / "tandoor.lock").write_text("[compile :shared@test debug]\n[compile :fake-frigate@test]\n")
+        (self.root / "tandoor.lock").write_text("[compile :shared@test debug release]\n[compile :fake-frigate@test]\n")
         modules = []
         for name in ("shared", "fake-frigate"):
             folder = self.root / ".tandoor/debug" / (name + "@test") / "results"

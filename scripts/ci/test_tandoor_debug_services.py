@@ -79,7 +79,6 @@ class DebugServices(unittest.TestCase):
         self.assertEqual((env["RUNNER_OS"], env["TANDOOR_THREADS"], env["TANDOOR_HEAP"]), ("Linux", "2", "3g"))
         self.assertEqual(env["TANDOOR_STORE"], str(work / "store"))
         self.assertEqual(env["TANDOOR_CACHE"], "off")
-        self.assertIn("googleServices {}", (project / "androidApp/tandoor.xdl").read_text())
         self.assertEqual(json.loads((project / "androidApp/google-services.json").read_bytes()), self.config)
         if self.change_lock:
             (project / "tandoor.lock").write_text("changed")

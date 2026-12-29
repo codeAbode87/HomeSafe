@@ -35,7 +35,7 @@ class AxiomInventory(unittest.TestCase):
             project = self.root / name
             module = ":" + project.name
             server = name == "fake-frigate"
-            lock.append(f"[compile {module}@test{' debug' if not server else ''}]")
+            lock.append(f"[compile {module}@test{' debug release' if not server else ''}]")
             task = "test" if server else "testAndroidHostTest"
             out = self.root / ".tandoor/debug" / (project.name + "@test")
             for folder in (project / "build/test-results" / task, out / "results"):

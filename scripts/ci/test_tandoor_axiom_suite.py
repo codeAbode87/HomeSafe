@@ -260,7 +260,7 @@ class Capture(unittest.TestCase):
             manifest = scratch / "capture/classpaths.tsv"
             manifest.parent.mkdir()
             sha = "a" * 40
-            lock = b"[compile :core-model@test debug]\n[compile :fake-frigate@test]\n"
+            lock = b"[compile :core-model@test debug release]\n[compile :fake-frigate@test]\n"
             rows, modules = [], []
             for module, cls, name, task in ((MODULE, CLASS, METHOD, "testAndroidHostTest"),
                                             (SERVER, OTHER, SLOW, "test")):

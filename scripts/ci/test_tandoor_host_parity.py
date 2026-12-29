@@ -26,7 +26,7 @@ class HostParity(unittest.TestCase):
         for name in ("shared", "features/home", "fake-frigate"):
             module = Path(name).name
             server = name == "fake-frigate"
-            variant = "" if server else " debug"
+            variant = "" if server else " debug release"
             lock.append(f"[compile :{module}@test{variant}]")
             task = "test" if server else "testAndroidHostTest"
             native = Path(".tandoor/debug") / (module + "@test") / "results"
