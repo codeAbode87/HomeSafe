@@ -52,6 +52,7 @@ class StartupInputsTest(unittest.TestCase):
                      "scripts/ci/test_tandoor_startup_server.py",
                      "scripts/ci/tandoor_startup_model.py", "scripts/ci/tandoor_startup_snapshot.py",
                      "scripts/ci/test_tandoor_startup_model.py", "scripts/ci/test_tandoor_startup_snapshot.py",
+                     "scripts/ci/qualify_startup_model.py", "scripts/ci/test_tandoor_startup_qualification.py",
                      "scripts/ci/test_tandoor_startup.py", "scripts/ci/test_tandoor_startup_workflow.py"):
             with self.subTest(path=path):
                 self.commit(path)
