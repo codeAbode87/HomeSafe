@@ -1,10 +1,8 @@
 [versions]
-# 9.5 is still an alpha: it's what runs Compose Preview Screenshot Testing as an AGP test suite
-# (androidApp/build.gradle.kts), which replaced the deprecated standalone screenshot plugin.
+# For the shared modules' Android targets. The same version as `androidPlugin` in tandoor.xdl.
 agp = "9.6.0-alpha08"
 android-compileSdk = "37"
 android-minSdk = "33"
-android-targetSdk = "37"
 androidx-activity = "1.13.0"
 androidx-appcompat = "1.8.0"
 androidx-biometric = "1.4.0"
@@ -56,11 +54,7 @@ tracing = "2.0.5"
 uiautomator = "2.4.1"
 profileinstaller = "1.4.1"
 composeStabilityAnalyzer = "0.15.0"
-# Compose Preview Screenshot Testing's engine: renders :androidApp's @PreviewTest previews through
-# Layoutlib, as the AGP test suite in androidApp/build.gradle.kts.
-screenshot = "0.0.1-alpha17"
 
-googleServices = "4.6.0"
 playServicesLocation = "21.4.0"
 firebaseBom = "35.3.0"
 # The push path's picture and clip outlive the messaging service's callback; see HomeSafeMessagingService.
@@ -149,10 +143,7 @@ androidx-health-connect = { module = "androidx.health.connect:connect-client", v
 # Geofencing + fused location for automatic presence (GeofenceMonitor.android.kt).
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 
-screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }
-
 [plugins]
-androidApplication = { id = "com.android.application", version.ref = "agp" }
 androidMultiplatformLibrary = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 composeMultiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 composeCompiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
@@ -162,9 +153,4 @@ metro = { id = "dev.zacsweers.metro", version.ref = "metro" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 androidxRoom = { id = "androidx.room3", version.ref = "room" }
 kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
-googleServices = { id = "com.google.gms.google-services", version.ref = "googleServices" }
-androidTest = { id = "com.android.test", version.ref = "agp" }
-# Android lint for a Kotlin Multiplatform library module, which has none without it.
-androidLint = { id = "com.android.lint", version.ref = "agp" }
-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
 composeStabilityAnalyzer = { id = "com.github.skydoves.compose.stability.analyzer", version.ref = "composeStabilityAnalyzer" }

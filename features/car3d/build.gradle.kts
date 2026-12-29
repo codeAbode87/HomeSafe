@@ -1,5 +1,3 @@
-import com.skydoves.compose.stability.gradle.StabilityCheckTask
-import com.skydoves.compose.stability.gradle.StabilityDumpTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // The household's cars in 3D: the meshes tools/car-model makes, drawn with OpenGL on each platform.
@@ -8,9 +6,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
-    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
-    // the modules it depends on) would have nothing of this module's to read.
-    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeStabilityAnalyzer)
@@ -100,28 +95,6 @@ tasks.withType<AbstractTestTask>().configureEach {
     }
 }
 
-composeStabilityAnalyzer {
-    stabilityValidation {
-        enabled.set(true)
-        outputDir.set(layout.projectDirectory.dir("stability"))
-        failOnStabilityChange.set(providers.gradleProperty("composeStabilityStrict").orNull?.toBoolean() ?: true)
-    }
-}
-
-val androidStabilityInfo = files(layout.buildDirectory.file("stability/compileAndroidMain/stability-info.json")) {
-    builtBy("compileAndroidMain")
-}
-afterEvaluate {
-    tasks.withType<StabilityDumpTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-    tasks.withType<StabilityCheckTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-}
-
 composeCompiler {
     stabilityConfigurationFiles.add(isolated.rootProject.projectDirectory.file("compose_stability_config.conf"))
     if (providers.gradleProperty("composeCompilerReports").orNull == "true") {
@@ -132,16 +105,6 @@ composeCompiler {
 
 compose.resources {
     generateResClass = never
-}
-
-// One emulator runs one instrumented suite at a time (see androidApp/build.gradle.kts), so the
-// modules' device tests queue up behind each other rather than run side by side.
-tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":atlas:connectedAndroidDeviceTest")
-}
-
-lint {
-    ignoreTestSources = true
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

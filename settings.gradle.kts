@@ -44,10 +44,9 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-include(":androidApp")
+// The Android app itself (:androidApp, :baselineprofile) is Tandoor's alone: docs/tandoor-android.md.
 include(":app")
 include(":desktopApp")
-include(":baselineprofile")
 include(":fake-frigate")
 include(":core-model")
 include(":core-data")
