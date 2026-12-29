@@ -1,0 +1,155 @@
+name: Tandoor Axiom host inventory
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-axiom.yml'
+      - 'scripts/ci/tandoor_axiom*.py'
+      - 'scripts/ci/test_tandoor_axiom*.py'
+      - 'scripts/ci/tandoor_host_parity.py'
+      - 'scripts/ci/tandoor_hosts.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tandoor-axiom-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+      TANDOOR_THREADS: '2'
+      TANDOOR_HEAP: 3g
+      TANDOOR_REV: df78546939e7d7fe07fd1e9521f8aecf206fb55f
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.TANDOOR_REV }}
+          path: tandoor
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f # v0.14.0
+        with:
+          mode: install
+          version: v0.14.0
+
+      - name: Verify tools and build the pinned engine
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TANDOOR_REV" || { echo '::error::Engine revision mismatch'; exit 1; }
+          if [[ -z ${AXIOM_HOME:-} || "$(command -v axiom)" != "$AXIOM_HOME/bin/axiom" ||
+                ! -f "$AXIOM_HOME/libexec/axiom-agent-all.jar" || ! -f "$AXIOM_HOME/libexec/axiom-boot.jar" ||
+                "$(axiom --version)" != 'axiom 0.14.0' ]]; then
+            echo '::error::Axiom installation check failed'
+            exit 1
+          fi
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Compare full runs and verify selected test execution
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/host-inventory.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir "$scratch/home" "$scratch/tmp"
+          for tree in reference native; do
+            git clone --quiet --no-local --no-tags --depth=1 app "$scratch/$tree"
+            test "$(git -C "$scratch/$tree" rev-parse HEAD)" = "$GITHUB_SHA" || {
+              echo '::error::Application revision mismatch'
+              exit 1
+            }
+          done
+          # A build can read stdin. Keep the rest of the checks in a separate file.
+          cat > "$scratch/inventory.sh" <<'CHECK'
+          stage='Gradle reference run'
+          trap 'if (( $? != 0 )); then echo "::error::Failed during $stage"; fi' EXIT
+          cd "$scratch/reference"
+          echo 'Running the full Gradle reference'
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 testAndroidHostTest :fake-frigate:test > "$scratch/gradle.log"
+          stage='Gradle report validation'
+          python3 -B scripts/ci/tandoor_host_parity.py export --plan full --sha "$sha" --out "$scratch/reference.json"
+          stage='native capture'
+          cd "$scratch/native"
+          export TANDOOR_OUT="$PWD/build/classes/tandoor"
+          echo 'Recording all native host tests'
+          tandoor test --capture-axiom "$scratch/capture" --axiom-home "$AXIOM_HOME" \
+            --locked --again --once --variant debug --json > "$scratch/host.json"
+          inventory() {
+            python3 -B scripts/ci/tandoor_axiom_inventory.py --capture --sha "$sha" \
+              --host "$scratch/host.json" --reference "$scratch/reference.json" "$@"
+          }
+          stage='capture inventory comparison'
+          captured="$scratch/capture/classpaths.tsv"
+          inventory --manifest "$captured"
+          # Capture exports the normal launch settings. The control edits only
+          # a method body, so neither preparation may change the launch plan.
+          check_preparation() {
+            inventory --manifest "$1" --preparation "$2"
+            cmp -s "$captured" "$1"
+          }
+          echo 'Checking the unchanged selection'
+          stage='Axiom snapshot'
+          axiom snapshot --repo . --target android --manifest "$scratch/capture/classpaths.tsv" \
+            --witness-dir "$scratch/capture/witnesses" --out "$scratch/golden.axg" > "$scratch/snapshot.log"
+          stage='Axiom pack'
+          axiom pack --golden "$scratch/golden.axg" --out "$scratch/golden.axb" > "$scratch/pack.log"
+          stage='unchanged preparation'
+          tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/prepared.tsv" > "$scratch/prepare.json"
+          stage='prepared inventory comparison'
+          check_preparation "$scratch/prepared.tsv" "$scratch/prepare.json"
+          stage='unchanged checkout check'
+          git diff --quiet "$sha" --
+          select_tests() {
+            stage="$1 selection"
+            test ! -e "$scratch/$1.txt"
+            test ! -L "$scratch/$1.txt"
+            test ! -e "$scratch/$1.reasons.tsv"
+            test ! -L "$scratch/$1.reasons.tsv"
+            axiom select --repo . --target android --manifest "$scratch/$2.tsv" \
+              --golden "$scratch/golden.axb" --reasons-out "$scratch/$1.reasons.tsv" --out "$scratch/$1.txt" > "$scratch/$1.log"
+            stage="$1 selection validation"
+            python3 -B scripts/ci/tandoor_axiom_control.py "$1" "$scratch"
+          }
+          select_tests unchanged prepared
+          echo 'Checking selection after a controlled production edit'
+          stage='controlled edit'
+          python3 -B scripts/ci/tandoor_axiom_control.py edit "$scratch"
+          stage='edited preparation'
+          tandoor prepare-axiom --locked --once --variant debug --json --output "$scratch/edited.tsv" > "$scratch/edited.json"
+          stage='edited inventory comparison'
+          check_preparation "$scratch/edited.tsv" "$scratch/edited.json"
+          select_tests edited edited
+          stage='selected test execution'
+          python3 -B scripts/ci/tandoor_axiom_execution.py "$scratch" > "$scratch/execution.log"
+          echo 'Verified selected test execution after the controlled edit'
+          touch "$scratch/inventory-complete"
+          CHECK
+          # Keep raw diagnostics and IDs local, including failures from test workers.
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
+            TANDOOR_STRICT_IMPORT=1 AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
+            TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" scratch="$scratch" sha="$GITHUB_SHA" \
+            bash -euo pipefail "$scratch/inventory.sh" </dev/null 2>"$scratch/diagnostics"
+          if [[ ! -f "$scratch/inventory-complete" || -L "$scratch/inventory-complete" ]]; then
+            echo '::error::Inventory script did not complete'
+            exit 1
+          fi

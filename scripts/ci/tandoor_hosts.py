@@ -12,7 +12,11 @@ def check_counts(entry, total):
             raise ValueError(f"Inconsistent {field} in {entry.get('module', 'summary')}")
 
 
-def verify(root, report):
+def host_output(root, capture):
+    return root / ("build/classes/tandoor/debug" if capture else ".tandoor/debug")
+
+
+def verify(root, report, *, capture=False):
     root = root.resolve()
     lock = (root / "tandoor.lock").read_text()
     expected = set(re.findall(r"^\[compile (:[^ ]+)@test(?: debug)?\]$", lock, re.M))
@@ -31,12 +35,13 @@ def verify(root, report):
     if report.get("ok") is not True or report.get("broken") or report.get("failures"):
         raise ValueError("Unsuccessful host tests")
 
+    results = "capture-results" if capture else "results"
     total = 0
     for entry in report["modules"]:
         name = entry["module"]
         folder = (root / entry["xml"]).resolve(strict=True)
         if (name not in expected or entry.get("same") is not False
-                or folder != root / ".tandoor/debug" / (name[1:] + "@test") / "results"):
+                or folder != host_output(root, capture) / (name[1:] + "@test") / results):
             raise ValueError(f"Unexpected, duplicate or stale host results for {name}")
         expected.remove(name)
         count = 0
