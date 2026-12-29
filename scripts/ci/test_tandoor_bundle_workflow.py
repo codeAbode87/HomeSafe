@@ -40,7 +40,7 @@ class BundleWorkflow(unittest.TestCase):
     def test_fixture_uses_protected_engine_pin(self):
         protected = (WORKFLOWS / "tandoor-release.yml").read_text()
         sha = re.search(r"repository: aglose/tandoor\s+ref: ([a-f0-9]{40})\n", protected)[1]
-        self.assertIn(f"matrix.check == 'release-fixture' &&\n            '{sha}' || ", WORKFLOW)
+        self.assertIn(f"      ENGINE_SHA: {sha}\n", WORKFLOW)
         self.assertIn('ref: ${{ env.ENGINE_SHA }}', WORKFLOW)
         self.assertIn('test "$(git rev-parse HEAD)" = "$ENGINE_SHA"', WORKFLOW)
         self.assertIn('ref: ${{ github.sha }}', WORKFLOW)

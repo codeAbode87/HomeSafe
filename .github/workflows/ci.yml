@@ -1177,7 +1177,7 @@ jobs:
             *) echo "::error::Missing or invalid unit test plan"; exit 1 ;;
           esac
           # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
-          # selected here: tandoor-native.yml runs there by itself.
+          # selected here: tandoor-native.yml runs there every night.
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             jq -e '.["already-tested"].outputs | .model == "false" or
               (.model == "true" and .native == "true")' <<< "$NEEDS" >/dev/null || {

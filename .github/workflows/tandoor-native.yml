@@ -20,8 +20,13 @@ on:
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
+  # Pull requests run this before they merge (ci.yml). main runs it every night, and when the lock
+  # changes, so that the saved downloads match it.
+  schedule:
+    - cron: '37 8 * * *'
   push:
     branches: [main]
+    paths: [tandoor.lock]
 
 permissions:
   contents: read
@@ -328,7 +333,7 @@ jobs:
           retention-days: 3
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/tandoor-store/files
           key: ${{ steps.downloads.outputs.cache-primary-key }}

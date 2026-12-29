@@ -47,7 +47,8 @@ also run the strict debug comparison below as the last native step. It uses
 a disposable clone of the tested commit with a fresh Gradle home and no
 inherited tokens. Gradle downloads its wrapper distribution, daemon JDK
 and dependencies as needed. A mismatch fails the native job. Other native
-runs, including the standalone push to `main`, stay Gradle-free.
+runs stay Gradle-free. That includes the standalone run on `main`, which starts every
+night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
 secrets. Gradle still supports Axiom selection and recording and the local
