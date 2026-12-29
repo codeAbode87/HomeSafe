@@ -131,6 +131,11 @@ ffmpeg = { module = "org.bytedeco:ffmpeg", version.ref = "ffmpeg" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-ktor3 = { module = "io.coil-kt.coil3:coil-network-ktor3", version.ref = "coil" }
 metrox-viewmodel-compose = { module = "dev.zacsweers.metro:metrox-viewmodel-compose", version.ref = "metro" }
+# Gradle's Kotlin, Metro and stability analyzer plugins add these three themselves, at the plugin's own
+# version. Tandoor's build files (tandoor.xdl) name them, so each shares its plugin's version line.
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
+metro-runtime = { module = "dev.zacsweers.metro:runtime", version.ref = "metro" }
+compose-stability-runtime = { module = "com.github.skydoves:compose-stability-runtime", version.ref = "composeStabilityAnalyzer" }
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-tracing = { module = "androidx.tracing:tracing", version.ref = "tracing" }
 androidx-tracing-wire = { module = "androidx.tracing:tracing-wire", version.ref = "tracing" }

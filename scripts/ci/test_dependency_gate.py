@@ -285,6 +285,133 @@ class GateTest(unittest.TestCase):
         head = self.commit(DEPENDABOT, {"gradle/libs.versions.toml": CATALOG.replace("3.5.2", "3.6.0")})
         self.assertNeedsAPerson(head, "not all first on the branch")
 
+    # tandoor.lock, in a repository that has one.
+
+    def start_with_lock(self):
+        self.base = self.commit("someone", {"tandoor.lock": "lock for ktor 3.5.2\n", "tandoor.xdl": "project {}\n",
+                                            "app/tandoor.xdl": "ktor\n"})
+
+    def with_lock(self, head, lock="lock for ktor 3.6.0\n", main=None):
+        return dependency_gate.evaluate(dependency_gate.Repo(self.dir.name), self.base, head, main,
+                                        lock.encode() if lock else None)
+
+    def assertLock(self, verdict, simple, refresh, because=None):
+        self.assertEqual((simple, refresh), (verdict.simple, verdict.refresh_lock), verdict.as_markdown())
+        if because:
+            self.assertIn(because, verdict.lock_problem)
+        else:
+            self.assertIsNone(verdict.lock_problem)
+
+    BUMP = {"gradle/libs.versions.toml": CATALOG.replace("3.5.2", "3.6.0")}
+    RIGHT = {"tandoor.lock": "lock for ktor 3.6.0\n"}
+
+    def test_stale_lock_is_refused_and_can_be_refreshed(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, self.BUMP)
+        self.assertLock(self.with_lock(head), False, True, "not what `tandoor lock` writes")
+
+    def test_right_lock_is_accepted(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, self.BUMP)
+        verdict = self.with_lock(self.commit(REPAIR, self.RIGHT))
+        self.assertLock(verdict, True, False)
+        self.assertEqual(0, verdict.other_commits)
+        self.assertEqual([], verdict.held_back)
+        self.assertIn("tandoor.lock", verdict.as_markdown())
+
+    def test_update_that_needs_no_new_lock(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, self.BUMP)
+        self.assertLock(self.with_lock(head, "lock for ktor 3.5.2\n"), True, False)
+
+    def test_tampered_lock_is_refused_and_not_tried_for_ever(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, self.BUMP)
+        for lock in ("lock for ktor 3.6.0", "lock for ktor 3.6.0\nlibrary evil\n", "", "lock for ktor 3.5.2\n\n"):
+            with self.subTest(lock):
+                head = self.commit(REPAIR, {"tandoor.lock": lock})
+                self.assertLock(self.with_lock(head), False, False, "not what `tandoor lock` writes")
+
+    def test_lock_tampered_with_by_the_only_commit(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, {**self.BUMP, "tandoor.lock": "evil\n"})
+        self.assertLock(self.with_lock(head), False, True, "not what `tandoor lock` writes")
+
+    def test_lock_changed_without_the_catalog(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, {"relay/requirements.txt": REQUIREMENTS.replace("0.34.0", "0.35.0"),
+                                        "tandoor.lock": "evil\n"})
+        self.assertFalse(self.with_lock(head, "lock for ktor 3.5.2\n").simple)
+        self.assertFalse(self.with_lock(head, None).simple)
+
+    def test_deleted_lock(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, self.BUMP, delete=["tandoor.lock"])
+        self.assertFalse(self.with_lock(head).simple)
+
+    def test_no_lock_to_compare_with(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, self.BUMP)
+        self.assertLock(self.with_lock(self.commit(REPAIR, self.RIGHT), None), False, False, "could not be made")
+
+    def test_updates_that_do_not_touch_the_catalog_need_no_lock(self):
+        self.start_with_lock()
+        head = self.commit(DEPENDABOT, {"relay/requirements.txt": REQUIREMENTS.replace("0.34.0", "0.35.0")})
+        self.assertLock(self.with_lock(head, None), True, False)
+
+    def test_other_files_beside_the_right_lock(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, self.BUMP)
+        for path in ("shared/src/Greeting.kt", "notes.txt", "app/tandoor.lock", "ci/tandoor.lock.snapshot"):
+            with self.subTest(path):
+                head = self.commit(REPAIR, {**self.RIGHT, path: "x\n"})
+                self.assertFalse(self.with_lock(head).simple)
+                self.commit(REPAIR, {"shared/src/Greeting.kt": SOURCE},
+                            delete=[] if path in MAIN else [path])
+
+    def test_build_files_the_lock_is_made_from(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, self.BUMP)
+        head = self.commit(REPAIR, {"app/tandoor.xdl": "evil\n", **self.RIGHT})
+        self.assertLock(self.with_lock(head), False, False, "`app/tandoor.xdl`")
+
+    def test_not_from_dependabot_is_not_refreshed(self):
+        self.start_with_lock()
+        verdict = self.with_lock(self.commit("someone", self.BUMP))
+        self.assertEqual((False, False), (verdict.simple, verdict.refresh_lock))
+        verdict = self.with_lock(self.commit("someone", self.RIGHT))
+        self.assertEqual((False, False), (verdict.simple, verdict.refresh_lock))
+
+    def test_repair_after_a_refresh_is_refreshed_again(self):
+        self.start_with_lock()
+        self.commit(DEPENDABOT, {"gradle/libs.versions.toml": CATALOG.replace("3.5.2", "3.6.0").replace("2.4.20", "2.5.0")})
+        self.commit(REPAIR, {"tandoor.lock": "lock for both\n"})
+        verdict = self.with_lock(self.commit(REPAIR, self.BUMP))
+        self.assertLock(verdict, False, True, "not what `tandoor lock` writes")
+        self.assertEqual(1, verdict.other_commits)
+        verdict = self.with_lock(self.commit(REPAIR, self.RIGHT))
+        self.assertLock(verdict, True, False)
+        self.assertEqual(1, len(verdict.held_back))
+
+    def test_main_moved_on(self):
+        self.start_with_lock()
+        for changed, stuck in (({"shared/src/Greeting.kt": "x\n"}, False), ({"app/tandoor.xdl": "other\n"}, True),
+                               ({"tandoor.lock": "other\n"}, True)):
+            with self.subTest(changed):
+                self.git("checkout", "--quiet", "-B", "main", self.base)
+                main = self.commit("someone", changed)
+                self.git("checkout", "--quiet", "-B", "update", self.base)
+                self.commit(DEPENDABOT, self.BUMP)
+                verdict = self.with_lock(self.commit(REPAIR, self.RIGHT), main=main)
+                self.assertLock(verdict, not stuck, False, "main has changed" if stuck else None)
+
+    def test_catalog_versions_that_are_not_one_version(self):
+        for version in ("3.+", "[3.0,4.0)", "../../evil", "", "3.6.0 "):
+            with self.subTest(version):
+                self.git("checkout", "--quiet", "--detach", self.base)
+                head = self.commit(DEPENDABOT, {"gradle/libs.versions.toml": CATALOG.replace("3.5.2", version)})
+                self.assertNeedsAPerson(head, "not one exact version")
+
     # The command line.
 
     def test_exit_status_and_reports(self):

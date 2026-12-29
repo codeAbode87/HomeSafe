@@ -8,7 +8,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api ["org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
+    api [:libs.kotlin.stdlib]
     implementation [
       :projects.shared,
       :projects.icons,
@@ -22,13 +22,13 @@ kmpLibrary {
       :libs.metrox.viewmodel.compose,
       :libs.ktor.client.core,
       :libs.kotlinx.datetime,
-      "dev.zacsweers.metro:runtime:1.6.1",
-      "com.github.skydoves:compose-stability-runtime:0.15.0",
+      :libs.metro.runtime,
+      :libs.compose.stability.runtime,
     ]
   }
-  androidMain { implementation ["dev.zacsweers.metro:runtime:1.6.1"] }
+  androidMain { implementation [:libs.metro.runtime] }
 
   compose { stabilityFiles ["compose_stability_config.conf"] }
-  metro { version "1.6.1" }
+  metro { version :libs.versions.metro }
   serialization {}
 }

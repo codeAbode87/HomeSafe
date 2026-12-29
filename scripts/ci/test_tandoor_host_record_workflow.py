@@ -8,8 +8,9 @@ import textwrap
 import unittest
 
 
-WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-host-record.yml").read_text()
-REV = "2f0e06d958e520fa68a50af846f1b04b5dbe5c55"
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = (ROOT / ".github/workflows/tandoor-host-record.yml").read_text()
+REV = (ROOT / "tandoor.version").read_text().strip()
 MANUAL = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
 
 

@@ -69,7 +69,7 @@ def collect(root, plan, sha, host=None, *, native_capture=False):
     root = root.resolve()
     require(plan in ("native", "full", "capture") and (plan == "native") == (host is not None))
     require(not native_capture or plan == "native")
-    locked = re.findall(r"^\[compile (:[^ ]+)@test(?: debug)?\]$", (root / "tandoor.lock").read_text(), re.M)
+    locked = re.findall(r"^\[compile (:[^ ]+)@test(?: (?:\w+ )*debug(?: \w+)*)?\]$", (root / "tandoor.lock").read_text(), re.M)
     modules = set(locked)
     require(len(modules) == len(locked) and ":fake-frigate" in modules and len(modules) > 1)
     folders = {}

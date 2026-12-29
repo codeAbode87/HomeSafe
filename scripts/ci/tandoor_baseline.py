@@ -34,6 +34,7 @@ FIELDS = (("test.serverUrl", "TEST_SERVER_URL", "http://10.0.2.2:8971"),
           ("test.username", "TEST_USERNAME", "admin"),
           ("test.password", "TEST_PASSWORD", "correct-horse"))
 PROFILES = {"baseline-prof.txt", "startup-prof.txt"}
+WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
 
 
 if __package__:
@@ -86,10 +87,16 @@ def revision(source, env):
     return sha
 
 
+def logins():
+    # The tracked model reads the first file and the Gradle reference the second.
+    return {"local.properties": "".join(f"{field}={value}\n" for _, field, value in FIELDS),
+            "local.credentials.properties": "".join(f"{name}={value}\n" for name, _, value in FIELDS)}
+
+
 def snapshot(source, work, env, sha):
     root = work / "app"
     root.mkdir()
-    # No untracked inputs, Git configuration, existing locks or generated XDL.
+    # No untracked inputs or Git configuration.
     archive = work / "source.tar"
     subprocess.run(["git", "archive", "--format=tar", "-o", archive, sha],
                    cwd=source, env=env, check=True, stderr=subprocess.DEVNULL)
@@ -98,8 +105,6 @@ def snapshot(source, work, env, sha):
             path = Path(entry.name)
             require((entry.isdir() or entry.isfile()) and not path.is_absolute() and ".." not in path.parts,
                     "Unexpected source archive entry")
-            if path.name in ("tandoor.xdl", "tandoor.lock"):
-                continue
             require(path.name not in {"local.properties", "local.credentials.properties", "keystore.properties",
                                        "google-services.json", ".tandoor"} and
                     (path.suffix.lower() not in {".ks", ".jks", ".keystore", ".p12", ".pfx"} or str(path) == KEY),
@@ -107,9 +112,9 @@ def snapshot(source, work, env, sha):
             tar.extract(entry, root, filter="data")
     archive.unlink()
     require(digest(root / KEY) == KEY_SHA, "Unknown debug key")
-    with (root / "local.credentials.properties").open("x") as out:
-        for name, _, value in FIELDS:
-            out.write(f"{name}={value}\n")
+    for name, text in logins().items():
+        with (root / name).open("x") as out:
+            out.write(text)
 
 
 def capture_failure(work, report):
@@ -178,7 +183,7 @@ def capture_failure(work, report):
     return "Unclassified capture failure"
 
 
-def engine(work, env, command, *args, pending=False):
+def engine(work, env, command, *args):
     print(f"Running {command} for {VARIANT}", flush=True)
     recording = command == "device-test" and "--profile-output" in args
     try:
@@ -198,48 +203,43 @@ def engine(work, env, command, *args, pending=False):
             report = {}
         if proc.returncode != 0 or report.get("ok") is not True:
             raise Blocked("device-test failed. " + capture_failure(work, report))
-    if pending:
-        expected = "- :androidApp: these fields of BuildConfig are not the same in Gradle and in the build files: "
-        expected += ", ".join(sorted(field for _, field, _ in FIELDS))
-        require(proc.returncode != 0 and report["ok"] is False and
-                [e["message"] for e in report["errors"]] == ["Android-only import differs from Gradle:", expected]
-                and (work / "app/.tandoor/import-pending").is_file(), "Unexpected first import result")
-    else:
-        require(proc.returncode == 0 and report["ok"] is True, f"{command} failed")
-        if command in ("import", "check"):
-            require(report["variant"] == VARIANT and report["gaps"] == report["order"] == [],
-                    "Gradle comparison differs")
+    require(proc.returncode == 0 and report["ok"] is True, f"{command} failed")
+    if command == "check":
+        require(report["variant"] == VARIANT and report["gaps"] == report["order"] == [],
+                "Gradle comparison differs")
     return report
 
 
-def import_project(work, env):
-    root = work / "app"
-    # Extract the model before providing Tandoor's localProperty values. This
-    # keeps the release build's literal empty fields independent of this fixture.
-    engine(work, env, "import", "--android-only", pending=True)
-    model = json.loads((root / ".tandoor/gradle.json").read_text())
-    modules = {m["path"]: m for m in model["modules"]}
-    for name, package in ((":androidApp", APP), (":baselineprofile", TEST)):
-        m = modules[name]
-        settings = m["effective"]
-        build, = [b for b in m["android"]["buildTypes"] if b["name"] == VARIANT]
-        require(m["variant"] == VARIANT and settings["applicationId"] == package
-                and build["minify"] is False and build["signing"] == "debug"
-                and build["debuggable"] is (package == TEST), "Wrong profile build type")
+def check_model(work, env):
+    """Require the tracked model to describe the profile target and its generator."""
+    for module, package in ((":androidApp", APP), (":baselineprofile", TEST)):
+        report = json.loads(run(work / "app", env, "tandoor", "show", module, "--json", "--once"))
+        model = {row["path"]: row["value"] for row in report["values"]}
+
+        def setting(name, build=VARIANT):
+            prefix = f'buildTypes["{build}"].'
+            if prefix + name in model:
+                return model[prefix + name]
+            return setting(name, model[prefix + "like"].removeprefix(":")) if prefix + "like" in model else None
+
+        require(setting("signing") == ":debug" and not setting("minify")
+                and bool(setting("debuggable")) is (package == TEST), "Wrong profile build type")
         if package == APP:
-            require(settings["profileable"] is True and settings["testOnly"] is False
-                    and Path(settings["signing"]["file"]) == root / KEY, "Wrong profile target")
+            require(model["applicationId"] == APP and setting("applicationIdSuffix") is None
+                    and setting("profileable") is True
+                    and f'androidApp/{model["debugKeystore"]}' == KEY, "Wrong profile target")
         else:
-            args = settings["device"]["runnerArguments"]
-            require(m["android"]["selfInstrumenting"] is True and settings["device"]["runner"] == RUNNER
-                    and json.loads(args["targetAppId"]["value"]) == APP
-                    and json.loads(args["androidx.benchmark.suppressErrors"]["value"]) == "EMULATOR,LOW-BATTERY,UNLOCKED",
+            device = "testing.device.runner"
+            require(model["namespace"] == TEST and model["selfInstrumenting"] is True and model[device] == RUNNER
+                    and model[device + 'Arguments["targetAppId"]'] == APP
+                    and model[device + 'Arguments["androidx.benchmark.suppressErrors"]'] == "EMULATOR,LOW-BATTERY,UNLOCKED",
                     "Wrong generator runner")
-    with (root / "local.properties").open("x") as out:
-        for _, field, value in FIELDS:
-            out.write(f"{field}={value}\n")
-    engine(work, env, "import", "--android-only", "--model", ".tandoor/gradle.json", "--offline")
-    engine(work, env, "check", "--android-only", "--gradle", "--offline")
+
+
+def without_gradle(work):
+    require(not any(os.path.lexists(work / name) for name in
+                    ("gradle", "app/.gradle", *(f"app/{wrapper}" for wrapper in WRAPPERS))),
+            "Tandoor builds must not use Gradle")
 
 
 def apk_paths(work, env):
@@ -294,8 +294,13 @@ def services_check(action, *args):
         raise Blocked("Invalid Google Services input or generated resources") from None
 
 
+def model_digest(root):
+    files = sorted(root.rglob("tandoor.xdl"))
+    return hashlib.sha256("".join(f"{path.relative_to(root)} {digest(path)}\n" for path in files).encode()).hexdigest()
+
+
 def inputs(root):
-    return dict(weather=weather_evidence(root), weather_sha256=digest(root / weather.WEATHER_API),
+    return dict(model=model_digest(root), weather=weather_evidence(root), weather_sha256=digest(root / weather.WEATHER_API),
                 services=services_check(firebase.evidence, root))
 
 
@@ -322,20 +327,24 @@ def assemble(source, work, *, fixture_weather=False, services=None):
     initial = inputs(root)
     require((initial["weather"] is not None) == fixture_weather, "Wrong weather mode")
     require(staged == initial["services"], "Changed Google Services input")
-    import_project(work, env)
-    args = ("device-test", ":baselineprofile", "--assemble-only")
+    check_model(work, env)
+    for name in WRAPPERS:
+        (root / name).unlink()
+    lock = root / "tandoor.lock"
+    locked = digest(lock)
+    args = ("device-test", ":baselineprofile", "--assemble-only", "--locked")
     original = inspect_pair(work, env, engine(work, env, *args))
     native_services(work, env)
     require(inputs(root) == initial, "Qualification inputs changed")
-    lock = work / "app/tandoor.lock"
-    locked = digest(lock)
+    require(digest(lock) == locked, "Build changed the lock")
     replay = work / "replay"
     require(not replay.exists(), "Replay directory already exists")
     clean = dict(env, TANDOOR_OUT=str(replay))
-    rebuilt = inspect_pair(work, clean, engine(work, clean, *args, "--locked", "--offline"))
+    rebuilt = inspect_pair(work, clean, engine(work, clean, *args, "--offline"))
     require(original == rebuilt and digest(lock) == locked, "Clean replay changed APKs or lock")
     native_services(work, clean)
     require(inputs(root) == initial, "Qualification inputs changed during replay")
+    without_gradle(work)
     require(revision(source, env) == sha, "Baseline revision changed during qualification")
     with (work / "qualified.json").open("x") as file:
         json.dump(dict(sha=sha, lock=locked, pair=original, **initial), file)

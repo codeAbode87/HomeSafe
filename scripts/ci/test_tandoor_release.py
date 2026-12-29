@@ -1,17 +1,22 @@
 """Synthetic candidate checks. No signing tools or credentials required."""
+import base64
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from scripts.ci import tandoor_release as release
 from scripts.ci.tandoor_release import (
-    ReleaseVersion, build_candidate, check_release_signing, ci_version, ci_version_inputs,
-    representative_version, verify_bundles, version_preflight,
+    ReleaseVersion, build_candidate, check_release_model, checkout_model, ci_version, ci_version_inputs,
+    representative_version, verify_bundles, verify_candidate, version_preflight,
 )
 
 
@@ -33,13 +38,13 @@ class ReleaseVersionTest(unittest.TestCase):
             version = representative_version(self.project)
         self.assertEqual((version.code, version.name), (2, "2.4.1"))
         self.assertEqual(version.flags, ["-PversionCode=2", "-PreleasePr=1"])
-        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "2", "ORG_GRADLE_PROJECT_releasePr": "1"})
+        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "2", "ORG_GRADLE_PROJECT_appVersionBase": "2.4.1"})
 
     def test_without_pr_uses_plain_base(self):
         version = ReleaseVersion(self.project, 42)
         self.assertEqual(version.name, "2.4")
         self.assertEqual(version.flags, ["-PversionCode=42"])
-        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "42"})
+        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "2.4"})
 
     def test_bad_inputs_block(self):
         for run in ("", "0", "-1", "01", "1\n", "１", "2147483647", "2 -PpreviewBuild=true"):
@@ -144,84 +149,125 @@ class CiVersionTest(unittest.TestCase):
                     ci_version(self.project, data)
 
 
-class SigningModelTest(unittest.TestCase):
+class ReleaseModelTest(unittest.TestCase):
+    """The tracked model must sign with the upload key, need Firebase and take the version it is given."""
+
     def setUp(self):
-        self.file = Mock()
-        self.store = Path("/private/work/upload.jks")
-        self.alias = "Private Alias"
-        self.release = {"name": "release", "signing": "release"}
-        self.android = {"buildTypes": [{"name": "debug", "signing": "debug"}, self.release],
-                        "keys": {"debug": "/private/debug.ks", "release": str(self.store)}}
-        self.signing = {"file": str(self.store), "alias": self.alias}
-        self.app = {"path": ":androidApp", "variant": "release", "android": self.android,
-                    "effective": {"signing": self.signing}}
-        self.version = SimpleNamespace(code=43, name="2.3.42")
-        for values in (self.android, self.app["effective"]):
-            values.update(versionCode=43, versionName="2.3.42")
-        self.modules = [{"path": ":shared"}, self.app]
+        self.values = {
+            'buildTypes["release"].signing': ":release",
+            'signing["release"].storeFile.env': "ANDROID_KEYSTORE_FILE",
+            'signing["release"].storePassword.env': "ANDROID_KEYSTORE_PASSWORD",
+            'signing["release"].keyAlias.env': "ANDROID_KEY_ALIAS",
+            'signing["release"].keyPassword.env': "ANDROID_KEY_PASSWORD",
+            "googleServices": "{}", "googleServices.optionalIn[0]": ":debug",
+            "versionCode.property": "versionCode", "versionCode.otherwise": 1,
+            "versionName.property": "appVersionBase",
+        }
+        self.report = {"path": ":androidApp", "kind": "androidApplication"}
+        self.driver = SimpleNamespace(tandoor=Mock(side_effect=lambda *_: dict(
+            self.report, values=[{"path": k, "value": v} for k, v in self.values.items()])))
 
     def check(self, label=None):
-        self.file.read_bytes.return_value = json.dumps({"modules": self.modules}).encode()
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             if label is None:
-                check_release_signing(self.file, self.store, self.alias, self.version)
+                check_release_model(self.driver, "project", {})
             else:
                 with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
-                    check_release_signing(self.file, self.store, self.alias, self.version)
-        self.assertEqual(out.getvalue(), "" if label is None else f"model.signing.{label}\n")
+                    check_release_model(self.driver, "project", {})
+        self.assertEqual(out.getvalue(), "" if label is None else f"model.{label}\n")
         self.assertEqual(err.getvalue(), "")
 
-    def test_release_config_and_effective_selection_match(self):
+    def test_release_model_matches(self):
         self.check()
+        self.driver.tandoor.assert_called_once_with("project", {}, "show", "release", ":androidApp")
 
-    def test_requires_exact_declared_and_effective_version(self):
-        for values in (self.android, self.app["effective"]):
-            for key, invalid in (("versionCode", (1, "43", 43.0, True)), ("versionName", ("2.3", "2.3.42-preview", None))):
-                original = values.pop(key)
-                self.check("version")
-                for value in invalid:
-                    values[key] = value
-                    self.check("version")
-                values[key] = original
+    def test_missing_or_malformed_report(self):
+        for key, value in (("path", ":app"), ("kind", "androidLibrary"), ("kind", None)):
+            with self.subTest(key=key), patch.dict(self.report, {key: value}):
+                self.check("report")
+        for result in (OSError("/private/model"), {}, None, dict(self.report, values=None)):
+            self.driver.tandoor.side_effect = [result]
+            self.check("report")
 
-    def test_requires_one_release_app(self):
-        self.modules.append(self.app)
-        self.check("variant")
-        self.modules.pop()
-        self.app["variant"] = "debug"
-        self.check("variant")
-        self.modules.pop()
-        self.check("variant")
-
-    def test_missing_or_malformed_model(self):
-        for value in (OSError("/private/model"), b"::error::private", b'{"modules":null}'):
-            self.file.read_bytes.side_effect = [value]
-            self.check("variant")
+    def test_duplicate_values_block(self):
+        rows = [{"path": 'buildTypes["release"].signing', "value": v} for v in (":debug", ":release")]
+        self.driver.tandoor.side_effect = [dict(self.report, values=rows)]
+        self.check("report")
 
     def test_debug_fallback_and_unsigned_release(self):
-        for config in ("debug", None):
-            self.release["signing"] = config
-            self.check("config")
-        del self.release["signing"]
-        self.check("config")
+        for value in (":debug", None, "release"):
+            with patch.dict(self.values, {'buildTypes["release"].signing': value}):
+                self.check("signing")
+        del self.values['buildTypes["release"].signing']
+        self.check("signing")
 
-    def test_requires_both_store_paths(self):
-        for entry, key in ((self.android["keys"], "release"), (self.signing, "file")):
-            for value in ("upload.jks", "/private/other.jks", None):
-                entry[key] = value
-                self.check("store")
-            del entry[key]
-            self.check("store")
-            entry[key] = str(self.store)
-        self.app["effective"]["signing"] = None
-        self.check("store")
+    def test_every_signing_input_comes_only_from_its_own_variable(self):
+        for name in ("storeFile", "storePassword", "keyAlias", "keyPassword"):
+            key = f'signing["release"].{name}'
+            for change in ({key + ".env": "OTHER"}, {key + ".otherwise": "android"}, {key: "debug-signing.ks"}):
+                with self.subTest(change), patch.dict(self.values, change):
+                    self.check("signing")
+            with patch.dict(self.values):
+                del self.values[key + ".env"]
+                self.check("signing")
 
-    def test_missing_or_changed_alias(self):
-        self.signing["alias"] = "::error::private"
-        self.check("alias")
-        del self.signing["alias"]
-        self.check("alias")
+    def test_release_needs_google_services(self):
+        with patch.dict(self.values, {"googleServices.optionalIn[1]": ":release"}):
+            self.check("services")
+        del self.values["googleServices"]
+        self.check("services")
+
+    def test_version_comes_from_the_job(self):
+        for key in ("versionCode", "versionName"):
+            for value in ("other", None):
+                with self.subTest(key=key), patch.dict(self.values, {key + ".property": value}):
+                    self.check("version")
+            with patch.dict(self.values):
+                del self.values[key + ".property"]
+                self.check("version")
+
+
+class CheckoutModelTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.app = self.root / "app"
+        self.app.mkdir()
+        self.env = dict(PATH=os.environ["PATH"], HOME=str(self.root), GIT_CONFIG_NOSYSTEM="1")
+        self.driver = SimpleNamespace(run=self.run_git)
+        (self.app / "tandoor.lock").write_text("tracked")
+        (self.app / ".gitignore").write_text("google-services.json\n")
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "model")
+        self.sha = self.git("rev-parse", "HEAD").decode().strip()
+
+    def git(self, *args):
+        return self.run_git(self.app, self.env, ["git", *args], "")
+
+    def run_git(self, root, env, args, stage):
+        return subprocess.run(args, cwd=root, env=env, check=True, stdout=subprocess.PIPE).stdout
+
+    def test_keeps_the_committed_model_and_leaves_out_local_files(self):
+        (self.app / "tandoor.lock").write_text("edited")
+        (self.app / "google-services.json").write_text("private")
+        checkout_model(self.driver, self.app, self.root / "project", self.env, self.sha)
+        self.assertEqual((self.root / "project/tandoor.lock").read_text(), "tracked")
+        self.assertFalse((self.root / "project/google-services.json").exists())
+
+    def test_another_commit_or_an_unclean_checkout_blocks(self):
+        with self.assertRaises(ValueError):
+            checkout_model(self.driver, self.app, self.root / "wrong", self.env, "a" * 40)
+        for name in ("extra", "google-services.json"):
+            def run(root, env, args, stage, name=name):
+                result = self.run_git(root, env, args, stage)
+                if stage == "clone":
+                    Path(args[-1], name).touch()
+                return result
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                checkout_model(SimpleNamespace(run=run), self.app, self.root / f"with-{name}", self.env, self.sha)
 
 
 class CandidateTest(unittest.TestCase):
@@ -235,14 +281,27 @@ class CandidateTest(unittest.TestCase):
         self.store.touch()
         self.lock = self.project / "tandoor.lock"
         self.lock.write_bytes(b"original")
+        self.module = self.project / "androidApp/tandoor.xdl"
+        self.module.parent.mkdir()
+        for path in (self.project / "tandoor.xdl", self.module):
+            path.write_bytes(b"original")
+        self.reset()
         self.bundle = self.project / "private.aab"
         self.bundle.touch()
         self.report = {"signed": True, "bundle": str(self.bundle)}
         self.driver = SimpleNamespace(Blocked=Blocked, tandoor=Mock(return_value=self.report))
-        self.signing = {"RELEASE_KEY_PASSWORD": "private-password"}
+        self.signing = {"ANDROID_KEY_PASSWORD": "private-password", "PATH": "/usr/bin"}
+
+    def reset(self):
+        """A new work folder and the Gradle launchers that a build removes."""
+        self.work = Path(tempfile.mkdtemp(dir=self.project.parent))
+        for name in release.WRAPPERS:
+            path = self.project / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"wrapper")
 
     def build(self):
-        return build_candidate(self.driver, self.project, self.signing, self.lock, b"original", self.store)
+        return build_candidate(self.driver, self.work, self.project, self.signing, self.store)
 
     def assertBlocked(self, *codes):
         out, err = StringIO(), StringIO()
@@ -250,13 +309,35 @@ class CandidateTest(unittest.TestCase):
             self.build()
         self.assertEqual(out.getvalue().splitlines(), list(codes))
         self.assertEqual(err.getvalue(), "")
+        self.reset()
 
     def test_locked_success_removes_store(self):
         self.assertEqual(self.build(), self.bundle)
         self.assertFalse(self.store.exists())
-        self.driver.tandoor.assert_called_once_with(
-            self.project, self.signing, "build", "release", ":androidApp", "--bundle", "--once", "--locked"
-        )
+        (project, env, *command), _ = self.driver.tandoor.call_args
+        self.assertEqual((project, command),
+                         (self.project, ["build", "release", ":androidApp", "--bundle", "--once", "--locked"]))
+        self.assertEqual(env["ANDROID_KEY_PASSWORD"], "private-password")
+        self.driver.tandoor.assert_called_once()
+
+    def test_gradle_attempt_or_leftovers_block(self):
+        def attempt(project, env, *_):
+            subprocess.run(["gradlew"], env=env, check=False)
+            return self.report
+
+        def home(project, env, *_):
+            Path(env["GRADLE_USER_HOME"], "caches").touch()
+            return self.report
+
+        def wrapper(project, env, *_):
+            (project / "gradlew").touch()
+            return self.report
+
+        for build in (attempt, home, wrapper):
+            with self.subTest(build.__name__):
+                self.driver.tandoor.side_effect = build
+                self.assertBlocked("candidate.gradle")
+        self.assertTrue(self.store.exists())
 
     def test_only_fixed_labels_from_build_counters(self):
         self.driver.tandoor.side_effect = Blocked(
@@ -302,11 +383,28 @@ class CandidateTest(unittest.TestCase):
         del self.report["signed"]
         self.assertBlocked("candidate.signed")
 
-    def test_lock_changed_or_missing(self):
-        self.lock.write_bytes(b"secret")
+    def test_lock_or_model_changed_during_the_build(self):
+        for path in (self.lock, self.module):
+            for change in (lambda: path.write_bytes(b"secret"), path.unlink):
+                def build(*_):
+                    change()
+                    return self.report
+                self.driver.tandoor.side_effect = build
+                self.assertBlocked("candidate.lock")
+                path.write_bytes(b"original")
+        self.driver.tandoor.side_effect = lambda *_: (self.project / "gradle/tandoor.xdl").touch() or self.report
         self.assertBlocked("candidate.lock")
+
+    def test_missing_or_linked_model_never_builds(self):
         self.lock.unlink()
-        self.assertBlocked("candidate.lock")
+        self.assertBlocked("candidate.model")
+        self.lock.symlink_to(self.module)
+        self.assertBlocked("candidate.model")
+        self.lock.unlink()
+        self.lock.write_bytes(b"original")
+        (self.project / "tandoor.xdl").unlink()
+        self.assertBlocked("candidate.model")
+        self.driver.tandoor.assert_not_called()
 
     def test_missing_directory_and_escaping_outputs(self):
         del self.report["bundle"]
@@ -319,6 +417,98 @@ class CandidateTest(unittest.TestCase):
     def test_cleanup_failure_blocks_comparison(self):
         self.store.unlink()
         self.assertBlocked("candidate.cleanup")
+
+
+class BuildVerifiedTest(unittest.TestCase):
+    """Refusals before anything is built, with a fake driver and made-up inputs."""
+
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name).resolve()
+        self.work, self.workspace = root / "work", root / "workspace"
+        self.work.mkdir()
+        app, tools = self.workspace / "app", self.workspace / "tandoor/engine/target/release"
+        app.mkdir(parents=True)
+        tools.mkdir(parents=True)
+        (tools / "tandoor").touch(mode=0o700)
+        (app / "tandoor.version").write_text("e" * 40 + "\n")
+        (app / "gradle.properties").write_text("appVersionBase=2.3\n")
+        self.heads = {app: "a" * 40, self.workspace / "tandoor/engine": "e" * 40}
+        self.driver = SimpleNamespace(
+            sanitized_env=lambda work: {"PATH": "/usr/bin", "JAVA_HOME": "/jdk"}, checkout=Mock(),
+            normalize_fingerprint=lambda pin: pin, run=self.run_command, tandoor=Mock(), Blocked=Blocked)
+        services = {"client": [{"client_info": {"android_client_info": {
+            "package_name": "com.meticulouscreations.homesafe"}}}]}
+        self.env = dict(GITHUB_SHA="a" * 40, UPLOAD_CERT_SHA256=hashlib.sha256(b"certificate").hexdigest(),
+                        ANDROID_KEY_ALIAS="upload", ANDROID_KEYSTORE_PASSWORD="private", ANDROID_KEY_PASSWORD="private",
+                        ANDROID_KEYSTORE_BASE64=base64.b64encode(b"store").decode(),
+                        GOOGLE_SERVICES_JSON=base64.b64encode(json.dumps(services).encode()).decode())
+
+    def run_command(self, root, env, args, stage):
+        return b"certificate" if stage == "certificate" else self.heads[root].encode()
+
+    def build(self, **change):
+        env = {k: v for k, v in dict(self.env, **change).items() if v is not None}
+        with tempfile.TemporaryDirectory(dir=self.work) as work, patch.dict(os.environ, env, clear=True), \
+                patch.dict(sys.modules, homesafe_release=self.driver), patch.object(sys, "path", sys.path.copy()), \
+                patch.object(release, "checkout_model", side_effect=InterruptedError) as reached, \
+                redirect_stdout(StringIO()) as out:
+            with self.assertRaises(Exception) as raised:
+                release.build_verified(Path(work), self.workspace, lambda app: ReleaseVersion(app, 43, 42))
+            left = [name for name in os.environ if name.startswith("ANDROID_") or name == "GOOGLE_SERVICES_JSON"]
+        self.assertNotIn("private", out.getvalue())
+        return reached.called and type(raised.exception) is InterruptedError, left
+
+    def test_valid_inputs_reach_the_build_with_no_secret_left_in_the_environment(self):
+        self.assertEqual(self.build(), (True, []))
+
+    def test_missing_empty_or_wrong_inputs_never_build(self):
+        other = base64.b64encode(b'{"client": [{"client_info": {"android_client_info": '
+                                 b'{"package_name": "com.meticulouscreations.homesafe.debug"}}}]}').decode()
+        for name in ("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS",
+                     "ANDROID_KEY_PASSWORD", "GOOGLE_SERVICES_JSON", "UPLOAD_CERT_SHA256"):
+            for value in (None, ""):
+                with self.subTest(name=name, value=value):
+                    self.assertFalse(self.build(**{name: value})[0])
+        for change in ({"GOOGLE_SERVICES_JSON": other}, {"UPLOAD_CERT_SHA256": "0" * 64}, {"GITHUB_SHA": "b" * 40}):
+            with self.subTest(change):
+                self.assertFalse(self.build(**change)[0])
+        self.driver.checkout.assert_not_called()
+        self.driver.tandoor.assert_not_called()
+
+    def test_another_engine_revision_never_builds(self):
+        self.heads[self.workspace / "tandoor/engine"] = "f" * 40
+        self.assertFalse(self.build()[0])
+
+
+class CandidateIdentityTest(unittest.TestCase):
+    """The finished bundle is checked by itself, whatever Gradle's looks like."""
+
+    def setUp(self):
+        self.identity = {"package": "app", "version_code": 43, "version_name": "2.3.42"}
+        self.driver = SimpleNamespace(verify_aab_signing=Mock(),
+                                      inspect_aab=Mock(side_effect=lambda *_: {"identity": self.identity}))
+
+    def verify(self, label=None):
+        with redirect_stdout(StringIO()) as out:
+            if label is None:
+                verify_candidate(self.driver, "bundle", "pin", "app", SimpleNamespace(code=43, name="2.3.42"), {})
+            else:
+                with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
+                    verify_candidate(self.driver, "bundle", "pin", "app", SimpleNamespace(code=43, name="2.3.42"), {})
+        self.assertEqual(out.getvalue(), "" if label is None else f"candidate.{label}\n")
+
+    def test_signer_and_identity(self):
+        self.verify()
+        self.driver.verify_aab_signing.assert_called_once_with("bundle", {}, "pin", "candidate")
+        for key, invalid in (("package", ("app.debug", None)), ("version_code", (1, "43", 43.0, None)),
+                             ("version_name", ("2.3", "2.3.42-preview", None))):
+            for value in invalid:
+                with self.subTest(key=key, value=value), patch.dict(self.identity, {key: value}):
+                    self.verify("identity")
+        self.driver.verify_aab_signing.side_effect = Blocked("private fingerprint")
+        self.verify("signer")
 
 
 class ReleaseWorkflowTest(unittest.TestCase):

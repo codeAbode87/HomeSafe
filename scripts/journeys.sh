@@ -4,12 +4,12 @@
 #
 #   scripts/journeys.sh pr        optional local gate for inventory, affected walks and changed screens
 #   scripts/journeys.sh nightly   everything: the core plan, a depth sample that changes each night, the audit
-#   scripts/journeys.sh build     the debug APK and the fake Frigate
+#   scripts/journeys.sh build     the debug APK and the fake Frigate, with Tandoor (scripts/tandoor)
 #   scripts/journeys.sh audit     check the inventory and models without launching a device
 #   scripts/journeys.sh session   keyboard, process death and account change
 #   scripts/journeys.sh smoke     four checkpoints on NINES_APK
 #
-# The pinned Nines source needs Python 3.10+ and PyYAML. A local checkout can override it.
+# The pinned Nines source needs Python 3.10+ and PyYAML; build needs Python 3.11+. A local checkout can override it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -n "${NINES_HOME:-}" ]; then
@@ -27,7 +27,7 @@ fi
 export NINES_MODEL=journeys/nines.yaml
 export NINES_INVENTORY_CONFIG=journeys/inventory.yaml
 export NINES_INVENTORY=journeys/inventory.json
-export NINES_APK="${NINES_APK:-$PWD/androidApp/build/outputs/apk/debug/androidApp-debug.apk}"
+export NINES_APK="${NINES_APK:-$PWD/.tandoor/debug/androidApp/androidApp-debug.apk}"
 export NINES_JOBS="${NINES_JOBS:-3}"
 
 case "${1:-}" in
@@ -59,7 +59,7 @@ if missing:
 PYTHON
     ;;
   build)
-    ./gradlew :androidApp:assembleDebug :fake-frigate:installDist
+    scripts/tandoor --with python3 -B -m scripts.ci.tandoor_journeys --local
     ;;
   pr)
     export NINES_OUT="${NINES_OUT:-build/nines/pr}"

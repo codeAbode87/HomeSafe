@@ -64,8 +64,7 @@ class StabilityOverlay(unittest.TestCase):
 
     def test_lock_allows_only_pinned_overlay(self):
         original = (ROOT / "tandoor.lock").read_text()
-        proof = re.search(r"\n\[jvmApplication :fake-frigate\]\n[^\n]+\n", original).group()
-        updated = original.replace(proof, "")
+        updated = original
         for module in MODULES:
             name = ":" + Path(module).name
             updated = re.sub(rf"^({name}(?:@test)?) [a-f0-9]{{16}}$", r"\1 aaaaaaaaaaaaaaaa",
@@ -74,16 +73,11 @@ class StabilityOverlay(unittest.TestCase):
         native.verify_lock(original, updated)
         runtime = re.search(r"\[runtime :fake-frigate\]\n(.+?)\n\n", original, re.S).group(1)
         reordered = "\n".join(reversed(runtime.splitlines()))
-        for bad in (original.replace(proof, ""), original.replace(proof, proof * 2),
-                    original.replace(proof, "\n[jvmApplication :fake-frigate]\ninvalid\n")):
-            with self.assertRaises(ValueError):
-                native.verify_lock(bad, updated)
-        for broken in (updated + proof, updated + proof.replace(":fake-frigate", ":other"),
-                       updated.replace("[runtime :fake-frigate]", "[runtime :other]"),
+        for broken in (updated.replace("[runtime :fake-frigate]", "[runtime :other]"),
                        updated.replace("[runtime :fake-frigate]\n" + runtime,
                                        "[runtime :fake-frigate]\n" + reordered),
                        updated.replace(native.COMPILER, "0" * 64, 1),
-                       updated.replace("[import]\ndebug", "[import]\nrelease"),
+                       updated.replace("[import scope]\nandroid", "[import scope]\nall"),
                        updated.replace("library ", "library changed:", 1),
                        updated.replace("[runtime :app debug]", "[runtime :app debug]\n:other"),
                        re.sub(r"^:androidApp [a-f0-9]{16}$", ":androidApp 0000000000000000",
@@ -152,9 +146,6 @@ class StabilityOverlay(unittest.TestCase):
             native.build(self.scratch, env, b"fixture", instrumented=False, output=self.tmp)
         apk.unlink()
         report["signed"] = True
-        report["warnings"] = [{"message": "compiler plugin inputs differ since the comparison"}]
-        with self.assertRaisesRegex(ValueError, "import comparison"):
-            native.build(self.scratch, env, b"fixture", instrumented=False)
         native.build(self.scratch, env, b"fixture", instrumented=True, output=self.tmp)
         self.assertEqual(run.call_args.kwargs["env"], env)
         export.assert_called_once()
@@ -212,10 +203,10 @@ class StabilityOverlay(unittest.TestCase):
                     run("invalid")
                 self.assertTrue((self.tmp / "invalid/original").is_file())
                 self.assertFalse((self.tmp / "invalid/reports").exists())
-            lock.write_bytes(original.replace(b"[jvmApplication :fake-frigate]", b"[other]"))
-            with self.assertRaisesRegex(ValueError, "JVM runtime proof"):
-                run("missing-proof")
-            self.assertFalse((self.tmp / "missing-proof/original").exists())
+            lock.write_bytes(original + b"\n[import]\ndebug\n" + b"a" * 32 + b"\n")
+            with self.assertRaisesRegex(ValueError, "import records"):
+                run("imported")
+            self.assertFalse((self.tmp / "imported/original").exists())
 
     def test_private_delivery_uses_a_separate_unconfigured_analysis_tree(self):
         names = subprocess.check_output(
@@ -251,7 +242,7 @@ class StabilityOverlay(unittest.TestCase):
                 events.append(("analysis", checkout))
             else:
                 self.assertEqual((checkout / config).exists(), mode in ("debug", "failure"))
-                self.assertEqual(expected != files["tandoor.lock"], mode in ("debug", "failure"))
+                self.assertEqual(expected, files["tandoor.lock"])
                 (output / "original").touch()
                 events.append(("delivery", checkout))
             return None  # Trying to compare payloads across these builds would fail.

@@ -23,7 +23,7 @@ class StabilityWorkflowTest(unittest.TestCase):
             "scripts/ci/tandoor_debug_delivery.py", "scripts/ci/test_tandoor_debug_delivery.py",
             "scripts/ci/tandoor_debug_services.py", "scripts/ci/test_tandoor_debug_services.py",
             "scripts/ci/tandoor_services_*.py", "scripts/ci/test_tandoor_services_*.py",
-            "scripts/ci/tandoor_services_overlay.json", "scripts/ci/tandoor_stability*.py",
+            "scripts/ci/tandoor_stability*.py",
             "scripts/ci/tandoor_stability/**", "scripts/ci/test_tandoor_stability*.py",
             "**/*.stability", "compose_stability_config.conf", "**/build.gradle", "**/build.gradle.kts", "settings.gradle",
             "settings.gradle.kts", "gradle/libs.versions.toml", "**/tandoor.xdl", "tandoor.lock",
@@ -46,8 +46,7 @@ class StabilityWorkflowTest(unittest.TestCase):
                           'scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export '
                           'scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow '
                           'scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services '
-                          'scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked '
-                          'scripts.ci.test_tandoor_services_overlay')
+                          'scripts.ci.test_tandoor_services_mode')
         compare = job.index('python3 -B -m "$module" --sha "$GITHUB_SHA" '
                             '--jars "$RUNNER_TEMP/jars" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1')
         guard = job.index('test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1')

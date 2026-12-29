@@ -216,6 +216,7 @@ library androidx.work:work-runtime:2.12.0 work-runtime-2.12.0.aar a967c776d2c2ff
 library com.android.tools.build:aapt2:9.6.0-alpha08-16953823:linux aapt2-9.6.0-alpha08-16953823-linux.jar 28dfb52bb58fbd7cb916ece1a3db3374b505b039a9a22a2e56944bac105e1628 google
 library com.android.tools.build:aapt2:9.6.0-alpha08-16953823:osx aapt2-9.6.0-alpha08-16953823-osx.jar 86afb71b53d8f385be9ffe66d3779d3945d2d5fc499198e3d6ddbfc692925d8a google
 library com.android.tools.build:builder:9.6.0-alpha08 builder-9.6.0-alpha08.jar 5b022fd654983d42d3565e2a651d2fd8b4d0da8038383e23101f06aabde67ec4 google
+library com.android.tools.build:gradle:9.6.0-alpha08 gradle-9.6.0-alpha08.jar 3b2e176ac05cd1eae3271a57d6686b3851fc8e9c6e819e2862f3ce7ba4939849 google
 library com.android.tools.build:manifest-merger:32.6.0-alpha08 manifest-merger-32.6.0-alpha08.jar 28770d23577c7a055c41f98be90a3bdfc34b89ad59d5c6a83e984b5cf124123a google
 library com.android.tools:common:32.6.0-alpha08 common-32.6.0-alpha08.jar 3ef35599d3725d54b8745f200900862223cb3fd3299c6008b4e93d4a079fc66f google
 library com.android.tools:r8:9.6.0-alpha16 r8-9.6.0-alpha16.jar e033cb6b277cad67fd109147c1fe8789157f7cb8237586f047596779f8ef98ec google
@@ -354,6 +355,7 @@ library org.jetbrains.compose.ui:ui-tooling-data-android:1.12.0 ui-tooling-data.
 library org.jetbrains.compose.ui:ui-tooling-preview-android:1.12.0 ui-tooling-preview.aar 35d7524499f4110249f21f14e51aed7cac363bba96401039589b4c94f208916c mavenCentral ui-tooling-preview-android-1.12.0.aar
 library org.jetbrains.compose.ui:ui-unit-android:1.12.0 ui-unit.aar 3478a9d0818fde7de41b84512521d4b8b5536e40abef334c105b07c903f866c3 mavenCentral ui-unit-android-1.12.0.aar
 library org.jetbrains.compose.ui:ui-util-android:1.12.0 ui-util.aar 76d359b874d8f0cd4f01717cbefe7cb3cc31ea06a50dca6d4d9a5368e3a42c7b mavenCentral ui-util-android-1.12.0.aar
+library org.jetbrains.kotlin:compose-group-mapping:2.5.0 compose-group-mapping-2.5.0.jar 25be4cebc2480cd0919bc67b99c15377353efd05bb9251da5f20c9ea5c976fa9 mavenCentral
 library org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22 kotlin-android-extensions-runtime-1.9.22.jar f00537c7023e604933f6a9563b1bb3b83e61fbfd2cc3d0e9900d616bab6862a4 mavenCentral
 library org.jetbrains.kotlin:kotlin-build-tools-api:2.5.0 kotlin-build-tools-api-2.5.0.jar 68077e48da6fe8ebcaf03371eb7e0b0103e75256e8a37f57b60fd8e48d3e6b7a mavenCentral
 library org.jetbrains.kotlin:kotlin-build-tools-impl:2.5.0 kotlin-build-tools-impl-2.5.0.jar 8cc03d8c0021b0794f5b8f4d383081bb9f9a8b0b9b7cdd5de9430a822de4317e mavenCentral
@@ -407,10 +409,135 @@ library org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1 kotlinx-seria
 library org.jetbrains:annotations:13.0 annotations-13.0.jar ace2a10dc8e2d5fd34925ecac03e4988b2c0f851650c94b8cef49ba1bd111478 mavenCentral
 library org.jetbrains:annotations:23.0.0 annotations-23.0.0.jar 7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05 mavenCentral
 library org.jspecify:jspecify:1.0.0 jspecify-1.0.0.jar 1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab mavenCentral
+library org.ow2.asm:asm-tree:9.9.1 asm-tree-9.9.1.jar 0f3555096b720b820bbacab0b515589bee0200bee099bda14c561738ae837ba1 mavenCentral
+library org.ow2.asm:asm:9.9 asm-9.9.jar 03d99a74ad1ee5c71334ef67437f4ef4fe3488caa7c96d8645abc73c8e2017d4 mavenCentral
+library org.ow2.asm:asm:9.9.1 asm-9.9.1.jar 6f3828a215c920059a5efa2fb55c233d6c54ec5cadca99ce1b1bdd10077c7ddd mavenCentral
 library org.slf4j:slf4j-api:2.0.20 slf4j-api-2.0.20.jar 7e1446499b359675d8aabe6af2de86b85e72ae8a2a932c0b40d0e5ba57097439 mavenCentral
 library org.xerial:sqlite-jdbc:3.50.3.0 sqlite-jdbc-3.50.3.0.jar a3f53a2aa15ae9425a9e793bbe9c8e5288febeb4b65ef5c1a4e80d4c2045cf08 mavenCentral
 library sh.calvin.reorderable:reorderable-android-debug:3.1.0 reorderable-debug.aar 65968aff7194f3a49ec147409a41b6ef06a1a119c0dc58b95d26a0cf32da749e mavenCentral reorderable-android-debug-3.1.0.aar
 library sh.calvin.reorderable:reorderable-android:3.1.0 reorderable-release.aar 8a7d3523467cd78fbf01ff541a31e9d719b2612afccb6d092e4a44ba41f74408 mavenCentral reorderable-android-3.1.0.aar
+
+[compile :androidApp benchmarkRelease nonMinifiedRelease preview release]
+:app
+:shared
+:core-data
+:database
+androidx.fragment:fragment-ktx:1.9.2
+com.google.firebase:firebase-messaging:26.0.3
+com.google.firebase:firebase-iid-interop:17.1.0
+com.google.firebase:firebase-measurement-connector:19.0.0
+com.google.firebase:firebase-installations:20.0.1
+com.google.firebase:firebase-common:23.0.0
+androidx.tracing:tracing-android:2.0.5
+androidx.tracing:tracing-wire-android:2.0.5
+androidx.work:work-runtime:2.12.0
+dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
+dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
+org.jetbrains.compose.animation:animation-core-android:1.12.0
+org.jetbrains.compose.animation:animation-android:1.12.0
+org.jetbrains.compose.foundation:foundation-layout-android:1.12.0
+org.jetbrains.compose.foundation:foundation-android:1.12.0
+org.jetbrains.compose.ui:ui-util-android:1.12.0
+org.jetbrains.compose.ui:ui-unit-android:1.12.0
+org.jetbrains.compose.ui:ui-text-android:1.12.0
+org.jetbrains.compose.ui:ui-graphics-android:1.12.0
+org.jetbrains.compose.ui:ui-geometry-android:1.12.0
+org.jetbrains.compose.ui:ui-tooling-preview-android:1.12.0
+org.jetbrains.compose.ui:ui-android:1.12.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-common-jvm:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.loader:loader:1.0.0
+androidx.compose.animation:animation-core-android:1.12.0
+androidx.compose.animation:animation-android:1.12.0
+androidx.compose.foundation:foundation-layout-android:1.12.0
+androidx.compose.foundation:foundation-android:1.12.0
+androidx.compose.ui:ui-util-android:1.12.0
+androidx.compose.ui:ui-unit-android:1.12.0
+androidx.compose.ui:ui-text-android:1.12.0
+androidx.compose.ui:ui-graphics-android:1.12.0
+androidx.compose.ui:ui-geometry-android:1.12.0
+androidx.compose.ui:ui-tooling-preview-android:1.12.0
+androidx.compose.ui:ui-android:1.12.0
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0
+androidx.lifecycle:lifecycle-runtime-android:2.11.0
+androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+androidx.lifecycle:lifecycle-common-jvm:2.11.0
+androidx.lifecycle:lifecycle-viewmodel:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0
+androidx.lifecycle:lifecycle-livedata-core:2.11.0
+androidx.lifecycle:lifecycle-livedata:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.core:core-ktx:1.18.0
+androidx.viewpager:viewpager:1.0.0
+androidx.customview:customview:1.0.0
+androidx.core:core:1.18.0
+androidx.navigationevent:navigationevent-android:1.0.0
+androidx.navigationevent:navigationevent-compose-android:1.0.0
+org.jetbrains.compose.runtime:runtime-saveable-android:1.12.0
+org.jetbrains.compose.runtime:runtime-android:1.12.0
+androidx.savedstate:savedstate-android:1.4.0
+androidx.savedstate:savedstate-ktx:1.4.0
+androidx.compose.runtime:runtime-annotation-android:1.12.0
+androidx.compose.runtime:runtime-saveable-android:1.12.0
+androidx.savedstate:savedstate-compose-android:1.4.0
+androidx.compose.runtime:runtime-android:1.12.0
+androidx.compose.runtime:runtime-retain-android:1.12.0
+androidx.room3:room3-common-jvm:3.0.3
+androidx.room3:room3-runtime-android:3.0.3
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2
+org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2
+com.google.android.gms:play-services-tasks:18.4.1
+com.google.android.gms:play-services-basement:18.10.0
+androidx.fragment:fragment:1.9.2
+androidx.activity:activity-ktx:1.13.0
+androidx.activity:activity:1.13.0
+androidx.activity:activity-compose:1.13.0
+:core-model
+:home
+:finance
+:weather
+:fitness
+:atlas
+:packages
+:charging
+:car3d
+:kit
+androidx.annotation:annotation-experimental:1.4.1
+:resources
+androidx.core:core-viewtree:1.0.0
+com.google.firebase:firebase-encoders-json:19.0.0
+androidx.versionedparcelable:versionedparcelable:1.1.1
+androidx.collection:collection-jvm:1.5.0
+androidx.sqlite:sqlite-framework-android:2.7.1
+androidx.sqlite:sqlite-android:2.7.1
+androidx.arch.core:core-runtime:2.2.0
+androidx.arch.core:core-common:2.2.0
+androidx.annotation:annotation-jvm:1.9.1
+com.google.firebase:firebase-components:20.0.0
+com.google.firebase:firebase-installations-interop:18.0.0
+com.google.firebase:firebase-annotations:18.0.0
+com.squareup.wire:wire-runtime-jvm:6.4.0
+org.jetbrains.compose.components:components-resources-android:1.12.0
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3
+com.squareup.okio:okio-jvm:3.17.0
+dev.zacsweers.metro:runtime-jvm:1.6.1
+org.jetbrains.kotlin:kotlin-stdlib:2.5.0
+androidx.profileinstaller:profileinstaller:1.4.1
+org.jetbrains:annotations:23.0.0
+com.google.firebase:firebase-encoders-proto:17.0.0
+com.google.firebase:firebase-encoders:18.0.0
+androidx.startup:startup-runtime:1.2.0
+com.google.guava:listenablefuture:1.0
+org.jspecify:jspecify:1.0.0
+com.google.firebase:firebase-datatransport:21.0.0
 
 [compile :androidApp debug]
 :app
@@ -687,7 +814,7 @@ com.google.firebase:firebase-encoders:18.0.0
 androidx.startup:startup-runtime:1.2.0
 com.google.firebase:firebase-datatransport:21.0.0
 
-[compile :app debug]
+[compile :app debug release]
 :shared
 :core-data
 :database
@@ -989,7 +1116,7 @@ org.jspecify:jspecify:1.0.0
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :atlas debug]
+[compile :atlas debug release]
 :shared
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
 dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
@@ -1247,7 +1374,7 @@ org.jspecify:jspecify:1.0.0
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :atlas@test debug]
+[compile :atlas@test debug release]
 :atlas
 :testing
 :shared
@@ -1378,7 +1505,7 @@ androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
-[compile :baselineprofile debug]
+[compile :baselineprofile benchmarkRelease debug nonMinifiedRelease]
 androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
 androidx.benchmark:benchmark-common:1.6.0-alpha03
 androidx.benchmark:benchmark-macro:1.6.0-alpha03
@@ -1411,7 +1538,7 @@ org.hamcrest:hamcrest-library:1.3
 org.hamcrest:hamcrest-core:1.3
 androidx.tracing:tracing:1.1.0
 
-[compile :car3d debug]
+[compile :car3d debug release]
 :shared
 :icons
 :core-data
@@ -1624,7 +1751,7 @@ org.hamcrest:hamcrest-core:1.3
 org.jspecify:jspecify:1.0.0
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :car3d@test debug]
+[compile :car3d@test debug release]
 :car3d
 :testing
 :shared
@@ -1732,7 +1859,7 @@ androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
-[compile :charging debug]
+[compile :charging debug release]
 :shared
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
 dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
@@ -1852,7 +1979,7 @@ org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 com.google.guava:listenablefuture:1.0
 
-[compile :charging@test debug]
+[compile :charging@test debug release]
 :charging
 :testing
 :shared
@@ -1982,7 +2109,7 @@ androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
-[compile :core-data debug]
+[compile :core-data debug release]
 :database
 :core-model
 androidx.tracing:tracing-android:2.0.5
@@ -2162,7 +2289,7 @@ org.slf4j:slf4j-api:2.0.20
 org.jspecify:jspecify:1.0.0
 com.google.guava:listenablefuture:1.0
 
-[compile :core-data@test debug]
+[compile :core-data@test debug release]
 :core-data
 :database
 :core-model
@@ -2254,7 +2381,7 @@ org.jspecify:jspecify:1.0.0
 org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
-[compile :core-model debug]
+[compile :core-model debug release]
 :resources
 org.jetbrains.compose.runtime:runtime-android:1.12.0
 io.ktor:ktor-client-core-jvm:3.6.3
@@ -2322,7 +2449,7 @@ org.jetbrains:annotations:23.0.0
 org.hamcrest:hamcrest-core:1.3
 org.slf4j:slf4j-api:2.0.20
 
-[compile :core-model@test debug]
+[compile :core-model@test debug release]
 :core-model
 :resources
 org.jetbrains.kotlin:kotlin-test-junit:2.5.0
@@ -2356,7 +2483,7 @@ org.slf4j:slf4j-api:2.0.20
 junit:junit:4.13.2
 org.hamcrest:hamcrest-core:1.3
 
-[compile :database debug]
+[compile :database debug release]
 androidx.fragment:fragment-ktx:1.9.2
 androidx.fragment:fragment:1.9.2
 androidx.activity:activity-ktx:1.13.0
@@ -2459,7 +2586,7 @@ com.typesafe:config:1.4.10
 junit:junit:4.13.2
 org.hamcrest:hamcrest-core:1.3
 
-[compile :finance debug]
+[compile :finance debug release]
 :shared
 :core-data
 :database
@@ -2717,7 +2844,7 @@ org.jspecify:jspecify:1.0.0
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :finance@test debug]
+[compile :finance@test debug release]
 :finance
 :testing
 :shared
@@ -2848,7 +2975,7 @@ junit:junit:4.13.2
 androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 
-[compile :fitness debug]
+[compile :fitness debug release]
 androidx.health.connect:connect-client:1.1.0
 :shared
 :core-data
@@ -3117,7 +3244,7 @@ org.hamcrest:hamcrest-core:1.3
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :fitness@test debug]
+[compile :fitness@test debug release]
 :fitness
 :testing
 :shared
@@ -3253,7 +3380,7 @@ junit:junit:4.13.2
 androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 
-[compile :home debug]
+[compile :home debug release]
 :shared
 :core-data
 :database
@@ -3541,7 +3668,7 @@ org.jetbrains:annotations:23.0.0
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :home@test debug]
+[compile :home@test debug release]
 :home
 :testing
 :shared
@@ -3683,7 +3810,7 @@ junit:junit:4.13.2
 androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 
-[compile :icons debug]
+[compile :icons debug release]
 org.jetbrains.compose.ui:ui-util-android:1.12.0
 org.jetbrains.compose.ui:ui-unit-android:1.12.0
 org.jetbrains.compose.ui:ui-text-android:1.12.0
@@ -3719,7 +3846,7 @@ org.jetbrains.kotlin:kotlin-stdlib:2.5.0
 org.jetbrains:annotations:23.0.0
 org.jspecify:jspecify:1.0.0
 
-[compile :kit debug]
+[compile :kit debug release]
 :shared
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
 dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
@@ -3833,7 +3960,7 @@ org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 com.google.guava:listenablefuture:1.0
 
-[compile :packages debug]
+[compile :packages debug release]
 :shared
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
 dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
@@ -4105,7 +4232,7 @@ org.jspecify:jspecify:1.0.0
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :packages@test debug]
+[compile :packages@test debug release]
 :packages
 :testing
 :shared
@@ -4243,7 +4370,7 @@ androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
-[compile :resources debug]
+[compile :resources debug release]
 org.jetbrains.compose.components:components-resources-android:1.12.0
 org.jetbrains.compose.runtime:runtime-android:1.12.0
 androidx.compose.runtime:runtime-annotation-android:1.12.0
@@ -4254,7 +4381,7 @@ org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 org.jetbrains.kotlin:kotlin-stdlib:2.5.0
 org.jetbrains:annotations:23.0.0
 
-[compile :shared debug]
+[compile :shared debug release]
 :core-data
 :database
 androidx.room3:room3-common-jvm:3.0.3
@@ -4605,7 +4732,7 @@ com.google.firebase:firebase-datatransport:21.0.0
 com.google.guava:failureaccess:1.0.2
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :shared@test debug]
+[compile :shared@test debug release]
 :shared
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
 dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
@@ -4778,7 +4905,7 @@ com.google.guava:failureaccess:1.0.2
 androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
 
-[compile :testing debug]
+[compile :testing debug release]
 :shared
 :core-data
 :core-model
@@ -4862,7 +4989,7 @@ org.slf4j:slf4j-api:2.0.20
 org.jspecify:jspecify:1.0.0
 com.google.guava:listenablefuture:1.0
 
-[compile :weather debug]
+[compile :weather debug release]
 :shared
 :core-data
 :database
@@ -5138,7 +5265,7 @@ org.hamcrest:hamcrest-core:1.3
 org.slf4j:slf4j-api:2.0.20
 androidx.graphics:graphics-shapes-android:1.1.0
 
-[compile :weather@test debug]
+[compile :weather@test debug release]
 :weather
 :testing
 :shared
@@ -5277,6 +5404,226 @@ org.slf4j:slf4j-api:2.0.20
 junit:junit:4.13.2
 androidx.graphics:graphics-shapes-android:1.1.0
 org.hamcrest:hamcrest-core:1.3
+
+[dependencies :androidApp benchmarkRelease nonMinifiedRelease preview release]
+base 0 3 4 5 6 14 15 16 17 19 20 21 22 27 29 30 31 35 36 37 41 54 55 86 105 107 108 112 116 117 118 122 123 130 161 162 163 166 171 176 177 178 200 217
+0 70 74 79 81 83 96 158 160 206 217 221
+2 1
+3 2 86 149 150 160 206 217 219 220 221
+4 158 217
+5 7 8 9 10 11 12 13 66 156 157 180 181 182 183 184 189 190 191 206 217 222
+6 8 149 154 156 157 217
+7 8 156 157
+8 96 156 157 158 194
+9 156 157
+10 157 185
+11 12 13 148 156 184 185 217
+12 156 185
+13 131 148 155 156 157 184 185 206 217
+14 17 136 154 217 223
+15 17 64 65 217
+16 17 113 154 210 217 223
+17 18 133 134 139 140 141 154 217 223
+18 154 217 223
+19 23 24 26 29 33 34 36 42 62 83 105 161 194 206 208
+20 29 105 154 217
+21 25 29 105 207 217
+22 25 36 38 39 41 84 97 102 103 105 106 194 206 217
+23 25 29 33 43 105 194
+24 30 31 33 36 44 105 154 194 206
+25 24 26 31 32 33 36 45 105 194 206 208
+26 30 33 36 44 46 96 105 194 206 208
+27 28 63 217
+28 29 65 110 217
+29 25 26 33 34 36 47 72 96 105 194 206 208
+30 32 33 48 105 193 194 206 208
+31 30 33 49 93 96 105 194 206 208
+32 33 50 105 206
+33 51 105 194 208
+34 30 31 33 52 72 96 105 106 154 194 206 208
+35 53 105 206
+36 30 31 32 33 34 58 59 61 72 74 77 87 90 96 103 105 106 107 111 112 149 154 159 194 206 208 221
+37 78 82 96 114 115 120 132 149 208 217 220 221
+38 40 57 86 97 102 103 104 175 194 217
+39 38 41 45 57 84 97 102 103 104 111 161 194 206 217
+40 56 149 154 179 194 206 217
+41 40 104 111 154 217
+42 43 44 46 47 51 52 62 83 104 111 161 194 206 208 217
+43 45 47 51 104 194 217
+44 48 49 51 104 111 154 194 206 217
+45 44 46 49 50 51 104 111 194 206 208 217
+46 44 48 51 96 104 111 194 206 208 217
+47 45 46 51 52 72 96 104 111 194 206 208 217
+48 50 51 104 193 194 206 208 217
+49 48 51 93 96 104 194 206 208 217
+50 51 104 206 217
+51 104 194 208 217
+52 48 49 51 57 72 96 104 154 194 206 208 217
+53 104 206 217
+54 111 217
+55 60 108 217
+56 217
+57 84 103 104 194 206 217
+58 104 154 194 217
+59 102 217
+60 99 162 217
+61 86 217
+62 86 194 206 208 217
+63 65 217
+64 65 86 217
+65 69 86 97 112 149 154 199 206 210 217
+66 67 157
+67 68 96 196 197 198 206
+68 74 82 96 206
+69 94 95 96 194 206
+70 69 71 72 74 86 91 96 97 102 112 158 160 194 204 205 206 217
+71 72 96 194
+72 79 96 114 194 206
+73 97 149 206 217
+74 75
+75 149 154 179 194 206 217
+76 154 206 217 221
+77 74 149 217
+78 97 217
+79 97 114 206 217
+80 81 217
+81 76 187 188 217 221
+82 80 81 154 187 188 217 221
+83 76 206
+84 73 97 104 206 217
+85 74 76 81 86 102 149 154 175 194 206 217
+86 96 217
+87 96
+88 92 96 206
+89 206 217
+90 89 96 149 194 206 217 221
+91 92 96 206
+92 96 206
+93 96 217
+94 95 194 195
+95 96 194 206
+96 76 97 116 131 154 179 192 194 195 206 208 217 220 221
+97 76 112 149 179 187 188 194 206 217 221
+98 97 100 217
+99 74 217
+100 76 217
+101 85 99 100 102 217
+102 76 86 154 175 179 206 217
+103 86 102 104 206
+104 56 149 154 194 208 217
+105 104 217
+106 57 102 103 105 107 217
+107 84 98 100 105 217
+108 99 100 101 105 106 109 217
+109 57 74 76 84 85 104 111 175 206 217
+110 111 149 217
+111 48 49 50 51 52 57 58 59 61 72 74 77 84 87 90 96 103 104 112 149 154 159 194 206 208 217 221
+112 114 131 206 220
+113 114 206 210 217
+114 116 206
+115 116 217
+116 154 194 206 217
+117 114 116 154 186 206 210 217
+118 135 154 164 176 217 223
+119 206 217
+120 119 149 154 187 194 202 203 206 208 217 221
+121 206 217
+122 121 149 154 194 201 202 203 206 208 217 221
+123 124 125 126 127 128 129 199 206
+124 125 127 129 206
+125 129 206
+126 128 129 199 206
+127 129 206
+128 129 206
+129 206 208 219
+130 123 131 206
+131 206 220
+132 131 154 217
+133 139 151 153 154 217 223
+134 136 154 217 223
+135 136 138 154 175 217 223
+136 137 154 217 223
+137 139 152 154 217 223
+138 139 153 154 165 175 176 177 217 223
+139 152 154 175 217 223
+140 152 154 217 223
+141 152 154 217 223
+143 144 154 210 217
+144 154 206 213 217
+145 142
+146 143 144 145 210 217
+147 143 144 154 206 210 217
+148 146 147 154 217
+149 154 217
+150 154 217 219
+151 152 154 217 223
+152 153 154 175 217 223
+153 154 212 217 223
+154 217 218
+155 154 156 217
+156 157
+157 96 158 194
+158 68 76 77 81 85 86 88 97 102 112 116 159 188 194 206 208 217 221
+159 59 73 77 160 217
+160 40 74 76 85 86 97 102 112 116 154 179 206 217
+161 41 57 74 76 84 86 97 102 104 111 154 160 217
+162 217
+163 206 217
+164 175 176 212 217
+165 175 209 210 217
+166 167 168 212 217
+167 217
+168 217
+169 212 217
+170 174 217
+171 166 172 217
+172 166 173 217
+173 166 169 170 174 176 217
+174 167 175 217
+175 217
+176 175 217
+177 217
+178 217
+179 217
+180 181 183 190 206 207 224
+181 182 183 190 191 206
+182 191 206 217
+183 189 190 191 206 217 224
+184 185 206 222
+185 217 224
+186 210 217
+187 188 206
+188 206
+189 191 206
+190 206
+191 206
+192 194 206
+193 194 217
+194 206 217 221
+195 206
+196 206
+197 206
+198 206
+199 206 221
+200 203 217
+201 203 217
+202 203 206 217
+203 206 217
+204 206
+205 206
+206 217
+207 211 217
+208 217
+209 210 216 217
+210 217
+211 217
+212 214 217
+213 215 217
+214 217
+215 217
+216 217
+217 218
+219 220 222 225 226 227 228
 
 [dependencies :androidApp debug]
 base 0 1 2 3 8 10 11 12 17 18 19 20 23 24 25 26 34 35 36 37 39 57 58 59 90 109 111 112 116 120 121 122 126 127 134 165 166 167 170 175 180 181 182 204 221
@@ -5502,30 +5849,20 @@ base 0 1 2 3 8 10 11 12 17 18 19 20 23 24 25 26 34 35 36 37 39 57 58 59 90 109 1
 221 222
 223 224 226 229 230 231 232
 
-[helpers :androidApp@androidTest debug]
+[helpers :androidApp@androidTest benchmarkRelease debug nonMinifiedRelease preview release]
 androidx.test:orchestrator:1.6.1
 androidx.test.services:test-services:1.6.0
-
-[import]
-debug
-33a2d263e798022e63e40dc8cf27b80c
 
 [import scope]
 android
 
-[included builds]
-desktopApp
-
-[jvmApplication :fake-frigate]
-5bdb80a5e8b0b2f9d03103df7b74a40c
-
 [made for]
 bb636861172a2e5c
-:androidApp 1c8de1c0f3f79660
+:androidApp 5b09b645676931a0
 :app e215ca702193d2cf
 :atlas 9a95c23418474f55
 :atlas@test d4ae4358b7a59bc8
-:baselineprofile 556c306e929e6cb4
+:baselineprofile 9c6ffc8fa417110e
 :car3d 8da48a7c80ca37e4
 :car3d@test 69d6b037c9516662
 :charging 938da28f2e057f72
@@ -5553,6 +5890,173 @@ bb636861172a2e5c
 :testing 291a7f7ec0efc442
 :weather 015e41c36569507d
 :weather@test 33f91ea42d8c2452
+
+[manifests :androidApp benchmarkRelease nonMinifiedRelease preview release]
+:app
+:home
+:finance
+:weather
+:fitness
+:atlas
+:packages
+:charging
+:car3d
+:kit
+:shared
+androidx.biometric:biometric:1.4.0
+androidx.health.connect:connect-client:1.1.0
+:core-data
+:database
+androidx.fragment:fragment-ktx:1.9.2
+com.google.firebase:firebase-messaging:26.0.3
+com.google.android.gms:play-services-location:21.4.0
+com.google.android.gms:play-services-cloud-messaging:17.4.0
+com.google.android.gms:play-services-base:18.9.0
+com.google.firebase:firebase-iid-interop:17.1.0
+com.google.firebase:firebase-measurement-connector:19.0.0
+com.google.firebase:firebase-installations:20.0.1
+com.google.firebase:firebase-installations-interop:18.0.0
+com.google.firebase:firebase-common:23.0.0
+:core-model
+io.coil-kt.coil3:coil-network-ktor3-android:3.6.3
+:icons
+org.jetbrains.compose.material3:material3-android:1.12.0-alpha03
+:resources
+org.jetbrains.compose.components:components-resources-android:1.12.0
+sh.calvin.reorderable:reorderable-android:3.1.0
+org.jetbrains.androidx.navigation3:navigation3-ui-android:1.2.0
+org.jetbrains.compose.material:material-ripple-android:1.12.0-beta01
+org.jetbrains.compose.animation:animation-core-android:1.12.0
+org.jetbrains.compose.animation:animation-android:1.12.0
+org.jetbrains.compose.foundation:foundation-layout-android:1.12.0
+io.coil-kt.coil3:coil-compose-android:3.6.3
+io.coil-kt.coil3:coil-compose-core-android:3.6.3
+org.jetbrains.compose.foundation:foundation-android:1.12.0
+org.jetbrains.compose.ui:ui-unit-android:1.12.0
+org.jetbrains.compose.ui:ui-graphics-android:1.12.0
+org.jetbrains.compose.ui:ui-geometry-android:1.12.0
+org.jetbrains.compose.ui:ui-util-android:1.12.0
+org.jetbrains.compose.ui:ui-text-android:1.12.0
+org.jetbrains.compose.ui:ui-tooling-preview-android:1.12.0
+org.jetbrains.compose.ui:ui-android:1.12.0
+androidx.work:work-runtime:2.12.0
+androidx.navigation3:navigation3-runtime-android:1.2.0
+androidx.navigation3:navigation3-ui-android:1.2.0
+androidx.navigationevent:navigationevent-android:1.1.1
+androidx.navigationevent:navigationevent-compose-android:1.1.1
+androidx.compose.material3:material3-android:1.5.0-alpha22
+androidx.compose.material:material-ripple-android:1.12.0-beta01
+androidx.compose.animation:animation-core-android:1.12.0
+androidx.compose.animation:animation-android:1.12.0
+androidx.compose.foundation:foundation-layout-android:1.12.0
+androidx.compose.foundation:foundation-android:1.12.0
+androidx.compose.ui:ui-unit-android:1.12.0
+androidx.compose.ui:ui-graphics-android:1.12.0
+androidx.compose.ui:ui-geometry-android:1.12.0
+androidx.compose.ui:ui-util-android:1.12.0
+androidx.compose.ui:ui-text-android:1.12.0
+androidx.compose.ui:ui-tooling-preview-android:1.12.0
+androidx.compose.material:material-icons-core-android:1.7.6
+androidx.compose.runtime:runtime-annotation-android:1.12.0
+androidx.compose.runtime:runtime-saveable-android:1.12.0
+androidx.compose.runtime:runtime-retain-android:1.12.0
+androidx.savedstate:savedstate-ktx:1.4.0
+androidx.customview:customview-poolingcontainer:1.0.0
+androidx.graphics:graphics-shapes-android:1.1.0
+io.coil-kt.coil3:coil-android:3.6.3
+io.coil-kt.coil3:coil-network-core-android:3.6.3
+io.coil-kt.coil3:coil-core-android:3.6.3
+com.google.android.gms:play-services-stats:17.0.2
+androidx.legacy:legacy-support-core-utils:1.0.0
+androidx.loader:loader:1.0.0
+androidx.appcompat:appcompat-resources:1.7.1
+androidx.appcompat:appcompat:1.7.1
+androidx.emoji2:emoji2-views-helper:1.4.0
+androidx.emoji2:emoji2:1.4.0
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0
+androidx.lifecycle:lifecycle-service:2.11.0
+androidx.lifecycle:lifecycle-process:2.11.0
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0
+androidx.lifecycle:lifecycle-livedata-core:2.11.0
+androidx.lifecycle:lifecycle-livedata:2.11.0
+androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.core:core-ktx:1.20.0
+androidx.autofill:autofill:1.0.0
+androidx.viewpager:viewpager:1.0.0
+androidx.window:window-core-android:1.5.0
+androidx.window:window:1.5.0
+androidx.drawerlayout:drawerlayout:1.0.0
+androidx.customview:customview:1.0.0
+androidx.graphics:graphics-path:1.0.1
+androidx.vectordrawable:vectordrawable-animated:1.1.0
+androidx.vectordrawable:vectordrawable:1.1.0
+androidx.core:core:1.20.0
+androidx.lifecycle:lifecycle-runtime-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.savedstate:savedstate-android:1.4.0
+androidx.savedstate:savedstate-compose-android:1.4.0
+androidx.compose.runtime:runtime-android:1.12.0
+org.jetbrains.compose.runtime:runtime-android:1.12.0
+org.jetbrains.compose.runtime:runtime-saveable-android:1.12.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+com.google.accompanist:accompanist-drawablepainter:0.37.3
+androidx.compose.ui:ui-android:1.12.0
+androidx.profileinstaller:profileinstaller:1.4.1
+com.squareup.okhttp3:okhttp-android:5.5.1
+androidx.startup:startup-runtime:1.2.0
+androidx.tracing:tracing-ktx:2.0.5
+androidx.tracing:tracing-android:2.0.5
+androidx.tracing:tracing-wire-android:2.0.5
+androidx.room:room-runtime-android:2.7.0
+androidx.room3:room3-runtime-android:3.0.3
+androidx.media3:media3-exoplayer:1.11.0
+androidx.media3:media3-extractor:1.11.0
+androidx.media3:media3-container:1.11.0
+androidx.media3:media3-datasource:1.11.0
+androidx.media3:media3-decoder:1.11.0
+androidx.media3:media3-database:1.11.0
+androidx.media3:media3-common:1.11.0
+androidx.media3:media3-exoplayer-hls:1.11.0
+androidx.datastore:datastore-core-android:1.1.7
+androidx.datastore:datastore-preferences-core-android:1.1.7
+androidx.datastore:datastore-android:1.1.7
+androidx.datastore:datastore-preferences-android:1.1.7
+com.google.android.gms:play-services-tasks:18.4.1
+com.google.android.gms:play-services-basement:18.10.0
+androidx.fragment:fragment:1.9.2
+androidx.activity:activity-ktx:1.13.0
+androidx.activity:activity:1.13.0
+androidx.activity:activity-compose:1.13.0
+io.getstream:stream-webrtc-android:1.3.10
+com.github.skydoves:compose-stability-runtime-android:0.15.0
+androidx.core:core-viewtree:1.0.0
+com.google.firebase:firebase-datatransport:21.0.0
+com.google.android.datatransport:transport-backend-cct:5.0.0
+com.google.firebase:firebase-encoders-json:19.0.0
+com.google.android.datatransport:transport-runtime:5.0.0
+com.google.firebase:firebase-components:20.0.0
+androidx.arch.core:core-runtime:2.2.0
+com.google.android.datatransport:transport-api:5.0.0
+androidx.versionedparcelable:versionedparcelable:1.1.1
+androidx.interpolator:interpolator:1.0.0
+androidx.documentfile:documentfile:1.0.0
+androidx.localbroadcastmanager:localbroadcastmanager:1.0.0
+androidx.print:print:1.0.0
+androidx.exifinterface:exifinterface:1.4.2
+androidx.sqlite:sqlite-bundled-android:2.7.1
+androidx.sqlite:sqlite-async-android:2.7.1
+androidx.sqlite:sqlite-framework-android:2.7.1
+androidx.sqlite:sqlite-android:2.7.1
+androidx.cursoradapter:cursoradapter:1.0.0
+androidx.annotation:annotation-experimental:1.5.0
 
 [manifests :androidApp debug]
 :app
@@ -6405,7 +6909,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :atlas@test debug]
+[manifests :atlas@test debug release]
 :atlas
 :testing
 :kit
@@ -6572,7 +7076,7 @@ androidx.cursoradapter:cursoradapter:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :baselineprofile debug]
+[manifests :baselineprofile benchmarkRelease debug nonMinifiedRelease]
 androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
 androidx.benchmark:benchmark-macro:1.6.0-alpha03
 androidx.benchmark:benchmark-common:1.6.0-alpha03
@@ -6922,7 +7426,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :car3d@test debug]
+[manifests :car3d@test debug release]
 :car3d
 :testing
 :shared
@@ -7243,7 +7747,7 @@ androidx.sqlite:sqlite-android:2.7.1
 androidx.cursoradapter:cursoradapter:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 
-[manifests :charging@test debug]
+[manifests :charging@test debug release]
 :charging
 :testing
 :shared
@@ -7567,7 +8071,7 @@ androidx.sqlite:sqlite-android:2.7.1
 androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 
-[manifests :core-data@test debug]
+[manifests :core-data@test debug release]
 :core-data
 :database
 androidx.fragment:fragment-ktx:1.9.2
@@ -7767,7 +8271,7 @@ androidx.arch.core:core-runtime:2.2.0
 androidx.annotation:annotation-experimental:1.4.1
 androidx.core:core-viewtree:1.0.0
 
-[manifests :core-model@test debug]
+[manifests :core-model@test debug release]
 :core-model
 :resources
 org.jetbrains.compose.components:components-resources-android:1.12.0
@@ -8205,7 +8709,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :finance@test debug]
+[manifests :finance@test debug release]
 :finance
 :testing
 :kit
@@ -8696,7 +9200,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :fitness@test debug]
+[manifests :fitness@test debug release]
 :fitness
 :testing
 :kit
@@ -9187,7 +9691,7 @@ androidx.cursoradapter:cursoradapter:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.7.0
 
-[manifests :home@test debug]
+[manifests :home@test debug release]
 :home
 :testing
 :shared
@@ -9883,7 +10387,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :packages@test debug]
+[manifests :packages@test debug release]
 :packages
 :testing
 :kit
@@ -10431,7 +10935,7 @@ androidx.cursoradapter:cursoradapter:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.7.0
 
-[manifests :shared@test debug]
+[manifests :shared@test debug release]
 :shared
 :core-data
 :icons
@@ -11074,7 +11578,7 @@ androidx.core:core-viewtree:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[manifests :weather@test debug]
+[manifests :weather@test debug release]
 :weather
 :testing
 :kit
@@ -11241,7 +11745,7 @@ androidx.cursoradapter:cursoradapter:1.0.0
 androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
-[processors :database debug]
+[processors :database debug release]
 androidx.room3:room3-migration-jvm:3.0.3
 androidx.room3:room3-common-jvm:3.0.3
 androidx.room3:room3-external-antlr:3.0.3
@@ -11269,6 +11773,253 @@ com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 com.google.code.findbugs:jsr305:3.0.2
 org.checkerframework:checker-qual:3.42.0
 com.google.errorprone:error_prone_annotations:2.26.1
+
+[runtime :androidApp benchmarkRelease nonMinifiedRelease preview release]
+:app
+:home
+:finance
+:weather
+:fitness
+:atlas
+:packages
+:charging
+:car3d
+:kit
+:shared
+androidx.biometric:biometric:1.4.0
+androidx.health.connect:connect-client-external-protobuf:1.1.0
+androidx.health.connect:connect-client-proto:1.1.0
+androidx.health.connect:connect-client:1.1.0
+:core-data
+:database
+androidx.fragment:fragment-ktx:1.9.2
+com.google.firebase:firebase-messaging:26.0.3
+com.google.android.gms:play-services-location:21.4.0
+com.google.android.gms:play-services-cloud-messaging:17.4.0
+com.google.android.gms:play-services-base:18.9.0
+com.google.firebase:firebase-iid-interop:17.1.0
+com.google.firebase:firebase-measurement-connector:19.0.0
+com.google.firebase:firebase-installations:20.0.1
+com.google.firebase:firebase-installations-interop:18.0.0
+com.google.firebase:firebase-common:23.0.0
+:core-model
+io.ktor:ktor-client-content-negotiation-jvm:3.6.3
+io.coil-kt.coil3:coil-network-ktor3-android:3.6.3
+io.ktor:ktor-client-okhttp-jvm:3.6.3
+io.ktor:ktor-client-core-jvm:3.6.3
+org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.11.0
+:icons
+org.jetbrains.compose.material3:material3-android:1.12.0-alpha03
+:resources
+org.jetbrains.compose.components:components-resources-android:1.12.0
+sh.calvin.reorderable:reorderable-android:3.1.0
+org.jetbrains.androidx.navigation3:navigation3-ui-android:1.2.0
+org.jetbrains.compose.material:material-ripple-android:1.12.0-beta01
+org.jetbrains.compose.animation:animation-core-android:1.12.0
+org.jetbrains.compose.animation:animation-android:1.12.0
+org.jetbrains.compose.foundation:foundation-layout-android:1.12.0
+io.coil-kt.coil3:coil-compose-android:3.6.3
+io.coil-kt.coil3:coil-compose-core-android:3.6.3
+org.jetbrains.compose.foundation:foundation-android:1.12.0
+org.jetbrains.compose.ui:ui-unit-android:1.12.0
+org.jetbrains.compose.ui:ui-graphics-android:1.12.0
+org.jetbrains.compose.ui:ui-geometry-android:1.12.0
+org.jetbrains.compose.ui:ui-util-android:1.12.0
+org.jetbrains.compose.ui:ui-text-android:1.12.0
+org.jetbrains.compose.ui:ui-tooling-preview-android:1.12.0
+org.jetbrains.compose.ui:ui-android:1.12.0
+androidx.work:work-runtime:2.12.0
+androidx.navigation3:navigation3-runtime-android:1.2.0
+androidx.navigation3:navigation3-ui-android:1.2.0
+androidx.navigationevent:navigationevent-android:1.1.1
+androidx.navigationevent:navigationevent-compose-android:1.1.1
+androidx.compose.material3:material3-android:1.5.0-alpha22
+androidx.compose.material:material-ripple-android:1.12.0-beta01
+androidx.compose.animation:animation-core-android:1.12.0
+androidx.compose.animation:animation-android:1.12.0
+androidx.compose.foundation:foundation-layout-android:1.12.0
+androidx.compose.foundation:foundation-android:1.12.0
+androidx.compose.ui:ui-unit-android:1.12.0
+androidx.compose.ui:ui-graphics-android:1.12.0
+androidx.compose.ui:ui-geometry-android:1.12.0
+androidx.compose.ui:ui-util-android:1.12.0
+androidx.compose.ui:ui-text-android:1.12.0
+androidx.compose.ui:ui-tooling-preview-android:1.12.0
+androidx.compose.material:material-icons-core-android:1.7.6
+dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
+androidx.compose.runtime:runtime-annotation-android:1.12.0
+androidx.compose.runtime:runtime-saveable-android:1.12.0
+androidx.compose.runtime:runtime-retain-android:1.12.0
+androidx.savedstate:savedstate-ktx:1.4.0
+dev.zacsweers.metro:metrox-viewmodel-jvm:1.6.1
+androidx.customview:customview-poolingcontainer:1.0.0
+androidx.graphics:graphics-shapes-android:1.1.0
+io.coil-kt.coil3:coil-android:3.6.3
+io.coil-kt.coil3:coil-network-core-android:3.6.3
+io.coil-kt.coil3:coil-core-android:3.6.3
+com.google.android.gms:play-services-stats:17.0.2
+androidx.legacy:legacy-support-core-utils:1.0.0
+androidx.loader:loader:1.0.0
+androidx.appcompat:appcompat-resources:1.7.1
+androidx.appcompat:appcompat:1.7.1
+androidx.emoji2:emoji2-views-helper:1.4.0
+androidx.emoji2:emoji2:1.4.0
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+androidx.lifecycle:lifecycle-common-jvm:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0
+androidx.lifecycle:lifecycle-service:2.11.0
+androidx.lifecycle:lifecycle-process:2.11.0
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.11.0
+androidx.lifecycle:lifecycle-livedata-core:2.11.0
+androidx.lifecycle:lifecycle-livedata:2.11.0
+androidx.lifecycle:lifecycle-common-java8:2.11.0
+androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.core:core-ktx:1.20.0
+androidx.autofill:autofill:1.0.0
+androidx.viewpager:viewpager:1.0.0
+androidx.window:window-core-android:1.5.0
+androidx.window:window:1.5.0
+androidx.drawerlayout:drawerlayout:1.0.0
+androidx.customview:customview:1.0.0
+androidx.graphics:graphics-path:1.0.1
+androidx.vectordrawable:vectordrawable-animated:1.1.0
+androidx.vectordrawable:vectordrawable:1.1.0
+androidx.core:core:1.20.0
+androidx.lifecycle:lifecycle-runtime-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-common-jvm:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.0
+androidx.savedstate:savedstate-android:1.4.0
+androidx.savedstate:savedstate-compose-android:1.4.0
+androidx.compose.runtime:runtime-android:1.12.0
+org.jetbrains.compose.runtime:runtime-android:1.12.0
+org.jetbrains.compose.runtime:runtime-saveable-android:1.12.0
+org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android:2.11.0
+org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+androidx.lifecycle:lifecycle-viewmodel-compose-android:2.11.0
+com.google.accompanist:accompanist-drawablepainter:0.37.3
+androidx.compose.ui:ui-android:1.12.0
+androidx.profileinstaller:profileinstaller:1.4.1
+com.squareup.okhttp3:okhttp-android:5.5.1
+androidx.startup:startup-runtime:1.2.0
+androidx.tracing:tracing-ktx:2.0.5
+androidx.tracing:tracing-android:2.0.5
+androidx.tracing:tracing-wire-android:2.0.5
+io.ktor:ktor-serialization-kotlinx-json-jvm:3.6.3
+androidx.room:room-common-jvm:2.7.0
+androidx.room:room-runtime-android:2.7.0
+androidx.room3:room3-common-jvm:3.0.3
+androidx.room3:room3-runtime-android:3.0.3
+androidx.media3:media3-exoplayer:1.11.0
+androidx.media3:media3-extractor:1.11.0
+androidx.media3:media3-container:1.11.0
+androidx.media3:media3-datasource:1.11.0
+androidx.media3:media3-decoder:1.11.0
+androidx.media3:media3-database:1.11.0
+androidx.media3:media3-common:1.11.0
+androidx.media3:media3-exoplayer-hls:1.11.0
+androidx.concurrent:concurrent-futures:1.2.0
+androidx.concurrent:concurrent-futures-ktx:1.2.0
+io.ktor:ktor-http-cio-jvm:3.6.3
+io.ktor:ktor-websocket-serialization-jvm:3.6.3
+io.ktor:ktor-serialization-kotlinx-jvm:3.6.3
+io.ktor:ktor-serialization-jvm:3.6.3
+io.ktor:ktor-websockets-jvm:3.6.3
+io.ktor:ktor-openapi-schema-jvm:3.6.3
+io.ktor:ktor-http-jvm:3.6.3
+io.ktor:ktor-events-jvm:3.6.3
+io.ktor:ktor-sse-jvm:3.6.3
+androidx.datastore:datastore-preferences-external-protobuf:1.1.7
+androidx.datastore:datastore-core-okio-jvm:1.1.7
+androidx.datastore:datastore-core-android:1.1.7
+androidx.datastore:datastore-preferences-proto:1.1.7
+androidx.datastore:datastore-preferences-core-android:1.1.7
+androidx.datastore:datastore-android:1.1.7
+androidx.datastore:datastore-preferences-android:1.1.7
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0
+org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.11.0
+io.ktor:ktor-network-jvm:3.6.3
+io.ktor:ktor-utils-jvm:3.6.3
+io.ktor:ktor-io-jvm:3.6.3
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0
+org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0
+com.google.android.gms:play-services-tasks:18.4.1
+com.google.android.gms:play-services-basement:18.10.0
+androidx.fragment:fragment:1.9.2
+androidx.activity:activity-ktx:1.13.0
+androidx.activity:activity:1.13.0
+androidx.activity:activity-compose:1.13.0
+dev.zacsweers.metro:runtime-jvm:1.6.1
+io.getstream:stream-webrtc-android:1.3.10
+org.jetbrains.kotlinx:kotlinx-serialization-json-io-jvm:1.13.0
+com.charleskorn.kaml:kaml-jvm:0.79.0
+dev.whyoleg.cryptography:cryptography-core-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-bigint-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-random-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-serialization-pem-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-serialization-asn1-modules-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-provider-optimal-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-provider-jdk-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-provider-base-jvm:0.6.0
+dev.whyoleg.cryptography:cryptography-serialization-asn1-jvm:0.6.0
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.13.0
+org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0
+org.jetbrains.kotlinx:kotlinx-datetime-jvm:0.8.0
+com.github.skydoves:compose-stability-runtime-android:0.15.0
+androidx.core:core-viewtree:1.0.0
+com.google.firebase:firebase-datatransport:21.0.0
+com.google.android.datatransport:transport-backend-cct:5.0.0
+com.google.firebase:firebase-encoders-json:19.0.0
+com.google.android.datatransport:transport-runtime:5.0.0
+com.google.firebase:firebase-components:20.0.0
+com.google.firebase:firebase-annotations:18.0.0
+com.squareup.wire:wire-runtime-jvm:6.4.0
+androidx.arch.core:core-runtime:2.2.0
+androidx.arch.core:core-common:2.2.0
+com.google.firebase:firebase-encoders-proto:17.0.0
+com.google.android.datatransport:transport-api:5.0.0
+com.google.firebase:firebase-encoders:18.0.0
+androidx.versionedparcelable:versionedparcelable:1.1.1
+androidx.collection:collection-ktx:1.6.0
+androidx.collection:collection-jvm:1.6.0
+androidx.interpolator:interpolator:1.0.0
+androidx.documentfile:documentfile:1.0.0
+androidx.localbroadcastmanager:localbroadcastmanager:1.0.0
+androidx.print:print:1.0.0
+androidx.exifinterface:exifinterface:1.4.2
+androidx.sqlite:sqlite-bundled-android:2.7.1
+androidx.sqlite:sqlite-async-android:2.7.1
+androidx.sqlite:sqlite-framework-android:2.7.1
+androidx.sqlite:sqlite-android:2.7.1
+androidx.cursoradapter:cursoradapter:1.0.0
+androidx.resourceinspection:resourceinspection-annotation:1.0.1
+androidx.annotation:annotation-jvm:1.10.0
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.1.21
+androidx.annotation:annotation-experimental:1.5.0
+it.krzeminski:snakeyaml-engine-kmp-jvm:3.1.1
+com.squareup.okio:okio-jvm:3.18.2
+org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.1.21
+org.jetbrains.kotlinx:kotlinx-io-core-jvm:0.9.3
+org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22
+org.jetbrains.kotlinx:kotlinx-io-bytestring-jvm:0.9.3
+org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22
+net.thauvin.erik.urlencoder:urlencoder-lib-jvm:1.6.0
+org.jetbrains.kotlin:kotlin-stdlib:2.5.0
+org.jetbrains:annotations:23.0.0
+com.google.guava:guava:33.3.1-android
+com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+org.jspecify:jspecify:1.0.0
+com.google.errorprone:error_prone_annotations:2.28.0
+org.slf4j:slf4j-api:2.0.20
+javax.inject:javax.inject:1
+com.google.guava:failureaccess:1.0.2
+com.google.code.findbugs:jsr305:3.0.2
+org.checkerframework:checker-qual:3.43.0
+com.google.j2objc:j2objc-annotations:3.0.0
 
 [runtime :androidApp debug]
 :app
@@ -12547,7 +13298,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :atlas@test debug]
+[runtime :atlas@test debug release]
 :atlas
 :testing
 :kit
@@ -12802,7 +13553,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :baselineprofile debug]
+[runtime :baselineprofile benchmarkRelease debug nonMinifiedRelease]
 androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
 androidx.benchmark:benchmark-macro:1.6.0-alpha03
 androidx.benchmark:benchmark-common:1.6.0-alpha03
@@ -13343,7 +14094,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :car3d@test debug]
+[runtime :car3d@test debug release]
 :car3d
 :testing
 org.jetbrains.kotlin:kotlin-test-junit:2.5.0
@@ -13831,7 +14582,7 @@ com.google.code.findbugs:jsr305:3.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :charging@test debug]
+[runtime :charging@test debug release]
 :charging
 :testing
 :shared
@@ -14349,7 +15100,7 @@ org.slf4j:slf4j-api:2.0.20
 org.jspecify:jspecify:1.0.0
 com.google.guava:listenablefuture:1.0
 
-[runtime :core-data@test debug]
+[runtime :core-data@test debug release]
 :core-data
 org.jetbrains.kotlin:kotlin-test-junit:2.5.0
 org.jetbrains.kotlin:kotlin-test:2.5.0
@@ -14669,7 +15420,7 @@ org.slf4j:slf4j-api:2.0.20
 com.google.guava:listenablefuture:1.0
 org.jspecify:jspecify:1.0.0
 
-[runtime :core-model@test debug]
+[runtime :core-model@test debug release]
 :core-model
 org.jetbrains.kotlin:kotlin-test-junit:2.5.0
 org.jetbrains.kotlin:kotlin-test:2.5.0
@@ -15371,7 +16122,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :finance@test debug]
+[runtime :finance@test debug release]
 :finance
 :testing
 :kit
@@ -16117,7 +16868,7 @@ org.checkerframework:checker-qual:3.43.0
 com.google.errorprone:error_prone_annotations:2.28.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :fitness@test debug]
+[runtime :fitness@test debug release]
 :fitness
 :testing
 :kit
@@ -16861,7 +17612,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :home@test debug]
+[runtime :home@test debug release]
 :home
 :testing
 :shared
@@ -17904,7 +18655,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :packages@test debug]
+[runtime :packages@test debug release]
 :packages
 :testing
 :kit
@@ -18718,7 +19469,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :shared@test debug]
+[runtime :shared@test debug release]
 :shared
 :core-data
 dev.zacsweers.metro:metrox-viewmodel-compose-jvm:1.6.1
@@ -19696,7 +20447,7 @@ com.google.guava:failureaccess:1.0.2
 org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
-[runtime :weather@test debug]
+[runtime :weather@test debug release]
 :weather
 :testing
 :kit
@@ -19955,8 +20706,19 @@ com.google.j2objc:j2objc-annotations:3.0.0
 com.android.tools.build:aapt2:9.6.0-alpha08-16953823:linux
 com.android.tools.build:aapt2:9.6.0-alpha08-16953823:osx
 
+[tool android]
+com.android.tools.build:gradle:9.6.0-alpha08
+org.ow2.asm:asm:9.9
+org.jetbrains.kotlin:kotlin-stdlib:2.5.0
+
 [tool compose]
 org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.5.0
+
+[tool compose-mapping]
+org.jetbrains.kotlin:compose-group-mapping:2.5.0
+org.jetbrains.kotlin:kotlin-stdlib:2.5.0
+org.ow2.asm:asm:9.9.1
+org.ow2.asm:asm-tree:9.9.1
 
 [tool d8]
 com.android.tools.build:builder:9.6.0-alpha08

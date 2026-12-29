@@ -1,9 +1,9 @@
 name: Preview APK
 
 # A release APK of a pull request that installs beside the real HomeSafe on a phone: label the PR
-# `preview-apk` and every push to it builds one (androidApp/build.gradle.kts, -PpreviewBuild=true:
-# package ...homesafe.preview, "HomeSafe Preview" on the launcher, a violet icon). It is release
-# bytecode with R8 and the Baseline Profile, so it runs as the shipped app would.
+# `preview-apk` and every push to it builds one with Tandoor (the `preview` build type in
+# androidApp/tandoor.xdl: package ...homesafe.preview, "HomeSafe Preview" on the launcher, a violet
+# icon). It has R8 and the Baseline Profile like a release, so it runs as the shipped app would.
 #
 # The APK is kept two ways: as this run's artifact, and on a pre-release named preview-pr<N>
 # (replaced on each push), which is the easy one to find from a phone's browser.

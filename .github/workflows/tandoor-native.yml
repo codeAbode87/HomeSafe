@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+          ref: de836ea7f5ee6bc67dba7ef469336a0f89134a77
           path: tandoor
           persist-credentials: false
 
@@ -82,7 +82,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+          test "$(git rev-parse HEAD)" = de836ea7f5ee6bc67dba7ef469336a0f89134a77
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
@@ -363,20 +363,10 @@ jobs:
 
       # Only CI calls this on model changes. Run Gradle last, outside the native
       # checkout, with no restored caches, user Gradle settings or inherited tokens.
-      - name: Compare the committed debug model with Gradle
+      - name: Compare the tracked model with Gradle
         if: inputs.check-model
+        working-directory: app
         run: |
           set -euo pipefail
-          scratch="$(mktemp -d "$RUNNER_TEMP/tandoor-model.XXXXXXXX")"
-          trap 'rm -rf -- "$scratch"' EXIT
-          mkdir -m 700 "$scratch/home" "$scratch/tmp"
-          git clone --quiet --no-local --no-tags --depth=1 app "$scratch/app"
-          cd "$scratch/app"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
-            RUNNER_OS="$RUNNER_OS" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
-            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
-            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
-            TANDOOR_STRICT_IMPORT=1 "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
-            check --gradle --android-only --variant debug
-          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+          trap 'rm -rf -- "$RUNNER_TEMP/tandoor-model"' EXIT
+          scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" "$RUNNER_TEMP/tandoor-model"

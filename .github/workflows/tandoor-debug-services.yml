@@ -12,7 +12,6 @@ on:
       - 'scripts/ci/test_tandoor_debug_services_workflow.py'
       - 'scripts/ci/tandoor_services_*.py'
       - 'scripts/ci/test_tandoor_services_*.py'
-      - 'scripts/ci/tandoor_services_overlay.json'
       - '**/*.xdl'
       - 'tandoor.lock'
 
@@ -25,7 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -70,7 +69,6 @@ jobs:
               python3 -B -m "$@"
           }
           isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services \
-            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked \
-            scripts.ci.test_tandoor_services_unmatched
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_unmatched
           isolated scripts.ci.tandoor_debug_services --engine "$engine" --sha "$GITHUB_SHA"
           isolated scripts.ci.tandoor_services_unmatched --engine "$engine" --sha "$GITHUB_SHA"

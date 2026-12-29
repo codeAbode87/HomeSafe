@@ -1,7 +1,6 @@
 """Offline tests of the public release-bundle comparison. No signing or builds."""
 from contextlib import redirect_stdout, redirect_stderr
 from io import StringIO
-import json
 import os
 from pathlib import Path
 import shutil
@@ -12,7 +11,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts.ci import tandoor_bundle_fixture as fixture
+from scripts.ci import tandoor_bundle_fixture as fixture, tandoor_release as release
 
 
 class BundleFixtureTest(unittest.TestCase):
@@ -30,6 +29,8 @@ class BundleFixtureTest(unittest.TestCase):
         key = self.app / "androidApp/debug-signing.ks"
         key.parent.mkdir(parents=True)
         key.write_bytes(b"fixture")
+        for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
+            (self.app / name).write_text("tracked")
         (self.app / "gradle.properties").write_text("appVersionBase=2.0\n")
         for name in ("gradlew", "gradlew.bat"):
             (self.app / name).write_text("wrapper")
@@ -40,15 +41,14 @@ class BundleFixtureTest(unittest.TestCase):
         self.failure = None
         self.stages = []
         self.probes = []
-        self.checkouts = []
-        self.candidate_sha = None
+        self.wrong_sha = None
+        self.dirty = None
         self.extra = None
+        self.signing_type = ":release"
         self.probe = None
         self.gradle_home_write = False
         self.sha = "a" * 40
         self.signed = True
-        self.portable = False
-        self.built_store = None
         self.verify = Mock()
         self.stage_services = Mock(side_effect=self.write_services)
         self.verify_services = Mock(side_effect=self.check_services)
@@ -62,61 +62,58 @@ class BundleFixtureTest(unittest.TestCase):
 
     def checkout(self, source, dest, env, services):
         self.assertIsNone(services)
+        self.clone(source, dest, env)
+        for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
+            (dest / name).unlink()
+
+    def clone(self, source, dest, env):
         self.assertEqual(source, self.app)
         self.assertTrue(Path(env["HOME"]).is_relative_to(self.tmp))
         self.assertTrue(Path(env["TMPDIR"]).is_relative_to(self.tmp))
         self.assertNotIn("GOOGLE_SERVICES_JSON", env)
         self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", env)
         shutil.copytree(source, dest, symlinks=True)
-        self.checkouts.append(dest.name)
-        if dest.name == "candidate" and self.extra:
-            (dest / self.extra).touch()
+        if self.extra and dest.name == self.extra[0]:
+            (dest / self.extra[1]).touch()
 
     def write_services(self, root):
-        self.assertIn(root.name, ("project", "candidate"))
-        self.assertEqual(root.name, self.checkouts[-1])
+        self.assertIn(root.name, ("project", "reference"))
         with (root / "androidApp/google-services.json").open("xb") as services:
             services.write(b"synthetic")
 
     def check_services(self, reference, candidate):
-        self.assertEqual(self.stages, ["import", "check", "reference", "build"])
+        self.assertEqual(self.stages, ["show", "reference", "build"])
         self.assertEqual(reference, self.project.parent / "reference")
-        self.assertEqual(candidate, self.project.parent / "candidate")
+        self.assertEqual(candidate, self.project)
         for root in (reference, candidate):
             self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
 
-    def stage(self, project, candidate, original):
-        self.assertEqual((candidate / "androidApp/google-services.json").read_bytes(), b"synthetic")
-        self.assertEqual(project, self.project)
-        self.assertEqual(candidate, project.parent / "candidate")
-        self.assertEqual(self.checkouts, ["project", "candidate"])
-        self.assertTrue((project / ".tandoor/gradle.json").exists())
-        self.assertFalse((candidate / ".tandoor").exists())
-        self.assertFalse((candidate / "androidApp/build").exists())
-        for name in ("tandoor.lock", "tandoor.xdl"):
-            self.assertFalse((candidate / name).exists())
-            shutil.copyfile(project / name, candidate / name)
-        self.assertEqual((candidate / "tandoor.lock").read_bytes(), original)
-        return candidate / "tandoor.lock"
-
     def run_command(self, root, env, command, stage):
+        if stage == "clone":
+            self.assertEqual(command[:2], ["git", "clone"])
+            self.project = Path(command[-1])
+            self.clone(Path(command[-2]), self.project, env)
+            return b""
+        if command == ["git", "status", "--porcelain", "--ignored"]:
+            return self.dirty or b""
         if stage == "checkout":
             self.assertEqual(command, ["git", "rev-parse", "HEAD"])
-            if root.name == "candidate" and self.candidate_sha:
-                return self.candidate_sha.encode()
-            return self.sha.encode()
+            return (self.wrong_sha if root.name == "project" and self.wrong_sha else self.sha).encode()
         self.stages.append(stage)
         self.assertEqual(stage, "reference")
         self.assertEqual(root, self.project.parent / "reference")
         self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
         self.assertTrue((root / "gradlew").exists())
         self.assertEqual(command[0], "./gradlew")
-        self.assertEqual(env["GRADLE_USER_HOME"], self.import_env["GRADLE_USER_HOME"])
-        self.assertFalse((root / "tandoor.lock").exists())
+        self.gradle_env = env
+        self.store = env["ANDROID_KEYSTORE_FILE"]
+        self.assertEqual(Path(self.store).parent, root.parent)
+        self.assertEqual(Path(self.store).read_bytes(), b"fixture")
+        self.assertFalse(list(root.rglob("tandoor.*")))
+        self.assertFalse([name for name in env if name.startswith("ORG_GRADLE_PROJECT_")])
         self.assertEqual(command[-4:], ["-PrequireReleaseSigning=true", "-PversionCode=8",
                                        "-PreleasePr=7", ":androidApp:bundleRelease"])
         self.assertIn("--no-build-cache", command)
-        self.assertEqual(env["ANDROID_KEYSTORE_FILE"], self.store)
         self.assertEqual(env["ANDROID_KEY_ALIAS"], "androiddebugkey")
         self.assertEqual(env["ANDROID_KEYSTORE_PASSWORD"], "android")
         self.assertEqual(env["ANDROID_KEY_PASSWORD"], "android")
@@ -131,49 +128,32 @@ class BundleFixtureTest(unittest.TestCase):
         self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
         self.assertEqual(variant, "release")
         self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "1")
-        self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
-        self.assertEqual(env["ORG_GRADLE_PROJECT_releasePr"], "7")
-        if stage == "import":
-            self.project = root
-            self.import_env = env
-            self.store = env["ANDROID_KEYSTORE_FILE"]
-            self.assertEqual(Path(self.store).parent, root.parent)
-            self.assertEqual(Path(self.store).read_bytes(), b"fixture")
-            self.assertEqual(env["ANDROID_KEYSTORE_PASSWORD"], "model-only")
-            props = dict(versionName="2.0.7", versionCode=8)
-            model = dict(path=":androidApp", variant="release",
-                         android=dict(**props, keys=dict(release=self.store),
-                                      buildTypes=[dict(name="release", signing="release")]),
-                         effective=dict(**props, signing=dict(file=self.store, alias="androiddebugkey")))
-            (root / ".tandoor").mkdir()
-            (root / ".tandoor/gradle.json").write_text(json.dumps({"modules": [model]}))
-            (root / "tandoor.xdl").touch()
-            (root / "tandoor.lock").write_bytes(b"[import scope]\nandroid\n")
-        elif stage == "check":
-            self.assertIn("--offline", args)
+        self.assertEqual(root, self.project)
+        if stage == "show":
+            self.assertEqual(args, (":androidApp",))
+            values = {'buildTypes["release"].signing': self.signing_type, **release.RELEASE_SIGNING,
+                      "googleServices": "{}", "versionCode.property": "versionCode",
+                      "versionName.property": "appVersionBase"}
+            return dict(path=":androidApp", kind="androidApplication",
+                        values=[dict(path=k, value=v) for k, v in values.items()])
         else:
             self.assertEqual(stage, "build")
             self.assertEqual(args, (":androidApp", "--bundle", "--once", "--locked"))
-            self.built_store = Path(env["RELEASE_STORE_FILE"])
-            if self.portable:
-                self.assertFalse(os.path.lexists(self.store))
-                self.assertNotEqual(self.built_store.parent, Path(self.store).parent)
-                self.assertEqual(self.built_store.parent.stat().st_mode & 0o777, 0o700)
-                self.assertEqual(self.built_store.stat().st_mode & 0o777, 0o600)
-            else:
-                self.assertEqual(self.built_store, Path(self.store))
-            self.assertEqual(self.built_store.read_bytes(), b"fixture")
-            self.assertEqual(env["RELEASE_KEY_ALIAS"], "androiddebugkey")
-            self.assertEqual(env["RELEASE_STORE_PASSWORD"], "android")
-            self.assertEqual(env["RELEASE_KEY_PASSWORD"], "android")
-            self.assertEqual(root, self.project.parent / "candidate")
+            self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
+            self.assertEqual(env["ORG_GRADLE_PROJECT_appVersionBase"], "2.0.7")
+            self.assertNotIn("ORG_GRADLE_PROJECT_releasePr", env)
+            for name in ("FILE", "PASSWORD"):
+                self.assertEqual(env["ANDROID_KEYSTORE_" + name], self.gradle_env["ANDROID_KEYSTORE_" + name])
+            self.assertEqual(env["ANDROID_KEY_ALIAS"], "androiddebugkey")
+            self.assertEqual(env["ANDROID_KEY_PASSWORD"], "android")
+            self.assertEqual((root / "tandoor.lock").read_text(), "tracked")
             self.assertEqual((root / "gradle/wrapper/gradle-wrapper.properties").read_text(), "fixture")
             for name in ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", ".tandoor", ".gradle"):
                 self.assertFalse(os.path.lexists(root / name))
             for name in ("GRADLE_USER_HOME", "HOME", "TMPDIR"):
-                self.assertNotEqual(env[name], self.import_env[name])
+                self.assertNotEqual(env[name], self.gradle_env[name])
                 self.assertEqual(list(Path(env[name]).iterdir()), [])
-            self.assertEqual(env["TANDOOR_STORE"], self.import_env["TANDOOR_STORE"])
+            self.assertEqual(env["TANDOOR_STORE"], self.gradle_env["TANDOOR_STORE"])
             if self.probe:
                 # Never execute anything from the real toolchain.
                 guard = root.parent / "no-gradle" / self.probe
@@ -188,60 +168,40 @@ class BundleFixtureTest(unittest.TestCase):
             (root / ".tandoor/test.aab").write_bytes(b"candidate")
             return dict(signed=self.signed, bundle=".tandoor/test.aab")
 
-    def invoke(self, *, pin=fixture.preview.PUBLIC_DEBUG_CERT_SHA256, fail=False, moved_pin=None):
+    def invoke(self, *, pin=fixture.preview.PUBLIC_DEBUG_CERT_SHA256, fail=False):
         env = dict(PATH=os.environ["PATH"], GITHUB_WORKSPACE=str(self.root), GITHUB_RUN_NUMBER="7",
                    GITHUB_SHA="a" * 40, JAVA_HOME="/jdk", ANDROID_HOME="/sdk", TANDOOR_CMDLINE_TOOLS="24.0",
                    TMPDIR=str(self.tmp), ANDROID_KEYSTORE_PASSWORD="private", GOOGLE_SERVICES_JSON="private")
         modules = {"homesafe_release": self.driver,
                    "scripts.ci.tandoor_bundle_evidence": SimpleNamespace(verify=self.verify)}
-        self.checkouts.clear()
         logs = StringIO()
         with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, modules), \
                 patch.object(fixture.tandoor_bundle_services, "stage", self.stage_services), \
                 patch.object(fixture.tandoor_bundle_services, "verify", self.verify_services), \
                 patch.object(sys, "path", sys.path.copy()), patch.object(Path, "cwd", return_value=self.app), \
-                patch.object(fixture.tandoor_bundle_model, "stage", side_effect=self.stage), \
-                patch.object(fixture.tandoor_bundle_model, "portable", return_value=self.portable) as portable, \
                 patch.object(os, "umask"), redirect_stdout(logs), redirect_stderr(logs), \
-                patch.object(fixture.preview, "export_debug_keystore_sha256",
-                             side_effect=[pin, moved_pin or pin]) as cert:
+                patch.object(fixture.preview, "export_debug_keystore_sha256", return_value=pin) as cert:
             if fail:
                 with self.assertRaisesRegex(SystemExit, "^Public bundle fixture blocked at the last reported stage[.]$"):
                     fixture.main()
             else:
                 fixture.main()
-                portable.assert_called_once_with(self.project.parent / "candidate")
-                expected = [Path(self.store)] + ([self.built_store] if self.portable else [])
-                self.assertEqual([c.args[0] for c in cert.call_args_list], expected)
+                self.assertEqual([c.args[0] for c in cert.call_args_list], [Path(self.store)])
                 self.assertNotIn(self.store, logs.getvalue())
         self.assertNotIn("private", logs.getvalue())
         self.assertEqual(list(self.tmp.iterdir()), [])
         return logs.getvalue()
 
-    def test_import_check_failures_are_allowlisted_and_never_start_either_build(self):
-        for failure, expected in (
-            (("import", "import: gaps=123 order=456 errors={'lock': 899, 'private': 7, 'gradle': 2} "
-                        "failed={'private': 1, 'r8': 12}"),
-             ["import.blocked", "import.gaps", "import.order", "import.error.lock",
-              "import.error.gradle", "import.step.r8"]),
-            (("check", "check: gaps=0 order=1 errors={'dependency': 42, 'processor-private': 3}"),
-             ["check.blocked", "check.order", "check.error.dependency"]),
-            (("import", "import: gaps=0 order=0 errors={}"), ["import.blocked"]),
-            (("import", "import: no valid JSON report (exit=-137)"), ["import.invalid-report"]),
-            (("check", "check: executable not found"), ["check.missing-executable"]),
-            (("check", "check: incomplete comparison"), ["check.incomplete-comparison"]),
-            (("import", "import: gaps=3 order=0 errors={'gradle': 1}\n::error::private"), ["import.blocked"]),
-            (("check", "private", 42), ["model.blocked"]),
-        ):
-            with self.subTest(expected=expected):
-                self.failure = failure
-                self.stages.clear()
-                logs = self.invoke(fail=True)
-                self.assertEqual([s for s in logs.splitlines() if s.startswith("fixture.")],
-                                 ["fixture." + label for label in expected])
-                self.assertEqual(self.stages, ["import"] if failure[0] == "import" else ["import", "check"])
-                self.assertEqual(self.checkouts, ["project"])
-                self.verify.assert_not_called()
+    def test_a_model_that_could_sign_with_the_debug_key_never_starts_either_build(self):
+        self.signing_type = ":debug"
+        self.assertIn("model.signing\n", self.invoke(fail=True))
+        self.assertEqual(self.stages, ["show"])
+        self.verify.assert_not_called()
+
+    def test_an_unreadable_model_is_redacted_and_never_starts_either_build(self):
+        self.failure = ("show", "show: gaps=0 order=0 errors={'private': 1}\n::error::private")
+        self.assertIn("model.report\n", self.invoke(fail=True))
+        self.assertEqual(self.stages, ["show"])
 
     def test_signed_pair_and_evidence(self):
         def verify(driver, reference, candidate, reference_r8, candidate_r8, version, env):
@@ -252,18 +212,17 @@ class BundleFixtureTest(unittest.TestCase):
             self.assertEqual(candidate_r8, candidate.parent)
             self.assertFalse(Path(self.store).exists())
             self.assertEqual((version.code, version.name), (8, "2.0.7"))
-            self.assertNotIn("RELEASE_STORE_FILE", env)
+            self.assertNotIn("ANDROID_KEYSTORE_FILE", env)
         self.verify.side_effect = verify
         log = self.invoke()
-        self.assertIn("Keeping the literal public signing fixture path", log)
         self.assertIn("passed with synthetic Firebase configuration", log)
         self.assertEqual([call.args[0] for call in self.stage_services.call_args_list],
-                         [self.project, self.project.parent / "candidate"])
+                         [self.project, self.project.parent / "reference"])
         self.verify_services.assert_called_once()
         self.assertFalse((self.app / "androidApp/google-services.json").exists())
         self.verify.assert_called_once()
 
-    def test_failed_synthetic_staging_blocks_import(self):
+    def test_failed_synthetic_staging_blocks_both_builds(self):
         self.stage_services.side_effect = ValueError("private")
         self.invoke(fail=True)
         self.assertEqual(self.stages, [])
@@ -273,31 +232,10 @@ class BundleFixtureTest(unittest.TestCase):
     def test_google_services_mismatch_is_redacted_and_blocks_success(self):
         self.verify_services.side_effect = ValueError("private")
         log = self.invoke(fail=True)
-        self.assertEqual(self.stages, ["import", "check", "reference", "build"])
+        self.assertEqual(self.stages, ["show", "reference", "build"])
         self.assertIn("Verifying synthetic release Google Services resources", log)
         self.assertNotIn("comparison passed", log)
         self.verify_services.assert_called_once()
-        self.verify.assert_not_called()
-
-    def test_portable_store_is_moved_and_reverified_before_candidate(self):
-        self.portable = True
-        self.assertIn("Relocating the environment-bound public signing fixture", self.invoke())
-        self.assertNotEqual(self.built_store, Path(self.store))
-        self.verify.assert_called_once()
-
-    def test_unknown_binding_cannot_fall_back_to_literal(self):
-        self.portable = None
-        log = self.invoke(fail=True)
-        self.assertNotIn("Keeping the literal public signing fixture path", log)
-        self.assertIsNone(self.built_store)
-        self.verify.assert_not_called()
-
-    def test_moved_store_certificate_mismatch_blocks_build(self):
-        self.portable = True
-        log = self.invoke(moved_pin="0" * 64, fail=True)
-        self.assertIn("Relocating the environment-bound public signing fixture", log)
-        self.assertNotIn("Building locked Tandoor fixture bundle", log)
-        self.assertIsNone(self.built_store)
         self.verify.assert_not_called()
 
     def test_ignored_gradle_exit_still_rejects_candidate(self):
@@ -306,7 +244,6 @@ class BundleFixtureTest(unittest.TestCase):
                 self.probes.clear()
                 self.probe = name
                 self.invoke(fail=True)
-                self.assertEqual(self.checkouts, ["project", "candidate"])
                 self.assertEqual(self.probes, [name])
                 self.verify.assert_not_called()
 
@@ -315,18 +252,22 @@ class BundleFixtureTest(unittest.TestCase):
         self.invoke(fail=True)
         self.verify.assert_not_called()
 
-    def test_reject_candidate_revision_and_unexpected_inputs(self):
-        self.candidate_sha = "c" * 40
+    def test_reject_wrong_revision_and_unexpected_inputs(self):
+        self.wrong_sha = "c" * 40
         self.invoke(fail=True)
-        self.candidate_sha = None
+        self.wrong_sha = None
+        self.dirty = b"!! androidApp/build/"
+        self.invoke(fail=True)
+        self.dirty = None
         for extra in ("androidApp/google-services.json", "androidApp/other.jks", "local.properties", ".gradle"):
-            with self.subTest(extra=extra):
-                self.extra = extra
-                self.invoke(fail=True)
-                self.assertEqual(self.checkouts, ["project", "candidate"])
+            for side in ("project", "reference"):
+                with self.subTest(side=side, extra=extra):
+                    self.extra = side, extra
+                    self.invoke(fail=True)
+        self.assertEqual(self.stages, [])
         self.verify.assert_not_called()
 
-    def test_rejects_credential_inputs_before_import(self):
+    def test_rejects_credential_inputs_before_either_build(self):
         for name in ("androidApp/google-services.json", "androidApp/src/release/google-services.json",
                      "local.credentials.properties", "keystore.properties"):
             with self.subTest(name=name):

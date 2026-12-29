@@ -60,8 +60,8 @@ walks.
 The [nightly workflow](../.github/workflows/journey-model.yml) uses the committed Tandoor lock to build
 the debug APK and fake Frigate. It verifies the APK signature, debug package and first frame in offline
 apksim. Both `session` and `nightly` take the absolute path to `.tandoor/debug/androidApp/androidApp-debug.apk`
-through `NINES_APK`, overriding the local Gradle default in the model. The local `scripts/journeys.sh build`
-command still uses Gradle.
+through `NINES_APK`. The local `scripts/journeys.sh build` makes the same two from the same lock, with the pinned
+Tandoor ([scripts/tandoor](../docs/tandoor-android.md)), where the models look for them.
 
 Nines starts the fake on the runner through `fake-frigate/build/install/fake-frigate/bin/fake-frigate`.
 Keep the private runtime under `RUNNER_TEMP` until both plans finish. The headless apksim container uses

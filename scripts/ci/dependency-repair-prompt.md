@@ -40,6 +40,9 @@ So, in this order:
    `androidApp/lint-baseline.xml` to make a gate pass.
 4. If you can't tell what broke it, or can't fix it, give up and say what you found.
 
+Leave `tandoor.lock` alone, whatever the log says about it: the workflow makes it again from the
+catalog after your change, and it is left out of `changes.diff`.
+
 CI runs in full on your change, and you get one more try if it is still red, so prefer the
 change you are sure of: an update held back always builds, because main does.
 

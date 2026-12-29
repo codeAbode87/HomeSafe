@@ -18,7 +18,7 @@ no-argument `@Preview` composables that draw the stateless composable from fixtu
 - Components get no size, and are wrapped in `FrigateTheme`, not `FrigatePreview`.
 - Keep previews private, as compose-rules requires, and top-level. There's nothing to register: every
   `@Preview` in `:shared`, the features and `:app` is drawn. Its `@Preview` arguments must be literals or a
-  `const val` of the same file (the wrappers are generated from source).
+  `const val` of the same file (they are read from the source).
 
 ## 2. Render and look
 
@@ -32,18 +32,21 @@ scripts/preview BudgetOverview,FinanceBankSync     # PNGs in build/ui-previews/l
 scripts/preview --all                              # everything, before you finish
 ```
 
-- **It works** (needs the Android SDK). Read the PNGs it prints, fix, re-run: about a second plus Gradle compiling
-  what you changed. The first call in a checkout starts the server (~10–20 s). Before you finish, run `--all`, to
-  catch a shared component you changed elsewhere.
-- **A preview that throws** prints its exception with your file and line; the script exits non-zero.
+- **It builds with Tandoor, not Gradle** (needs the Android SDK, JDK 21 and Python 3.11). Read the PNGs it prints, fix,
+  re-run: about a second plus compiling what you changed. The first call in a checkout builds the app and starts the
+  server; the first on a machine also builds Tandoor with `cargo` (`scripts/tandoor`), which takes a few minutes.
+  Before you finish, run `--all`, to catch a shared component you changed elsewhere, then `scripts/preview --stop`.
+- **A compile error, or a preview that throws,** is printed with your file and line; the script exits non-zero.
+- **You changed a Gradle file or a dependency:** the build won't see it until the Tandoor model is updated
+  (`docs/tandoor-android.md`, "Updating the model").
 - **If `scripts/preview` itself breaks** (it leans on screenshot-engine internals, so an AGP or engine upgrade can
   do that), fall back to `PREVIEWS=<words> ./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite`, ~15 s a
-  round, and say so. CI runs `scripts/render-ui-previews.sh`, which builds with Tandoor.
+  round, and say so. `scripts/tandoor --with scripts/render-ui-previews.sh OUT_DIR` draws as CI does.
 - **Layoutlib draws one frame.** Animations show their first frame, and nothing is clicked or scrolled.
 - **Whole-app flows** are drawn by the JVM journeys (`./gradlew :app:desktopTest --tests '*JourneyTest*'`): every
   step leaves a PNG under `app/build/journeys/<journey>/`. `DesktopLayoutJourneyTest` and `DesktopAppLayoutTest` draw
   the app at a laptop's size, beside the sidebar. On apksim a failing journey prints the semantics tree.
-- **It can't resolve plugins** (for example a sandbox that blocks `dl.google.com`): commit, push the branch, then
+- **It can't build** (for example a sandbox that blocks `dl.google.com`): commit, push the branch, then
   run the fetch script below. The **UI previews** workflow draws everything on CI.
 
 ```bash

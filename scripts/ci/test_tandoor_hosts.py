@@ -10,7 +10,7 @@ class HostCoverage(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        (self.root / "tandoor.lock").write_text("[compile :shared@test debug]\n[compile :fake-frigate@test]\n")
+        (self.root / "tandoor.lock").write_text("[compile :shared@test debug release]\n[compile :fake-frigate@test]\n")
         modules = []
         for name in ("shared", "fake-frigate"):
             folder = self.root / ".tandoor/debug" / (name + "@test") / "results"
@@ -36,8 +36,11 @@ class HostCoverage(unittest.TestCase):
         src = folder / "src/commonTest/kotlin"
         src.mkdir(parents=True)
         (src / "Example.kt").touch()
-        (folder / "build.gradle.kts").write_text("withHostTest {}")
-        with self.assertRaisesRegex(ValueError, "Missing locked"):
+        model = folder / "tandoor.xdl"
+        model.write_text("kmpLibrary {\n  android {\n    deviceTest true\n  }\n}\n")
+        self.assertEqual(verify(self.root, self.report), 4)
+        model.write_text("kmpLibrary {\n  android {\n    hostTest true\n  }\n}\n")
+        with self.assertRaisesRegex(ValueError, "Missing locked.*:new"):
             verify(self.root, self.report)
 
     def test_stale_duplicate_swapped_or_inconsistent(self):

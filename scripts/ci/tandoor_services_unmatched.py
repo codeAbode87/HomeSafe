@@ -11,8 +11,7 @@ from tempfile import TemporaryDirectory
 
 from scripts.ci import tandoor_debug_services as services
 from scripts.ci import tandoor_preview as preview
-from scripts.ci.tandoor_services_locked import stage_locked
-from scripts.ci.tandoor_services_overlay import _model
+from scripts.ci.tandoor_services_mode import stage
 
 
 CONFIG = Path("androidApp/google-services.json")
@@ -55,8 +54,8 @@ def _compare(driver, source, sha, work):
                "clone locked model")
     for root in (reference, project):
         services.revision(root, sha)
-    before = _model(project)
-    if stage_locked(reference, project) != "unmatched" or os.path.lexists(project / CONFIG):
+    before = {path: path.read_bytes() for path in (project / "tandoor.lock", *project.rglob("tandoor.xdl"))}
+    if stage(reference, project) != "unmatched" or os.path.lexists(project / CONFIG):
         raise ValueError
     digest = preview.export_debug_keystore_sha256(project / preview.DEBUG_KEYSTORE_REL, env)
     log = driver.run(reference, env, ["./gradlew", "--no-daemon", "--no-scan", "--no-build-cache",
@@ -72,7 +71,7 @@ def _compare(driver, source, sha, work):
     if report["signed"] is not True or (project / report["apk"]).resolve(strict=True) != project / APK:
         raise ValueError
     if os.path.lexists(project / CONFIG) or any(
-            (project / name).is_symlink() or (project / name).read_bytes() != data for name, data in before.items()):
+            path.is_symlink() or path.read_bytes() != data for path, data in before.items()):
         raise ValueError
     for folder in (work / services.GRADLE.parents[1], work / services.NATIVE.parents[1]):
         if folder.is_symlink() or (folder.exists() and any(folder.rglob("*.xml"))):

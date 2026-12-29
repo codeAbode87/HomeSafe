@@ -55,7 +55,8 @@ Accounts are `admin` / `correct-horse` and the read-only `viewer` / `just-lookin
 
 Run it on its own, e.g. to try the app by hand on apksim:
 
-    ./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"
+    scripts/journeys.sh build     # also builds the debug APK
+    fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 127.0.0.1 --advertise localhost
 
 Then sign in to `http://localhost:8971`. Add `--quiet` for the empty scenario. A connected device reaches it there too
 after `adb reverse tcp:8971 tcp:8971`.
@@ -206,10 +207,7 @@ keeps the full measurement for build scripts, shared production code, mixed or u
 unreadable diffs. Device tests still run on apksim. Same-repository PR comparisons and every
 push or manual CI run on `main` build both benchmark APKs with pinned Tandoor using
 [each revision’s tracked model](tandoor-android.md#cold-launch-benchmark-model).
-A separate strict Gradle import supplies a base model that predates the overlay or
-checks an older pinned overlay for exact parity under the current engine. The head
-must match the current pin. These runs bypass the Actions APK cache and fail if the
-base is unavailable.
+These runs bypass the Actions APK cache and fail if the base is unavailable.
 Fork PRs and manual CI runs outside `main` use Gradle and can reuse matching cached APKs. The
 [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both builds on apksim outside
 the test runner, so it times real work and not the tests' simulated clock.
@@ -287,8 +285,8 @@ one, the Back that hides the keyboard quits the app). To run them on the Mac:
 
 1. Install the [Android CLI](https://developer.android.com/tools/agents/android-cli). The script installs the skill it needs.
 2. Install Claude Code and sign in (`claude`).
-3. Build the debug APK (`./gradlew :androidApp:assembleDebug`).
-4. Start the fake Frigate: `./gradlew :fake-frigate:run --args="--port 8971 --host 127.0.0.1 --advertise localhost"`.
+3. Build the debug APK and the fake Frigate (`scripts/journeys.sh build`).
+4. Start the fake Frigate: `fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 127.0.0.1 --advertise localhost`.
 5. Run `APKSIM=apksim scripts/run-android-cli-journeys.sh` to run them all, or pass journey files to run a subset.
 
 The journeys type `http://localhost:8971` for the fake Frigate. Without `APKSIM` the script runs them on the one device

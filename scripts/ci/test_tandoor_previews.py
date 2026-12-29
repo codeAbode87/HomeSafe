@@ -1,8 +1,14 @@
 """The UI previews' catalogue, file names and inputs, and that nothing in their workflow runs Gradle."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import os
 from pathlib import Path
 import re
+import subprocess
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 from scripts.ci import tandoor_previews as previews
 
@@ -84,6 +90,84 @@ class InputsTest(unittest.TestCase):
             self.assertRegex(sha, r"^[0-9a-f]{64}$")
         for artifact in ("layoutlib-runtime", "layoutlib-resources"):
             self.assertEqual(sum(f":{artifact}:" in pin[1] for pin in pins), 1)
+
+
+# Stands in for the JVM: answers as tools/preview-server does, and fails for the word "broken".
+JAVA = """#!/usr/bin/env python3
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import sys
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        broken = "only=broken" in self.path
+        self.send_response(422 if broken else 200)
+        self.end_headers()
+        self.wfile.write(b"error a_B: boom\\n" if broken else self.path.encode() + b"\\n")
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+port, = [arg.split("=", 1)[1] for arg in sys.argv if arg.startswith("-Dpreview.portFile=")]
+Path(port).write_text(str(server.server_port))
+server.serve_forever()
+"""
+
+
+class LiveTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        java = self.root / "jdk/bin/java"
+        java.parent.mkdir(parents=True)
+        java.write_text(JAVA)
+        java.chmod(0o755)
+        self.key = "one"
+        self.enterContext(patch.dict(os.environ, JAVA_HOME=str(self.root / "jdk")))
+        self.enterContext(patch.multiple(previews, build=lambda root: root / "app.apk", catalogue=lambda root: [],
+                                         prepare=lambda *args: [], server_key=lambda *args: self.key))
+        self.folder = previews.live_folder(self.root)
+        self.addCleanup(previews.stop, self.folder)
+
+    def draw(self, words="a"):
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+            ok = previews.live(self.root, words, self.root / "out", self.root)
+        return ok, out.getvalue()
+
+    def test_the_server_stays_until_what_it_read_changes(self):
+        ok, said = self.draw()
+        self.assertTrue(ok)
+        self.assertIn("/render?only=a&out=", said)
+        first = previews.running(self.folder)
+        self.assertTrue(first)
+        self.assertEqual(self.draw("broken"), (False, "error a_B: boom\n"))
+        self.assertEqual(previews.running(self.folder), first)
+        self.key = "two"
+        self.assertTrue(self.draw()[0])
+        second = previews.running(self.folder)
+        self.assertTrue(second)
+        self.assertNotEqual(second, first)
+        previews.stop(self.folder)
+        self.assertIsNone(previews.running(self.folder))
+        self.assertTrue(self.draw()[0])
+
+    def test_another_process_with_the_recorded_id_is_left_alone(self):
+        self.folder.mkdir(parents=True)
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        (self.folder / "pid").write_text(str(other.pid))
+        self.assertIsNone(previews.running(self.folder))
+        previews.stop(self.folder)
+        time.sleep(0.1)
+        self.assertIsNone(other.poll())
+
+
+class BuildReportTest(unittest.TestCase):
+    def test_a_compile_error_names_its_line(self):
+        error = {"file": "a/B.kt", "line": 3, "column": 7, "message": "No.", "fix": None}
+        self.assertEqual(previews.problems({"ok": False, "failed": [{"step": ":a kotlin", "errors": [error]}]}), "a/B.kt:3:7: No.")
+        self.assertEqual(previews.problems({"errors": [dict(error, column=None)]}), "a/B.kt:3: No.")
+        self.assertIn("no space", previews.problems({"errors": [{"file": None, "message": "no space"}]}))
 
 
 class WorkflowTest(unittest.TestCase):

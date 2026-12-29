@@ -11,7 +11,7 @@ from scripts.ci import tandoor_stability as gate
 from scripts.ci import tandoor_stability_dump as dump
 from scripts.ci import tandoor_stability_export as export
 from scripts.ci import tandoor_stability_native as native
-from scripts.ci.test_tandoor_stability import BASE, CARD, PLUGIN, data
+from scripts.ci.test_tandoor_stability import BASE, CARD, RUNTIME, data
 
 
 class NativeDump(unittest.TestCase):
@@ -31,7 +31,7 @@ class NativeDump(unittest.TestCase):
             path = self.checkout / module / "stability" / (Path(module).name + ".stability")
             path.parent.mkdir(parents=True)
             path.write_text(BASE)
-            (self.checkout / module / "build.gradle.kts").write_text(PLUGIN)
+            (self.checkout / module / "tandoor.xdl").write_text(RUNTIME)
             report = self.reports / module / "stability-info.json"
             report.parent.mkdir(parents=True)
             report.write_text(data(dict(CARD, qualifiedName=Path(module).name + ".Card")))

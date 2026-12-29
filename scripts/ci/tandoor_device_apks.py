@@ -19,14 +19,14 @@ from zipfile import BadZipFile, ZipFile
 def suites(root, lock):
     # Mirror apksim-device-tests.py's fixed suites and feature discovery.
     modules = {name: root / name for name in ("core-model", "core-data", "shared", "app", "androidApp")}
-    for build in sorted(root.glob("features/*/build.gradle.kts")):
-        if "withDeviceTestBuilder" in build.read_text():
+    for build in sorted(root.glob("features/*/tandoor.xdl")):
+        if re.search(r"\bdeviceTest true\b", build.read_text()):
             feature = build.parent
             if feature.name in modules:
                 raise ValueError(f"duplicate device module {feature.name}")
             modules[feature.name] = feature
 
-    locked = set(re.findall(r"^\[compile :([^ ]+)@androidTest debug\]$", lock, re.MULTILINE))
+    locked = set(re.findall(r"^\[compile :([^ ]+)@androidTest (?:\w+ )*debug(?: \w+)*\]$", lock, re.MULTILINE))
     if "[import scope]\nandroid\n" not in lock or locked != set(modules):
         raise ValueError("Android device suites differ from tandoor.lock. Refresh the debug model.")
     for name, module in modules.items():

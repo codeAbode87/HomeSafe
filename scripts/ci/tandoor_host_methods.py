@@ -92,7 +92,7 @@ def verify(root: Path, report: dict) -> int:
         root = root.resolve(strict=True)
         lock = root / "tandoor.lock"
         regular(lock)
-        names = re.findall(r"^\[compile (:[^ ]+)@test(?: debug)?\]$", lock.read_text(), re.M)
+        names = re.findall(r"^\[compile (:[^ ]+)@test(?: (?:\w+ )*debug(?: \w+)*)?\]$", lock.read_text(), re.M)
         pending = set(names)
         require(pending and len(names) == len(pending))
         total = 0

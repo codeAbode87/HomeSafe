@@ -85,7 +85,6 @@ if native_only:
 config = Path({CONFIG!r})
 expected = tools / "expected"
 assert config.exists() == expected.exists()
-assert ("googleServices {{}}" in Path("androidApp/tandoor.xdl").read_text()) == expected.exists()
 if expected.exists():
     assert config.read_bytes() == expected.read_bytes()
 print("Private diagnostic", file=sys.stderr)
@@ -248,7 +247,7 @@ if fault.startswith("gate-change:"):
         self.assertEqual(stale.read_bytes(), b"Private stale evidence")
         self.assertEqual({p for p in cache.rglob("*") if p.is_file()}, {jar, stale})
 
-    def test_seeding_uses_the_staged_debug_lock_and_never_weakens_parity(self):
+    def test_seeding_uses_the_committed_lock_and_never_weakens_parity(self):
         self.config.write_text(json.dumps(synthetic_config()))
         original = (self.source / "tandoor.lock").read_bytes()
         cache = self.root / "Private-cache"
@@ -256,7 +255,7 @@ if fault.startswith("gate-change:"):
 
         def seed(lock, restored, dest):
             self.assertEqual(restored, cache)
-            self.assertNotEqual(lock.read_bytes(), original)
+            self.assertEqual(lock.read_bytes(), original)
             self.assertEqual(dest, lock.parent.parent / "store/files")
             self.assertFalse(dest.exists())
             self.assertFalse(list(dest.parent.iterdir()))

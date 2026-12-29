@@ -33,7 +33,7 @@ class HostRecord(unittest.TestCase):
         self.original = record.control.SOURCE.read_bytes()
         Path("fake-frigate").mkdir()
         Path("fake-frigate/build.gradle.kts").touch()
-        Path("tandoor.lock").write_text("[compile :core-model@test debug]\n[compile :fake-frigate@test]\n")
+        Path("tandoor.lock").write_text("[compile :core-model@test debug release]\n[compile :fake-frigate@test]\n")
         for args in (["init"], ["add", "."], ["-c", "user.name=test", "-c", "user.email=test@example.org",
                                               "-c", "commit.gpgsign=false", "commit", "-m", "fixture"]):
             subprocess.run(["git", *args], capture_output=True, check=True)

@@ -16,7 +16,6 @@ on:
       - 'scripts/ci/test_tandoor_debug_services.py'
       - 'scripts/ci/tandoor_services_*.py'
       - 'scripts/ci/test_tandoor_services_*.py'
-      - 'scripts/ci/tandoor_services_overlay.json'
       - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/tandoor_stability*.py'
       - 'scripts/ci/tandoor_stability/**'
@@ -43,7 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -82,8 +81,7 @@ jobs:
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
-            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \
-            scripts.ci.test_tandoor_services_overlay
+            scripts.ci.test_tandoor_services_mode
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine

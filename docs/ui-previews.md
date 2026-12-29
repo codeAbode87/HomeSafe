@@ -17,12 +17,12 @@ scripts/preview --list                   # every preview
 scripts/preview --all                    # the whole catalogue, warm
 ```
 
-It keeps Layoutlib loaded between calls, so after an edit a preview costs Gradle compiling what changed plus
-about a second (see [The preview server](#the-preview-server)).
+It keeps Layoutlib and the compilers loaded between calls, so after an edit a preview costs compiling what
+changed plus about a second (see [The preview server](#the-preview-server)).
 
-`scripts/render-ui-previews.sh OUT_DIR` builds the debug app with [Tandoor](tandoor-android.md) and draws it with the
-same server, without Gradle. It needs the pinned Tandoor on `PATH`, `TANDOOR_CMDLINE_TOOLS=24.0`, `JAVA_HOME` (21) and
-`ANDROID_HOME`; "Build Tandoor" in `.github/workflows/ui-previews.yml` shows how to build it. Add
+Both build the debug app with [Tandoor](tandoor-android.md), without Gradle, and draw it with the same server.
+`scripts/render-ui-previews.sh OUT_DIR` starts afresh every time. It needs `tandoor` on `PATH`, `JAVA_HOME` (21) and
+`ANDROID_HOME`, which `scripts/tandoor --with scripts/render-ui-previews.sh OUT_DIR` sees to. Add
 `--only finance,HomeFeed` to draw only the previews whose module, function or name contains one of those words,
 which is much quicker than drawing them all. `scripts/render-ui-previews.sh --list` prints every preview.
 
@@ -74,33 +74,36 @@ pixel for pixel, on one Mac. The Gradle suite is still there to check a new rend
 
 ## The preview server
 
-`tools/preview-server/PreviewServer.java`, started and driven by `scripts/preview`, runs the same renderer as the
-screenshot suite (Google's `compose-preview-renderer`, on Layoutlib) with the same inputs, so its pictures are the
-suite's. What it changes is class loading:
+`tools/preview-server/PreviewServer.java` runs the same renderer as the screenshot suite (Google's
+`compose-preview-renderer`, on Layoutlib). `scripts/ci/tandoor_previews.py` builds the app, writes the renderer's
+inputs and starts the server, for CI and for `scripts/preview`, which leaves it running. What the server changes is
+class loading:
 
 - One class loader holds Layoutlib and the renderer for the server's life. Layoutlib's native library loads only
   once per JVM, which is why the suite, building a new loader per run, needs a new JVM and ~7 s every time.
-- The app's classes (each module's class jar and R classes) are loaded per "generation". When any of them changes,
-  the next request starts a new generation in ~0.2 s and so draws the new code.
-- Previews are drawn as themselves, by their JVM name, private ones included, with the `@Preview` arguments from
-  `androidApp/build/generated/previewTests/previews.tsv` (written by `generatePreviewTests`).
+- The app's classes (each module's classes and R classes) are loaded per "generation". When any of them changes,
+  the next request starts a new generation in ~0.1 s and so draws the new code.
+- Previews are drawn as themselves, by their JVM name, private ones included, with the `@Preview` arguments
+  read from the sources.
 
-Each call runs `:androidApp:previewServerPrepare` first, which builds only what Layoutlib reads, then asks the
-server on 127.0.0.1. Measured on the dev Mac: no edit ~1 s; an edit in `:finance` ~5 s; an edit in `:shared`
-~3–17 s, almost all of it Gradle compiling `:shared`; a warm frame 0.2–1 s; all 158 previews ~75 s.
+Each `scripts/preview` call has the checkout's warm Tandoor build the debug app, then asks the server on 127.0.0.1.
+Measured on a busy dev Mac on 29 December 2026, one preview each time: no edit 0.3 s; the first edit to a module
+14–19 s and later ones 6–12 s, in `:home` and `:shared` alike, of which drawing is about 1 s; all 367 previews 200 s.
 
-- **Lifecycle:** one server per checkout (port in `androidApp/build/preview-server/port`, log beside it), ~1–3 GB.
-  It exits after 30 idle minutes, or with `scripts/preview --stop`. It restarts by itself when a dependency changes
-  (the classpath in `launch.properties` changes) or when `PreviewServer.java` does.
-- **Errors:** a compile error is Gradle's, as usual. A preview that throws prints its exception and the line in
-  your code, and the script exits non-zero.
-- **Inputs:** the suite writes its engine input file when it runs (`junit_inputs.txt`; AGP has no task for it on
-  its own), so the first call in a checkout, and the first after a dependency change, runs the suite once on one
-  preview (~10 s).
-- **It leans on internals:** the engine's `RendererInput` and the renderer's `RenderEnvironmentBootstrapper`, from
-  screenshot engine `0.0.1-alpha16`. A screenshot engine or AGP upgrade may change them. If `scripts/preview`
-  breaks after one, `./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` with `PREVIEWS=<words>` set
-  still works, at ~15 s a round.
+- **Lifecycle:** one server per checkout, ~1–3 GB of memory, and 260 MB on disk in `androidApp/build/preview-server`
+  (its port, log and inputs). It exits after 30 idle minutes, or with `scripts/preview --stop`, which also ends the
+  checkout's Tandoor and removes what the server read. It restarts by itself when `tandoor.lock`, the renderer's pins,
+  `PreviewServer.java` or `tandoor_previews.py` changes. Calls in one checkout wait for each other.
+- **The first call:** on a machine, `scripts/tandoor` builds Tandoor, and the renderer's jars are downloaded (~250 MB,
+  in `~/.cache/homesafe-previews`). In a checkout, Tandoor compiles the app or takes it from its cache.
+- **Errors:** a compile error is printed with its file and line. A preview that throws prints its exception and the
+  line in your code. Either way the script exits non-zero.
+- **Gradle files:** Tandoor builds from `tandoor.lock` and the `tandoor.xdl` files, so a change to a Gradle file
+  shows only once [the model is updated](tandoor-android.md#updating-the-model).
+- **It leans on internals:** the engine's `RendererInput` and the renderer's `RenderEnvironmentBootstrapper`. A
+  screenshot engine upgrade may change them. If `scripts/preview` breaks after one,
+  `./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` with `PREVIEWS=<words>` set still works, at
+  ~15 s a round.
 
 ## In pull requests
 
@@ -121,7 +124,8 @@ for.
 
 ## For agents
 
-**With a working Gradle** (your machine, or a sandbox that can reach Google Maven):
+**Where Tandoor can build** (your machine, or a sandbox with the Android SDK, `cargo`, and a way to GitHub, crates.io,
+Google Maven and Maven Central):
 
 1. Change the composable. Add or adjust a preview for the state you changed.
 2. Run `scripts/preview <words>`, naming the previews you're working on (`--list` shows them all). It prints the
@@ -136,11 +140,11 @@ which lists what changed first. It takes one CI run, a few minutes per round.
 
 ### Letting a Claude Code cloud environment build
 
-Everything here goes through Gradle, and Gradle can't configure this project without Google Maven: AGP and the
-androidx artifacts live only there. In the environment's settings, allow `dl.google.com` and `maven.google.com`,
-or choose a broader network access level.
+The androidx libraries, the renderer and the Android SDK live only on Google's servers. In the environment's settings,
+allow `dl.google.com` and `maven.google.com`, plus `github.com`, `crates.io` and `static.crates.io` to build Tandoor, or
+choose a broader network access level. `scripts/tandoor` needs JDK 21 and `cargo` too.
 
-The Layoutlib renders also need the Android SDK. A setup script can install it. Take the current command-line tools
+The build and the renders also need the Android SDK. A setup script can install it. Take the current command-line tools
 link from [the Android Studio downloads page](https://developer.android.com/studio#command-tools):
 
 ```bash
@@ -149,7 +153,7 @@ mkdir -p "$ANDROID_HOME/cmdline-tools"
 curl -sSLo /tmp/tools.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip
 unzip -q /tmp/tools.zip -d "$ANDROID_HOME/cmdline-tools" && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
 yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"  # AGP fetches build-tools itself
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0"
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 ```
 

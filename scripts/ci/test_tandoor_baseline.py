@@ -38,19 +38,22 @@ class Qualification(unittest.TestCase):
         key = self.source / gate.KEY
         key.parent.mkdir()
         key.write_text("fixture")
-        (self.source / "tandoor.xdl").write_text("stale")
-        (self.source / "tandoor.lock").write_text("stale")
+        (self.source / "tandoor.xdl").write_text("tracked model")
+        (self.source / "tandoor.lock").write_text("tracked lock")
         git("add", ".")
         git("-c", "user.name=fixture", "-c", "user.email=test@example.test", "commit", "-m", "fixture")
-        (self.source / "local.credentials.properties").write_text("private")
+        for name in ("tandoor.xdl", "tandoor.lock", "local.properties", "local.credentials.properties"):
+            (self.source / name).write_text("private")
         (self.source / "keystore.properties").write_text("private")
         self.work.mkdir()
         with patch.object(gate, "KEY_SHA", gate.digest(key)):
             gate.snapshot(self.source, self.work, self.env, gate.revision(self.source, self.env))
         app = self.work / "app"
         self.assertFalse((app / "keystore.properties").exists())
-        self.assertFalse((app / "tandoor.xdl").exists())
-        self.assertFalse((app / "tandoor.lock").exists())
+        self.assertEqual((app / "tandoor.xdl").read_text(), "tracked model")
+        self.assertEqual((app / "tandoor.lock").read_text(), "tracked lock")
+        self.assertEqual((app / "local.properties").read_text(),
+                         "TEST_SERVER_URL=http://10.0.2.2:8971\nTEST_USERNAME=admin\nTEST_PASSWORD=correct-horse\n")
         self.assertNotIn("private", (app / "local.credentials.properties").read_text())
         self.assertEqual((self.source / "local.credentials.properties").read_text(), "private")
         self.assertNotIn("TEST_PASSWORD", self.env)
@@ -162,7 +165,57 @@ class Qualification(unittest.TestCase):
         path = root / gate.weather.WEATHER_API
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f'        private const val {k} = "{v}"\n' for k, v in gate.weather.ORIGINS.items()))
+        (root / "androidApp/tandoor.xdl").write_text("model")
         return path
+
+    def checkout(self, root):
+        self.weather_source(root)
+        for name in ("tandoor.lock", *gate.WRAPPERS):
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("original")
+
+    MODEL = {
+        ":androidApp": {
+            "applicationId": gate.APP, "debugKeystore": "debug-signing.ks",
+            'buildTypes["release"].minify': True, 'buildTypes["release"].signing': ":release",
+            'buildTypes["benchmarkRelease"].like': ":release", 'buildTypes["benchmarkRelease"].profileable': True,
+            'buildTypes["benchmarkRelease"].signing': ":debug",
+            'buildTypes["nonMinifiedRelease"].like': ":benchmarkRelease", 'buildTypes["nonMinifiedRelease"].minify': False},
+        ":baselineprofile": {
+            "namespace": gate.TEST, "selfInstrumenting": True, "testing.device.runner": gate.RUNNER,
+            'buildTypes["nonMinifiedRelease"].debuggable': True, 'buildTypes["nonMinifiedRelease"].signing': ":debug",
+            'testing.device.runnerArguments["targetAppId"]': gate.APP,
+            'testing.device.runnerArguments["androidx.benchmark.suppressErrors"]': "EMULATOR,LOW-BATTERY,UNLOCKED"},
+    }
+
+    def test_only_the_expected_tracked_build_types(self):
+        def check(module=None, **change):
+            models = {name: {**rows, **(change if name == module else {})} for name, rows in self.MODEL.items()}
+
+            def show(cwd, env, tool, command, name, *flags):
+                self.assertEqual((cwd, tool, command, flags), (self.work / "app", "tandoor", "show", ("--json", "--once")))
+                return json.dumps(dict(values=[dict(path=k, value=v) for k, v in models[name].items()]))
+
+            with patch.object(gate, "run", show):
+                gate.check_model(self.work, self.env)
+
+        check()
+        build = f'buildTypes["{gate.VARIANT}"].'
+        arguments = "testing.device.runnerArguments"
+        for module, change in (
+            (":androidApp", {build + "minify": True}), (":androidApp", {build + "signing": ":release"}),
+            (":androidApp", {build + "debuggable": True}), (":androidApp", {build + "profileable": False}),
+            (":androidApp", {build + "like": ":release"}), (":androidApp", {build + "applicationIdSuffix": ".other"}),
+            (":androidApp", {"applicationId": "other"}), (":androidApp", {"debugKeystore": "other.ks"}),
+            (":baselineprofile", {build + "minify": True}), (":baselineprofile", {build + "signing": ":release"}),
+            (":baselineprofile", {build + "debuggable": False}), (":baselineprofile", {"namespace": "other"}),
+            (":baselineprofile", {"selfInstrumenting": False}), (":baselineprofile", {"testing.device.runner": "other"}),
+            (":baselineprofile", {arguments + '["targetAppId"]': "other"}),
+            (":baselineprofile", {arguments + '["androidx.benchmark.suppressErrors"]': "EMULATOR"}),
+        ):
+            with self.subTest(module=module, change=change), self.assertRaisesRegex(gate.Blocked, "^Wrong "):
+                check(module, **change)
 
     def test_only_pr_workflow_requests_synthetic_weather(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-baseline.yml").read_text()
@@ -185,17 +238,16 @@ class Qualification(unittest.TestCase):
             self.assertEqual(result.stdout.splitlines()[-1],
                              f"-B scripts/ci/tandoor_baseline.py assemble {self.base}/baseline-build{suffix}")
 
-    def test_fixture_is_archived_before_import_and_bound_to_capture(self):
+    def test_fixture_is_archived_before_build_and_bound_to_capture(self):
         source = self.weather_source(self.source)
         original = source.read_bytes()
         root = self.work / "app"
 
         def snapshot(*args):
-            self.weather_source(root)
+            self.checkout(root)
 
-        def imported(*args):
+        def modeled(*args):
             self.assertTrue(gate.weather.fixture_staged(root))
-            (root / "tandoor.lock").write_text("locked")
 
         def inspect(*args):
             pair = {}
@@ -205,7 +257,7 @@ class Qualification(unittest.TestCase):
                 pair[name] = gate.digest(path)
             return pair
 
-        with patch.object(gate, "snapshot", snapshot), patch.object(gate, "import_project", imported), \
+        with patch.object(gate, "snapshot", snapshot), patch.object(gate, "check_model", modeled), \
                 patch.object(gate, "engine"), patch.object(gate, "inspect_pair", inspect), patch.object(gate, "run", return_value="a" * 40):
             gate.assemble(self.source, self.work, fixture_weather=True)
         self.assertEqual(source.read_bytes(), original)
@@ -241,21 +293,20 @@ class Qualification(unittest.TestCase):
         self.assertFalse((self.work / "profiles").exists())
         self.assertNotIn("private", self.logs.getvalue())
 
-    def test_services_staged_before_import_and_verified_in_original_and_replay(self):
+    def test_services_staged_before_build_and_verified_in_original_and_replay(self):
         services = self.base / "services.json"
         gate.firebase.fixture(services)
         expected = gate.digest(services)
         pair = {"apk": "target", "testApk": "producer"}
 
         def snapshot(source, work, env, sha):
-            self.weather_source(work / "app")
+            self.checkout(work / "app")
 
-        def imported(work, env):
+        def modeled(work, env):
             self.assertEqual(gate.firebase.evidence(work / "app"), expected)
-            (work / "app/tandoor.lock").write_text("locked")
 
         self.enterContext(patch.object(gate, "snapshot", snapshot))
-        self.enterContext(patch.object(gate, "import_project", imported))
+        self.enterContext(patch.object(gate, "check_model", modeled))
         self.enterContext(patch.object(gate, "engine"))
         self.enterContext(patch.object(gate, "run", return_value="a" * 40))
         self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
@@ -287,22 +338,29 @@ class Qualification(unittest.TestCase):
     def test_clean_replay(self):
         def snapshot(source, work, env, sha):
             self.assertEqual(sha, "a" * 40)
-            self.weather_source(work / "app")
-            (work / "app/tandoor.lock").write_text("original")
+            self.checkout(work / "app")
 
         self.enterContext(patch.object(gate, "snapshot", snapshot))
-        self.enterContext(patch.object(gate, "import_project"))
+        self.enterContext(patch.object(gate, "check_model"))
         calls = self.enterContext(patch.object(gate, "engine"))
         pair = {"apk": "target", "testApk": "generator"}
         git = self.enterContext(patch.object(gate, "run"))
-        for case in ("apk", "testApk", "lock", "sha", "ok"):
+        for case in ("apk", "testApk", "lock", "first-lock", "model", "added-model", "sha",
+                     "gradle", "app/.gradle", "app/gradlew", "ok"):
             git.side_effect = ["a" * 40, ("b" if case == "sha" else "a") * 40]
-            work = self.base / case
+            work = self.base / case.replace("/", "-")
             results = [pair, {**pair, case: "other"} if case in pair else pair]
 
             def inspect(*args):
-                if case == "lock" and len(results) == 1:
-                    (work / "app/tandoor.lock").write_text("changed")
+                if len(results) == (2 if case == "first-lock" else 1):
+                    if case in ("lock", "first-lock"):
+                        (work / "app/tandoor.lock").write_text("changed")
+                    elif case == "model":
+                        (work / "app/androidApp/tandoor.xdl").write_text("changed")
+                    elif case == "added-model":
+                        (work / "app/tandoor.xdl").touch()
+                    elif case in ("gradle", "app/.gradle", "app/gradlew"):
+                        (work / case).touch()
                 return results.pop(0)
 
             with patch.object(gate, "inspect_pair", inspect):
@@ -312,7 +370,10 @@ class Qualification(unittest.TestCase):
                     with self.assertRaises(gate.Blocked):
                         gate.assemble(self.source, work)
             self.assertEqual((work / "qualified.json").exists(), case == "ok")
+            if case == "first-lock":
+                continue
             original, replay = calls.call_args_list[-2:]
+            self.assertEqual(original.args[2:], ("device-test", ":baselineprofile", "--assemble-only", "--locked"))
             self.assertNotIn("TANDOOR_OUT", original.args[1])
             self.assertEqual(replay.args[1]["TANDOOR_OUT"], str(work / "replay"))
             self.assertEqual(replay.args[1]["TANDOOR_CACHE"], "off")

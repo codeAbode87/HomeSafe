@@ -28,7 +28,7 @@ class DeviceStage(unittest.TestCase):
         for name in ("core-model", "core-data", "app", "shared", "androidApp"):
             Path(name).mkdir()
             Path(name, "tandoor.xdl").touch()
-            sections.extend([f"[compile :{name}@androidTest debug]", f"[compile :{name} debug]",
+            sections.extend([f"[compile :{name}@androidTest debug]", f"[compile :{name} debug release]",
                              f"[runtime :{name} debug]"])
             if name in ("app", "androidApp"):
                 sections.append(":shared")
@@ -138,8 +138,7 @@ class DeviceStage(unittest.TestCase):
     def test_feature_and_transitive_resource_paths(self):
         feature = Path("features/weather")
         feature.mkdir(parents=True)
-        (feature / "build.gradle.kts").write_text("withDeviceTestBuilder")
-        (feature / "tandoor.xdl").touch()
+        (feature / "tandoor.xdl").write_text("kmpLibrary { android { deviceTest true } }")
         Path("database").mkdir()
         Path("database/tandoor.xdl").touch()
         self.lock.write_text(self.lock.read_text() + """

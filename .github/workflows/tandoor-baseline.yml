@@ -22,6 +22,8 @@ on:
       - 'scripts/ci/tandoor_baseline*.py'
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
+      - 'androidApp/tandoor.xdl'
+      - 'tandoor.xdl'
       - 'features/weather/src/commonMain/**/WeatherApis.kt'
       - 'scripts/ci/tandoor_benchmark_native.py'
       - 'scripts/ci/tandoor_preview.py'
@@ -50,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
-      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -77,7 +79,6 @@ jobs:
           test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           test -s app/scripts/ci/tandoor_benchmark_server.py
-          grep -Fxq '[jvmApplication :fake-frigate]' app/tandoor.lock
           grep -Fxq '[runtime :fake-frigate]' app/tandoor.lock
           grep -Fq -- '--runtime-classpath' tandoor/engine/crates/tandoor/src/main.rs
           grep -Fq -- '--profile-output' tandoor/engine/crates/tandoor/src/main.rs
@@ -134,7 +135,7 @@ jobs:
             "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
           echo "$GO2RTC_SHA256  $scratch/go2rtc" | sha256sum --check
           chmod 700 "$scratch/go2rtc"
-          # Keep the tracked JVM lock separate from the fresh Android import.
+          # Build the server in its own clone, away from the qualification source.
           git clone --quiet --no-local --no-tags --depth=1 . "$scratch/server"
           cd -P "$scratch/server"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

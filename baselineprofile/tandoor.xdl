@@ -3,6 +3,11 @@ androidTest {
   selfInstrumenting true
   namespace "com.meticulouscreations.homesafe.baselineprofile"
 
+  buildTypes [
+    benchmarkRelease: { debuggable true, signing :debug, fallbacks [:release] },
+    nonMinifiedRelease: { like :benchmarkRelease },
+  ]
+
   baselineProfile {}
 
   dependencies {

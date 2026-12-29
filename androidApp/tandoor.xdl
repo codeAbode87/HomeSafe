@@ -1,24 +1,55 @@
 androidApplication {
   debugKeystore "debug-signing.ks"
   applicationId "com.meticulouscreations.homesafe"
-  versionCode 1
-  versionName "1.0"
+  versionCode { property "versionCode", otherwise 1 }
+  versionName { property "appVersionBase" }
   namespace "com.meticulouscreations.homesafe"
   buildConfig [IN_PROCESS_TRACING: false]
+  signing [
+    release: {
+      storeFile { env "ANDROID_KEYSTORE_FILE" }
+      storePassword { env "ANDROID_KEYSTORE_PASSWORD" }
+      keyAlias { env "ANDROID_KEY_ALIAS" }
+      keyPassword { env "ANDROID_KEY_PASSWORD" }
+    },
+  ]
   buildTypes [
     debug: {
       applicationIdSuffix ".debug"
       versionNameSuffix "-debug"
-      buildConfig [TEST_PASSWORD: "", TEST_SERVER_URL: "", TEST_USERNAME: ""]
+      buildConfig [
+        TEST_PASSWORD: { localProperty "TEST_PASSWORD", otherwise "" },
+        TEST_SERVER_URL: { localProperty "TEST_SERVER_URL", otherwise "" },
+        TEST_USERNAME: { localProperty "TEST_USERNAME", otherwise "" },
+      ]
       dependencies { implementation [:libs.compose.uiTooling] }
     },
     release: {
       minify true
       shrinkResources true
       keepRules [:androidOptimize, "proguard-rules.pro"]
-      signing :debug
+      signing :release
       buildConfig [TEST_PASSWORD: "", TEST_SERVER_URL: "", TEST_USERNAME: ""]
     },
+    preview: {
+      like :release
+      applicationIdSuffix ".preview"
+      versionNameSuffix "-preview"
+      signing :debug
+      fallbacks [:release]
+    },
+    benchmarkRelease: {
+      like :release
+      profileable true
+      signing :debug
+      fallbacks [:release]
+      buildConfig [
+        TEST_PASSWORD: { localProperty "TEST_PASSWORD", otherwise "" },
+        TEST_SERVER_URL: { localProperty "TEST_SERVER_URL", otherwise "" },
+        TEST_USERNAME: { localProperty "TEST_USERNAME", otherwise "" },
+      ]
+    },
+    nonMinifiedRelease: { like :benchmarkRelease, minify false, shrinkResources false },
   ]
   packaging {
     resources {
@@ -31,6 +62,7 @@ androidApplication {
     nativeLibraries { ndk "28.2.13676358" }
   }
   sources [
+    preview: { baselineProfiles ["src/release/generated/baselineProfiles"] },
     benchmarkRelease: {
       kotlin ["src/release/java", "src/release/kotlin"]
       resources ["src/release/resources"]
@@ -38,6 +70,7 @@ androidApplication {
       res ["src/release/res"]
       jniLibs ["src/release/jniLibs"]
       aidl ["src/release/aidl"]
+      baselineProfiles ["src/release/generated/baselineProfiles"]
     },
     nonMinifiedRelease: {
       kotlin ["src/release/java", "src/release/kotlin"]
@@ -50,7 +83,8 @@ androidApplication {
   ]
 
   compose {}
-  baselineProfile { from :projects.baselineprofile }
+  baselineProfile { from :projects.baselineprofile, dexLayoutOptimization true }
+  googleServices { optionalIn [:debug, :preview, :nonMinifiedRelease, :benchmarkRelease] }
 
   dependencies {
     implementation [

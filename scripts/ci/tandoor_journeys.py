@@ -1,15 +1,21 @@
-"""Verify the locked Android CLI inputs before running any agent journeys."""
+"""Verify the locked Android CLI inputs before running any agent journeys.
+
+`--local` is scripts/journeys.sh build: the same locked APK and fake Frigate for a developer's machine.
+"""
 import argparse
 import io
 import json
 import os
 from pathlib import Path
 import re
+import shlex
+import shutil
 import subprocess
 
 from scripts.ci import tandoor_benchmark_server as server
 from scripts.ci import tandoor_device_apks as device
 from scripts.ci import tandoor_preview as preview
+from scripts.ci import tandoor_previews as previews
 from scripts.ci import tandoor_startup_server as startup
 
 
@@ -71,10 +77,43 @@ def model(head):
     print("Verified model journey APK and installed locked fake Frigate")
 
 
+def local():
+    """Builds both and puts the fake Frigate where the journey models start it, replacing the last build's."""
+    root = Path.cwd()
+    os.environ.setdefault("TANDOOR_STORE", str(Path.home() / ".cache/tandoor"))
+    os.environ.setdefault("GRADLE_USER_HOME", str(Path.home() / ".gradle"))
+    app = verify_app(json.loads(build(":androidApp", "--variant", "debug")))
+    entries = server.classpath(io.BytesIO(build(":fake-frigate", "--runtime-classpath"))).split(os.pathsep)
+    launcher = root / startup.LAUNCHER
+    jars = launcher.parents[1] / "tandoor"
+    shutil.rmtree(jars, ignore_errors=True)
+    jars.mkdir(parents=True)
+    # Copies, so that a later build can't change a server that is running. Numbered: names may repeat.
+    copies = [shutil.copyfile(entry, jars / f"{index:04}.jar") for index, entry in enumerate(entries)]
+    launcher.parent.mkdir(exist_ok=True)
+    staged = launcher.with_name("fake-frigate.new")
+    java = Path(os.environ["JAVA_HOME"]) / "bin/java"
+    staged.write_text(f"#!/bin/sh\nexec {shlex.quote(str(java))} -cp {shlex.quote(os.pathsep.join(map(str, copies)))} "
+                      f'{startup.MAIN} "$@"\n')
+    staged.chmod(0o755)
+    staged.replace(launcher)
+    print(f"{app}\n{launcher}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument("--model-head")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--model-head")
+    mode.add_argument("--local", action="store_true")
     args = parser.parse_args(argv)
+    if args.local:
+        try:
+            local()
+        except subprocess.CalledProcessError as error:
+            if error.cmd[0] != "tandoor" or not error.output:
+                raise
+            raise SystemExit("Tandoor's build failed:\n" + previews.problems(json.loads(error.output))) from None
+        return
     if args.model_head is not None:
         try:
             model(args.model_head)

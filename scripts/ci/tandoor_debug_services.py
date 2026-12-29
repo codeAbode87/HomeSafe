@@ -11,10 +11,10 @@ import sys
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
-from scripts.ci.tandoor_services_locked import stage_locked
+from scripts.ci.tandoor_services_mode import stage
 
 
-ENGINE_SHA = "2f0e06d958e520fa68a50af846f1b04b5dbe5c55"
+ENGINE_SHA = (Path(__file__).resolve().parents[2] / "tandoor.version").read_text().strip()
 PACKAGE = "com.meticulouscreations.homesafe"
 PROJECT = {"project_number": "123456789", "project_id": "synthetic"}
 GRADLE = Path("reference/androidApp/build/generated/res/processDebugGoogleServices/values/values.xml")
@@ -92,7 +92,7 @@ def compare_locked(driver, source, sha, work):
                "clone locked model")
     revision(project, sha)
     imported = work / "project"
-    if stage_locked(imported, project) != "debug":
+    if stage(imported, project) != "debug":
         raise ValueError
     if (project / "androidApp/google-services.json").read_bytes() != json.dumps(synthetic_config()).encode():
         raise ValueError
