@@ -6,6 +6,14 @@ on:
   schedule:
     - cron: '47 9 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Choose the Android lint check
+        type: choice
+        default: parity
+        options:
+          - parity
+          - native-only
 
 concurrency:
   group: android-lint-nightly
@@ -20,6 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
+      NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}
       ENGINE_SHA: d86ccf243cb91dc4f3b0b82cc0794bcde4b4ffc5
     permissions:
       contents: read
@@ -40,6 +49,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
+        if: env.NATIVE_ONLY != 'true'
         with:
           cache-read-only: true
 
@@ -53,6 +63,15 @@ jobs:
           test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Install Greenlight for standalone lint
+        id: standalone
+        if: env.NATIVE_ONLY == 'true'
+        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
+        with:
+          version: v0.6.0
+          cache: 'false'
+          args: ''
 
       - name: Write google-services.json
         if: github.repository == 'codeAbode87/HomeSafe' && github.ref == 'refs/heads/main'
@@ -73,24 +92,25 @@ jobs:
       # It stops on a new error (abortOnError); the gate below still reads the report it wrote.
       - name: ./gradlew :androidApp:lintDebug
         id: lint
+        if: env.NATIVE_ONLY != 'true'
         run: ./gradlew :androidApp:lintDebug --stacktrace
 
       # Greenlight reports new warnings but only new errors fail its findings gate.
       # --require-imports also fails the gate when lint produced no report.
       - name: Gate lint's report with greenlight
         id: gate
-        if: ${{ !cancelled() && steps.lint.outcome != 'skipped' }}
+        if: ${{ !cancelled() && env.NATIVE_ONLY != 'true' && steps.lint.outcome != 'skipped' }}
         uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
         with:
           version: v0.6.0
           cache: 'false'
           args: check . --imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml
 
-      - name: Compare locked Tandoor lint with the same Gradle report
+      - name: Run locked Tandoor lint and Greenlight
         id: parity
         env:
-          GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path }}
-          GREENLIGHT_VERSION: ${{ steps.gate.outputs.version }}
+          GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path || steps.standalone.outputs.binary-path }}
+          GREENLIGHT_VERSION: ${{ steps.gate.outputs.version || steps.standalone.outputs.version }}
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/nightly-lint"
@@ -99,12 +119,17 @@ jobs:
           test -x "$GREENLIGHT_BIN"
           test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
           mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          case "$NATIVE_ONLY" in
+            true) set -- --native-only ;;
+            false) set -- ;;
+            *) exit 1 ;;
+          esac
           env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
             JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
             TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
-            python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA"
+            python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA" "$@"
 
       - name: Remove private inputs and scratch files
         if: always()
@@ -114,7 +139,7 @@ jobs:
           if [ ! -L androidApp ]; then rm -f -- androidApp/google-services.json; fi
 
       - uses: actions/upload-artifact@v7
-        if: ${{ always() }}
+        if: always() && env.NATIVE_ONLY != 'true'
         with:
           name: lint-reports
           path: androidApp/build/reports/lint-results-debug.*

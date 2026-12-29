@@ -35,17 +35,28 @@ class NightlyLintWorkflow(unittest.TestCase):
         positions = [NIGHT.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(NIGHT.count("run: ./gradlew :androidApp:lintDebug"), 1)
-        self.assertIn("!cancelled() && steps.lint.outcome != 'skipped'", NIGHT)
+        self.assertIn("!cancelled() && env.NATIVE_ONLY != 'true' && steps.lint.outcome != 'skipped'", NIGHT)
         self.assertIn("--imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml", NIGHT)
         self.assertIn("if: failure() && github.event_name == 'schedule'", NIGHT)
         self.assertIn("name: lint-reports\n          path: androidApp/build/reports/lint-results-debug.*\n"
                       "          retention-days: 14", NIGHT)
         self.assertEqual(NIGHT.count("upload-artifact"), 1)
-        self.assertEqual(NIGHT.count("uses: aglose/greenlight@"), 1)
-        self.assertIn("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0", NIGHT)
+        self.assertEqual(NIGHT.count("uses: aglose/greenlight@"), 2)
+        self.assertEqual(NIGHT.count("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0"), 2)
         self.assertIn("version: v0.6.0", NIGHT)
-        self.assertIn("GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path }}", NIGHT)
-        self.assertIn("GREENLIGHT_VERSION: ${{ steps.gate.outputs.version }}", NIGHT)
+        self.assertIn("GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path || steps.standalone.outputs.binary-path }}", NIGHT)
+        self.assertIn("GREENLIGHT_VERSION: ${{ steps.gate.outputs.version || steps.standalone.outputs.version }}", NIGHT)
+
+    def test_only_explicit_manual_native_run_skips_gradle_and_reports(self):
+        self.assertIn("type: choice\n        default: parity\n        options:\n          - parity\n          - native-only", NIGHT)
+        self.assertIn("NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}", NIGHT)
+        self.assertIn("uses: gradle/actions/setup-gradle@v6\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
+        self.assertIn("id: lint\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
+        self.assertIn("uses: actions/upload-artifact@v7\n        if: always() && env.NATIVE_ONLY != 'true'", NIGHT)
+        install = NIGHT.split("id: standalone", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("if: env.NATIVE_ONLY == 'true'", install)
+        self.assertIn("version: v0.6.0\n          cache: 'false'\n          args: ''", install)
+        self.assertLess(NIGHT.index("id: standalone"), NIGHT.index("secrets.GOOGLE_SERVICES_JSON"))
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -58,7 +69,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         greenlight = self.root / "greenlight"
         greenlight.write_text("#!/bin/bash\nexit 1\n")
         greenlight.chmod(0o700)
-        self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
+        self.env = dict(NATIVE_ONLY="false", GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
                         PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
                         JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
 
@@ -86,12 +97,12 @@ class NightlyLintWorkflow(unittest.TestCase):
         binary.parent.mkdir(parents=True)
         binary.write_text("#!/bin/bash\ntouch invoked\n")
         binary.chmod(0o700)
-        self.assertNotEqual(self.invoke("Compare locked", GREENLIGHT_VERSION="latest").returncode, 0)
+        self.assertNotEqual(self.invoke("Run locked", GREENLIGHT_VERSION="latest").returncode, 0)
         binary.with_name("greenlight").symlink_to(binary)
-        self.assertNotEqual(self.invoke("Compare locked").returncode, 0)
+        self.assertNotEqual(self.invoke("Run locked").returncode, 0)
         binary.with_name("greenlight").unlink()
         (self.root / "greenlight").unlink()
-        self.assertNotEqual(self.invoke("Compare locked").returncode, 0)
+        self.assertNotEqual(self.invoke("Run locked").returncode, 0)
         self.assertFalse((self.app / "invoked").exists())
 
     def test_compare_without_inherited_tokens_and_cleanup_after_failure(self):
@@ -109,13 +120,47 @@ test -s androidApp/google-services.json
 exit 17
 """ % self.env["GITHUB_SHA"])
         binary.chmod(0o700)
-        result = self.invoke("Compare locked", GOOGLE_SERVICES_JSON="unused", GH_TOKEN="unused",
+        result = self.invoke("Run locked", GOOGLE_SERVICES_JSON="unused", GH_TOKEN="unused",
                              ORG_GRADLE_PROJECT_fake="unused")
         self.assertEqual(result.returncode, 17, result.stderr)
         self.assertIn("Remove private inputs and scratch files\n        if: always()", NIGHT)
         self.assertEqual(self.invoke("Remove private").returncode, 0)
         self.assertFalse(self.services.exists())
         self.assertFalse(self.scratch.exists())
+
+    def test_native_lint_private_without_reference_and_propagates_failure(self):
+        binary = self.scratch / "tandoor/engine/target/release/python3"
+        wrapper = """#!/bin/bash
+set -eu
+test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${NATIVE_ONLY-}${GRADLE_USER_HOME-}"
+test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --native-only"
+test "$TANDOOR_STRICT_IMPORT" = 1
+test -d "$TMPDIR"
+test ! -e androidApp/build
+if [[ -e androidApp/google-services.json ]]; then
+    echo "Nightly native lint failed during Greenlight import" >&2
+    exit 17
+fi
+echo '{"mode": "native-only", "warnings": 3}'
+""" % self.env["GITHUB_SHA"]
+        for expected in (0, 17):
+            binary.parent.mkdir(parents=True)
+            binary.write_text(wrapper)
+            binary.chmod(0o700)
+            if expected:
+                self.services.write_text("synthetic")
+            result = self.invoke("Run locked", NATIVE_ONLY="true", GOOGLE_SERVICES_JSON="unused",
+                                 GH_TOKEN="unused", GRADLE_USER_HOME="unused")
+            self.assertEqual(result.returncode, expected)
+            if expected:
+                self.assertEqual(result.stderr.strip(), "Nightly native lint failed during Greenlight import")
+                self.assertEqual(result.stdout, "")
+            else:
+                self.assertEqual(result.stdout.strip(), '{"mode": "native-only", "warnings": 3}')
+                self.assertEqual(result.stderr, "")
+            self.assertEqual(self.invoke("Remove private").returncode, 0)
+            self.assertFalse(self.services.exists())
+            self.assertFalse(self.scratch.exists())
 
     def test_issue_distinguishes_parity_failures_from_findings(self):
         gh = self.root / "gh"
