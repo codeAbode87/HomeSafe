@@ -36,7 +36,8 @@ def checks(paths):
         name = file.name
         wiring = path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
                           "scripts/ci/test_tandoor_checks.py")
-        if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml"):
+        if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml",
+                              "tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
             preview = True
         # Gradle configures the whole build before the Android graph is selected.
         if (wiring or path in (".github/workflows/tandoor-native.yml", "scripts/ci/tandoor_model.sh", "gradlew", "gradlew.bat", "tandoor.lock")

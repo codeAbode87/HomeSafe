@@ -13,7 +13,7 @@ from scripts.ci.tandoor_checks import checks
 
 class TandoorSelection(unittest.TestCase):
     def test_affected_paths(self):
-        for name in ("tandoor.lock", "tandoor.xdl", "features/a/tandoor.xdl",
+        for name in ("features/a/tandoor.xdl",
                      "a/build.gradle.kts", "settings.gradle", "gradle.properties", "app/gradle.lockfile",
                      "gradle/gradle-daemon-jvm.properties", "gradle/wrapper/gradle-wrapper.jar",
                      "gradle/wrapper/gradle-wrapper.properties", "gradlew", "gradlew.bat",
@@ -35,6 +35,7 @@ class TandoorSelection(unittest.TestCase):
         self.assertEqual(checks([".github/workflows/tandoor-preview.yml"]), (False, True, False))
         self.assertEqual(checks(["docs/tandoor-android.md"]), (False, False, False))
         for name in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml", "scripts/ci/test_tandoor_checks.py",
+                     "tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl",
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True, True))
         self.assertEqual(checks(["scripts/ci/preview_notifications.py"]), (False, True, False))
@@ -135,7 +136,7 @@ class TandoorSelection(unittest.TestCase):
             git("init", "-q", "--initial-branch=main")
             commit("README.md")
             git("switch", "-qc", "update")
-            commit("tandoor.lock")
+            commit("features/a/tandoor.xdl")
             commit("shared/Repair.kt")
             # What main gained since the branch left it is not the branch's change.
             git("switch", "-q", "main")
