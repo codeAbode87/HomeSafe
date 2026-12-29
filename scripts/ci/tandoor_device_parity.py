@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
 if __package__:
@@ -205,27 +206,70 @@ def compare(native, reference, sha):
     return counts
 
 
+def check_selection(report, results):
+    """Consume a controlled selection from the full run without launching any tests."""
+    # collect and validate already checked this summary against every XML case
+    # and its compiled suite. Use ordinary methods so a class filter cannot
+    # silently stand in for a method selection.
+    records = {}
+    passing = []
+    for key, outcome in sorted(read_json(results / "results.json").items()):
+        cls, _, method = key.partition("#")
+        name = report["classes"][digest(cls)]
+        records[key] = name
+        if name != "e2e" and outcome == "passed" and method.isidentifier():
+            passing.append(key)
+    sizes = Counter(key.partition("#")[0] for key in records)
+    selected = next((key for key in passing if sizes[key.partition("#")[0]] > 1), None)
+    require(selected is not None)
+    always = next((key for key in passing if records[key] != records[selected]), None)
+    require(always is not None)
+
+    with TemporaryDirectory() as tmp:
+        baseline, requested = Path(tmp, "suites.tsv"), Path(tmp, "selected.txt")
+        baseline.write_text("".join(f"{key}\t{name}\t{'always' if key == always else 'witness'}\n"
+                                    for key, name in records.items()), encoding="utf-8")
+        requested.write_text(selected + "\n", encoding="utf-8")
+        inputs = [(name, "", "", []) for name in report["inventory"]]
+        with redirect_stdout(io.StringIO()):
+            chosen, skipped = runner.only_selected(inputs, requested, baseline, native=True)
+
+    # A singleton unwitnessed class can legitimately use a class filter.
+    cls = always.partition("#")[0]
+    expected = {records[selected]: ["-e", "class", selected],
+                records[always]: ["-e", "class", always if sizes[cls] > 1 else cls], "e2e": []}
+    require(len(chosen) == len(expected) and {name: args for name, _, _, args in chosen} == expected)
+    require(skipped == sum(name != "e2e" for name in records.values()) - 2)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, dest="command")
     export = commands.add_parser("export")
     export.add_argument("--plan", choices=(*REFERENCE, "native"), required=True)
-    export.add_argument("--results", type=Path, default=Path("apksim-results"))
     export.add_argument("--out", type=Path, required=True)
+    probe = commands.add_parser("check-selection")
+    for command in (export, probe):
+        command.add_argument("--results", type=Path, default=Path("apksim-results"))
+    probe.set_defaults(plan="native")
     check = commands.add_parser("compare")
     check.add_argument("--plan", choices=REFERENCE)
     check.add_argument("--native", type=Path, required=True)
     check.add_argument("--reference", type=Path, required=True)
-    for command in (export, check):
+    for command in (export, check, probe):
         command.add_argument("--sha", required=True)
     args = parser.parse_args(argv)
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.sha))
-        if args.command == "export":
+        if args.command in ("export", "check-selection"):
             head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL)
             require(head.strip() == args.sha)
             report = collect(args.plan, args.sha, args.results)
             validate(report, args.sha, (args.plan,))
+            if args.command == "check-selection":
+                check_selection(report, args.results)
+                print("Verified native method selection, unwitnessed test and full E2E scope")
+                return 0
             with args.out.open("x") as output:
                 json.dump(report, output, sort_keys=True)
             print(f"Exported {len(report['reports'])} device suites ({args.plan})")

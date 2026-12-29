@@ -71,6 +71,17 @@ esac
                 results.symlink_to("missing")
                 self.assertNotEqual(run_script(guard, temp).returncode, 0)
 
+    def test_selection_check_only_reads_after_full_native_execution(self):
+        full = "Run every device suite with Tandoor APKs"
+        probe = "Check native device selection consumption"
+        self.assertLess(NATIVE.index(full), NATIVE.index(probe))
+        self.assertIn(" apksim-results --isolate-e2e\n", step(NATIVE, full) + "\n")
+        self.assertNotIn("--selected", step(NATIVE, full))
+        check = step(NATIVE, probe)
+        self.assertIn("continue-on-error: true", check)
+        self.assertIn('tandoor_device_parity.py check-selection --sha "$GITHUB_SHA"', check)
+        self.assertNotIn("apksim-device-tests.py", check)
+
     def test_only_named_device_digests_on_selected_prs(self):
         self.assertIn("needs: [already-tested, android-ui, tandoor-native]", SHADOW)
         self.assertIn("github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true'", SHADOW)
