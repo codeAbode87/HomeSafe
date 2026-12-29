@@ -230,6 +230,18 @@ The profiles stay on the runner. The weekly [Baseline Profile workflow](../.gith
 still runs Gradle to regenerate the committed profiles and opens or updates
 the pull request.
 
+## Release bundle fixture
+
+The [Android comparison](../.github/workflows/tandoor.yml) runs
+`release-fixture` on same-repository PRs that touch its workflow or
+comparison scripts, and on manual runs from protected `main`. It compares
+Gradle and Tandoor release AABs and R8 outputs using the public debug key.
+The job has no release credentials and uploads no bundles or reports.
+
+A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
+to verify the real upload certificate and production configuration.
+Neither comparison publishes to Play.
+
 ## Preview APK delivery
 
 Add the `preview-apk` label to an open PR in this repository. The
