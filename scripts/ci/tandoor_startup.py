@@ -4,7 +4,7 @@ Both commits use the workflow's pinned engine. Gradle supplies the import
 model for each revision. Only Tandoor assembles the timed APKs.
 """
 import argparse
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import os
 from pathlib import Path
@@ -51,34 +51,51 @@ def digest(apk):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def build_one(driver, source, sha, work, env, dest):
-    # The pinned checkout helper clones HEAD and removes only the tracked
-    # debug model. Select the commit in a separate clone before calling it.
-    revision = work / "revision"
-    project = work / "project"
-    git(source, env, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(revision))
-    git(revision, env, "checkout", "--quiet", "--detach", sha)
-    driver.checkout(revision, project, env, None)
-    require(git(project, env, "rev-parse", "HEAD") == sha.encode())
+class StageError(Exception):
+    """Only fixed labels, never a tool's output or exception text."""
 
-    # prepare validates the pinned fake login and public debug keystore.
-    fixture = driver.prepare(project)
-    require(fixture)
-    lock = driver.import_check(project, env, fixture)
-    report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
-    tracked = project / "tandoor.lock"
-    require(lock and tracked.resolve(strict=True) == tracked and tracked.read_bytes() == lock)
-    apk = project / ".tandoor/benchmarkRelease/androidApp/androidApp-benchmarkRelease.apk"
-    require(report.get("signed") is True and project / report["apk"] == apk)
-    before = digest(apk)
-    # Inspect each build independently. A PR may legitimately change native
-    # library hashes, R8 classes and resources between the two revisions.
-    driver.inspect(apk, apk.parent, env, fixture)
-    require(inventory(apk))
-    require(git(project, env, "rev-parse", "HEAD") == sha.encode())
-    with apk.open("rb") as src, dest.open("xb") as out:
-        shutil.copyfileobj(src, out)
-    require(digest(dest) == before == digest(apk))
+
+@contextmanager
+def stage(side, name):
+    try:
+        yield
+    except Exception:
+        raise StageError(f"{side}: {name}") from None
+
+
+def build_one(driver, source, sha, work, env, dest, side):
+    with stage(side, "checkout"):
+        # The pinned checkout helper clones HEAD and removes only the tracked
+        # debug model. Select the commit in a separate clone before calling it.
+        revision = work / "revision"
+        project = work / "project"
+        git(source, env, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(revision))
+        git(revision, env, "checkout", "--quiet", "--detach", sha)
+        driver.checkout(revision, project, env, None)
+        require(git(project, env, "rev-parse", "HEAD") == sha.encode())
+    with stage(side, "fixture"):
+        # prepare validates the pinned fake login and public debug keystore.
+        fixture = driver.prepare(project)
+        require(fixture)
+    with stage(side, "model import and check"):
+        lock = driver.import_check(project, env, fixture)
+    with stage(side, "locked build"):
+        report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
+        tracked = project / "tandoor.lock"
+        require(lock and tracked.resolve(strict=True) == tracked and tracked.read_bytes() == lock)
+        apk = project / ".tandoor/benchmarkRelease/androidApp/androidApp-benchmarkRelease.apk"
+        require(report.get("signed") is True and project / report["apk"] == apk)
+        before = digest(apk)
+    with stage(side, "APK inspection"):
+        # Inspect each build independently. A PR may legitimately change native
+        # library hashes, R8 classes and resources between the two revisions.
+        driver.inspect(apk, apk.parent, env, fixture)
+        require(inventory(apk))
+        require(git(project, env, "rev-parse", "HEAD") == sha.encode())
+    with stage(side, "staging"):
+        with apk.open("rb") as src, dest.open("xb") as out:
+            shutil.copyfileobj(src, out)
+        require(digest(dest) == before == digest(apk))
     return fixture, before
 
 
@@ -110,7 +127,7 @@ def build_pair(source, engine, base, head):
         for side, sha in (("base", base), ("head", head)):
             with tempfile.TemporaryDirectory(dir=work) as directory:
                 dest = Path(stage) / f"{side}.apk"
-                fixture, expected[dest] = build_one(driver, source, sha, Path(directory), env, dest)
+                fixture, expected[dest] = build_one(driver, source, sha, Path(directory), env, dest, side)
                 fixtures.append(fixture)
         require(fixtures[0] == fixtures[1])
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
@@ -120,6 +137,22 @@ def build_pair(source, engine, base, head):
         Path(stage).rename(output)
 
 
+@contextmanager
+def private_logs():
+    # Python redirection alone misses child processes inheriting descriptors.
+    with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+        stdout, stderr = os.dup(1), os.dup(2)
+        try:
+            os.dup2(sink.fileno(), 1)
+            os.dup2(sink.fileno(), 2)
+            yield
+        finally:
+            os.dup2(stdout, 1)
+            os.dup2(stderr, 2)
+            os.close(stdout)
+            os.close(stderr)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, required=True)
@@ -127,10 +160,11 @@ def main(argv=None):
     parser.add_argument("--head", required=True)
     args = parser.parse_args(argv)
     try:
-        with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+        with private_logs():
             build_pair(Path.cwd(), args.engine, args.base, args.head)
-    except Exception:
-        print("Tandoor startup APK pair verification failed", file=sys.stderr)
+    except Exception as error:
+        context = str(error) if isinstance(error, StageError) else "pair setup or validation"
+        print(f"Tandoor startup APK pair verification failed ({context})", file=sys.stderr)
         return 1
     print("Verified both locked benchmarkRelease APKs for cold-launch comparison")
     return 0
