@@ -1,0 +1,177 @@
+name: Tandoor benchmark APK and cold launch comparison
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-benchmark.yml'
+      - 'scripts/ci/test_tandoor_benchmark.py'
+      - 'scripts/ci/startup-build.sh'
+      - 'scripts/ci/startup-perf.py'
+      - 'scripts/ci/go2rtc-testsrc.sh'
+      - 'scripts/bench-first-live-pixel.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tandoor-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      ENGINE_SHA: 0ef1ddaee08d4bf12330870e696248fd084fb897
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: tandoor
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify both revisions and the comparison harness
+        run: |
+          set -euo pipefail
+          test "$(git -C app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/benchmark"
+          cd "$RUNNER_TEMP/benchmark"
+          mkdir -m 700 home tmp bin
+          env -i PATH="$PATH" HOME="$PWD/home" TMPDIR="$PWD/tmp" \
+            python3 -B -m unittest discover -s "$GITHUB_WORKSPACE/tandoor/engine/tests" -p 'test_homesafe_benchmark.py'
+          env -i PATH="$PATH" HOME="$PWD/home" TMPDIR="$PWD/tmp" \
+            python3 -B -m unittest discover -s "$GITHUB_WORKSPACE/app/scripts/ci" -p 'test_tandoor_benchmark.py'
+
+      - name: Build the pinned engine and prepare Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/benchmark"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
+          CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
+          install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
+          # Discard the job's compiler intermediates before the two R8 builds.
+          rm -rf -- "$scratch/target" "$scratch/cargo"
+          df -h "$scratch"
+          free -h
+
+      # The harness clones the same committed HEAD twice, uses only the tracked
+      # debug key and keeps APKs only after all static checks have passed.
+      - name: Compare matched benchmarkRelease APKs
+        timeout-minutes: 120
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/benchmark"
+          env -i PATH="$scratch/bin:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -B tandoor/engine/tests/homesafe_benchmark.py app --startup-output "$scratch/apks"
+          test -s "$scratch/apks/gradle.apk"
+          test -s "$scratch/apks/tandoor.apk"
+          git -C app diff --exit-code --quiet "$GITHUB_SHA"
+
+      - name: Prepare the headless camera fixture
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          sudo timeout 300 apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 update
+          sudo timeout 480 apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+          docker pull --quiet "$APKSIM_IMAGE"
+
+      # Only a disposable clone is mounted by the existing headless launcher.
+      # Its normal thresholds, sample count and retry behavior stay in force.
+      - name: Compare Gradle and Tandoor cold launches with fake Frigate
+        timeout-minutes: 55
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/benchmark"
+          # Keep the script off stdin. Gradle may consume all remaining input.
+          cat > "$scratch/startup.sh" <<'STARTUP'
+          scratch=$1
+          git clone --quiet --no-local --no-tags --depth=1 app "$scratch/fixture"
+          cd "$scratch/fixture"
+          test "$(git rev-parse HEAD)" = "$2"
+          command -v adb >/dev/null
+          mkdir -m 700 build build/startup-perf
+          mv "$scratch/apks" build/qualified
+          ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
+            > "$scratch/server-build.log" 2>&1
+          fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
+            > "$scratch/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
+            --max-time 3 --retry-max-time 60 http://localhost:8971/api/version >/dev/null
+          scripts/ci/go2rtc-testsrc.sh build/startup-perf > "$scratch/camera.log" 2>&1
+          scripts/ci/startup-perf.py "$3" build/qualified/gradle.apk build/qualified/tandoor.apk \
+            > "$scratch/launch.log" 2>&1
+          touch "$scratch/launch-complete"
+          STARTUP
+          env -i PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            bash -euo pipefail "$scratch/startup.sh" "$scratch" "$GITHUB_SHA" "$APKSIM_IMAGE" </dev/null
+
+          # Check completion and the measurements independently of the child exit code.
+          test -f "$scratch/launch-complete"
+          cd "$scratch/fixture"
+          # Emit only the three gated medians. Never print a raw record or exception.
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -I -B - <<'SUMMARY'
+          import json
+          from pathlib import Path
+          from statistics import median
+          import sys
+
+          metrics = ("launch.wall", "launch.cpu", "pixel")
+          sides = {"base": "Gradle", "head": "Tandoor"}
+          rows = {}
+          try:
+              with Path("build/startup-perf/runs.jsonl").open("rb") as stream:
+                  raw = stream.read(65537)
+              if len(raw) > 65536:
+                  raise ValueError
+              for line in raw.splitlines():
+                  item = json.loads(line)
+                  batch, side, index = item["batch"], item["build"], item["run"]
+                  if type(batch) is not int or batch not in (1, 2) or side not in sides:
+                      raise ValueError
+                  if type(index) is not int or not 0 <= index < 15 or (batch, side, index) in rows:
+                      raise ValueError
+                  values = tuple(item[key] for key in metrics)
+                  if any(type(v) is not int or not 0 <= v <= 600000 for v in values):
+                      raise ValueError
+                  rows[batch, side, index] = values
+              if len(rows) not in (30, 60) or not all((1, side, i) in rows for side in sides for i in range(15)):
+                  raise ValueError
+          except (OSError, KeyError, TypeError, ValueError, RecursionError):
+              sys.exit("Invalid or incomplete startup measurements")
+          for batch in range(1, len(rows) // 30 + 1):
+              for side, label in sides.items():
+                  samples = [rows[batch, side, i] for i in range(15)]
+                  medians = [median(series) for series in zip(*samples)]
+                  print(f"Batch {batch} {label} n={len(samples)} median ms",
+                        *(f"{key}={value}" for key, value in zip(metrics, medians)))
+          SUMMARY
+
+      - name: Remove local APKs and fixture logs
+        if: always()
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          free -h
+          rm -rf -- "$RUNNER_TEMP/benchmark"
