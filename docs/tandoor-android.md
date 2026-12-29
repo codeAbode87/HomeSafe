@@ -82,6 +82,27 @@ used. The comparison checks that scope against the full native run and
 reports how many native cases were outside it. If selection fell back to
 running everything, the comparison checks every suite.
 
+Native CI also checks Axiom selection in a separate shadow replay. The
+full native apksim run remains authoritative. The existing Gradle PR gate
+and its Axiom recording and selection stay unchanged.
+
+After a successful native recording on `main`, CI caches per-suite Axiom
+snapshots, a test-to-suite index and a manifest keyed by the commit SHA.
+A same-repository PR targeting `main` can replay only its exact base commit
+after checking the merge commit's first parent, checksums, Axiom version,
+lock and suite inventory. A missing or incompatible baseline leaves the
+full run in place. Adapter changes and manual recording runs can also
+exercise a same-build replay. That result cannot establish cross-build
+coverage.
+
+Adding, removing or moving a test class invalidates the baseline. Changed
+test bytecode selects every recorded test in the affected suite. The
+replay always includes unwitnessed tests and isolated installed-app E2Es.
+It checks the expanded class and suite filters against the full run's XML,
+including new cases, repeated invocations and retries. A mismatch fails
+the shadow comparison. The verifier reports aggregate counts and flags a
+full replay so it cannot be mistaken for a reduction in test work.
+
 Both paths run every installed-app E2E. The native runner isolates those
 tests in fresh JVMs, so the comparison reports them separately. It checks
 case identities, repeated cases and retry differences. Missing or skipped
