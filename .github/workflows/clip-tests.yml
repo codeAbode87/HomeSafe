@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 45
     env:
       API_LEVEL: 34
-      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
+      ENGINE_SHA: d8d5cd6611c770aea4d22d2f15a631f4279a8723
       EDITOR_JOURNEY: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aClipCutInTheEditorIsSavedToDownloadsAsAVideoThatPlays
       DETECTION_JOURNEY: com.meticulouscreations.homesafe.integration.ClipJourneyTest#aDetectionsClipDownloadsAsAVideoThatPlays
     steps:

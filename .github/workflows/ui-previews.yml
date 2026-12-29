@@ -45,7 +45,7 @@ jobs:
     timeout-minutes: 45
     env:
       BRANCH: ${{ github.head_ref || github.ref_name }}
-      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
+      ENGINE_SHA: d8d5cd6611c770aea4d22d2f15a631f4279a8723
       TANDOOR_CMDLINE_TOOLS: '24.0'
       GH_TOKEN: ${{ github.token }}
     steps:

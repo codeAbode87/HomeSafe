@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: de836ea7f5ee6bc67dba7ef469336a0f89134a77
+          ref: d8d5cd6611c770aea4d22d2f15a631f4279a8723
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -84,7 +84,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = de836ea7f5ee6bc67dba7ef469336a0f89134a77
+          test "$(git rev-parse HEAD)" = d8d5cd6611c770aea4d22d2f15a631f4279a8723
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       - name: Test CI adapters

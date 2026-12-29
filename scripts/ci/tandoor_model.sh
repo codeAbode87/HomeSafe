@@ -11,8 +11,6 @@ git clone --quiet --no-local --no-tags --depth=1 "$PWD" "$scratch/app"
 cd "$scratch/app"
 test "$(git rev-parse HEAD)" = "$sha"
 
-# NEEDS AN ENGINE WITH `check --tandoor-only`. The revision in tandoor.version doesn't have it and
-# fails here, so move the pin before merging this.
 env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" RUNNER_OS="${RUNNER_OS-}" \
   HOME="$scratch/home" TMPDIR="$scratch/tmp" \
   JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
