@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
-      ENGINE_SHA: 388a5b2ac14fd4727e3ee9c72dda068cad19ca71
+      ENGINE_SHA: 193aead0f96c51ceea182f7808d2a7bf2f73bd44
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -59,6 +59,7 @@ jobs:
           grep -Fxq '[runtime :fake-frigate]' app/tandoor.lock
           grep -Fq -- '--runtime-classpath' tandoor/engine/crates/tandoor/src/main.rs
           grep -Fq -- '--profile-output' tandoor/engine/crates/tandoor/src/main.rs
+          grep -Fq -- '--keep-profile-inputs' tandoor/engine/crates/tandoor/src/main.rs
           scratch="$RUNNER_TEMP/qualification"
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
           cd app
@@ -215,4 +216,7 @@ jobs:
             USER="$USER" RUNNER_TEMP="$RUNNER_TEMP" SYSTEM_IMAGE="$SYSTEM_IMAGE" bash "$scratch/run.sh"
           test -s "$RUNNER_TEMP/baseline-build/profiles/baseline-prof.txt"
           test -s "$RUNNER_TEMP/baseline-build/profiles/startup-prof.txt"
+          test ! -e "$RUNNER_TEMP/baseline-build/profiles/inputs"
+          test ! -L "$RUNNER_TEMP/baseline-build/profiles/inputs"
+          test ! -e "$RUNNER_TEMP/baseline-build/capture"
           git -C app diff --exit-code --quiet "$GITHUB_SHA"

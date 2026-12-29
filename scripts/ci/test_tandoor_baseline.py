@@ -322,7 +322,22 @@ class Qualification(unittest.TestCase):
                     row["rules"] = len(lines)
                 gate.validate_profiles(folder, report)
 
-    def test_capture_requires_qualified_inputs_and_dedicated_emulator(self):
+    DATED = "BaselineProfileGenerator_generate-startup-prof-2026-12-25-12-00-00.txt"
+
+    def stage_capture(self):
+        def produce(*args):
+            folder, report = self.profiles()
+            inputs = folder / "inputs"
+            inputs.mkdir()
+            (inputs / self.DATED).write_text(self.WEATHER + "\n" + self.START + "\n")
+            return report
+
+        def merge(root, *args):
+            self.assertEqual([p.name for p in (root / "dated").iterdir()], [self.DATED])
+            (root / "merged").mkdir()
+            for name in gate.PROFILES:
+                (root / "merged" / name).write_text(self.START + "\n" + self.WEATHER)
+
         lock = self.work / "app/tandoor.lock"
         lock.parent.mkdir(parents=True)
         lock.write_text("locked")
@@ -334,22 +349,82 @@ class Qualification(unittest.TestCase):
         self.weather_source(self.work / "app")
         self.enterContext(patch.object(gate.weather, "weather_server", side_effect=AssertionError("live mode")))
         (self.work / "qualified.json").write_text(json.dumps(dict(lock=gate.digest(lock), pair=pair, weather=None)))
-        runner = self.enterContext(patch.object(gate, "engine", side_effect=lambda *args: self.profiles()[1]))
+        runner = self.enterContext(patch.object(gate, "engine", side_effect=produce))
         self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
+        self.enterContext(patch.object(gate.tandoor_baseline_merge, "cached", return_value=("lib", "plugin")))
+        driver = self.enterContext(patch.object(gate.tandoor_baseline_merge, "merge", side_effect=merge))
+        self.enterContext(patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"))
+        return lock, runner, driver
+
+    def test_fixture_capture_verifies_weather_before_same_input_merge(self):
+        _, runner, driver = self.stage_capture()
+        self.weather_source(self.source)
+        gate.weather.stage(self.source)
+        client = self.work / "app" / gate.weather.WEATHER_API
+        client.write_bytes((self.source / gate.weather.WEATHER_API).read_bytes())
+        proof = self.work / "qualified.json"
+        proof.write_text(json.dumps({**json.loads(proof.read_text()), "weather": gate.digest(client)}))
+        with patch.object(gate.weather, "weather_server") as launch:
+            server = launch.return_value.__enter__.return_value
+            server.verify.side_effect = lambda: driver.assert_not_called()
+            gate.capture(self.work, "emulator-5554")
+            server.verify.assert_called_once()
+        driver.assert_called_once()
+        self.assertIn("--keep-profile-inputs", runner.call_args.args)
+        self.assertEqual({p.name for p in (self.work / "profiles").iterdir()}, gate.PROFILES)
+
+    def test_failed_comparison_never_publishes(self):
+        _, _, driver = self.stage_capture()
+        driver.side_effect = ValueError("private")
+        with self.assertRaisesRegex(gate.Blocked, "^AndroidX baseline merge comparison failed$"):
+            gate.capture(self.work, "emulator-5554")
+        self.assertFalse((self.work / "profiles").exists())
+        self.assertTrue((self.work / "capture/inputs" / self.DATED).is_file())
+        self.assertNotIn("private", self.logs.getvalue())
+
+    def test_merge_agreement_does_not_replace_journey_checks(self):
+        self.WEATHER = "Lcom/meticulouscreations/homesafe/weather/ui/WeatherAppKt;"
+        _, _, driver = self.stage_capture()
+        with self.assertRaisesRegex(gate.Blocked, "weather UI method"):
+            gate.capture(self.work, "emulator-5554")
+        driver.assert_called_once()
+        self.assertFalse((self.work / "profiles").exists())
+        self.assertFalse((self.work / "capture/inputs").exists())
+
+    def test_unvalidated_files_never_removed_or_published(self):
+        self.stage_capture()
+        inputs = self.work / "capture/inputs"
+
+        def extra(*args):
+            (inputs / "other").write_text("preserve")
+            return (inputs / self.DATED,)
+
+        with patch.object(gate.tandoor_baseline_merge, "compare", side_effect=extra):
+            with self.assertRaisesRegex(gate.Blocked, "Changed profile inputs"):
+                gate.capture(self.work, "emulator-5554")
+        self.assertFalse((self.work / "profiles").exists())
+        self.assertEqual((inputs / "other").read_text(), "preserve")
+        self.assertTrue((inputs / self.DATED).is_file())
+
+    def test_capture_requires_qualified_inputs_and_dedicated_emulator(self):
+        lock, runner, driver = self.stage_capture()
         with patch.object(gate, "run", return_value="33"):
             for serial in ("physical", "emulator-5554"):
                 with self.assertRaises(gate.Blocked):
                     gate.capture(self.work, serial)
-        with patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"):
-            lock.write_text("other")
-            with self.assertRaises(gate.Blocked):
-                gate.capture(self.work, "emulator-5554")
-            runner.assert_not_called()
-            lock.write_text("locked")
+        lock.write_text("other")
+        with self.assertRaises(gate.Blocked):
             gate.capture(self.work, "emulator-5554")
-            self.assertEqual(runner.call_args.args[2:], ("device-test", ":baselineprofile", "--locked", "--offline",
-                             "--device", "emulator-5554", "--only", gate.GENERATOR, "--profile-output", str(self.work / "capture")))
-            self.assertEqual({p.name for p in (self.work / "profiles").iterdir()}, gate.PROFILES)
-            with self.assertRaises(gate.Blocked):
-                gate.capture(self.work, "emulator-5554")
-            runner.assert_called_once()
+        runner.assert_not_called()
+        lock.write_text("locked")
+        gate.capture(self.work, "emulator-5554")
+        self.assertEqual(runner.call_args.args[2:], ("device-test", ":baselineprofile", "--locked", "--offline",
+                         "--device", "emulator-5554", "--only", gate.GENERATOR, "--profile-output", str(self.work / "capture"),
+                         "--keep-profile-inputs"))
+        driver.assert_called_once()
+        self.assertFalse((self.work / "capture").exists())
+        self.assertNotIn(self.DATED, self.logs.getvalue())
+        self.assertEqual({p.name for p in (self.work / "profiles").iterdir()}, gate.PROFILES)
+        with self.assertRaises(gate.Blocked):
+            gate.capture(self.work, "emulator-5554")
+        runner.assert_called_once()

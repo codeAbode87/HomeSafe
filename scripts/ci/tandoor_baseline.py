@@ -16,6 +16,11 @@ import sys
 import tarfile
 from zipfile import ZipFile
 
+if __package__:
+    from . import tandoor_baseline_merge
+else:
+    import tandoor_baseline_merge
+
 VARIANT = "nonMinifiedRelease"
 APP = "com.meticulouscreations.homesafe"
 TEST = APP + ".baselineprofile"
@@ -351,7 +356,7 @@ def capture(work, serial):
     require(not output.exists() and not (work / "profiles").exists(), "Stale profile output")
     with weather.weather_server() if fixture else nullcontext() as server:
         report = engine(work, env, "device-test", ":baselineprofile", "--locked", "--offline", "--device", serial,
-                        "--only", GENERATOR, "--profile-output", str(output))
+                        "--only", GENERATOR, "--profile-output", str(output), "--keep-profile-inputs")
         if fixture:
             try:
                 server.verify()
@@ -360,9 +365,20 @@ def capture(work, serial):
     require(weather_evidence(work / "app") == fixture, "Weather changed during capture")
     require(inspect_pair(work, env, report) == proof["pair"] and digest(lock) == proof["lock"],
             "Capture differed from qualified APKs")
+    try:
+        dated = tandoor_baseline_merge.compare(work, env, output)
+    except ValueError:
+        raise Blocked("AndroidX baseline merge comparison failed") from None
+    inputs = output / "inputs"
+    require(dated and set(dated) == set(inputs.iterdir())
+            and all(path.parent == inputs and path.resolve() == path and path.is_file()
+                    and path.stat().st_nlink == 1 for path in dated), "Changed profile inputs")
+    for path in dated:
+        path.unlink()
+    inputs.rmdir()
     validate_profiles(output, report)
     output.rename(work / "profiles")
-    print("Verified baseline and startup profile rules", sorted(row["rules"] for row in report["profiles"]))
+    print("Verified AndroidX merge for baseline and startup profile rules", sorted(row["rules"] for row in report["profiles"]))
 
 
 if __name__ == "__main__":

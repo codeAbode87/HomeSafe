@@ -249,7 +249,17 @@ synthetic sign-in details. Tandoor builds the profile producer and target
 APKs, checks both against a clean offline rebuild, then runs the generator
 on a fresh headless API 34 emulator. It verifies that the lock and APKs
 stay unchanged and that both `baseline-prof.txt` and `startup-prof.txt`
-contain HomeSafe rules.
+are byte-identical, as the generator includes the full journey in startup.
+Both must include the activity startup and weather UI entry points.
+
+The capture uses `--keep-profile-inputs` to retain the original dated
+AndroidX files in a private directory. The [comparison](../scripts/ci/tandoor_baseline_merge.py)
+replays those files offline through the pinned AndroidX Gradle plugin’s
+merge task and requires both outputs to match Tandoor byte for byte.
+The adapter removes the validated inputs before staging the two merged
+profiles. A failed comparison leaves no staged profiles. Using one capture
+checks the merge algorithm. It cannot establish that separate Gradle and
+Tandoor APKs exercise identical code paths on the emulator.
 
 The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
 still runs Gradle to regenerate the committed profiles and opens or updates
