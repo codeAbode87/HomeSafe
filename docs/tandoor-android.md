@@ -341,44 +341,29 @@ profile pull request. The capture job never receives the pull request token.
 See [Baseline Profile regeneration](testing.md#baseline-profile-regeneration)
 for the commit gate, manual override and token setup.
 
-## Release bundle fixture
+## Release bundle
 
-The [Android comparison](../.github/workflows/tandoor.yml) runs
-`release-fixture` on same-repository PRs that touch the comparison
-workflows, scripts, Google Services helpers, Android app build script,
-version catalog, XDL files or `tandoor.lock`. It also runs manually from
-protected `main`. It compares
-Gradle and Tandoor release AABs and R8 outputs using the public debug key.
-The job has no release credentials and uploads no bundles or reports.
+The [publish job](release-to-play.md#what-the-job-does) builds the release in a
+clone of the commit with `--locked`. Before building, CI requires the tracked
+model to sign `release` only with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*`
+variables, to need Google Services and to take its version from the job.
 
-The disposable checkouts use a synthetic `androidApp/google-services.json`
-with the debug client first. Both Gradle and Tandoor must generate the
-release client's resource values. This tests client selection without
-contacting Firebase or establishing that push notifications work.
+CI removes `gradlew` and `gradlew.bat` from the clone, guards those commands
+and `gradle` on `PATH`, and requires an empty, isolated `GRADLE_USER_HOME`, no
+project `.gradle` directory and an unchanged model afterward. These checks do
+not establish offline operation.
 
-The candidate is a clone of the commit with its tracked model, built with
-`--locked`. Before building, CI requires that model to sign `release` only
-with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*` variables, to need Google
-Services and to take its version from the job. Gradle builds the independent
-reference in a separate clone without the model.
+It then checks [what is in the finished bundle](release-to-play.md#what-the-bundle-has-to-pass).
+SHA-256-verified bundletool 1.18.3 generates its split APKs for arm64-v8a on
+API 36 and x86_64 on API 34, both at 480 dpi. This neither installs the APKs
+nor tests Play delivery or Play App Signing.
 
-CI removes `gradlew` and `gradlew.bat` from the candidate, guards those
-commands and `gradle` on `PATH`, and requires an empty, isolated
-`GRADLE_USER_HOME`, no project `.gradle` directory and an unchanged model
-afterward. The publish job builds with the same code. These checks do not
-establish offline operation.
-
-After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
-to generate split APKs from both bundles with one disposable signing key.
-The pinned Tandoor compares split inventories, signatures, launchers and
-native libraries for arm64-v8a on API 36 and x86_64 on API 34, both at
-480 dpi in English. This local comparison neither installs the APKs nor
-tests Play delivery or Play App Signing.
-
-A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
-to verify the real upload certificate and production configuration.
-Neither comparison publishes to Play. The [publish job](release-to-play.md#what-the-job-does)
-runs the same signed comparison on every release and uploads Tandoor's bundle once it passes.
+The [release check](../.github/workflows/tandoor-release.yml) does the same on
+same-repository PRs that touch the release script, the manifest, the version
+catalog, XDL files or `tandoor.lock`, and on manual runs. It has no release
+credentials: it signs with a throwaway key and uses a synthetic
+`google-services.json` with the debug client first. It uploads nothing and says
+nothing about push notifications working.
 
 ## Preview APK delivery
 

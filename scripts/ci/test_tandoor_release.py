@@ -1,4 +1,4 @@
-"""Synthetic candidate checks. No signing tools or credentials required."""
+"""Synthetic release checks. No signing tools or credentials required."""
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
@@ -7,21 +7,31 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
+import zlib
 
-from scripts.ci import tandoor_release as release
+from scripts.ci import release_manifest, tandoor_release as release
 from scripts.ci.tandoor_release import (
-    ReleaseVersion, build_candidate, check_release_model, checkout_model, ci_version, ci_version_inputs,
-    representative_version, verify_bundles, verify_candidate, version_preflight,
+    ReleaseVersion, build_candidate, check_contents, check_release_model, checkout_model,
+    representative_version, verify_bundle,
 )
 
 
 class Blocked(Exception):
     pass
+
+
+SERVICES = json.dumps({"project_info": {"project_number": "123", "project_id": "home"}, "client": [
+    {"client_info": {"mobilesdk_app_id": "1:123:android:" + name,
+                     "android_client_info": {"package_name": release.PACKAGE + suffix}},
+     "api_key": [{"current_key": "key-" + name}]} for name, suffix in (("debug", ".debug"), ("release", ""))]}).encode()
 
 
 class ReleaseVersionTest(unittest.TestCase):
@@ -37,13 +47,11 @@ class ReleaseVersionTest(unittest.TestCase):
                         VERSION_NAME="spoof", ORG_GRADLE_PROJECT_releasePr="3"):
             version = representative_version(self.project)
         self.assertEqual((version.code, version.name), (2, "2.4.1"))
-        self.assertEqual(version.flags, ["-PversionCode=2", "-PreleasePr=1"])
         self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "2", "ORG_GRADLE_PROJECT_appVersionBase": "2.4.1"})
 
     def test_without_pr_uses_plain_base(self):
         version = ReleaseVersion(self.project, 42)
         self.assertEqual(version.name, "2.4")
-        self.assertEqual(version.flags, ["-PversionCode=42"])
         self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "2.4"})
 
     def test_bad_inputs_block(self):
@@ -57,96 +65,6 @@ class ReleaseVersionTest(unittest.TestCase):
             self.properties.write_text(contents)
             with self.assertRaises(ValueError):
                 ReleaseVersion(self.project, 42)
-
-
-class CiVersionTest(unittest.TestCase):
-    def setUp(self):
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        self.project = Path(scratch.name)
-        (self.project / "gradle.properties").write_text("appVersionBase=2.4\n")
-        self.sha = "ab" * 20
-        self.run = {"path": ".github/workflows/ci.yml", "head_branch": "main",
-                    "head_sha": self.sha, "event": "push", "run_number": 300}
-        self.pull = {"base": {"ref": "main"}, "number": 47,
-                     "merge_commit_sha": self.sha, "merged_at": "2026-10-17T06:10:00Z"}
-        self.runs = {"total_count": 1, "workflow_runs": [self.run]}
-        self.pages = [[self.pull]]
-
-    def inputs(self, offset=""):
-        return ci_version_inputs(self.sha, self.runs, self.pages, offset)
-
-    def test_ci_run_offset_merged_pr_and_preflight_handoff(self):
-        for event, conclusion in (("push", None), ("workflow_dispatch", "failure")):
-            self.run.update(event=event, conclusion=conclusion)
-            self.runs.update(total_count=2, workflow_runs=[dict(self.run, event="pull_request"), self.run])
-            output = self.project / "outputs"
-            output.write_text("")
-            (self.project / "runs.json").write_text(json.dumps(self.runs))
-            (self.project / "pulls.json").write_text(json.dumps(self.pages))
-            with patch.dict("os.environ", GITHUB_SHA=self.sha, GITHUB_RUN_NUMBER="99", OFFSET="22",
-                            RUNNER_TEMP=str(self.project), GITHUB_OUTPUT=str(output)), patch.object(Path, "cwd", return_value=self.project):
-                version_preflight()
-                self.assertEqual(output.read_text(), f'version={{"sha":"{self.sha}","code":322,"pr":47}}\n')
-                version = ci_version(self.project, json.loads(output.read_text().removeprefix("version=")))
-            self.assertEqual((version.code, version.name), (322, "2.4.47"))
-            self.assertEqual(version.flags, ["-PversionCode=322", "-PreleasePr=47"])
-
-    def test_no_matching_merge_uses_base(self):
-        for pages in ([[]], [[dict(self.pull, merged_at=None)], [dict(self.pull, base={"ref": "develop"})]]):
-            self.pages = pages
-            with patch.dict("os.environ", GITHUB_SHA=self.sha, RELEASE_PR="1000"):
-                version = ci_version(self.project, self.inputs())
-            self.assertEqual((version.code, version.name), (300, "2.4"))
-            self.assertEqual(version.flags, ["-PversionCode=300"])
-
-    def test_invalid_main_sha(self):
-        for sha in (None, "a" * 39, "f" * 41, "g" * 40, self.sha + "\n"):
-            with self.assertRaises(ValueError):
-                ci_version_inputs(sha, self.runs, self.pages, "")
-
-    def test_missing_ambiguous_or_truncated_ci_results(self):
-        for records in (None, {}, {"total_count": 0, "workflow_runs": []},
-                        {"total_count": 2, "workflow_runs": [self.run]},
-                        {"total_count": True, "workflow_runs": [self.run]},
-                        {"total_count": 2, "workflow_runs": [self.run, dict(self.run, event="workflow_dispatch")]}):
-            self.runs = records
-            with self.assertRaises(ValueError):
-                self.inputs()
-
-    def test_invalid_or_wrong_ci_run(self):
-        for key, invalid in (("path", ["ci.yml", ".github/workflows/tandoor-release.yml"]),
-                             ("event", ["pull_request", "", "schedule"]), ("head_branch", ["other"]),
-                             ("head_sha", ["f" * 40]), ("run_number", [True, 0, -1, 3.2, "1", 2100000001])):
-            for value in invalid + [None]:
-                self.runs["workflow_runs"] = [dict(self.run, **{key: value})]
-                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                    self.inputs()
-
-    def test_bad_or_multiple_merged_prs(self):
-        for pages in (None, [], [None], [[{}]], [[self.pull], [dict(self.pull, number=52)]],
-                      [[dict(self.pull, merge_commit_sha="1" * 40)]], [[dict(self.pull, base={})]],
-                      [[dict(self.pull, merged_at="invalid")]], [[dict(self.pull, number=True)]],
-                      [[dict(self.pull, number=0)]], [[dict(self.pull, number="1")]],
-                      [[{k: v for k, v in self.pull.items() if k != "merged_at"}]]):
-            self.pages = pages
-            with self.assertRaises(ValueError):
-                self.inputs()
-
-    def test_offset_and_play_limits(self):
-        self.assertEqual(self.inputs("0")["code"], 300)
-        self.assertEqual(self.inputs("2099999700")["code"], 2100000000)
-        for offset in ("2099999701", "001", " 2", "3\n", "+2", "-1", "１", "2+3", None, True):
-            with self.subTest(offset=offset), self.assertRaises(ValueError):
-                self.inputs(offset)
-
-    def test_signed_version_has_no_synthetic_fallback(self):
-        inputs = self.inputs()
-        with patch.dict("os.environ", GITHUB_SHA=self.sha, GITHUB_RUN_NUMBER="99"):
-            for data in (None, {}, {"code": 300, "sha": self.sha}, dict(inputs, sha="1" * 40),
-                         dict(inputs, code=2100000001), dict(inputs, pr="47")):
-                with self.assertRaises(ValueError):
-                    ci_version(self.project, data)
 
 
 class ReleaseModelTest(unittest.TestCase):
@@ -173,7 +91,7 @@ class ReleaseModelTest(unittest.TestCase):
             if label is None:
                 check_release_model(self.driver, "project", {})
             else:
-                with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
+                with self.assertRaisesRegex(ValueError, "^release blocked$"):
                     check_release_model(self.driver, "project", {})
         self.assertEqual(out.getvalue(), "" if label is None else f"model.{label}\n")
         self.assertEqual(err.getvalue(), "")
@@ -414,7 +332,7 @@ class CandidateTest(unittest.TestCase):
             self.report["bundle"] = path
             self.assertBlocked("candidate.output")
 
-    def test_cleanup_failure_blocks_comparison(self):
+    def test_cleanup_failure_blocks_the_release(self):
         self.store.unlink()
         self.assertBlocked("candidate.cleanup")
 
@@ -436,14 +354,12 @@ class BuildVerifiedTest(unittest.TestCase):
         (app / "gradle.properties").write_text("appVersionBase=2.3\n")
         self.heads = {app: "a" * 40, self.workspace / "tandoor/engine": "e" * 40}
         self.driver = SimpleNamespace(
-            sanitized_env=lambda work: {"PATH": "/usr/bin", "JAVA_HOME": "/jdk"}, checkout=Mock(),
+            sanitized_env=lambda work: {"PATH": "/usr/bin", "JAVA_HOME": "/jdk"},
             normalize_fingerprint=lambda pin: pin, run=self.run_command, tandoor=Mock(), Blocked=Blocked)
-        services = {"client": [{"client_info": {"android_client_info": {
-            "package_name": "com.meticulouscreations.homesafe"}}}]}
         self.env = dict(GITHUB_SHA="a" * 40, UPLOAD_CERT_SHA256=hashlib.sha256(b"certificate").hexdigest(),
                         ANDROID_KEY_ALIAS="upload", ANDROID_KEYSTORE_PASSWORD="private", ANDROID_KEY_PASSWORD="private",
                         ANDROID_KEYSTORE_BASE64=base64.b64encode(b"store").decode(),
-                        GOOGLE_SERVICES_JSON=base64.b64encode(json.dumps(services).encode()).decode())
+                        GOOGLE_SERVICES_JSON=base64.b64encode(SERVICES).decode())
 
     def run_command(self, root, env, args, stage):
         return b"certificate" if stage == "certificate" else self.heads[root].encode()
@@ -474,7 +390,6 @@ class BuildVerifiedTest(unittest.TestCase):
         for change in ({"GOOGLE_SERVICES_JSON": other}, {"UPLOAD_CERT_SHA256": "0" * 64}, {"GITHUB_SHA": "b" * 40}):
             with self.subTest(change):
                 self.assertFalse(self.build(**change)[0])
-        self.driver.checkout.assert_not_called()
         self.driver.tandoor.assert_not_called()
 
     def test_another_engine_revision_never_builds(self):
@@ -482,46 +397,137 @@ class BuildVerifiedTest(unittest.TestCase):
         self.assertFalse(self.build()[0])
 
 
-class CandidateIdentityTest(unittest.TestCase):
-    """The finished bundle is checked by itself, whatever Gradle's looks like."""
+def profile(classes, methods):
+    body = b"".join(struct.pack("<HHIII", len(name), classes, methods, 0, 9) + name
+                    for name in (b"classes.dex", b"classes2.dex"))
+    packed = zlib.compress(body)
+    return b"pro\x00010\x00" + struct.pack("<BII", 2, len(body), len(packed)) + packed
+
+
+class ContentsTest(unittest.TestCase):
+    """One bundle that passes, then one change at a time."""
 
     def setUp(self):
-        self.identity = {"package": "app", "version_code": 43, "version_name": "2.3.42"}
-        self.driver = SimpleNamespace(verify_aab_signing=Mock(),
-                                      inspect_aab=Mock(side_effect=lambda *_: {"identity": self.identity}))
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.bundle = Path(scratch.name) / "app.aab"
+        self.dex = [b"dex r8-map-id-" + b"a" * 64] * 2
+        self.map = b"# compiler: R8\n# pg_map_id: " + b"a" * 64 + b"\n"
+        self.meta = dict.fromkeys(release.R8_WORK, True)
+        self.profile = profile(3, 40)
+        self.linked, self.kept = ("res/raw/used.xml", "res/raw/unused.xml"), ("res/raw/used.xml",)
+        self.strings = {"gcm_defaultSenderId": "123", "project_id": "home",
+                        "google_app_id": "1:123:android:release", "google_api_key": "key-release"}
+        self.changes = []
 
-    def verify(self, label=None):
-        with redirect_stdout(StringIO()) as out:
+    def inspect(self, bundle, side):
+        strings = {(index, name): (None, (((2, 2, ((4, 2, b"\n" + bytes([len(value)]) + value.encode()),)),),), ())
+                   for index, (name, value) in enumerate(self.strings.items())}
+        return {"r8_meta": self.meta, "proguard_map_bytes": self.map, "has_profile": self.profile is not None,
+                "resource_tables": {"base": {release.PACKAGE: (127, {"string": (1, strings)})}},
+                "identity": {"tree": None}}
+
+    def check(self, label=None):
+        with ZipFile(self.bundle, "w") as archive:
+            for index, data in enumerate(self.dex):
+                archive.writestr(f"base/dex/classes{index}.dex", data)
+            archive.writestr("prof", self.profile or b"")
+            for name in self.kept:
+                archive.writestr("base/" + name, b"")
+        with ZipFile(self.bundle.parent / "linked.ap_", "w") as archive:
+            for name in self.linked:
+                archive.writestr(name, b"")
+        driver = SimpleNamespace(inspect_aab=self.inspect, PROFILE_ENTRY="prof")
+        with redirect_stdout(StringIO()) as out, patch.object(release, "manifest_tree"), \
+                patch.object(release_manifest, "differences", return_value=self.changes):
             if label is None:
-                verify_candidate(self.driver, "bundle", "pin", "app", SimpleNamespace(code=43, name="2.3.42"), {})
+                check_contents(driver, self.bundle, SERVICES)
             else:
-                with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
-                    verify_candidate(self.driver, "bundle", "pin", "app", SimpleNamespace(code=43, name="2.3.42"), {})
-        self.assertEqual(out.getvalue(), "" if label is None else f"candidate.{label}\n")
+                with self.assertRaisesRegex(ValueError, "^release blocked$"):
+                    check_contents(driver, self.bundle, SERVICES)
+        self.assertEqual(out.getvalue().splitlines()[-1:], [] if label is None else [f"bundle.{label}"])
+        return out.getvalue()
 
-    def test_signer_and_identity(self):
-        self.verify()
-        self.driver.verify_aab_signing.assert_called_once_with("bundle", {}, "pin", "candidate")
-        for key, invalid in (("package", ("app.debug", None)), ("version_code", (1, "43", 43.0, None)),
-                             ("version_name", ("2.3", "2.3.42-preview", None))):
-            for value in invalid:
-                with self.subTest(key=key, value=value), patch.dict(self.identity, {key: value}):
-                    self.verify("identity")
-        self.driver.verify_aab_signing.side_effect = Blocked("private fingerprint")
-        self.verify("signer")
+    def test_complete_bundle(self):
+        self.check()
+
+    def test_r8_did_all_its_work_and_the_mapping_belongs_to_the_dex(self):
+        for name in release.R8_WORK:
+            for value in (False, None):
+                with self.subTest(name=name), patch.dict(self.meta, {name: value}):
+                    self.check("r8")
+        for change in ({"dex": []}, {"dex": [self.dex[0], b"dex"]}, {"map": self.map.replace(b"a", b"b")}, {"map": b""}):
+            with self.subTest(change), patch.multiple(self, **change):
+                self.check("r8")
+
+    def test_profile_is_present_and_not_empty(self):
+        for value in (None, profile(0, 0), b""):
+            with self.subTest(value), patch.object(self, "profile", value):
+                self.check("profile")
+
+    def test_unused_resources_are_gone(self):
+        for kept in ((), self.linked, ("res/raw/other.xml",)):
+            with self.subTest(kept), patch.object(self, "kept", kept):
+                self.check("resources")
+
+    def test_firebase_values_are_the_release_clients(self):
+        for name, value in (("google_app_id", "1:123:android:debug"), ("google_api_key", "key-debug"),
+                            ("project_id", "other"), ("gcm_defaultSenderId", "1234")):
+            with self.subTest(name), patch.dict(self.strings, {name: value}):
+                self.check("services")
+            with self.subTest(name, missing=True), patch.dict(self.strings):
+                del self.strings[name]
+                self.check("services")
+
+    def test_manifest_changes_are_named(self):
+        self.changes = ["+ uses-permission android.permission.CAMERA"]
+        self.assertIn(self.changes[0], self.check("manifest"))
 
 
-class ReleaseWorkflowTest(unittest.TestCase):
-    def test_pinned_bundletool_precedes_signing_inputs(self):
-        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-release.yml"
-        preparation, separator, _ = workflow.read_text().partition("${{ secrets.")
-        self.assertTrue(separator)
-        self.assertIn('cd "$RUNNER_TEMP"', preparation)
-        self.assertIn("--retry 3", preparation)
-        self.assertIn("--output bundletool.jar https://github.com/google/bundletool/releases/download/"
-                      "1.18.3/bundletool-all-1.18.3.jar", preparation)
-        self.assertIn("a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29"
-                      "  bundletool.jar' | sha256sum --check", preparation)
+class ManifestTest(unittest.TestCase):
+    XML = """<manifest package="com.meticulouscreations.homesafe.preview">
+      <uses-permission name="android.permission.INTERNET"/>
+      <permission name="com.meticulouscreations.homesafe.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>
+      <application><meta-data name="ignored" exported="true"/>
+        <activity name="com.meticulouscreations.homesafe.Main" exported="true"/>
+        <activity-alias name="com.meticulouscreations.homesafe.Icon" enabled="false" exported="true"/>
+        <service name="com.meticulouscreations.homesafe.Push" exported="false"/>
+        <service name="library.Private"/>
+        <receiver name="library.Open" exported="true" permission="android.permission.DUMP"/>
+      </application></manifest>"""
+    LINES = ["uses-permission android.permission.INTERNET",
+             "permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+             "activity com.meticulouscreations.homesafe.Main exported",
+             "activity-alias com.meticulouscreations.homesafe.Icon disabled exported",
+             "service com.meticulouscreations.homesafe.Push",
+             "receiver library.Open exported android.permission.DUMP"]
+
+    def differences(self, xml):
+        with tempfile.NamedTemporaryFile("w") as pinned:
+            pinned.write("# note\n" + "\n".join(self.LINES))
+            pinned.flush()
+            with patch.object(release_manifest, "EXPECTED", Path(pinned.name)):
+                return release_manifest.differences(ET.fromstring(xml))
+
+    def test_only_a_changed_surface_differs(self):
+        self.assertEqual(self.differences(self.XML), [])
+        self.assertEqual(self.differences(self.XML.replace(".preview", "")), [])
+        self.assertEqual(self.differences(self.XML.replace("library.Private", "library.Renamed")), [])
+        for old, new, expected in (
+            ('"android.permission.INTERNET"', '"android.permission.CAMERA"',
+             ["- uses-permission android.permission.INTERNET", "+ uses-permission android.permission.CAMERA"]),
+            ('"library.Private"', '"library.Private" exported="true"', ["+ service library.Private exported"]),
+            (' permission="android.permission.DUMP"', "",
+             ["- receiver library.Open exported android.permission.DUMP", "+ receiver library.Open exported"]),
+            ('<service name="com.meticulouscreations.homesafe.Push" exported="false"/>', "",
+             ["- service com.meticulouscreations.homesafe.Push"]),
+        ):
+            with self.subTest(new):
+                self.assertEqual(self.differences(self.XML.replace(old, new)), expected)
+
+    def test_unprintable_names_block(self):
+        with self.assertRaises(ValueError):
+            self.differences(self.XML.replace("library.Open", "a&#10;::error::b"))
 
 
 class VerificationTest(unittest.TestCase):
@@ -536,11 +542,10 @@ class VerificationTest(unittest.TestCase):
         self.result = {"ok": True, "scope": "static-aab-qualification", "checks": self.checks}
         self.driver.qualify.return_value = self.result
         self.options = dict(expected_cert_sha256="private-pin", expected_package="private-package",
-                            expected_version_code=43, expected_version_name="2.3.42",
-                            reference_r8="private-ref", candidate_r8="private-candidate", env={})
+                            expected_version_code=43, expected_version_name="2.3.42", env={})
 
     def verify(self):
-        verify_bundles(self.driver, "reference", "candidate", **self.options)
+        verify_bundle(self.driver, Path("/build/app.aab"), **self.options)
 
     def assertFailure(self, category, error=None):
         self.driver.qualify.side_effect = error
@@ -557,7 +562,9 @@ class VerificationTest(unittest.TestCase):
             self.verify()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
         self.driver.qualify.assert_called_once_with(
-            "reference", "candidate", bundletool=Path("/private/runner/bundletool.jar"), **self.options
+            Path("/build/app.aab"), Path("/build/app.aab"), reference_r8=Path("/build"), candidate_r8=Path("/build"),
+            expected_abis=("arm64-v8a", "armeabi-v7a", "x86", "x86_64"),
+            bundletool=Path("/private/runner/bundletool.jar"), **self.options
         )
 
     def test_split_report_requires_two_devices_and_at_least_four_matched_pairs(self):
@@ -594,7 +601,6 @@ class VerificationTest(unittest.TestCase):
             ("services", "service loader provider missing from reference DEX"),
             ("dependencies", "AAB dependencies.pb library digests differ (count=123)"),
             ("app-metadata", "AAB app-metadata.properties differs"),
-            ("compression", "AAB ZIP compression differs ({'private': 9})"),
             ("payload", "AAB payload inventory differs (private=123)"),
         ):
             with self.subTest(category=category):

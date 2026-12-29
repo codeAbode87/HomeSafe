@@ -157,8 +157,7 @@ class TandoorSelection(unittest.TestCase):
         native = (root / ".github/workflows/tandoor-native.yml").read_text()
         step = native.split("      - name: Compare the tracked model with Gradle\n", 1)[1]
         self.assertTrue(step.startswith("        if: inputs.check-model\n"))
-        for text in (step, (root / ".github/workflows/tandoor.yml").read_text()):
-            self.assertIn('scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" ', text)
+        self.assertIn('scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" ', step)
         with TemporaryDirectory() as folder:
             temp = Path(folder).resolve()
             app = temp / "app"

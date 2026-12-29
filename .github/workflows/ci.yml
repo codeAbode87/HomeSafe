@@ -822,14 +822,10 @@ jobs:
       && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
     runs-on: ubuntu-24.04
-    # Tandoor's bundle ships only after it matches a Gradle build of the same commit, so both run.
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
-      # To ship Gradle's bundle again, set the repository variable PLAY_BUILDER to gradle and rerun
-      # this job. Nothing falls back by itself: a bundle that doesn't match is not uploaded.
-      PLAY_BUILDER: ${{ vars.PLAY_BUILDER || 'tandoor' }}
       ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
-      # Public upload certificate verified in Play Console, as in tandoor-release.yml.
+      # Public upload certificate verified in Play Console.
       UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
     # Holds the release secrets, so they exist on no other job in this workflow. Add required
     # reviewers to this environment in repo settings if a build should ever wait for a human.
@@ -839,22 +835,11 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Which build ships?
-        run: |
-          case "$PLAY_BUILDER" in
-            tandoor) ;;
-            gradle) echo "::warning::PLAY_BUILDER is gradle, so this release is Gradle's bundle." ;;
-            *) echo "::error::PLAY_BUILDER must be tandoor or gradle"; exit 1 ;;
-          esac
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        if: env.PLAY_BUILDER == 'gradle'
-        with:
-          cache-read-only: true
 
       # The run number is unique and only ever increases for this workflow, so it satisfies Play's
       # "strictly greater than anything already uploaded" rule with no state to keep. If Play
@@ -886,9 +871,8 @@ jobs:
             echo "VERSION_NAME=$base" >> "$GITHUB_ENV"
           fi
 
-      # Every one of these is load-bearing, and the two failure modes are silent: without the
-      # keystore the release build would fall back to the debug key, and without the Firebase
-      # config the shipped app cannot register for push. Stop before spending a build on either.
+      # Every one of these is load-bearing. The build below refuses to go on without the keystore or
+      # the Firebase config; say which secret is missing before spending time on it.
       - name: Check the release secrets are present
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -909,23 +893,6 @@ jobs:
             exit 1
           fi
 
-      - name: Write google-services.json
-        if: env.PLAY_BUILDER == 'gradle'
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
-
-      # The upload key itself: the app's identity on Play, and unrecoverable if lost. It is
-      # gitignored and the runner is torn down after the job, but keep it out of any uploaded
-      # artifact all the same. The passwords stay in the environment rather than in a file.
-      - name: Write the release keystore
-        if: env.PLAY_BUILDER == 'gradle'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          mkdir -p androidApp/keystore
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > androidApp/keystore/homesafe-release.jks
-
       # A run that is tried again can get here after main has moved on: nothing cancels it then
       # (see `concurrency` at the top), and it may be queued behind the newer commit's run. That
       # commit's run is the one that ships, with the higher versionCode; this one would put an
@@ -944,46 +911,26 @@ jobs:
             echo "STILL_NEWEST=false" >> "$GITHUB_ENV"
           fi
 
-      # androidApp/build.gradle.kts reads these four when there is no keystore.properties, and
-      # -PrequireReleaseSigning=true turns a missing one into a failed build instead of a bundle
-      # signed with the debug key.
-      - name: ./gradlew :androidApp:bundleRelease
-        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'gradle'
-        env:
-          ANDROID_KEYSTORE_FILE: androidApp/keystore/homesafe-release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          ./gradlew :androidApp:bundleRelease \
-            -PversionCode="$VERSION_CODE" \
-            ${RELEASE_PR:+-PreleasePr="$RELEASE_PR"} \
-            -PrequireReleaseSigning=true \
-            --stacktrace
-          mkdir -p build/play
-          cp androidApp/build/outputs/bundle/release/androidApp-release.aab \
-            androidApp/build/outputs/mapping/release/mapping.txt build/play/
-
-      # The build that ships. scripts/ci/tandoor_release.py builds this commit's tracked Tandoor model
-      # and a Gradle reference, signs both with the upload key, and requires the same contents,
-      # version, signer and device APKs, the same check as tandoor-release.yml. Only then is
-      # Tandoor's bundle staged.
+      # scripts/ci/tandoor_release.py builds this commit's tracked Tandoor model, signs it with the
+      # upload key and checks the finished bundle: signer, version, manifest, R8, resources, Baseline
+      # Profile, native libraries and the APKs bundletool makes of it. Only then is it staged.
+      # tandoor-release.yml runs the same on pull requests, with a throwaway key.
       # The engine is built before any step that sees a secret.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        if: env.STILL_NEWEST == 'true'
         with:
           path: release/app
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        if: env.STILL_NEWEST == 'true'
         with:
           repository: aglose/tandoor
           ref: ${{ env.ENGINE_SHA }}
           path: release/tandoor
           persist-credentials: false
       - name: Prepare Tandoor and bundletool without credentials
-        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        if: env.STILL_NEWEST == 'true'
         run: |
           set -euo pipefail
           test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
@@ -994,8 +941,8 @@ jobs:
           cd release/tandoor/engine
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
-      - name: Build the release with Tandoor and match it against Gradle
-        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+      - name: Build the release and check the finished bundle
+        if: env.STILL_NEWEST == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

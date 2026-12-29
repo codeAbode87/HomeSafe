@@ -23,28 +23,40 @@ itself needs some one-time setup that its API cannot do for you.
 
 ## What the job does
 
-1. Refuses to start if any release secret is missing (a missing keystore would otherwise fall
-   back to the debug key, and a missing `google-services.json` would ship an app that cannot
-   register for push — both silent).
-2. Decodes the upload keystore and the Firebase config onto the runner.
-3. Builds the release twice from the same commit, version and upload key: with
-   [Tandoor](tandoor-android.md) from the tracked `tandoor.xdl` files and `tandoor.lock`, and as a
-   reference with `./gradlew :androidApp:bundleRelease` in a separate checkout. The two must
-   have the same contents, version, signer, R8 output and device APKs. **Tandoor's bundle is the
-   one that ships.** If they differ, the job fails and nothing is uploaded.
+1. Refuses to start if any release secret is missing.
+2. Builds the release with [Tandoor](tandoor-android.md) from the tracked `tandoor.xdl` files and
+   `tandoor.lock`, in a clean checkout, signed with the upload key.
+3. [Checks the finished bundle](#what-the-bundle-has-to-pass). If any check fails, the job fails
+   and nothing is uploaded.
 4. Uploads the `.aab` to the internal track with `status: completed`, along with `mapping.txt`
    so Play can deobfuscate R8-minified crash reports.
 5. Keeps the bundle and its mapping file as a workflow artifact for 90 days. The mapping is the
    only way to read a stack trace from that build once R8 has renamed everything, so keep it.
 
-### Shipping Gradle's bundle instead
-
-Set the repository variable `PLAY_BUILDER` to `gradle` (Settings → Secrets and variables → Actions →
-*Variables*), then rerun the failed publish job or merge the next change. The job then builds and
-uploads with Gradle alone and says so in a warning. Delete the variable to go back to Tandoor.
-
 The release notes shown to testers are the commit subject, then the version (see
 [versionName](#versionname)) and the short SHA.
+
+### What the bundle has to pass
+
+[`scripts/ci/tandoor_release.py`](../scripts/ci/tandoor_release.py) looks at the bundle itself:
+
+- signed by the upload certificate alone, with the package, `versionCode` and `versionName` of this
+  run, and not debuggable or test-only
+- shrunk, optimized and obfuscated by R8, with a `mapping.txt` whose ID is in every DEX file
+- a Baseline Profile that isn't empty and names these DEX files by checksum
+- fewer resources than were linked, so the ones the app doesn't use are gone
+- native libraries for all four ABIs
+- the release client's values from `google-services.json`, not another client's
+- the permissions, HomeSafe's own components and the exported components listed in
+  [`androidApp/release-manifest.txt`](../androidApp/release-manifest.txt), and no others
+- device APKs from Google's bundletool for an arm64 and an x86_64 phone
+
+A new permission or component, from the app or a library, fails the check until that list has it
+too. The log names the lines to add and remove.
+
+Pull requests that touch the release build run the same build and checks with a throwaway key
+([`tandoor-release.yml`](../.github/workflows/tandoor-release.yml)). It has no secrets and uploads
+nothing, and it isn't part of `ci-green`.
 
 ## One-time Play Console setup
 
@@ -55,13 +67,14 @@ very first upload. So, by hand, once:
    `com.meticulouscreations.homesafe`.
 2. Upload one bundle manually to the internal testing track and complete the app content
    questionnaires Play blocks releases on (privacy policy, data safety, content rating, target
-   audience). Build one locally with:
+   audience). Build one locally with the four `ANDROID_KEY…` variables of the
+   [secrets](#the-secrets) set, but `ANDROID_KEYSTORE_FILE` (a path) for the keystore:
 
    ```
-   ./gradlew :androidApp:bundleRelease -PversionCode=1
+   tandoor build :androidApp --variant release --bundle --locked
    ```
 
-   It lands in `androidApp/build/outputs/bundle/release/androidApp-release.aab`.
+   It lands in `.tandoor/release/androidApp/androidApp-release.aab`.
 3. Add your testers to the internal testing track and accept the opt-in link yourself.
 4. Leave **Play App Signing** enrolled (the default). The key in `androidApp/keystore/` is then
    the *upload* key: Play re-signs with the app signing key it holds. That is what makes the
@@ -131,7 +144,7 @@ base64 -i androidApp/google-services.json | pbcopy
 
 ## versionCode
 
-`androidApp/build.gradle.kts` reads `-PversionCode`, defaulting to `1`. CI passes
+`androidApp/tandoor.xdl` reads the `versionCode` property, defaulting to `1`. CI passes
 `github.run_number`, which is unique and only ever increases for this workflow — no state to keep,
 no bump commits.
 
@@ -144,8 +157,7 @@ repository variable `VERSION_CODE_OFFSET` (Settings → Secrets and variables �
 
 A release's `versionName` is `appVersionBase` (in `gradle.properties`, `1.0` today) plus the
 number of the pull request its commit merged: PR #62 ships as `1.0.62`. The publish job looks the
-PR up from the commit and passes `-PreleasePr` to Gradle and the whole name to Tandoor; a push to
-`main` that came from no PR ships as the plain base, with a warning on the run. Local builds are the plain base too (debug adds `-debug`).
+PR up from the commit and passes the whole name to Tandoor; a push to `main` that came from no PR ships as the plain base, with a warning on the run. Local builds are the plain base too (debug adds `-debug`).
 
 Because the PR number is known before the merge, the **App version** workflow
 ([`.github/workflows/pr-app-version.yml`](../.github/workflows/pr-app-version.yml)) writes it into
@@ -182,8 +194,7 @@ one that only goes up.
   failing, the second is refused because that versionCode is taken, and the job goes red although
   the build is on the track: check Play before rerunning.
 - **A debug-signed bundle can never be uploaded.** Tandoor's `release` has no debug key to fall
-  back to, and the job checks the finished bundle's certificate. `-PrequireReleaseSigning=true` makes
-  the Gradle build fail too. Local Gradle builds keep the old lenient behaviour.
-- **Testing a change to the publish job.** It only runs on `push` to `main`, so a PR will not
-  exercise it. Either accept the first merge as the test, or temporarily add
+  back to, and the job checks the finished bundle's certificate.
+- **Testing a change to the publish job.** It only runs on `push` to `main`. A PR exercises the build
+  and its checks (above), but not the upload. For that, either accept the first merge as the test, or temporarily add
   `workflow_dispatch:` to the `on:` block and a matching condition to run it by hand.

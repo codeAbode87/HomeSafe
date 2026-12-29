@@ -45,7 +45,7 @@ FIRST_FRAME = re.compile(rb"^\[apksim\] +first-frame +[0-9]+ ms$", re.MULTILINE)
 DEFAULT_PREVIEW_PACKAGE = "com.meticulouscreations.homesafe.preview"
 DEFAULT_PREVIEW_LABEL = "HomeSafe Preview"
 DEFAULT_PREVIEW_COLORS = ("7b4fd6", "2a1458")
-# Public Play upload certificate fingerprint from .github/workflows/tandoor-release.yml.
+# Public Play upload certificate fingerprint from .github/workflows/ci.yml.
 # Preview builds are credential-free and must NEVER be signed with this upload key.
 PLAY_UPLOAD_CERT_SHA256 = "f2fe3d2ca80efeb11dcb1bc82dc3e014c84272e411f4863949423f5287cdcfa0"
 
