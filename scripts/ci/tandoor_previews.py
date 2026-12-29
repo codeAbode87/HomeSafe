@@ -2,6 +2,7 @@
 
     python3 scripts/ci/tandoor_previews.py list
     python3 scripts/ci/tandoor_previews.py draw OUT_DIR [--only WORDS] [--renderer DIR]
+    python3 scripts/ci/tandoor_previews.py live WORDS OUT_DIR | ids | stop
 
 Run it in the checkout whose previews to draw. `tandoor` must be on PATH, and JAVA_HOME and
 ANDROID_HOME set. It builds the locked debug app, writes the renderer's input file from the build's
@@ -9,15 +10,20 @@ classes, resources and locked libraries, and has tools/preview-server draw each 
 OUT_DIR as Module_Function_The preview's name.png. The renderer's own jars are the ones pinned by checksum in
 config/ui-previews-renderer.txt, kept in --renderer DIR. No Gradle anywhere. See docs/ui-previews.md.
 
+`live`, `ids` and `stop` are scripts/preview's. `live` leaves both the renderer and Tandoor running
+in the checkout, so the next call only compiles and draws what changed.
+
 It exits non-zero when a preview couldn't be drawn, after drawing the others.
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -31,6 +37,8 @@ from zipfile import ZipFile
 TOOLS = Path(__file__).resolve().parents[2]
 REPOSITORIES = {"google": "https://dl.google.com/dl/android/maven2/", "central": "https://repo.maven.apache.org/maven2/"}
 APP = "androidApp"
+PINS = TOOLS / "config/ui-previews-renderer.txt"
+SERVER = TOOLS / "tools/preview-server/PreviewServer.java"
 
 
 class PreviewError(Exception):
@@ -274,58 +282,103 @@ def engine_inputs(apk, package, classes, jars, layoutlib, data, resources, fonts
     }
 
 
-def draw(root, out, words, renderer):
-    java = Path(os.environ["JAVA_HOME"]) / "bin/java"
-    sdk = Path(os.environ["ANDROID_HOME"])
-    store = Path(os.environ.get("TANDOOR_STORE") or Path.home() / ".cache/tandoor")
+def problems(report):
+    """What a failed build report says, one line for each problem that has a place in the sources."""
+    found = [*(report.get("errors") or []), *(report.get("broken") or [])]
+    for step in report.get("failed") or []:
+        found += step.get("errors") or [step]
+    return "\n".join(
+        ":".join(str(p[k]) for k in ("file", "line", "column") if p.get(k) is not None) + ": " + p["message"]
+        if isinstance(p, dict) and p.get("file") and p.get("message") else json.dumps(p) for p in found)
+
+
+def build(root, *options):
+    """Tandoor's locked debug APK, beside the classes it was made from."""
     lock = root / "tandoor.lock"
     before = digest(lock) if lock.is_file() else None
-    built = subprocess.run(["tandoor", "build", f":{APP}", "--variant", "debug", "--locked", "--once", "--json"],
+    built = subprocess.run(["tandoor", "build", f":{APP}", "--variant", "debug", "--locked", *options, "--json"],
                            cwd=root, stdout=subprocess.PIPE, text=True)
     report = json.loads(built.stdout) if built.stdout.strip() else {}
     if built.returncode or report.get("ok") is not True:
-        raise PreviewError("Tandoor's debug build failed:\n" + json.dumps(report.get("errors") or report.get("broken") or [], indent=2))
+        raise PreviewError("Tandoor's debug build failed:\n" + problems(report))
     if before is None or digest(lock) != before:
         raise PreviewError("tandoor.lock changed during the build")
-    apk = Path(report["apk"])
-    found = catalogue(root)
-    modules, libraries = runtime(lock.read_text())
-    layoutlib = renderer_jars(TOOLS / "config/ui-previews-renderer.txt", renderer)
+    return Path(report["apk"])
+
+
+def prepare(root, apk, renderer, work):
+    """Writes what the renderer reads, except the catalogue, into work. Returns its own jars."""
+    sdk = Path(os.environ["ANDROID_HOME"])
+    store = Path(os.environ.get("TANDOOR_STORE") or Path.home() / ".cache/tandoor")
+    modules, libraries = runtime((root / "tandoor.lock").read_text())
+    layoutlib = renderer_jars(PINS, renderer)
     package = subprocess.check_output([sdk / "build-tools/36.0.0/aapt2", "dump", "packagename", apk], text=True).strip()
+    data = work / "layoutlib"
+    native, = [jar for jar in layoutlib if jar.name.startswith("layoutlib-runtime-")]
+    with ZipFile(native) as archive:
+        archive.extractall(data)
+    framework, = [jar for jar in layoutlib if jar.name.startswith("layoutlib-resources-")]
+    shutil.copyfile(framework, data / "data/framework_res.jar")
+    (work / "aar").mkdir()
+    inputs = engine_inputs(apk, package, project_classes(apk.parents[1], modules),
+                           library_jars(libraries, store, work / "aar"), layoutlib, data, [], sdk / "fonts")
+    (work / "inputs").write_text(properties(inputs))
+    return layoutlib
+
+
+def start(root, work, layoutlib, **options):
+    java = Path(os.environ["JAVA_HOME"]) / "bin/java"
+    with (work / "server.log").open("wb") as log:
+        return subprocess.Popen(
+            [java, "-Xmx3g", "-Djava.awt.headless=true", "-Dlayoutlib.thread.timeout=60000", f"-Dpreview.root={root}",
+             f"-Dpreview.catalogue={work / 'previews.tsv'}", f"-Dpreview.portFile={work / 'port'}",
+             "-cp", ":".join(map(str, layoutlib)), SERVER],
+            cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            env=dict(os.environ, **{"com.android.junit.engine.input.parameters": str(work / "inputs")}), **options)
+
+
+def server_log(work, size):
+    return (work / "server.log").read_text(errors="replace")[-size:]
+
+
+def wait_for(server, work):
+    deadline = time.monotonic() + 180
+    while not (work / "port").is_file() or not (work / "port").read_text():
+        if server.poll() is not None or time.monotonic() > deadline:
+            raise PreviewError("The renderer didn't start:\n" + server_log(work, 4000))
+        time.sleep(0.1)
+
+
+def render(work, words, out):
+    """What the server says about drawing the previews, and whether it drew them all."""
+    query = urllib.parse.urlencode({"only": words or "*", "out": str(out)})
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{(work / 'port').read_text()}/render?{query}", timeout=2400) as response:
+            return response.read().decode(), True
+    except urllib.error.HTTPError as error:
+        return error.read().decode(), False
+    except OSError as error:
+        raise PreviewError(f"The renderer stopped answering ({error}):\n" + server_log(work, 4000)) from None
+
+
+def with_reason(log, ok, work):
+    if not ok and "\nerror " not in "\n" + log and "error: no @Preview matches" not in log:
+        log += "\nThe renderer's log:\n" + server_log(work, 6000)
+    return log
+
+
+def draw(root, out, words, renderer):
+    apk = build(root, "--once")
+    found = catalogue(root)
     with TemporaryDirectory(prefix="tandoor-previews.") as temp:
         work = Path(temp).resolve()
-        data = work / "layoutlib"
-        native, = [jar for jar in layoutlib if jar.name.startswith("layoutlib-runtime-")]
-        with ZipFile(native) as archive:
-            archive.extractall(data)
-        framework, = [jar for jar in layoutlib if jar.name.startswith("layoutlib-resources-")]
-        shutil.copyfile(framework, data / "data/framework_res.jar")
-        (work / "aar").mkdir()
-        inputs = engine_inputs(apk, package, project_classes(apk.parents[1], modules),
-                               library_jars(libraries, store, work / "aar"), layoutlib, data, [], sdk / "fonts")
-        (work / "inputs").write_text(properties(inputs))
+        layoutlib = prepare(root, apk, renderer, work)
         (work / "previews.tsv").write_text(catalogue_text(found))
-        with (work / "server.log").open("wb") as log:
-            server = subprocess.Popen(
-                [java, "-Xmx3g", "-Djava.awt.headless=true", "-Dlayoutlib.thread.timeout=60000", f"-Dpreview.root={root}",
-                 f"-Dpreview.catalogue={work / 'previews.tsv'}", f"-Dpreview.portFile={work / 'port'}",
-                 "-cp", ":".join(map(str, layoutlib)), TOOLS / "tools/preview-server/PreviewServer.java"],
-                cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                env=dict(os.environ, **{"com.android.junit.engine.input.parameters": str(work / "inputs")}))
+        server = start(root, work, layoutlib)
         try:
-            deadline = time.monotonic() + 180
-            while not (work / "port").is_file() or not (work / "port").read_text():
-                if server.poll() is not None or time.monotonic() > deadline:
-                    raise PreviewError("The renderer didn't start:\n" + (work / "server.log").read_text(errors="replace")[-4000:])
-                time.sleep(0.2)
+            wait_for(server, work)
             drawn = work / "drawn"
-            query = urllib.parse.urlencode({"only": words or "*", "out": str(drawn)})
-            url = f"http://127.0.0.1:{(work / 'port').read_text()}/render?{query}"
-            try:
-                with urllib.request.urlopen(url, timeout=2400) as response:
-                    log, ok = response.read().decode(), True
-            except urllib.error.HTTPError as error:
-                log, ok = error.read().decode(), False
+            log, ok = render(work, words, drawn)
         finally:
             server.kill()
             server.wait()
@@ -334,20 +387,88 @@ def draw(root, out, words, renderer):
             if (drawn / f"{name}.png").is_file():
                 shutil.move(drawn / f"{name}.png", out / f"{shown}.png")
                 log = log.replace(f"{drawn / name}.png\n", f"{shown}.png\n")
-        if not ok and "\nerror " not in "\n" + log:
-            log += "\nThe renderer's log:\n" + (work / "server.log").read_text(errors="replace")[-6000:]
+        log = with_reason(log, ok, work)
     print(log, end="")
+    return ok
+
+
+# --- scripts/preview: the same build and renderer, left running in the checkout.
+
+def live_folder(root):
+    return root / APP / "build/preview-server"
+
+
+def running(folder):
+    """The server's process ID, if the process that has it now is this checkout's server."""
+    try:
+        pid = int((folder / "pid").read_text())
+    except (OSError, ValueError):
+        return None
+    command = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    return pid if f"-Dpreview.portFile={folder / 'port'} " in command else None
+
+
+def stop(folder):
+    """Ends the server and removes what it read (some 250 MB), but not its log."""
+    pid = running(folder)
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        deadline = time.monotonic() + 10
+        while running(folder) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if running(folder):
+            os.kill(pid, signal.SIGKILL)
+    for name in ("key", "pid", "port", "inputs"):
+        (folder / name).unlink(missing_ok=True)
+    for name in ("layoutlib", "aar"):
+        shutil.rmtree(folder / name, ignore_errors=True)
+
+
+def server_key(root, apk):
+    """What a running server can't take up: everything it reads but the project's classes, resources and previews."""
+    modules, _ = runtime((root / "tandoor.lock").read_text())
+    read = (root / "tandoor.lock", root / APP / "tandoor.xdl", PINS, SERVER, Path(__file__).resolve())
+    return json.dumps([os.environ["JAVA_HOME"], os.environ["ANDROID_HOME"], str(apk),
+                       *map(str, project_classes(apk.parents[1], modules)), *map(digest, read)])
+
+
+def live(root, words, out, renderer):
+    folder = live_folder(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    # One call at a time: the server must not load classes that another call's build is writing.
+    with (folder / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        began = time.monotonic()
+        apk = build(root)
+        built = time.monotonic()
+        (folder / "previews.tsv").write_text(catalogue_text(catalogue(root)))
+        key = server_key(root, apk)
+        if not running(folder) or not (folder / "key").is_file() or (folder / "key").read_text() != key:
+            stop(folder)
+            print("Starting the preview server...", file=sys.stderr, flush=True)
+            server = start(root, folder, prepare(root, apk, renderer, folder), start_new_session=True)
+            (folder / "pid").write_text(str(server.pid))
+            wait_for(server, folder)
+            (folder / "key").write_text(key)
+        log, ok = render(folder, words, out)
+        print(with_reason(log, ok, folder), end="", flush=True)
+        print(f"Built in {built - began:.1f} s, drew in {time.monotonic() - built:.1f} s.", file=sys.stderr)
     return ok
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list")
+    for name in ("list", "ids", "stop"):
+        commands.add_parser(name)
     drawing = commands.add_parser("draw")
     drawing.add_argument("out", type=Path)
     drawing.add_argument("--only", default="")
-    drawing.add_argument("--renderer", type=Path, default=Path.home() / ".cache/homesafe-previews")
+    warm = commands.add_parser("live")
+    warm.add_argument("words")
+    warm.add_argument("out", type=Path)
+    for command in (drawing, warm):
+        command.add_argument("--renderer", type=Path, default=Path.home() / ".cache/homesafe-previews")
     args = parser.parse_args(argv)
     root = Path.cwd().resolve()
     try:
@@ -355,9 +476,19 @@ def main(argv=None):
             for preview in catalogue(root):
                 print(preview["module"], preview["function"], preview["arguments"].get("name", ""), sep="\t")
             return 0
+        if args.command == "ids":
+            found = catalogue(root)
+            for name, preview in zip(image_names(found), found):
+                print(name, preview["arguments"].get("name", ""), sep="\t")
+            return 0
+        if args.command == "stop":
+            stop(live_folder(root))
+            return 0
+        if args.command == "live":
+            return 0 if live(root, args.words, (root / args.out).absolute(), args.renderer.absolute()) else 1
         return 0 if draw(root, args.out.absolute(), args.only, args.renderer.absolute()) else 1
     except PreviewError as error:
-        print(f"::error::{error}", file=sys.stderr)
+        print(error if args.command == "live" else f"::error::{error}", file=sys.stderr)
         return 1
 
 

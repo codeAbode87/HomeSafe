@@ -3,7 +3,7 @@
 app:
   name: homesafe
   package: com.meticulouscreations.homesafe.debug
-  apk: ../androidApp/build/outputs/apk/debug/androidApp-debug.apk
+  apk: ../.tandoor/debug/androidApp/androidApp-debug.apk
 
 include:
   - {file: shell.yaml, group: shell}
@@ -35,7 +35,7 @@ contexts:
 
 scene:
   services:
-    # Built by `./gradlew :fake-frigate:installDist`. 127.0.0.1, not ::1: the video player connects there.
+    # Built by `scripts/journeys.sh build`. 127.0.0.1, not ::1: the video player connects there.
     - cmd: "../fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host 127.0.0.1 --advertise localhost {data.flag} {relay.flag}"
       ready: {tcp: 8971}
       timeout_s: 60

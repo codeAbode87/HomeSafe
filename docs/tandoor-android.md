@@ -2,13 +2,25 @@
 
 Use JDK 21 and the Android SDK. The exact Tandoor revision is in
 [`tandoor.version`](../tandoor.version) and the SDK packages are in
-[the native workflow](../.github/workflows/tandoor-native.yml). From a clean clone,
-put that revision's release binary on PATH and run
+[the native workflow](../.github/workflows/tandoor-native.yml). From a clean clone, run
 
 ```sh
-tandoor build :androidApp --variant debug --locked --once
-tandoor test --variant debug --locked --again --once
+scripts/tandoor build :androidApp --variant debug --locked --once
+scripts/tandoor test --variant debug --locked --again --once
 ```
+
+`scripts/tandoor` runs the pinned revision. The first call for a revision fetches its source from GitHub
+and builds it with `cargo` (73 s with four jobs on a dev Mac), then keeps the 16 MB program in
+`~/.cache/homesafe-tandoor/<revision>/` for every checkout. The pin comes from
+`tandoor.version`, which a test keeps equal to every workflow's. It finds JDK 21 and the Android SDK by itself; its header says where
+it looks. Where these docs or a script expect `tandoor` on `PATH`, put `scripts/tandoor --with` in front:
+
+```sh
+scripts/tandoor --with scripts/render-ui-previews.sh build/ui-previews/ci --only StatusBadge
+```
+
+Without `--once`, Tandoor leaves a process running that keeps the compilers warm, for three idle hours or
+until `scripts/tandoor stop`.
 
 These commands consume the tracked Android model without running Gradle.
 The lock also covers `release`, `preview`, `benchmarkRelease` and
@@ -21,14 +33,16 @@ described in [updating the model](#updating-the-model).
 types use the public debug key and can go without Google Services. The
 published release and preview APK build from this model, and the weekly
 Baseline Profile is generated from its `nonMinifiedRelease`.
+A debug build picks up a local `androidApp/google-services.json` if it has a
+client for the debug application ID, which push notifications need.
 
 With Greenlight v0.6.0 and Docker installed, run the remaining checks from
 a checkout without Gradle APK outputs. The adapter stages APKs under build/
 for the same headless runner CI uses. It refuses to overwrite existing APKs.
 
 ```sh
-TANDOOR_CMDLINE_TOOLS=24.0 python3 -B scripts/ci/tandoor_greenlight.py
-python3 -B scripts/ci/tandoor_device_apks.py
+TANDOOR_CMDLINE_TOOLS=24.0 scripts/tandoor --with python3 -B scripts/ci/tandoor_greenlight.py
+scripts/tandoor --with python3 -B scripts/ci/tandoor_device_apks.py
 scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
 ```
 
@@ -85,8 +99,8 @@ The drift check above compares the model with Gradle.
 
 ## Local Compose stability
 
-From a clean HomeSafe checkout, use JDK 21, the Android SDK and the
-`tandoor` executable on `PATH` as in the [stability workflow](../.github/workflows/tandoor-stability.yml).
+From a clean HomeSafe checkout, use JDK 21, the Android SDK and
+[`scripts/tandoor`](#android-debug-with-tandoor) as in the [stability workflow](../.github/workflows/tandoor-stability.yml).
 The check builds the committed revision in disposable clones and downloads
 checksum-pinned analysis tools into the JAR directory.
 
@@ -94,7 +108,7 @@ checksum-pinned analysis tools into the JAR directory.
 scratch="$(mktemp -d)"
 scratch="$(cd "$scratch" && pwd -P)"
 mkdir "$scratch/jars"
-python3 -B -m scripts.ci.tandoor_stability_native \
+scripts/tandoor --with python3 -B -m scripts.ci.tandoor_stability_native \
   --sha "$(git rev-parse HEAD)" --jars "$scratch/jars"
 ```
 

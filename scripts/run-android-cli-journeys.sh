@@ -23,7 +23,7 @@ set -uo pipefail
 APP_ID="${APP_ID:-com.meticulouscreations.homesafe.debug}"
 OUT="${OUT:-build/journeys}"
 APKSIM="${APKSIM:-}"
-APK="${APK:-androidApp/build/outputs/apk/debug/androidApp-debug.apk}"
+APK="${APK:-.tandoor/debug/androidApp/androidApp-debug.apk}"
 APKSIM_ADB_PORT="${APKSIM_ADB_PORT:-15037}"
 JOURNEYS=("${@:-androidApp/src/journeysTest/*.journey.xml}")
 mkdir -p "$OUT"

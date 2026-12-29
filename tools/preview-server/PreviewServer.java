@@ -28,11 +28,12 @@ import java.util.stream.Stream;
 /*
  * Draws HomeSafe's @Preview functions through a Layoutlib that stays loaded, so a preview after an
  * edit costs a reload and a frame (about a second) rather than a JVM and a Layoutlib start (about
- * ten). Started and driven by scripts/preview; see docs/ui-previews.md.
+ * ten). Started and driven by scripts/ci/tandoor_previews.py, for scripts/preview and CI; see
+ * docs/ui-previews.md.
  *
  * It runs Google's own renderer, the one Compose Preview Screenshot Testing uses (the
- * compose-preview-renderer jar), with the same inputs: the screenshot suite's engine reads them
- * from the file AGP writes for it (env com.android.junit.engine.input.parameters). What it does
+ * compose-preview-renderer jar), with inputs of the same form: the engine reads them from
+ * a properties file (env com.android.junit.engine.input.parameters). What it does
  * differently is the class loading:
  *
  *  - One isolated class loader holds Layoutlib and the renderer for the life of the server.
@@ -43,7 +44,7 @@ import java.util.stream.Stream;
  *    on disk, the next request bootstraps again (about 0.2 s) and so sees the new code.
  *
  * The previews are drawn as themselves, private ones too, by their JVM name, with the @Preview
- * arguments from the catalogue :androidApp:generatePreviewTests writes (previews.tsv).
+ * arguments from the catalogue tandoor_previews.py writes (previews.tsv).
  *
  * HTTP on 127.0.0.1, port written to the file named by -Dpreview.portFile:
  *   /render?only=words&out=dir   draw the previews whose module, function or name contains a word
@@ -159,7 +160,7 @@ public class PreviewServer {
     private void ensureRenderer(StringBuilder log) throws Exception {
         String now = stamp();
         if (renderer != null && now.equals(rendererStamp)) return;
-        // A stamp taken mid-build would load half-written jars; scripts/preview only asks once Gradle is done.
+        // A stamp taken mid-build would load half-written jars; scripts/preview only asks once Tandoor is done.
         long t0 = System.nanoTime();
         if (renderer != null) renderer.close();
         Object boot = bootstrapper.newInstance(

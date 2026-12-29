@@ -49,8 +49,8 @@ if ! command -v ssh >/dev/null; then
 fi
 
 # --- The Android SDK ------------------------------------------------------------------------
-# Only the command-line tools and the licenses: AGP downloads the platform and build tools that
-# compileSdk asks for by itself, once the licenses are accepted.
+# The command-line tools, the licenses and what Tandoor builds with. AGP downloads anything else it
+# wants by itself, once the licenses are accepted.
 ANDROID_SDK=/opt/android-sdk
 CMDLINE_TOOLS_ZIP=commandlinetools-linux-13114758_latest.zip
 if [ ! -x "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -73,7 +73,9 @@ if [ -x "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   [ -f local.properties ] || echo "sdk.dir=$ANDROID_SDK" >local.properties
   if [ ! -d "$ANDROID_SDK/platform-tools" ]; then
     yes | "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >>"$LOG" 2>&1
-    "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" platform-tools >>"$LOG" 2>&1
+    # The other three are Tandoor's, which installs nothing itself.
+    "$ANDROID_SDK/cmdline-tools/latest/bin/sdkmanager" platform-tools \
+      'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' >>"$LOG" 2>&1
   fi
   [ -d "$ANDROID_SDK/platform-tools" ] && note "Android SDK: $ANDROID_SDK" || note "Android SDK: sdkmanager failed (see $LOG)"
 fi
@@ -97,9 +99,19 @@ if missing=$(blocked api.foojay.io cdn.azul.com dl.google.com); then
 elif [ -z "${ANDROID_HOME:-}" ]; then
   note "Gradle: can't build without the Android SDK"
 elif timeout 900 ./gradlew help --quiet >>"$LOG" 2>&1; then
-  note "Gradle: ready (./gradlew testAndroidHostTest, scripts/preview; greenlight check for style and lint)"
+  note "Gradle: ready (./gradlew testAndroidHostTest; greenlight check for style and lint)"
 else
   note "Gradle: './gradlew help' failed (see $LOG)"
+fi
+
+# --- Tandoor, for scripts/preview and scripts/journeys.sh ---------------------------------------
+# Built on first use, not here: it takes minutes, and many sessions never need it.
+if ! command -v cargo >/dev/null; then
+  note "Tandoor: can't build it without cargo. UI previews: scripts/fetch-ui-previews.sh draws them on CI."
+elif [ ! -d "${ANDROID_HOME:-}/build-tools/36.0.0" ]; then
+  note "Tandoor: can't build the app without the Android SDK's build-tools 36.0.0"
+else
+  note "Tandoor: scripts/preview and scripts/tandoor build it on first use (a few minutes)"
 fi
 
 # --- Tailscale, for `ssh frigate` -----------------------------------------------------------
