@@ -3,7 +3,8 @@
 Drives and qualifies a Tandoor-built preview release APK against the Gradle
 reference preview release APK (`:androidApp:assembleRelease -PpreviewBuild=true`)
 without accessing any release signing keys, Play credentials, or Firebase
-configs, and without publishing, uploading, or launching on devices.
+configs, and without publishing or uploading. The hosted gate also opts into
+a headless apksim first-frame check after static comparison.
 
 Respects HomeSafe's actual preview build properties from
 `androidApp/build.gradle.kts`, `gradle.properties`, and
@@ -25,7 +26,7 @@ overlay resources, missing R8/profile evidence, or wrong signer identity).
 Unverified runtime limits:
 - Static structural, signing, resource-overlay, ABI, baseline-profile, and R8
   parity does not prove bytecode or runtime execution equivalence.
-- Device installation, app launch, UI flows, crash symbolication, push
+- Device installation, on-device launch, UI flows, crash symbolication, push
   delivery, and backend/Firebase integrations are not verified.
 - Passing this check does not publish, distribute, or authorize any release.
 """
@@ -46,6 +47,11 @@ import tempfile
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 import zlib
+
+APKSIM_IMAGE = "ghcr.io/aglose/apksim:0.104.0"
+# apksim Host marks the first render on stderr before --exit-after-first-frame.
+# Timing.mark without verbose CPU counters uses "[apksim] %-20s %6d ms".
+FIRST_FRAME = re.compile(rb"^\[apksim\] +first-frame +[0-9]+ ms$", re.MULTILINE)
 
 DEFAULT_PREVIEW_PACKAGE = "com.meticulouscreations.homesafe.preview"
 DEFAULT_PREVIEW_LABEL = "HomeSafe Preview"
@@ -113,7 +119,7 @@ KNOWN_ABIS = frozenset({
 
 UNVERIFIED_RUNTIME_LIMITS = (
     "Bytecode and runtime execution equivalence are not verified (static preview APK structural, signing, overlay, ABI, profile, and R8 parity only).",
-    "Device installation, app launch, UI flows, release crash symbolication, push delivery, and backend/Firebase integrations are not verified.",
+    "Device installation, on-device launch, UI flows, release crash symbolication, push delivery, and backend/Firebase integrations are not verified.",
     "Preview builds use the repository's public debug signing key and never exercise Play upload signing, Play App Signing, or AAB split delivery.",
     "No release artifact is published or distributed; passing this check does not authorize publication.",
 )
@@ -1769,6 +1775,51 @@ def compare_preview_apks(
 
 # ---- End-to-end Gradle vs Tandoor preview release APK parity gate ----
 
+def check_first_frame(apk, side, env):
+    """Run only the verified APK in a fresh offline container. Keep its output private."""
+    if any(c in str(apk) for c in ',"\r\n'):
+        raise Blocked(f"{side} preview APK mount path unsupported")
+
+    def docker(*args, timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
+        try:
+            result = subprocess.run(
+                ["docker", *args], env=env, timeout=timeout, stdin=subprocess.DEVNULL,
+                stdout=stdout, stderr=stderr,
+            )
+        except subprocess.TimeoutExpired:
+            raise Blocked(f"{side} preview container {args[0]} timed out") from None
+        except OSError:
+            raise Blocked(f"{side} preview container {args[0]} unavailable") from None
+        if result.returncode:
+            raise Blocked(f"{side} preview container {args[0]} failed")
+        return result
+
+    # Create separately so even a killed attach client leaves a known ID to remove.
+    container = docker(
+        "create", "--network", "none", "--log-driver", "none",
+        "--mount", f"type=bind,src={apk},dst=/work/preview.apk,readonly",
+        APKSIM_IMAGE, "--headless", "--fresh", "--exit-after-first-frame",
+        "/work/preview.apk", timeout=300, stdout=subprocess.PIPE,
+    ).stdout.strip()
+    if not re.fullmatch(rb"[0-9a-f]{64}", container):
+        raise Blocked(f"{side} preview container ID missing")
+    container = container.decode("ascii")
+    try:
+        # The marker immediately precedes exit. Inspect only the tail of an
+        # anonymous file so a noisy startup cannot exhaust memory or leak logs.
+        with tempfile.TemporaryFile(dir=env["TMPDIR"]) as log:
+            docker("start", "--attach", container, timeout=180, stderr=log)
+            if log.tell() > 65536:
+                log.seek(-65536, os.SEEK_END)
+                log.readline(65536)  # discard the partial first line
+            else:
+                log.seek(0)
+            if not FIRST_FRAME.search(log.read(65536)):
+                raise Blocked(f"{side} preview first frame missing")
+    finally:
+        docker("rm", "--force", container, timeout=30)
+
+
 def gate(
     source,
     work,
@@ -1779,6 +1830,7 @@ def gate(
     build_tools_version=None,
     expected_abis=None,
     base_env=None,
+    first_frame=False,
 ):
     """Clone committed HEAD, import/build preview release APK with Gradle & Tandoor, and compare."""
     version_code, release_pr = validate_version_inputs(version_code, release_pr)
@@ -1873,7 +1925,7 @@ def gate(
         raise Blocked("invalid Tandoor preview APK output")
 
     # 4. Strict fail-closed static APK parity comparison.
-    return compare_preview_apks(
+    result = compare_preview_apks(
         apks[0],
         candidate_apk,
         reference_r8=outputs / "mapping/release",
@@ -1888,6 +1940,13 @@ def gate(
         build_tools_version=build_tools_version,
         env=base,
     )
+
+    if first_frame:
+        check_first_frame(apks[0], "Gradle", base)
+        check_first_frame(candidate_apk, "Tandoor", base)
+        result["scope"] = "preview-apk-parity-and-first-frame"
+        result["checks"]["apksim_first_frame"] = True
+    return result
 
 
 def _format_human_summary(result):
@@ -1904,8 +1963,10 @@ def _format_human_summary(result):
             f"r8_kept={checks['r8_kept_classes']} r8_compose={checks['r8_compose_entries']} "
             f"r8_seeds={checks['r8_seeds']}"
         ),
-        "Unverified runtime limits:",
     ]
+    if checks.get("apksim_first_frame"):
+        lines.append("Gradle and Tandoor preview APKs each rendered a first frame on headless apksim.")
+    lines.append("Unverified runtime limits:")
     lines.extend(f"- {limit}" for limit in result["unverified_limits"])
     return "\n".join(lines)
 
@@ -1929,6 +1990,10 @@ def main(argv=None):
         type=Path,
         default=_default_repo_root(),
         help="Trusted local HomeSafe Git checkout (default: repository root).",
+    )
+    gate_parser.add_argument(
+        "--first-frame", action="store_true",
+        help="After static parity, require both preview APKs to render on headless apksim in Docker.",
     )
     gate_parser.add_argument(
         "--version-code",
@@ -2011,6 +2076,7 @@ def main(argv=None):
     cmp_parser.add_argument("--json", action="store_true", help="Emit structured JSON report.")
 
     args = parser.parse_args(argv)
+    scope = "preview-apk-parity-and-first-frame" if getattr(args, "first_frame", False) else "static-preview-apk-parity"
     try:
         if args.command == "compare":
             expected_fp = args.expected_cert_sha256
@@ -2036,6 +2102,7 @@ def main(argv=None):
                 result = gate(
                     args.source.resolve(),
                     Path(tmp).resolve(),
+                    first_frame=args.first_frame,
                     version_code=args.version_code,
                     release_pr=args.release_pr,
                     tandoor_bin=args.tandoor,
@@ -2046,7 +2113,7 @@ def main(argv=None):
         if args.json:
             print(json.dumps({
                 "ok": False,
-                "scope": "static-preview-apk-parity",
+                "scope": scope,
                 "credential_free": True,
                 "error": str(exc),
                 "unverified_limits": list(UNVERIFIED_RUNTIME_LIMITS),
@@ -2057,7 +2124,7 @@ def main(argv=None):
         if args.json:
             print(json.dumps({
                 "ok": False,
-                "scope": "static-preview-apk-parity",
+                "scope": scope,
                 "credential_free": True,
                 "error": f"Preview release parity failed ({type(exc).__name__})",
                 "unverified_limits": list(UNVERIFIED_RUNTIME_LIMITS),
