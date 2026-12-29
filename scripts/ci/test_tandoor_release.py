@@ -3,15 +3,83 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+import json
 import tempfile
 import unittest
 from unittest.mock import Mock
 
-from scripts.ci.tandoor_release import build_candidate, verify_bundles
+from scripts.ci.tandoor_release import build_candidate, check_release_signing, verify_bundles
 
 
 class Blocked(Exception):
     pass
+
+
+class SigningModelTest(unittest.TestCase):
+    def setUp(self):
+        self.file = Mock()
+        self.store = Path("/private/work/upload.jks")
+        self.alias = "Private Alias"
+        self.release = {"name": "release", "signing": "release"}
+        self.android = {"buildTypes": [{"name": "debug", "signing": "debug"}, self.release],
+                        "keys": {"debug": "/private/debug.ks", "release": str(self.store)}}
+        self.signing = {"file": str(self.store), "alias": self.alias}
+        self.app = {"path": ":androidApp", "variant": "release", "android": self.android,
+                    "effective": {"signing": self.signing}}
+        self.modules = [{"path": ":shared"}, self.app]
+
+    def check(self, label=None):
+        self.file.read_bytes.return_value = json.dumps({"modules": self.modules}).encode()
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            if label is None:
+                check_release_signing(self.file, self.store, self.alias)
+            else:
+                with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
+                    check_release_signing(self.file, self.store, self.alias)
+        self.assertEqual(out.getvalue(), "" if label is None else f"model.signing.{label}\n")
+        self.assertEqual(err.getvalue(), "")
+
+    def test_release_config_and_effective_selection_match(self):
+        self.check()
+
+    def test_requires_one_release_app(self):
+        self.modules.append(self.app)
+        self.check("variant")
+        self.modules.pop()
+        self.app["variant"] = "debug"
+        self.check("variant")
+        self.modules.pop()
+        self.check("variant")
+
+    def test_missing_or_malformed_model(self):
+        for value in (OSError("/private/model"), b"::error::private", b'{"modules":null}'):
+            self.file.read_bytes.side_effect = [value]
+            self.check("variant")
+
+    def test_debug_fallback_and_unsigned_release(self):
+        for config in ("debug", None):
+            self.release["signing"] = config
+            self.check("config")
+        del self.release["signing"]
+        self.check("config")
+
+    def test_requires_both_store_paths(self):
+        for entry, key in ((self.android["keys"], "release"), (self.signing, "file")):
+            for value in ("upload.jks", "/private/other.jks", None):
+                entry[key] = value
+                self.check("store")
+            del entry[key]
+            self.check("store")
+            entry[key] = str(self.store)
+        self.app["effective"]["signing"] = None
+        self.check("store")
+
+    def test_missing_or_changed_alias(self):
+        self.signing["alias"] = "::error::private"
+        self.check("alias")
+        del self.signing["alias"]
+        self.check("alias")
 
 
 class CandidateTest(unittest.TestCase):

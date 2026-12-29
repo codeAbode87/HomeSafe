@@ -56,6 +56,28 @@ def report_build_failure(error):
                 print(f"candidate.build.{kind}.{label}", flush=True)
 
 
+def check_release_signing(model_file, store, alias):
+    # A release variant can still select debug signing. Check both the named
+    # configuration used for XDL and the effective selection reported by AGP.
+    code = "model.signing.variant"
+    try:
+        model = json.loads(model_file.read_bytes())
+        app, = (module for module in model["modules"] if module["path"] == ":androidApp")
+        require(app["variant"] == "release")
+        code = "model.signing.config"
+        android = app["android"]
+        release, = (item for item in android["buildTypes"] if item["name"] == "release")
+        require(release["signing"] == "release")
+        code = "model.signing.store"
+        signing = app["effective"]["signing"]
+        require(android["keys"]["release"] == signing["file"] == str(store))
+        code = "model.signing.alias"
+        require(signing["alias"] == alias)
+    except (OSError, ValueError, KeyError, TypeError):
+        print(code, flush=True)
+        raise ValueError("comparison blocked") from None
+
+
 def build_candidate(driver, project, signing, lock, original, store):
     code = "candidate.build"
     try:
@@ -182,6 +204,7 @@ def compare(work):
                  RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
                  ORG_GRADLE_PROJECT_requireReleaseSigning="true")
     driver.tandoor(project, model, "import", "release", "--android-only")
+    check_release_signing(project / ".tandoor/gradle.json", store, alias)
     print("Checking release lock and Android-only scope", flush=True)
     lock = project / "tandoor.lock"
     original = lock.read_bytes()
