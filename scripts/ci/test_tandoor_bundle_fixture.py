@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -30,12 +31,26 @@ class BundleFixtureTest(unittest.TestCase):
         key.parent.mkdir(parents=True)
         key.write_bytes(b"fixture")
         (self.app / "gradle.properties").write_text("appVersionBase=2.0\n")
+        for name in ("gradlew", "gradlew.bat"):
+            (self.app / name).write_text("wrapper")
+        wrapper = self.app / "gradle/wrapper"
+        wrapper.mkdir(parents=True)
+        (wrapper / "gradle-wrapper.jar").write_bytes(b"wrapper")
+        (wrapper / "gradle-wrapper.properties").write_text("fixture")
+        self.probes = []
+        self.checkouts = []
+        self.candidate_sha = None
+        self.extra = None
+        self.probe = None
+        self.gradle_home_write = False
         self.sha = "a" * 40
         self.signed = True
         self.verify = Mock()
         self.driver = SimpleNamespace(
             __file__=str(self.engine / "tests/homesafe_release.py"),
-            sanitized_env=lambda work, base_env: dict(base_env, TANDOOR_STRICT_IMPORT="1"),
+            sanitized_env=lambda work, base_env: dict(base_env, TANDOOR_STRICT_IMPORT="1",
+                                                      GRADLE_USER_HOME=str(work / "gradle-home"),
+                                                      TANDOOR_STORE=str(work / "store")),
             checkout=self.checkout, run=self.run_command, tandoor=self.tandoor, Blocked=RuntimeError,
         )
 
@@ -47,12 +62,34 @@ class BundleFixtureTest(unittest.TestCase):
         self.assertNotIn("GOOGLE_SERVICES_JSON", env)
         self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", env)
         shutil.copytree(source, dest, symlinks=True)
+        self.checkouts.append(dest.name)
+        if dest.name == "candidate" and self.extra:
+            (dest / self.extra).touch()
+
+    def stage(self, project, candidate, original):
+        self.assertEqual(project, self.project)
+        self.assertEqual(candidate, project.parent / "candidate")
+        self.assertEqual(self.checkouts, ["project", "candidate"])
+        self.assertTrue((project / ".tandoor/gradle.json").exists())
+        self.assertFalse((candidate / ".tandoor").exists())
+        self.assertFalse((candidate / "androidApp/build").exists())
+        for name in ("tandoor.lock", "tandoor.xdl"):
+            self.assertFalse((candidate / name).exists())
+            shutil.copyfile(project / name, candidate / name)
+        self.assertEqual((candidate / "tandoor.lock").read_bytes(), original)
+        return candidate / "tandoor.lock"
 
     def run_command(self, root, env, command, stage):
         if stage == "checkout":
             self.assertEqual(command, ["git", "rev-parse", "HEAD"])
+            if root.name == "candidate" and self.candidate_sha:
+                return self.candidate_sha.encode()
             return self.sha.encode()
         self.assertEqual(stage, "reference")
+        self.assertEqual(root, self.project.parent / "reference")
+        self.assertTrue((root / "gradlew").exists())
+        self.assertEqual(command[0], "./gradlew")
+        self.assertEqual(env["GRADLE_USER_HOME"], self.import_env["GRADLE_USER_HOME"])
         self.assertFalse((root / "tandoor.lock").exists())
         self.assertEqual(command[-4:], ["-PrequireReleaseSigning=true", "-PversionCode=8",
                                        "-PreleasePr=7", ":androidApp:bundleRelease"])
@@ -71,6 +108,8 @@ class BundleFixtureTest(unittest.TestCase):
         self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
         self.assertEqual(env["ORG_GRADLE_PROJECT_releasePr"], "7")
         if stage == "import":
+            self.project = root
+            self.import_env = env
             self.store = env["ANDROID_KEYSTORE_FILE"]
             self.assertEqual(Path(self.store).parent, root.parent)
             self.assertEqual(Path(self.store).read_bytes(), b"fixture")
@@ -93,6 +132,25 @@ class BundleFixtureTest(unittest.TestCase):
             self.assertEqual(env["RELEASE_KEY_ALIAS"], "androiddebugkey")
             self.assertEqual(env["RELEASE_STORE_PASSWORD"], "android")
             self.assertEqual(env["RELEASE_KEY_PASSWORD"], "android")
+            self.assertEqual(root, self.project.parent / "candidate")
+            self.assertEqual((root / "gradle/wrapper/gradle-wrapper.properties").read_text(), "fixture")
+            for name in ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", ".tandoor", ".gradle"):
+                self.assertFalse(os.path.lexists(root / name))
+            for name in ("GRADLE_USER_HOME", "HOME", "TMPDIR"):
+                self.assertNotEqual(env[name], self.import_env[name])
+                self.assertEqual(list(Path(env[name]).iterdir()), [])
+            self.assertEqual(env["TANDOOR_STORE"], self.import_env["TANDOOR_STORE"])
+            if self.probe:
+                # Never execute anything from the real toolchain.
+                guard = root.parent / "no-gradle" / self.probe
+                self.assertEqual(shutil.which(self.probe, path=env["PATH"]), str(guard))
+                attempt = subprocess.run([self.probe], cwd=root, env=env, capture_output=True, timeout=5)
+                self.assertEqual(attempt.returncode, 127)
+                self.assertTrue((guard.parent / "invoked").is_file())
+                self.probes.append(self.probe)
+            if self.gradle_home_write:
+                (Path(env["GRADLE_USER_HOME"]) / "cache").touch()
+            (root / ".tandoor").mkdir()
             (root / ".tandoor/test.aab").write_bytes(b"candidate")
             return dict(signed=self.signed, bundle=".tandoor/test.aab")
 
@@ -102,9 +160,11 @@ class BundleFixtureTest(unittest.TestCase):
                    TMPDIR=str(self.tmp), ANDROID_KEYSTORE_PASSWORD="private", GOOGLE_SERVICES_JSON="private")
         modules = {"homesafe_release": self.driver,
                    "scripts.ci.tandoor_bundle_evidence": SimpleNamespace(verify=self.verify)}
+        self.checkouts.clear()
         logs = StringIO()
         with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, modules), \
                 patch.object(sys, "path", sys.path.copy()), patch.object(Path, "cwd", return_value=self.app), \
+                patch.object(fixture.tandoor_bundle_model, "stage", side_effect=self.stage), \
                 patch.object(os, "umask"), redirect_stdout(logs), redirect_stderr(logs), \
                 patch.object(fixture.preview, "export_debug_keystore_sha256", return_value=pin) as cert:
             if fail:
@@ -130,6 +190,32 @@ class BundleFixtureTest(unittest.TestCase):
         self.verify.side_effect = verify
         self.invoke()
         self.verify.assert_called_once()
+
+    def test_ignored_gradle_exit_still_rejects_candidate(self):
+        for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+            with self.subTest(command=name):
+                self.probes.clear()
+                self.probe = name
+                self.invoke(fail=True)
+                self.assertEqual(self.checkouts, ["project", "candidate"])
+                self.assertEqual(self.probes, [name])
+                self.verify.assert_not_called()
+
+    def test_gradle_home_must_stay_empty(self):
+        self.gradle_home_write = True
+        self.invoke(fail=True)
+        self.verify.assert_not_called()
+
+    def test_reject_candidate_revision_and_unexpected_inputs(self):
+        self.candidate_sha = "c" * 40
+        self.invoke(fail=True)
+        self.candidate_sha = None
+        for extra in ("androidApp/google-services.json", "androidApp/other.jks", "local.properties", ".gradle"):
+            with self.subTest(extra=extra):
+                self.extra = extra
+                self.invoke(fail=True)
+                self.assertEqual(self.checkouts, ["project", "candidate"])
+        self.verify.assert_not_called()
 
     def test_rejects_credential_inputs_before_import(self):
         for name in ("androidApp/google-services.json", "androidApp/src/release/google-services.json",
