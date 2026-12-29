@@ -8,7 +8,7 @@ import tempfile
 import textwrap
 import unittest
 
-from scripts.ci import tandoor_startup_overlay as overlay
+from scripts.ci import tandoor_startup
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,7 +33,7 @@ class StartupWorkflow(unittest.TestCase):
         self.assertNotIn("already-tested.outputs.skip", JOB)
         self.assertIn("fetch-depth: 0", JOB)
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
-        self.assertEqual(pin, overlay.ENGINE_SHA)
+        self.assertEqual(pin, tandoor_startup.ENGINE_SHA)
         self.assertIn(f"ENGINE_SHA: {pin}\n", (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text())
         steps = JOB.split("\n      - ")[1:]
         for gradle in ("setup-gradle@", "actions/cache", "gradlew", "startup-build.sh"):
@@ -204,59 +204,6 @@ exit "$STATUS" """)
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, status, result.stderr)
         self.assertFalse((self.root / "gradle-ran").exists())
-
-    def test_model_qualification_routing_and_failure(self):
-        step = shell("Build both benchmark APKs")
-        start = step.index("isolated=(")
-        self.assertLess(step.index("install -m 700"), start)
-        script = step[start:step.index('"${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py')]
-        marker = self.app / "qualified"
-        scripts = self.app / "scripts/ci"
-
-        def run(event, base, head, expected, status=0):
-            marker.unlink(missing_ok=True)
-            (scripts / "qualify_startup_model.py").write_text("""import os, sys
-from pathlib import Path
-assert sys.flags.isolated and sys.dont_write_bytecode
-assert sys.argv[1:] == ["--engine", "fixture-engine", "--head", %r]
-assert "HOMESAFE_CACHE_PASSWORD" not in os.environ
-assert os.environ["TANDOOR_THREADS"] == "2" and os.environ["TANDOOR_CMDLINE_TOOLS"] == "24.0"
-assert set(os.environ) <= {"PATH", "HOME", "TMPDIR", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_THREADS",
-                           "TANDOOR_CMDLINE_TOOLS", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"}
-Path("qualified").touch()
-sys.exit(%d)
-""" % (head, status))
-            env = dict(self.env, scratch=str(self.root), engine="fixture-engine", BASE_SHA=base,
-                       GITHUB_SHA=head, GITHUB_EVENT_NAME=event)
-            result = subprocess.run(["bash", "-euo", "pipefail", "-c", script + "echo continued"],
-                                    cwd=self.app, env=env, capture_output=True)
-            self.assertEqual(marker.exists(), expected, result.stderr)
-            return result.returncode
-
-        base = self.base
-        for filename in ("tandoor_startup_model.py", "tandoor_startup_snapshot.py", "qualify_startup_model.py",
-                         "test_tandoor_startup_model.py", "test_tandoor_startup_snapshot.py",
-                         "test_tandoor_startup_qualification.py", "tandoor_startup_overlay.py",
-                         "test_tandoor_startup_overlay.py", "tandoor_startup.py",
-                         "regenerate_startup_model.py", "test_tandoor_startup_regeneration.py"):
-            with self.subTest(filename=filename):
-                head = self.commit(scripts / filename, cwd=scripts)
-                self.assertEqual(run("pull_request", base, head, True), 0)
-                base = head
-        for filename in ("ci/benchmarkRelease/manifest.json", ".github/workflows/ci.yml", "tandoor.lock",
-                         "features/home/tandoor.xdl", "gradle/libs.versions.toml", "androidApp/build.gradle.kts"):
-            with self.subTest(filename=filename):
-                path = self.app / filename
-                path.parent.mkdir(exist_ok=True, parents=True)
-                head = self.commit(path, cwd=path.parent)
-                self.assertEqual(run("pull_request", base, head, True), 0)
-                base = head
-        for event in ("workflow_dispatch", "push"):
-            self.assertEqual(run(event, self.base, head, False), 0)
-        self.assertEqual(run("pull_request", self.base, head, True, 23), 23)
-        unrelated = self.commit(self.app / "runtime.kt")
-        self.assertEqual(run("pull_request", head, unrelated, False), 0)
-        self.assertNotEqual(run("pull_request", "f" * 40, unrelated, False), 0)
 
     def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
         head = self.commit(self.app / "runtime.kt")

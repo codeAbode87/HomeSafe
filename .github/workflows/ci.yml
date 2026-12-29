@@ -443,16 +443,6 @@ jobs:
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
             TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0)
-          # Qualify the tracked model with two independent imports on model,
-          # engine pin, fixture and validation changes before timing the pair.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            qualify=$(python3 -I -B scripts/ci/startup-inputs.py --model "$BASE_SHA" "$GITHUB_SHA")
-            if [ "$qualify" = true ]; then
-              "${isolated[@]}" python3 -I -B scripts/ci/qualify_startup_model.py --engine "$engine" --head "$GITHUB_SHA"
-            else
-              test "$qualify" = false
-            fi
-          fi
           "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine"
           test -s build/startup-perf/base.apk
           test -s build/startup-perf/head.apk

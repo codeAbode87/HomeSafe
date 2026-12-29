@@ -3,7 +3,6 @@
 
     startup-inputs.py <base>       false if the complete diff from <base> cannot change either
                                    benchmark APK, so there is nothing to compare; otherwise true
-    startup-inputs.py --model <base> <head>  whether to qualify the tracked benchmark model
     startup-inputs.py --smoke <base>  whether the optimized sign-in journey or its harness changed
 """
 
@@ -33,20 +32,18 @@ def reaches_benchmark(path):
 
 
 def reaches_model(path):
-    # Include every configuration input reviewed in tandoor_startup_model.configuration,
-    # the debug model the overlay extends, and the workflow pin and fixture.
+    # Everything that configures the benchmark build, and the engine and fixture it uses.
     parts = path.split(b"/")
     return (
-        path == WORKFLOW or path.startswith(b"ci/benchmarkRelease/")
+        path in (WORKFLOW, b"tandoor.version")
         or parts[-1] in (b"gradlew", b"gradlew.bat", b"gradle.properties", b".gitattributes",
                          b"compose_stability_config.conf", b"tandoor.lock", b"tandoor.xdl",
                          b"AndroidManifest.xml", b"debug-signing.ks", b"google-services.json")
         or path.endswith((b".gradle", b".kts", b".versions.toml"))
         or any(part in (b"gradle", b"buildSrc", b"build-logic") for part in parts)
         or path.startswith((b"scripts/ci/tandoor_startup", b"scripts/ci/test_tandoor_startup"))
-        or path in (b"scripts/ci/qualify_startup_model.py", b"scripts/ci/regenerate_startup_model.py",
-                    b"scripts/ci/startup-inputs.py",
-                    b"scripts/ci/startup-build.sh", b"scripts/ci/test_startup_inputs.py")
+        or path in (b"scripts/ci/startup-inputs.py", b"scripts/ci/startup-build.sh",
+                    b"scripts/ci/test_startup_inputs.py")
     )
 
 
@@ -60,11 +57,11 @@ def reaches_smoke(path):
     )
 
 
-def needs_benchmark(base, matches=reaches_benchmark, head="HEAD", *, strict=False):
+def needs_benchmark(base, matches=reaches_benchmark):
     # Compare the actual merge tree. A rename out of production code must count as a deletion.
     diff = subprocess.run(
-        ["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"],
-        stdout=subprocess.PIPE, check=strict,
+        ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
+        stdout=subprocess.PIPE,
     )
     if diff.returncode:
         return True
@@ -73,9 +70,7 @@ def needs_benchmark(base, matches=reaches_benchmark, head="HEAD", *, strict=Fals
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--model":
-        print("true" if needs_benchmark(sys.argv[2], reaches_model, sys.argv[3], strict=True) else "false")
-    elif sys.argv[1] == "--smoke":
+    if sys.argv[1] == "--smoke":
         print("true" if needs_benchmark(sys.argv[2], reaches_smoke) else "false")
     else:
         print("true" if needs_benchmark(sys.argv[1]) else "false")

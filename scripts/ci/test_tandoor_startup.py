@@ -1,4 +1,4 @@
-"""Run startup qualification against two local Git revisions and a synthetic engine."""
+"""Build a cold-launch pair from local Git revisions with a synthetic engine."""
 import os
 from pathlib import Path
 import shutil
@@ -6,17 +6,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 from zipfile import ZipFile
-
-from scripts.ci import tandoor_startup_overlay as overlay
 
 
 ADAPTER = Path(__file__).resolve().with_name("tandoor_startup.py")
+MODEL = ("tandoor.xdl", "androidApp/tandoor.xdl", "baselineprofile/tandoor.xdl", "tandoor.lock")
 
 # Exercise the CLI, its engine import, the real Git revision selection and APK
-# inventory. Pin the synthetic configuration and use the real routing and
-# snapshot logic with a stand-in for the benchmark driver.
+# inventory with a stand-in for the benchmark driver.
 DRIVER = r"""
 from pathlib import Path
 import shutil
@@ -25,7 +22,6 @@ from zipfile import ZipFile
 
 SOURCE = "app/src/commonMain/kotlin/Fixture.kt"
 VARIANT = "benchmarkRelease"
-LOCK = b"[import]\nbenchmarkRelease\n" + b"a" * 32 + b"\n\n[import scope]\nandroid\n\n"
 ROOT = Path(__file__).resolve().parents[2]
 FAULT = (ROOT / "fault").read_text()
 
@@ -33,48 +29,10 @@ def environment(work, source):
     assert "ORG_GRADLE_PROJECT_untrusted" not in source
     return dict(source, TANDOOR_STRICT_IMPORT="0" if FAULT == "strict" else "1")
 
-def checkout(source, dest, env, services):
-    assert services is None
-    subprocess.run(["git", "clone", "-q", "--local", "--", source, dest], check=True, env=env)
-
-    for path in ("tandoor.xdl", "androidApp/tandoor.xdl", "baselineprofile/tandoor.xdl", "tandoor.lock"):
-        (dest / path).unlink()
-
 def prepare(project):
-    assert not (project / "private-untracked").exists()
+    assert not (project / "private-untracked").exists() and (project / "gradlew").exists()
     name = (project / SOURCE).read_text()
     return {"TEST_SERVER_URL": "different" if FAULT == "fixture" and name == "head" else "synthetic"}
-
-def import_check(project, env, constants):
-    assert constants == prepare(project)
-    name = (project / SOURCE).read_text()
-    with (ROOT / "imports").open("a") as trace:
-        print(name, file=trace)
-    assert name in ("old", "base") and (project / "gradlew").exists()
-    (project / ".gradle").mkdir()
-    (project / "tandoor.xdl").write_text(name + ' defaultVariant "benchmarkRelease"')
-    (project / "baselineprofile/tandoor.xdl").write_text("benchmarkRelease: {}")
-    (project / "androidApp/tandoor.xdl").write_text("benchmarkRelease: {}")
-    (project / "local.properties").write_text("TEST_SERVER_URL=synthetic\n")
-    (project / "tandoor.lock").write_bytes(LOCK)
-    if FAULT == "upgrade-xdl":
-        (project / "baselineprofile/tandoor.xdl").write_text("benchmarkRelease: {changed}")
-    if FAULT == "upgrade-lock":
-        updated = LOCK.replace(b"a" * 32, b"b" * 32)
-        (project / "tandoor.lock").write_bytes(updated)
-        return updated
-    if FAULT == "capture":
-        (project / "tandoor.xdl").unlink()
-    return LOCK
-
-def local_fields(project, fixture):
-    if FAULT == "restore":
-        raise ValueError("private-failure-detail")
-    return fixture
-
-def regular(path):
-    assert path.resolve(strict=True) == path
-    return path
 
 def tandoor(project, env, *args):
     assert args == ("build", VARIANT, ":androidApp", "--once", "--locked")
@@ -85,9 +43,8 @@ def tandoor(project, env, *args):
     assert (project / "gradle/wrapper/gradle-wrapper.properties").read_text() == "tracked"
     assert (project / "local.properties").read_text() == "TEST_SERVER_URL=synthetic\n"
     name = (project / SOURCE).read_text()
-    assert (project / "tandoor.lock").read_bytes() == LOCK
-    assert (project / "tandoor.xdl").read_text() == name + ' defaultVariant "benchmarkRelease"'
-    assert (project / "androidApp/tandoor.xdl").read_text() == "benchmarkRelease: {}"
+    for path in ("tandoor.xdl", "androidApp/tandoor.xdl", "baselineprofile/tandoor.xdl", "tandoor.lock"):
+        assert (project / path).read_text() == name + " benchmarkRelease: {} " + path
     assert not (project / ".tandoor").exists()
     with (ROOT / "builds").open("a") as trace:
         print(name, file=trace)
@@ -163,38 +120,30 @@ class StartupPair(unittest.TestCase):
         self.git(*engine, "add", ".")
         self.git(*engine, "commit", "-qm", "engine")
         pin = self.git(*engine, "rev-parse", "HEAD")
-        for name in (*overlay.OVERRIDES, "tandoor.lock", "build.gradle.kts", "gradlew", "gradlew.bat",
-                     "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties"):
+        for name in (*MODEL, "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar",
+                     "gradle/wrapper/gradle-wrapper.properties"):
             path = self.app / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("tracked")
         self.git("add", ".")
-        self.historical = self.commit("old")
-        config = overlay.model.configuration(self.app, self.env, "HEAD")
-        # Use the real codec and snapshot checks with pins for these synthetic Git trees.
-        self.adapter = self.root / ADAPTER.name
-        for name in (ADAPTER.name, "tandoor_startup_snapshot.py", "tandoor_startup_overlay.py", "tandoor_release.py",
-                     "tandoor_startup_model.py", "tandoor_benchmark_native.py"):
-            shutil.copyfile(ADAPTER.with_name(name), self.root / name)
-        with (self.root / "tandoor_startup_overlay.py").open("a") as script:
-            print(f"\nENGINE_SHA = {pin!r}\nmodel.CONFIG_SHA256 = {config!r}", file=script)
-        with patch.object(overlay, "ENGINE_SHA", pin), patch.object(overlay.model, "CONFIG_SHA256", config):
-            self.base = self.locked_commit("base")
-            self.head = self.locked_commit("head")
+        self.old = self.commit("old")
+        self.adapter = self.root / "scripts/ci" / ADAPTER.name
+        self.adapter.parent.mkdir(parents=True)
+        for name in (ADAPTER.name, "tandoor_benchmark_native.py"):
+            shutil.copyfile(ADAPTER.with_name(name), self.adapter.with_name(name))
+        (self.root / "tandoor.version").write_text(pin + "\n")
+        self.overlaid = self.model_commit("overlaid", "ci/benchmarkRelease/{}.snapshot")
+        self.git("rm", "-qr", "ci")
+        self.base = self.model_commit("base")
+        self.head = self.model_commit("head")
 
-    def locked_commit(self, name):
-        files = {"tandoor.xdl": (name + ' defaultVariant "benchmarkRelease"').encode(),
-                 "androidApp/tandoor.xdl": b"benchmarkRelease: {}",
-                 "baselineprofile/tandoor.xdl": b"benchmarkRelease: {}"}
-        lock = b"[import]\nbenchmarkRelease\n" + b"a" * 32 + b"\n\n[import scope]\nandroid\n\n"
-        digest = overlay.snapshot._fixture({"TEST_SERVER_URL": "synthetic"})
-        snapshot = overlay.snapshot.Snapshot(tuple(sorted(files.items())), lock, digest)
-        for key, data in overlay.encode(self.app, self.env, snapshot).items():
-            path = self.app / overlay.ROOT / key
+    def model_commit(self, label, location="{}"):
+        for name in MODEL:
+            path = self.app / location.format(name)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        self.git("add", overlay.ROOT)
-        return self.commit(name)
+            path.write_text(f"{label} benchmarkRelease: {{}} {name}")
+            self.git("add", str(path))
+        return self.commit(label)
 
     def git(self, *args):
         return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.com",
@@ -216,12 +165,11 @@ class StartupPair(unittest.TestCase):
         self.assertNotIn(str(self.root), result.stdout + result.stderr)
         return result
 
-    def test_inspects_both_committed_revisions_and_stages_the_right_apks(self):
+    def test_builds_both_committed_revisions_and_stages_the_right_apks(self):
         (self.app / "private-untracked").write_text("excluded")
         self.kotlin.write_text("dirty")
         result = self.invoke(success=True)
-        self.assertIn("Restored both committed benchmark models", result.stdout)
-        self.assertFalse((self.engine / "imports").exists())
+        self.assertIn("Verified both locked benchmarkRelease APKs", result.stdout)
         self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
         self.assertCountEqual((self.engine / "inspected").read_text().splitlines(), ["base", "head"])
         self.assertEqual({p.name for p in self.output.iterdir()}, {"base.apk", "head.apk"})
@@ -233,119 +181,33 @@ class StartupPair(unittest.TestCase):
         self.assertEqual(self.kotlin.read_text(), "dirty")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
 
-    def test_historical_base_imports_only_in_separate_checkout(self):
-        result = self.invoke(base=self.historical, success=True)
-        self.assertIn("Imported the historical base model", result.stdout)
-        self.assertEqual((self.engine / "imports").read_text().splitlines(), ["old"])
-        for trace in ("builds", "inspected"):
-            self.assertEqual((self.engine / trace).read_text().splitlines(), ["old", "head"])
+    def test_base_with_the_old_overlay_builds_from_it(self):
+        self.invoke(base=self.overlaid, success=True)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["overlaid", "head"])
 
-    def test_historical_import_failure_does_not_retry(self):
-        self.invoke(base=self.historical, fault="capture")
-        self.assertEqual((self.engine / "imports").read_text().splitlines(), ["old"])
+    def test_incomplete_overlay_or_model_without_benchmark_never_builds(self):
+        result = self.invoke(base=self.old)
+        self.assertIn("base: benchmark model", result.stderr)
+        self.git("checkout", self.overlaid, "--", "ci")
+        self.git("rm", "-qf", "ci/benchmarkRelease/tandoor.lock.snapshot")
+        incomplete = self.commit("incomplete")
+        self.git("rm", "-qr", "ci")
+        result = self.invoke(base=incomplete, head=self.model_commit("head"))
+        self.assertIn("base: benchmark model", result.stderr)
         self.assertFalse((self.engine / "builds").exists())
-
-    def test_shallow_history_does_not_allow_import(self):
-        (self.app / ".git/shallow").write_text(self.historical + "\n")
-        self.invoke(base=self.historical)
-        self.assertFalse((self.engine / "imports").exists())
-
-    def test_deleted_overlay_on_either_revision_never_imports(self):
-        self.git("rm", "-qr", overlay.ROOT)
-        removed = self.commit("removed")
-        self.invoke(head=removed)
-        self.git("checkout", self.head, "--", overlay.ROOT)
-        restored = self.commit("head")
-        self.invoke(base=removed, head=restored)
-        self.assertFalse((self.engine / "imports").exists())
-        self.assertFalse((self.engine / "builds").exists())
-
-    def test_broken_base_never_imports(self):
-        (self.app / overlay.ROOT / "manifest.json").write_text("{}")
-        self.git("commit", "-qam", "broken base")
-        broken = self.git("rev-parse", "HEAD")
-        self.git("checkout", self.head, "--", overlay.ROOT)
-        self.invoke(base=broken, head=self.commit("head"))
-        self.assertFalse((self.engine / "imports").exists())
-        self.assertFalse((self.engine / "builds").exists())
-
-    def engine_upgrade(self):
-        workflow = self.app / ".github/workflows/ci.yml"
-        workflow.parent.mkdir(parents=True)
-        prefix = "jobs:\n  startup-perf:\n    env:\n      ENGINE_SHA: "
-        config = overlay.model.configuration(self.app, self.env, "HEAD")
-        pin = self.git("-C", str(self.engine), "rev-parse", "HEAD")
-        with patch.object(overlay.model, "CONFIG_SHA256", config):
-            with patch.object(overlay, "ENGINE_SHA", "a" * 40):
-                workflow.write_text(prefix + overlay.ENGINE_SHA + "\n")
-                self.git("add", str(workflow))
-                base = self.locked_commit("base")
-            with patch.object(overlay, "ENGINE_SHA", pin):
-                workflow.write_text(prefix + pin + "\n")
-                self.git("add", str(workflow))
-                head = self.locked_commit("head")
-        return base, head
-
-    def test_engine_upgrade_reimports_only_base(self):
-        base, head = self.engine_upgrade()
-        self.invoke(base=base, head=head, success=True)
-        self.assertEqual((self.engine / "imports").read_text().splitlines(), ["base"])
-        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
-
-    def test_engine_upgrade_detects_any_changed_snapshot_before_build(self):
-        base, head = self.engine_upgrade()
-        for fault in ("upgrade-xdl", "upgrade-lock"):
-            with self.subTest(fault=fault):
-                result = self.invoke(base=base, head=head, fault=fault)
-                self.assertIn("base: engine upgrade changed the committed model", result.stderr)
-                self.assertFalse((self.engine / "builds").exists())
-                self.assertFalse(self.output.exists())
-
-    def updated_configuration(self):
-        (self.app / "build.gradle.kts").write_text("updated")
-        self.git("commit", "-qam", "updated configuration")
-        config = overlay.model.configuration(self.app, self.env, "HEAD")
-        pin = self.git("-C", str(self.engine), "rev-parse", "HEAD")
-        with patch.object(overlay, "ENGINE_SHA", pin), patch.object(overlay.model, "CONFIG_SHA256", config):
-            return config, self.locked_commit("updated")
-
-    def test_previous_base_pin_valid_with_new_head_pin(self):
-        config, head = self.updated_configuration()
-        with (self.root / "tandoor_startup_overlay.py").open("a") as script:
-            print(f"model.CONFIG_SHA256 = {config!r}", file=script)
-        self.invoke(head=head, success=True)
-        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "updated"])
-        self.assertFalse((self.engine / "imports").exists())
-
-    def test_consistent_overlay_cannot_bypass_head_pin(self):
-        _, head = self.updated_configuration()
-        self.invoke(head=head)
-        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base"])
-        self.assertFalse((self.engine / "imports").exists())
-        self.assertFalse(self.output.exists())
-
-    def test_stale_head_never_imports(self):
-        (self.app / "build.gradle.kts").write_text("changed")
-        self.git("commit", "-qam", "build changes")
-        self.invoke(head=self.git("rev-parse", "HEAD"))
-        self.assertFalse((self.engine / "imports").exists())
-        self.assertFalse(self.output.exists())
-        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base"])
 
     def test_wrong_engine_revision_fails_before_build(self):
         self.git("-C", str(self.engine), "commit", "--allow-empty", "-qm", "unexpected")
         self.invoke()
         self.assertFalse((self.engine / "builds").exists())
 
-    def test_strict_and_invalid_model_never_build_head_or_retry(self):
-        for fault in ("strict", "restore", "base-lock"):
+    def test_strict_and_changed_base_model_never_build_head(self):
+        for fault, builds in (("strict", []), ("base-lock", ["base"])):
             with self.subTest(fault=fault):
                 self.invoke(fault=fault)
                 self.assertFalse(self.output.exists())
-                self.assertFalse((self.engine / "imports").exists())
                 path = self.engine / "builds"
-                self.assertEqual(path.read_text().splitlines() if path.exists() else [],
-                                 ["base"] if fault == "base-lock" else [])
+                self.assertEqual(path.read_text().splitlines() if path.exists() else [], builds)
                 path.unlink(missing_ok=True)
 
     def test_rejects_wrong_or_unavailable_revisions(self):
