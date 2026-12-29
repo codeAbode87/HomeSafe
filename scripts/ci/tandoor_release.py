@@ -56,7 +56,31 @@ def report_build_failure(error):
                 print(f"candidate.build.{kind}.{label}", flush=True)
 
 
-def check_release_signing(model_file, store, alias):
+class ReleaseVersion:
+    def __init__(self, project, code, pr=None):
+        require(type(code) is int and 1 <= code <= 2147483647)
+        require(pr is None or (type(pr) is int and pr > 0))
+        lines = (project / "gradle.properties").read_text(encoding="utf-8").splitlines()
+        base, = (line.removeprefix("appVersionBase=") for line in lines if line.startswith("appVersionBase="))
+        require(base and base == base.strip())
+        self.code = code
+        self.name = base if pr is None else f"{base}.{pr}"
+        props = {"versionCode": str(code)}
+        if pr is not None:
+            props["releasePr"] = str(pr)
+        self.env = {f"ORG_GRADLE_PROJECT_{key}": value for key, value in props.items()}
+        self.flags = [f"-P{key}={value}" for key, value in props.items()]
+
+
+def representative_version(project):
+    # Exercise both production properties, even on run 1. This workflow's
+    # sequence is independent of Play publishing and actual merged PR numbers.
+    run = os.environ.get("GITHUB_RUN_NUMBER", "")
+    require(re.fullmatch(r"[1-9][0-9]{0,9}", run))
+    return ReleaseVersion(project, int(run) + 1, int(run))
+
+
+def check_release_signing(model_file, store, alias, version):
     # A release variant can still select debug signing. Check both the named
     # configuration used for XDL and the effective selection reported by AGP.
     code = "model.signing.variant"
@@ -73,20 +97,24 @@ def check_release_signing(model_file, store, alias):
         require(android["keys"]["release"] == signing["file"] == str(store))
         code = "model.signing.alias"
         require(signing["alias"] == alias)
+        code = "model.signing.version"
+        for values in (android, app["effective"]):
+            require(type(values["versionCode"]) is int and values["versionCode"] == version.code)
+            require(values["versionName"] == version.name)
     except (OSError, ValueError, KeyError, TypeError):
         print(code, flush=True)
         raise ValueError("comparison blocked") from None
 
 
-def import_release_model(driver, project, env, store, alias):
+def import_release_model(driver, project, env, store, alias, version):
     # Import only needs the signing configuration and alias. Keep the actual
     # passwords out of Gradle model extraction and offline checks.
-    model = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+    model = dict(env, **version.env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
                  ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
                  RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
                  ORG_GRADLE_PROJECT_requireReleaseSigning="true")
     driver.tandoor(project, model, "import", "release", "--android-only")
-    check_release_signing(project / ".tandoor/gradle.json", store, alias)
+    check_release_signing(project / ".tandoor/gradle.json", store, alias, version)
     print("Checking release lock and Android-only scope", flush=True)
     lock = project / "tandoor.lock"
     require((project / "tandoor.xdl").is_file())
@@ -165,6 +193,7 @@ def verify_bundles(driver, reference, candidate, **options):
         raise
     if not (type(result) is dict and result.get("ok") is True
             and type(result.get("checks")) is dict
+            and result["checks"].get("identity_matched") is True
             and result["checks"].get("signing_verified_and_pinned") is True):
         print("verification.invalid-report", flush=True)
         raise ValueError("comparison blocked")
@@ -218,7 +247,8 @@ def compare(work):
     project, reference = work / "project", work / "reference"
     driver.checkout(app, project, env, services)
     shutil.copytree(project, reference, symlinks=True)
-    lock, original = import_release_model(driver, project, env, store, alias)
+    version = representative_version(project)
+    lock, original = import_release_model(driver, project, env, store, alias, version)
 
     print("Building Gradle reference", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
@@ -226,18 +256,19 @@ def compare(work):
     driver.run(reference, gradle, [
         "./gradlew", "--no-daemon", "--no-scan", "--no-build-cache", "--no-configuration-cache",
         "-Dorg.gradle.isolated-projects=false", "-Dorg.gradle.unsafe.isolated-projects=false",
-        "-PrequireReleaseSigning=true", ":androidApp:bundleRelease",
+        "-PrequireReleaseSigning=true", *version.flags, ":androidApp:bundleRelease",
     ], "reference")
     outputs = reference / "androidApp/build/outputs"
     reference_aab, = (outputs / "bundle/release").glob("*.aab")
 
     print("Building locked Tandoor candidate", flush=True)
-    signing = dict(env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
+    signing = dict(env, **version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
     candidate = build_candidate(driver, project, signing, lock, original, store)
     print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
     verify_bundles(
         driver, reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
+        expected_version_code=version.code, expected_version_name=version.name,
         reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
     )
 

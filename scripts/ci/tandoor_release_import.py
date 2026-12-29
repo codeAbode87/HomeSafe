@@ -8,7 +8,7 @@ import tempfile
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci.tandoor_release import import_release_model, require
+from scripts.ci.tandoor_release import import_release_model, representative_version, require
 
 
 def check_import(driver, app, work):
@@ -21,7 +21,7 @@ def check_import(driver, app, work):
     require(public.is_file() and not public.is_symlink() and public.resolve().is_relative_to(project.resolve()))
     store = work / "upload.jks"
     shutil.copyfile(public, store)
-    import_release_model(driver, project, env, store, "androiddebugkey")
+    import_release_model(driver, project, env, store, "androiddebugkey", representative_version(project))
 
 
 if __name__ == "__main__":

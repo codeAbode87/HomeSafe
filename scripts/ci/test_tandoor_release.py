@@ -6,13 +6,50 @@ from types import SimpleNamespace
 import json
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from scripts.ci.tandoor_release import build_candidate, check_release_signing, verify_bundles
+from scripts.ci.tandoor_release import (
+    ReleaseVersion, build_candidate, check_release_signing, representative_version, verify_bundles,
+)
 
 
 class Blocked(Exception):
     pass
+
+
+class ReleaseVersionTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.project = Path(scratch.name)
+        self.properties = self.project / "gradle.properties"
+        self.properties.write_text("appVersionBase=2.4\n")
+
+    def test_representative_inputs_ignore_publish_and_inherited_overrides(self):
+        with patch.dict("os.environ", GITHUB_RUN_NUMBER="1", RELEASE_PR="13", VERSION_CODE="42",
+                        VERSION_NAME="spoof", ORG_GRADLE_PROJECT_releasePr="3"):
+            version = representative_version(self.project)
+        self.assertEqual((version.code, version.name), (2, "2.4.1"))
+        self.assertEqual(version.flags, ["-PversionCode=2", "-PreleasePr=1"])
+        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "2", "ORG_GRADLE_PROJECT_releasePr": "1"})
+
+    def test_without_pr_uses_plain_base(self):
+        version = ReleaseVersion(self.project, 42)
+        self.assertEqual(version.name, "2.4")
+        self.assertEqual(version.flags, ["-PversionCode=42"])
+        self.assertEqual(version.env, {"ORG_GRADLE_PROJECT_versionCode": "42"})
+
+    def test_bad_inputs_block(self):
+        for run in ("", "0", "-1", "01", "1\n", "１", "2147483647", "2 -PpreviewBuild=true"):
+            with patch.dict("os.environ", GITHUB_RUN_NUMBER=run), self.assertRaises(ValueError):
+                representative_version(self.project)
+        for code, pr in ((True, 1), (1, True), (0, 2), (1, 0), (1, "3")):
+            with self.assertRaises(ValueError):
+                ReleaseVersion(self.project, code, pr)
+        for contents in ("", "appVersionBase=", "appVersionBase=1\nappVersionBase=2"):
+            self.properties.write_text(contents)
+            with self.assertRaises(ValueError):
+                ReleaseVersion(self.project, 42)
 
 
 class SigningModelTest(unittest.TestCase):
@@ -26,6 +63,9 @@ class SigningModelTest(unittest.TestCase):
         self.signing = {"file": str(self.store), "alias": self.alias}
         self.app = {"path": ":androidApp", "variant": "release", "android": self.android,
                     "effective": {"signing": self.signing}}
+        self.version = SimpleNamespace(code=43, name="2.3.42")
+        for values in (self.android, self.app["effective"]):
+            values.update(versionCode=43, versionName="2.3.42")
         self.modules = [{"path": ":shared"}, self.app]
 
     def check(self, label=None):
@@ -33,15 +73,25 @@ class SigningModelTest(unittest.TestCase):
         out, err = StringIO(), StringIO()
         with redirect_stdout(out), redirect_stderr(err):
             if label is None:
-                check_release_signing(self.file, self.store, self.alias)
+                check_release_signing(self.file, self.store, self.alias, self.version)
             else:
                 with self.assertRaisesRegex(ValueError, "^comparison blocked$"):
-                    check_release_signing(self.file, self.store, self.alias)
+                    check_release_signing(self.file, self.store, self.alias, self.version)
         self.assertEqual(out.getvalue(), "" if label is None else f"model.signing.{label}\n")
         self.assertEqual(err.getvalue(), "")
 
     def test_release_config_and_effective_selection_match(self):
         self.check()
+
+    def test_requires_exact_declared_and_effective_version(self):
+        for values in (self.android, self.app["effective"]):
+            for key, invalid in (("versionCode", (1, "43", 43.0, True)), ("versionName", ("2.3", "2.3.42-preview", None))):
+                original = values.pop(key)
+                self.check("version")
+                for value in invalid:
+                    values[key] = value
+                    self.check("version")
+                values[key] = original
 
     def test_requires_one_release_app(self):
         self.modules.append(self.app)
@@ -182,6 +232,7 @@ class VerificationTest(unittest.TestCase):
     def setUp(self):
         self.driver = SimpleNamespace(Blocked=Blocked, qualify=Mock())
         self.options = dict(expected_cert_sha256="private-pin", expected_package="private-package",
+                            expected_version_code=43, expected_version_name="2.3.42",
                             reference_r8="private-ref", candidate_r8="private-candidate", env={})
 
     def verify(self):
@@ -198,7 +249,8 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
 
     def test_success_preserves_qualification_arguments(self):
-        self.driver.qualify.return_value = {"ok": True, "checks": {"signing_verified_and_pinned": True}}
+        self.driver.qualify.return_value = {"ok": True, "checks": {"signing_verified_and_pinned": True,
+                                                                    "identity_matched": True}}
         with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
             self.verify()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
@@ -238,7 +290,9 @@ class VerificationTest(unittest.TestCase):
 
     def test_invalid_report_fails_without_outputting_values(self):
         for result in (None, "private", {}, [], {"ok": False}, {"ok": 1}, {"ok": True, "checks": []},
-                       {"ok": True, "checks": {"signing_verified_and_pinned": 1}},
+                       {"ok": True, "checks": {"signing_verified_and_pinned": True}},
+                       {"ok": True, "checks": {"signing_verified_and_pinned": True, "identity_matched": 1}},
+                       {"ok": True, "checks": {"signing_verified_and_pinned": 1, "identity_matched": True}},
                        {"ok": True, "checks": {"signing_verified_and_pinned": "private"}}):
             self.driver.qualify.return_value = result
             self.assertFailure("invalid-report")

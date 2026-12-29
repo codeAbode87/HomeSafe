@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 from scripts.ci.tandoor_release_import import check_import
 
@@ -25,6 +25,7 @@ class ReleaseImportTest(unittest.TestCase):
         self.driver = SimpleNamespace(sanitized_env=Mock(return_value=self.env), checkout=Mock(),
                                       tandoor=Mock(side_effect=self.stage))
         self.public.parent.mkdir(parents=True)
+        (self.project / "gradle.properties").write_text("appVersionBase=2.3\n")
         self.public.write_bytes(b"public fixture")
         self.config = "release"
         self.pending = self.change_lock = False
@@ -42,12 +43,14 @@ class ReleaseImportTest(unittest.TestCase):
                    "android": {"keys": {"release": str(self.store)},
                                "buildTypes": [{"name": "release", "signing": self.config}]},
                    "effective": {"signing": {"file": str(self.store), "alias": "androiddebugkey"}}}
+            for values in (app["android"], app["effective"]):
+                values.update(versionCode=43, versionName="2.3.42")
             (state / "gradle.json").write_text(json.dumps({"modules": [app]}))
         elif operation == "check" and self.change_lock:
             self.lock.write_bytes(b"changed")
 
     def check(self):
-        with redirect_stdout(StringIO()):
+        with patch.dict("os.environ", GITHUB_RUN_NUMBER="42"), redirect_stdout(StringIO()):
             check_import(self.driver, self.app, self.work)
 
     def test_only_import_and_offline_check_with_public_copy(self):
@@ -59,7 +62,8 @@ class ReleaseImportTest(unittest.TestCase):
         env = dict(TANDOOR_STRICT_IMPORT="1", ANDROID_KEYSTORE_FILE=str(self.store),
                    ANDROID_KEY_ALIAS="androiddebugkey", RELEASE_KEY_ALIAS="androiddebugkey",
                    RELEASE_STORE_FILE=str(self.store), ANDROID_KEYSTORE_PASSWORD="model-only",
-                   ANDROID_KEY_PASSWORD="model-only", ORG_GRADLE_PROJECT_requireReleaseSigning="true")
+                   ANDROID_KEY_PASSWORD="model-only", ORG_GRADLE_PROJECT_requireReleaseSigning="true",
+                   ORG_GRADLE_PROJECT_versionCode="43", ORG_GRADLE_PROJECT_releasePr="42")
         self.assertEqual(self.driver.tandoor.call_args_list, [
             call(self.project, env, "import", "release", "--android-only"),
             call(self.project, env, "check", "release", "--android-only", "--offline",
