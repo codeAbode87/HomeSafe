@@ -23,7 +23,7 @@ class TandoorSelection(unittest.TestCase):
         for name in ("androidApp/lint-baseline.xml", "greenlight.toml",
                      "config/greenlight/baseline.txt", "config/greenlight/compose.yml",
                      "scripts/ci/test_tandoor_hosts.py", ".github/workflows/build-runner.yml",
-                     "scripts/ci/apksim-device-tests.py"):
+                     "scripts/ci/apksim-device-tests.py", ".github/workflows/apksim.yml"):
             with self.subTest(name=name):
                 self.assertEqual(checks([name]), (True, False, False))
         self.assertEqual(checks(["androidApp/src/preview/res/values/strings.xml"]), (False, True, False))

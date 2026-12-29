@@ -71,6 +71,26 @@ shadow job and adds a warning to the run summary. The workflow allows
 that job to fail so the PR autopilot, `ci-green` and publishing gates stay
 independent of that job. Pushes and manual runs do not export these digests.
 
+## Device test parity
+
+**Device test parity (shadow)** runs separately on pull requests selected
+for native CI, including changes to the apksim workflow. Both producers use
+the same merge commit. The Gradle job exports results while the compiled
+classes and Axiom record are still available. When Axiom selects tests,
+the exporter reconstructs the class or method filters the runner actually
+used. The comparison checks that scope against the full native run and
+reports how many native cases were outside it. If selection fell back to
+running everything, the comparison checks every suite.
+
+Both paths run every installed-app E2E. The native runner isolates those
+tests in fresh JVMs, so the comparison reports them separately. It checks
+case identities, repeated cases and retry differences. Missing or skipped
+results cannot establish parity. The existing apksim reports stay in place.
+The shadow job downloads only the two three-day device digests containing
+suite names, run metadata, hashed identifiers and retry counts. It warns
+on failure without gating the merge. Nightly, main and manual runs keep
+their existing behavior.
+
 ## Updating the model
 
 After changing the Gradle build, check for drift with

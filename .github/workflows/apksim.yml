@@ -22,6 +22,11 @@ name: Device tests on apksim
 
 on:
   workflow_call:
+    outputs:
+      device-digest:
+        value: ${{ jobs.apksim.outputs.device-digest }}
+      device-plan:
+        value: ${{ jobs.apksim.outputs.device-plan }}
     secrets:
       HOMESAFE_CACHE_READER:
         required: false
@@ -43,6 +48,9 @@ permissions:
 
 jobs:
   apksim:
+    outputs:
+      device-digest: device-reference-${{ github.run_attempt }}
+      device-plan: ${{ steps.device.outputs.plan }}
     name: ${{ inputs.tests == 'record' && 'Device tests on apksim, recorded for pull requests' || 'Device tests on apksim (no emulator)' }}
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 45
@@ -50,6 +58,8 @@ jobs:
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       # Pulled beside the build, so it is ready when the APKs are.
       - name: Pull apksim's image
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
@@ -88,6 +98,14 @@ jobs:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
         run: ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest --stacktrace
+
+      # Keep the comparison separate from Axiom's selection and recording.
+      - name: Check for a fresh device reference directory
+        id: fresh
+        if: github.event_name == 'pull_request' && inputs.tests == 'select'
+        continue-on-error: true
+        run: |
+          test ! -e apksim-results && test ! -L apksim-results
 
       # selected=true: apksim-results/selected.txt lists the tests this tree can reach. On main the same
       # selection, against the record before this one, is what the check after the tests reads.
@@ -135,6 +153,33 @@ jobs:
             options=(--selected apksim-results/selected.txt --suites .axiom/device/suites.tsv)
           fi
           scripts/ci/apksim-device-tests.py "$APKSIM_IMAGE" apksim-results ${options[@]+"${options[@]}"}
+
+      - name: Export device reference digest
+        id: device
+        if: steps.fresh.outcome == 'success'
+        continue-on-error: true
+        env:
+          SELECTED: ${{ steps.plan.outputs.selected }}
+        run: |
+          set -euo pipefail
+          selection="$(python3 -I -B scripts/ci/tandoor_checks.py)"
+          grep -qx 'native=true' <<< "$selection" || exit 0
+          case "$SELECTED" in
+            true) plan=select ;;
+            false) plan=fallback ;;
+            *) exit 1 ;;
+          esac
+          python3 -B scripts/ci/tandoor_device_parity.py export --plan "$plan" \
+            --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/device-reference.json"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.device.outputs.plan != ''
+        continue-on-error: true
+        with:
+          name: device-reference-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/device-reference.json
+          if-no-files-found: error
+          retention-days: 3
 
       # A test that fails on main must be one a pull request with the same change would have run.
       - name: Check the previous record skipped no failing test

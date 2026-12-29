@@ -854,6 +854,53 @@ jobs:
     if: needs.already-tested.outputs.preview == 'true'
     uses: ./.github/workflows/tandoor-preview.yml
 
+  tandoor-device-parity:
+    name: Device test parity (shadow)
+    continue-on-error: true
+    needs: [already-tested, android-ui, tandoor-native]
+    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      PLAN: ${{ needs.android-ui.outputs.device-plan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
+      - name: Test device comparison and its workflow
+        run: python3 -B -m unittest scripts.ci.test_tandoor_device_parity scripts.ci.test_tandoor_device_parity_workflow
+      - name: Require both device producers and the actual reference plan
+        env:
+          REFERENCE: ${{ needs.android-ui.outputs.device-digest }}
+          NATIVE: ${{ needs.tandoor-native.outputs.device-digest }}
+        run: |
+          [[ "$REFERENCE" =~ ^device-reference-[0-9]+$ ]] || exit 1
+          [[ "$NATIVE" =~ ^device-native-[0-9]+$ ]] || exit 1
+          [[ "$PLAN" == select || "$PLAN" == fallback ]] || exit 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.android-ui.outputs.device-digest }}
+          path: ${{ runner.temp }}/device-reference
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.tandoor-native.outputs.device-digest }}
+          path: ${{ runner.temp }}/device-native
+      - name: Compare device cases in the reference scope
+        run: |
+          python3 -B scripts/ci/tandoor_device_parity.py compare --sha "$GITHUB_SHA" --plan "$PLAN" \
+            --native "$RUNNER_TEMP/device-native/device-native.json" \
+            --reference "$RUNNER_TEMP/device-reference/device-reference.json"
+      - name: Report a device shadow failure
+        if: failure()
+        run: |
+          echo "::warning::Device parity failed. Inspect the comparison and digest exports."
+          echo "Device test parity failed. See the shadow job and both digest export steps." >> "$GITHUB_STEP_SUMMARY"
+
   # Axiomatic's selected IDs do not identify executed JUnit cases. Only
   # compare full Gradle reports. Keep this shadow check out of ci-green.
   tandoor-host-parity:

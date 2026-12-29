@@ -8,6 +8,8 @@ on:
         type: boolean
         required: true
     outputs:
+      device-digest:
+        value: ${{ jobs.native.outputs.device-digest }}
       digest:
         value: ${{ jobs.native.outputs.digest }}
     secrets:
@@ -35,6 +37,7 @@ jobs:
     name: Locked Android debug build, host tests, lint and apksim
     needs: runner
     outputs:
+      device-digest: device-native-${{ github.run_attempt }}
       digest: host-native-${{ github.run_attempt }}
     runs-on: ${{ needs.runner.outputs.runner }}
     timeout-minutes: 120
@@ -124,6 +127,14 @@ jobs:
         working-directory: app
         run: python3 -B scripts/ci/tandoor_greenlight.py
 
+      - name: Check for a fresh native device directory
+        id: fresh
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        working-directory: app
+        run: |
+          test ! -e apksim-results && test ! -L apksim-results
+
       - name: Run every device suite with Tandoor APKs
         working-directory: app
         run: |
@@ -131,6 +142,23 @@ jobs:
           python3 -B scripts/ci/tandoor_device_apks.py
           git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
+
+      - name: Export native device digest
+        id: device
+        if: steps.fresh.outcome == 'success'
+        continue-on-error: true
+        working-directory: app
+        run: |
+          python3 -B scripts/ci/tandoor_device_parity.py export --plan native \
+            --sha "$GITHUB_SHA" --out "$RUNNER_TEMP/device-native.json"
+      - uses: actions/upload-artifact@v7
+        if: steps.device.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: device-native-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/device-native.json
+          if-no-files-found: error
+          retention-days: 3
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
