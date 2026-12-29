@@ -78,6 +78,27 @@ def check_release_signing(model_file, store, alias):
         raise ValueError("comparison blocked") from None
 
 
+def import_release_model(driver, project, env, store, alias):
+    # Import only needs the signing configuration and alias. Keep the actual
+    # passwords out of Gradle model extraction and offline checks.
+    model = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
+                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
+                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
+    driver.tandoor(project, model, "import", "release", "--android-only")
+    check_release_signing(project / ".tandoor/gradle.json", store, alias)
+    print("Checking release lock and Android-only scope", flush=True)
+    lock = project / "tandoor.lock"
+    require((project / "tandoor.xdl").is_file())
+    original = lock.read_bytes()
+    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
+    print("Verifying offline release model", flush=True)
+    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
+                "--model", ".tandoor/gradle.json")
+    require(lock.read_bytes() == original)
+    return lock, original
+
+
 def build_candidate(driver, project, signing, lock, original, store):
     code = "candidate.build"
     try:
@@ -197,22 +218,7 @@ def compare(work):
     project, reference = work / "project", work / "reference"
     driver.checkout(app, project, env, services)
     shutil.copytree(project, reference, symlinks=True)
-    # Import only needs the signing configuration and alias. Keep the actual
-    # passwords out of Gradle model extraction and offline checks.
-    model = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
-                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
-                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
-                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
-    driver.tandoor(project, model, "import", "release", "--android-only")
-    check_release_signing(project / ".tandoor/gradle.json", store, alias)
-    print("Checking release lock and Android-only scope", flush=True)
-    lock = project / "tandoor.lock"
-    original = lock.read_bytes()
-    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
-    print("Verifying offline release model", flush=True)
-    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
-                "--model", ".tandoor/gradle.json")
-    require(lock.read_bytes() == original)
+    lock, original = import_release_model(driver, project, env, store, alias)
 
     print("Building Gradle reference", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,

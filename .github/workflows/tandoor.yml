@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         # debug-lint includes signed debug APK and host test comparisons.
-        # release-import checks the model and lock only, without signing.
+        # Check both fallback and explicit release configurations without signing.
         check: [debug-lint, device, release-import, committed-debug]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -67,6 +67,9 @@ jobs:
               ;;
             debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
             device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;
-            release-import) python3 -B tests/homesafe.py "$app" --variant release --import-only ;;
+            release-import)
+              python3 -B tests/homesafe.py "$app" --variant release --import-only
+              python3 -I -B "$app/scripts/ci/tandoor_release_import.py"
+              ;;
             *) exit 1 ;;
           esac
