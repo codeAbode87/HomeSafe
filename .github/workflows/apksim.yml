@@ -2,12 +2,13 @@
 # framework running on the JVM in one Linux container, no KVM, no boot, no installs. Every module's
 # device tests, the whole-app journeys and the end-to-end tests, the same APKs a device installs.
 # CI's android-ui job calls it on every pull request and push to main (it is what ci-green waits
-# for), and the nightly run (device-tests-nightly.yml) calls it for every test. apksim is pinned to a release of its published image (APKSIM_IMAGE);
-# a new release can change how apps translate, so move it on purpose.
+# for). Nightly uses tandoor-nightly.yml. Keep both workflows on the same pinned apksim image
+# (APKSIM_IMAGE). A new release can change how apps translate, so move it on purpose.
 #
 # tests says which tests run (docs/testing.md, "Only the device tests a change reaches"):
-# - all (the default; the nightly run, a run by hand): every test.
-# - one-process (the nightly run, a run by hand): every test, each suite in one process and in order,
+# - audit (CI only) checks journeys when ci-green also requires a verified full native run.
+# - all (the default for a manual run) runs every test.
+# - one-process runs every test, each suite in one process and in order,
 #   which is where a test that leaves something behind for the next one fails.
 # - record (CI on main): every test, with axiom's agent writing down the code and resources each one
 #   used. The record goes into the Actions cache, keyed by the commit, for the pull requests. Main also
@@ -23,6 +24,8 @@ name: Device tests on apksim
 on:
   workflow_call:
     outputs:
+      device-audit:
+        value: ${{ jobs.apksim.outputs.device-audit }}
       device-digest:
         value: ${{ jobs.apksim.outputs.device-digest }}
       device-plan:
@@ -32,7 +35,7 @@ on:
         required: false
     inputs:
       tests:
-        description: Which tests run. all, one-process, record (all of them, recorded for selection) or select.
+        description: Which tests run. all, one-process, record, select or audit (native CI).
         type: string
         default: all
   workflow_dispatch:
@@ -49,6 +52,7 @@ permissions:
 jobs:
   apksim:
     outputs:
+      device-audit: ${{ steps.audit.outputs.device-audit }}
       device-digest: device-reference-${{ github.run_attempt }}
       device-plan: ${{ steps.device.outputs.plan }}
     name: ${{ inputs.tests == 'record' && 'Device tests on apksim, recorded for pull requests' || 'Device tests on apksim (no emulator)' }}
@@ -59,15 +63,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          persist-credentials: ${{ inputs.tests != 'audit' }}
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
       # Pulled beside the build, so it is ready when the APKs are.
       - name: Pull apksim's image
+        if: inputs.tests != 'audit'
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
       - uses: actions/setup-java@v6
+        if: inputs.tests != 'audit'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+        if: inputs.tests != 'audit'
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -88,12 +96,21 @@ jobs:
           restore-keys: axiom-v3-device-main-
 
       - name: Audit the journey model against the current UI
-        if: inputs.tests == 'select' || inputs.tests == 'record'
+        id: audit
+        if: inputs.tests == 'audit' || inputs.tests == 'select' || inputs.tests == 'record'
+        env:
+          TESTS: ${{ inputs.tests }}
         run: |
+          set -euo pipefail
           python3 -m pip install PyYAML==6.0.3
           scripts/journeys.sh audit
+          if [ "$TESTS" = audit ]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            echo "device-audit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build the test APKs
+        if: inputs.tests != 'audit'
         env:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
@@ -121,6 +138,14 @@ jobs:
             echo "selected=false" >> "$GITHUB_OUTPUT"
             exit 0
           }
+          # Check the merge against its first parent, independently of the cached Axiom baseline.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+              .github/workflows/device-tests-nightly.yml scripts/ci/test_tandoor_nightly_report.py \
+              .github/workflows/tandoor-nightly.yml scripts/ci/tandoor_nightly_parity.py \
+              scripts/ci/test_tandoor_nightly_parity.py scripts/ci/test_tandoor_nightly_workflow.py \
+              scripts/ci/test_nightly_reference.py; then
+            everything "Nightly device tests changed or its merge diff is unavailable."
+          fi
           [ -n "$GOLDEN_KEY" ] || everything "There is no record from main yet."
           recorded="${GOLDEN_KEY##*-}"
           git fetch --quiet --no-tags --depth=1 origin "$recorded" ||
@@ -139,6 +164,7 @@ jobs:
       # A failure is run once more in a process of its own; one that passes then is reported as
       # flaky (a warning and the summary) rather than failing the job. See the script.
       - name: Device tests
+        if: inputs.tests != 'audit'
         env:
           TESTS: ${{ inputs.tests }}
           SELECTED: ${{ steps.plan.outputs.selected }}
@@ -200,9 +226,9 @@ jobs:
           key: axiom-v3-device-main-${{ github.sha }}
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && inputs.tests != 'audit'
         with:
-          # The nightly run has two of these jobs.
+          # Keep the manual artifact names aligned with the nightly reports.
           name: apksim-results${{ inputs.tests == 'one-process' && '-one-process' || '' }}
           path: apksim-results/**
           retention-days: 7

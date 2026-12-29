@@ -1,18 +1,19 @@
-# Pull requests no longer run Gradle's Android lint: greenlight makes lint's checks itself, with the
-# libraries' types (the `greenlight` job in ci.yml). Once a night real lint runs on main as it is,
-# with every check on (no hand-off), and greenlight gates lint's report against the same baselines
-# as on a pull request. Main passed greenlight on every pull request, so a finding here is one
-# greenlight missed: the run turns red and files an issue ("Nightly Android lint: …"), a comment on
-# it while it stays open, to fix in the app or report to greenlight. Run it by hand from the Actions
-# tab to check a change (that run reports in its log and files no issue).
-#
-# The Play release build still runs lintVital, AGP's fatal checks, on its own.
+# Compare Gradle lint on main with both Greenlight's baselines and locked Tandoor lint.
+# Only scheduled failures file issues. Android release bundling disables checkReleaseBuilds.
 name: Nightly Android lint
 
 on:
   schedule:
     - cron: '47 9 * * *'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Choose the Android lint check
+        type: choice
+        default: parity
+        options:
+          - parity
+          - native-only
 
 concurrency:
   group: android-lint-nightly
@@ -25,27 +26,76 @@ jobs:
   lint:
     name: Android lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
+    env:
+      NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     permissions:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          path: .lint-engine-${{ github.run_id }}
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
+        if: env.NATIVE_ONLY != 'true'
         with:
           cache-read-only: true
 
-      # As ci.yml's build: lint sees the app with its real Firebase config.
+      - name: Prepare pinned tooling outside the app before placing any services
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/nightly-lint"
+          mv ".lint-engine-$GITHUB_RUN_ID" "$RUNNER_TEMP/nightly-lint/tandoor"
+          cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"
+          test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Install Greenlight for standalone lint
+        id: standalone
+        if: env.NATIVE_ONLY == 'true'
+        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
+        with:
+          version: v0.6.0
+          cache: 'false'
+          args: ''
+
+      - name: Reserve fresh download staging
+        run: |
+          set -euo pipefail
+          test -s tandoor.lock && test ! -L tandoor.lock || exit 1
+          mkdir -m 700 "$RUNNER_TEMP/tandoor-store"
+
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tandoor.lock') }}
+
       - name: Write google-services.json
+        if: github.repository == 'codeAbode87/HomeSafe' && github.ref == 'refs/heads/main'
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          set -euo pipefail
+          umask 077
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
+            test -d androidApp && test ! -L androidApp || exit 1
+            set -C
+            printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
+            test -s androidApp/google-services.json
           fi
 
       # One report for the whole app: :androidApp's lint analyses every module it is built from
@@ -53,19 +103,55 @@ jobs:
       # It stops on a new error (abortOnError); the gate below still reads the report it wrote.
       - name: ./gradlew :androidApp:lintDebug
         id: lint
+        if: env.NATIVE_ONLY != 'true'
         run: ./gradlew :androidApp:lintDebug --stacktrace
 
-      # Every finding lint made that neither baseline holds, warnings too, as the pull request gate
-      # counts them. --require-imports: no report fails here rather than passing quietly.
+      # Greenlight reports new warnings but only new errors fail its findings gate.
+      # --require-imports also fails the gate when lint produced no report.
       - name: Gate lint's report with greenlight
         id: gate
-        if: ${{ !cancelled() }}
-        uses: aglose/greenlight@v0.6.0
+        if: ${{ !cancelled() && env.NATIVE_ONLY != 'true' && steps.lint.outcome != 'skipped' }}
+        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
         with:
+          version: v0.6.0
+          cache: 'false'
           args: check . --imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml
 
+      - name: Run locked Tandoor lint and Greenlight
+        id: parity
+        env:
+          GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path || steps.standalone.outputs.binary-path }}
+          GREENLIGHT_VERSION: ${{ steps.gate.outputs.version || steps.standalone.outputs.version }}
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/nightly-lint"
+          engine="$scratch/tandoor/engine"
+          test "$GREENLIGHT_VERSION" = v0.6.0
+          test -x "$GREENLIGHT_BIN"
+          test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
+          mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          case "$NATIVE_ONLY" in
+            true) set -- --native-only ;;
+            false) set -- ;;
+            *) exit 1 ;;
+          esac
+          env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA" \
+              --downloads "$RUNNER_TEMP/tandoor-store/files" "$@"
+
+      - name: Remove private inputs and scratch files
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -rf -- "$RUNNER_TEMP/nightly-lint"
+          if [ ! -L androidApp ]; then rm -f -- androidApp/google-services.json; fi
+
       - uses: actions/upload-artifact@v7
-        if: ${{ always() }}
+        if: always() && env.NATIVE_ONLY != 'true'
         with:
           name: lint-reports
           path: androidApp/build/reports/lint-results-debug.*
@@ -76,16 +162,27 @@ jobs:
         if: failure() && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-          TITLE: 'Nightly Android lint: lint found what greenlight let through'
+          PARITY: ${{ steps.parity.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           LINT: ${{ steps.lint.outcome }}
           GATE: ${{ steps.gate.outcome }}
           FINDINGS: ${{ steps.gate.outputs.findings-count }}
         run: |
+          set -euo pipefail
+          if [ "$PARITY" = failure ]; then
+            TITLE='Nightly Android lint: Tandoor comparison failed'
+            detail='Gradle lint and its Greenlight gate passed. Check the locked lint comparison, its inputs and the native Greenlight gate.'
+          elif [ "$GATE" = failure ] && [[ "$FINDINGS" =~ ^[1-9][0-9]*$ ]]; then
+            TITLE='Nightly Android lint: lint found what greenlight let through'
+            detail="Review the $FINDINGS new findings in the lint-reports artifact."
+          else
+            TITLE='Nightly Android lint: workflow failed'
+            detail='Check the failing step for setup, lint, gate or artifact errors.'
+          fi
           {
-            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`: lint $LINT, greenlight's gate $GATE (${FINDINGS:-?} new findings)."
-            echo
-            echo "Each finding is either a bug to fix in the app or a check greenlight missed on the pull request (report it at https://github.com/aglose/greenlight/issues). The report is the run's lint-reports artifact."
+            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\`."
+            echo "Gradle $LINT, Greenlight $GATE, Tandoor $PARITY."
+            echo "$detail"
           } > body.md
           issue=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
             --jq "map(select(.title == \"$TITLE\")) | first | .number // empty")

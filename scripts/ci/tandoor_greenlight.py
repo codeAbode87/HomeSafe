@@ -4,6 +4,7 @@ Keep the ordinary Greenlight source checks. This companion job uses the full
 locked Android lint run, so it needs no Gradle handoff script or saved setup.
 """
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -63,8 +64,34 @@ def collect(root, result):
     return merged
 
 
+def gate_report(root, merged, *, env=None, quiet=False):
+    """Check the merged XML from collect() without retaining lint evidence."""
+    root = root.resolve(strict=True)
+    output = root / ".tandoor"
+    if output.is_symlink() or not output.is_dir():
+        raise ValueError("Expected a local Tandoor output directory")
+    if quiet and (env is None or not env.get("PATH")):
+        raise ValueError("Quiet Greenlight requires an isolated tool environment")
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        folder = Path(tmp)
+        if folder.resolve(strict=True) != folder or folder.stat().st_mode & 0o077:
+            raise ValueError("Expected a private lint report directory")
+        report = folder / "lint-results-debug.xml"
+        with report.open("xb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            ET.ElementTree(merged).write(stream, encoding="utf-8", xml_declaration=True)
+        mute = subprocess.DEVNULL if quiet else None
+        subprocess.run(
+            ["greenlight", "check", ".", "--imported-only", "--require-imports",
+             "--import-lint", str(report.relative_to(root))],
+            cwd=root, env=env, check=True, stdout=mute, stderr=mute,
+        )
+
+
 def gate(root):
     root = root.resolve()
+    if (root / ".tandoor").is_symlink():
+        raise ValueError("Redirected Tandoor output directory")
     protected = [root / name for name in (
         "tandoor.lock", "androidApp/lint-baseline.xml", "config/greenlight/baseline.txt",
     )]
@@ -76,14 +103,7 @@ def gate(root):
     merged = collect(root, json.loads(lint.stdout))
     if before != [p.read_bytes() for p in protected]:
         raise ValueError("Lint changed the lock or a baseline")
-    with tempfile.TemporaryDirectory(dir=root / ".tandoor") as tmp:
-        report = Path(tmp) / "lint-results-debug.xml"
-        ET.ElementTree(merged).write(report, encoding="utf-8", xml_declaration=True)
-        subprocess.run(
-            ["greenlight", "check", ".", "--imported-only", "--require-imports",
-             "--import-lint", str(report.relative_to(root))],
-            cwd=root, check=True,
-        )
+    gate_report(root, merged)
     print(f"Greenlight accepted {len(MODULES)} Tandoor lint reports ({len(merged)} findings)")
 
 

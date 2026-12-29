@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from scripts.ci import tandoor_stability as gate
 
+PLUGIN = "alias(libs.plugins.composeStabilityAnalyzer)"
 BASE = """// Generated fixture
 @Composable
 public fun example.Card(x: kotlin.String): kotlin.Unit
@@ -27,6 +28,7 @@ def data(*items):
 
 class Stability(unittest.TestCase):
     def test_project_coverage(self):
+        gate.check_sources(gate.ROOT)
         files = {str(p.parent.parent.relative_to(gate.ROOT)): p
                  for pattern in ("*/stability/*.stability", "features/*/stability/*.stability")
                  for p in gate.ROOT.glob(pattern)}
@@ -49,12 +51,51 @@ class Stability(unittest.TestCase):
                 gate.report(text)
 
     @patch.object(gate, "MODULES", ("app",))
+    def test_module_inventory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reference = root / "app/stability/app.stability"
+            reference.parent.mkdir(parents=True)
+            reference.write_text(BASE)
+            script = root / "app/build.gradle.kts"
+            script.write_text(f"plugins {{ {PLUGIN} }}")
+            (root / "build.gradle.kts").write_text(f"plugins {{ {PLUGIN} apply false }}")
+            gate.check_sources(root)
+
+            extra = root / "features/new/build.gradle.kts"
+            extra.parent.mkdir(parents=True)
+            for plugin in (PLUGIN, 'id("com.github.skydoves.compose.stability.analyzer")'):
+                extra.write_text(f"plugins {{ {plugin} }}")
+                with self.assertRaisesRegex(ValueError, "unexpected analyzer module"):
+                    gate.check_sources(root)
+            extra.write_text(f"// {PLUGIN}")
+            duplicate = reference.with_name("extra.stability")
+            duplicate.write_text(BASE)
+            with self.assertRaisesRegex(ValueError, "unexpected baseline"):
+                gate.check_sources(root)
+            duplicate.unlink()
+            script.write_text(f"plugins {{ /* {PLUGIN} */ }}")
+            with self.assertRaisesRegex(FileNotFoundError, "missing analyzer"):
+                gate.check_sources(root)
+            script.write_text(f"plugins {{ {PLUGIN} }}")
+            for path in (script, reference, reference.parent, root / "app"):
+                with self.subTest(path=path):
+                    saved = root / "saved"
+                    path.rename(saved)
+                    path.symlink_to(saved)
+                    with self.assertRaisesRegex(ValueError, "redirected"):
+                        gate.check_sources(root)
+                    path.unlink()
+                    saved.rename(path)
+
+    @patch.object(gate, "MODULES", ("app",))
     def test_stale_missing_or_redirected_report(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             reference = root / "app/stability/app.stability"
             reference.parent.mkdir(parents=True)
             reference.write_text(BASE)
+            (root / "app/build.gradle.kts").write_text(f"plugins {{ {PLUGIN} }}")
             marker = root / "start"
             marker.touch()
             os.utime(marker, (100, 100))
@@ -76,6 +117,16 @@ class Stability(unittest.TestCase):
                 read()
             os.utime(current, (101, 101))
             self.assertEqual(len(read()), 2)
+            surplus = root / "reports/features/new/stability-info.json"
+            surplus.parent.mkdir(parents=True)
+            surplus.write_text(data(CARD))
+            with self.assertRaisesRegex(ValueError, "unexpected report"):
+                read()
+            surplus.unlink()
+            with self.assertRaisesRegex(ValueError, "redirected"):
+                (root / "reports/alias").symlink_to(current.parent)
+                read()
+            (root / "reports/alias").unlink()
             current.write_text(data({}))
             with self.assertRaisesRegex(ValueError, "invalid"):
                 read()
@@ -88,16 +139,23 @@ class Stability(unittest.TestCase):
             gate.compare([], Path(__file__), Path(__file__))
 
     @patch.object(gate.subprocess, "run")
+    @patch.object(gate, "MODULES", ("app",))
     def test_failed_jvm(self, run):
         path = Path(__file__)
         digest = gate.hashlib.sha256(path.read_bytes()).hexdigest()
         with patch.multiple(gate, COMPARATOR=digest, STDLIB=digest):
+            rows = ["app\tbaseline\t" + gate.baseline(BASE)[0] + "\n", "app\tcurrent\t" + gate.report(data(CARD))[0] + "\n"]
+            for incomplete in ([], rows[:1], rows[1:], rows + ["extra\tbaseline\tbad\n"]):
+                with self.assertRaisesRegex(ValueError, "comparison inputs"):
+                    gate.compare(incomplete, path, path)
+            run.assert_not_called()
             run.return_value.returncode = 137
-            self.assertEqual(gate.compare([], path, path), 137)
+            self.assertEqual(gate.compare(rows, path, path), 137)
             run.side_effect = FileNotFoundError("java")
             with self.assertRaises(FileNotFoundError):
-                gate.compare([], path, path)
+                gate.compare(rows, path, path)
 
+    @patch.object(gate, "MODULES", ("app",))
     def test_actual_comparator(self):
         cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
         comparator = next(cache.glob("com.github.skydoves/compose-stability-gradle/0.15.0/*/compose-stability-gradle-0.15.0.jar"), None)

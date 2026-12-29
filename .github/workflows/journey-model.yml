@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '43 9 * * *'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/journey-model.yml
+      - scripts/ci/test_journey_model_workflow.py
+      - scripts/ci/tandoor_journeys.py
+      - scripts/ci/test_tandoor_journeys.py
 permissions:
   contents: read
 concurrency:
@@ -10,25 +16,58 @@ concurrency:
   cancel-in-progress: false
 jobs:
   nightly:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       NINES_JOBS: '2'
+      NINES_APK: ${{ github.workspace }}/.tandoor/debug/androidApp/androidApp-debug.apk
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: true
       - run: python3 -m pip install PyYAML==6.0.3
       - run: scripts/journeys.sh audit
-      - run: scripts/journeys.sh build
+      - run: python3 -B -m unittest scripts.ci.test_tandoor_journeys scripts.ci.test_journey_model_workflow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: .journey-engine
+          persist-credentials: false
+      - name: Prepare pinned Tandoor and Android tools
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C .journey-engine rev-parse HEAD)" = "$ENGINE_SHA"
+          scratch="$RUNNER_TEMP/journey-model"
+          mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp"
+          mv .journey-engine "$scratch/tandoor"
+          cd "$scratch/tandoor/engine"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
       - run: docker pull "$APKSIM_IMAGE"
+      - name: Verify the locked debug APK and prepare the model journey launcher
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/journey-model"
+          env -i PATH="$scratch/tandoor/engine/target/release:$PATH" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            GRADLE_USER_HOME="$scratch/gradle" TANDOOR_STORE="$scratch/store" TANDOOR_CMDLINE_TOOLS=24.0 \
+            TANDOOR_STRICT_IMPORT=1 TANDOOR_THREADS=2 APKSIM_IMAGE="$APKSIM_IMAGE" \
+            python3 -B -m scripts.ci.tandoor_journeys --model-head "$GITHUB_SHA"
+          test -s "$NINES_APK"
+          test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
+      # PRs prove the session without reading or advancing the nightly baseline.
       - uses: actions/cache@v6
+        if: github.event_name != 'pull_request'
         with:
           path: build/nines/baseline
           key: nines-${{ github.ref }}-${{ github.run_id }}
@@ -36,7 +75,7 @@ jobs:
       - run: scripts/journeys.sh session
         id: session
       - run: scripts/journeys.sh nightly
-        if: ${{ !cancelled() && steps.session.outcome != 'skipped' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.session.outcome != 'skipped' }}
       - if: always()
         run: |
           if test -f build/nines/nightly/nightly.md; then
@@ -50,3 +89,6 @@ jobs:
             build/nines/session
             build/nines/nightly
           retention-days: 7
+      - name: Remove the private journey runtime
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/journey-model"

@@ -6,6 +6,15 @@ on:
     paths:
       - .github/workflows/tandoor.yml
       - .github/workflows/tandoor-release.yml
+      - scripts/ci/tandoor_bundle_*.py
+      - scripts/ci/test_tandoor_bundle_*.py
+      - scripts/ci/tandoor_debug_services.py
+      - scripts/ci/tandoor_services_locked.py
+      - scripts/ci/tandoor_services_mode.py
+      - scripts/ci/tandoor_services_overlay.py
+      - androidApp/build.gradle.kts
+      - gradle/libs.versions.toml
+      - scripts/ci/tandoor_preview.py
       - scripts/ci/tandoor_release.py
       - scripts/ci/tandoor_release_import.py
       - scripts/ci/test_tandoor_release.py
@@ -22,7 +31,7 @@ jobs:
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected) ||
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 45 || 120 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && matrix.check != 'release-fixture' && 45 || 120 }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,7 +39,9 @@ jobs:
         # Check both fallback and explicit release configurations without signing.
         check: >-
           ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
-              '["debug-lint","device","release-import","committed-debug"]' || '["release-import"]') }}
+              '["debug-lint","device","release-import","committed-debug","release-fixture"]' || '["release-import","committed-debug","release-fixture"]') }}
+    env:
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -41,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 2c09ccd2e65023678dd97c72a38784756e2cce1b
+          ref: ${{ env.ENGINE_SHA }}
           path: tandoor
           persist-credentials: false
 
@@ -59,7 +70,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2c09ccd2e65023678dd97c72a38784756e2cce1b
+          test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
@@ -80,12 +91,34 @@ jobs:
           mkdir -m 700 "$HOME" "$TMPDIR"
           case "$MODE" in
             committed-debug)
-              cd "$app"
-              TANDOOR_STRICT_IMPORT=1 tandoor check --gradle --android-only --variant debug
-              git diff --exit-code HEAD -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+              # Keep Gradle and Tandoor on the same isolated caches as the native model check.
+              git clone --quiet --no-local --no-tags --depth=1 "$app" "$scratch/app"
+              cd "$scratch/app"
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+                RUNNER_OS="$RUNNER_OS" HOME="$HOME" TMPDIR="$TMPDIR" \
+                JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.io.tmpdir=$TMPDIR" \
+                GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
+                TANDOOR_STRICT_IMPORT=1 "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
+                check --gradle --android-only --variant debug
+              git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
               ;;
             debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
             device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;
+            release-fixture)
+              cd "$app"
+              isolated=(env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
+                HOME="$HOME" TMPDIR="$TMPDIR" TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS"
+                GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_NUMBER="$GITHUB_RUN_NUMBER")
+              "${isolated[@]}" python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_bundle_*.py'
+              (
+                cd "$scratch"
+                "${isolated[@]}" curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+                  --output bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+                echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | "${isolated[@]}" sha256sum --check
+              )
+              "${isolated[@]}" TANDOOR_BUNDLETOOL="$scratch/bundletool.jar" python3 -I -B scripts/ci/tandoor_bundle_fixture.py
+              ;;
             release-import)
               python3 -B tests/homesafe.py "$app" --variant release --import-only
               python3 -I -B "$app/scripts/ci/tandoor_release_import.py"
