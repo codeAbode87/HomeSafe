@@ -119,7 +119,12 @@ jobs:
           tandoor build :androidApp --variant debug --locked --once
           touch "$RUNNER_TEMP/native-host-started"
           echo 'attempted=true' >> "$GITHUB_OUTPUT"
-          tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
+          tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json" || {
+            status=$?
+            python3 -I -B scripts/ci/tandoor_host_failure.py "$RUNNER_TEMP/host.json" 2>/dev/null ||
+              echo 'Native host tests failed: summary unavailable'
+            exit "$status"
+          }
           python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"
 
       # The engine XML includes process streams and exception messages. Keep
