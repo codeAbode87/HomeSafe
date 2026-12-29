@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import textwrap
 import unittest
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,6 +71,9 @@ class BenchmarkWorkflow(unittest.TestCase):
         self.assertIn('test "$(git -C tandoor rev-parse HEAD)" = "$ENGINE_SHA"', verify)
         self.assertIn("java-version: '21'", WORKFLOW)
         self.assertIn("'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'", WORKFLOW)
+        self.assertIn("'ndk;28.2.13676358'", WORKFLOW)
+        self.assertIn('test -x "$llvm/llvm-strip"', WORKFLOW)
+        self.assertIn('test -x "$llvm/llvm-objcopy"', WORKFLOW)
         self.assertIn("--locked --release -j 2 -p tandoor", WORKFLOW)
 
     def test_clean_environment_and_both_apks_required(self):
@@ -96,18 +99,66 @@ test "$5" = "${HOME%/home}/apks"
 ''')
             apk = scratch / "apks"
             apk.mkdir()
+            (root / "app").symlink_to(ROOT, target_is_directory=True)
+            self.assertIn("python3 -I -B app/scripts/ci/tandoor_benchmark_native.py", body)
+            body = body.replace("python3 -I -B", '"$REAL_PYTHON" -I -B')
             env = dict(PATH=str(tools) + os.pathsep + os.defpath, RUNNER_TEMP=str(root),
+                       REAL_PYTHON=sys.executable,
                        GITHUB_SHA="abc", JAVA_HOME="/jdk",
                        ANDROID_HOME="/sdk", UNTRUSTED_INPUT="must be dropped")
-            for mode in ("missing", "empty", "complete"):
+            for mode in ("missing", "empty", "bad-zip", "mismatch", "complete"):
                 if mode == "empty":
                     (apk / "gradle.apk").write_bytes(b"stub")
                     (apk / "tandoor.apk").touch()
-                elif mode == "complete":
+                elif mode == "bad-zip":
                     (apk / "tandoor.apk").write_bytes(b"stub")
+                elif mode in ("mismatch", "complete"):
+                    self.native_apk(apk / "gradle.apk")
+                    self.native_apk(apk / "tandoor.apk", mode)
                 result = subprocess.run(["bash", "-c", body], env=env, cwd=root,
                                         capture_output=True, timeout=5)
                 self.assertEqual(result.returncode == 0, mode == "complete", result.stderr)
+                self.assertEqual((scratch / "qualified.sha256").exists(), mode == "complete")
+
+    def native_apk(self, path, mode="reference"):
+        with ZipFile(path, "w") as archive:
+            abis = ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"]
+            if mode == "complete":
+                abis.reverse()
+            for abi in abis:
+                if mode == "missing-abi" and abi == "x86":
+                    continue
+                name = f"lib/{abi}/hidden.so"
+                data = {"mismatch": b"1235", "empty": b""}.get(mode, b"1234")
+                archive.writestr(name, data, ZIP_DEFLATED if mode == "compressed" else ZIP_STORED)
+                if mode == "duplicate":
+                    with self.assertWarns(UserWarning):
+                        archive.writestr(name, data)
+            if mode == "extra":
+                archive.writestr("lib/x86/extra.so", b"more")
+            if mode == "too-many":
+                for i in range(1021):
+                    archive.writestr(f"lib/x86/extra{i}.so", b"more")
+            if mode == "unknown-abi":
+                archive.writestr("lib/other/hidden.so", b"more")
+            archive.writestr("classes.dex", mode)
+
+    def test_private_native_inventory(self):
+        check = ROOT / "scripts/ci/tandoor_benchmark_native.py"
+        with TemporaryDirectory() as temp:
+            for mode in ("complete", "empty", "missing-abi", "duplicate", "unknown-abi",
+                         "compressed", "mismatch", "extra", "too-many"):
+                with self.subTest(mode=mode):
+                    # Equally malformed archives must also fail.
+                    both = mode in ("empty", "missing-abi", "duplicate", "unknown-abi", "too-many")
+                    self.native_apk(Path(temp) / "gradle.apk", mode if both else "reference")
+                    self.native_apk(Path(temp) / "tandoor.apk", mode)
+                    result = subprocess.run([sys.executable, "-I", "-B", check, temp],
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(result.returncode == 0, mode == "complete")
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr, "" if mode == "complete" else
+                                     "Invalid or mismatched benchmark native libraries\n")
 
     def test_headless_gate_receives_only_local_qualified_pair(self):
         body = script("Compare Gradle and Tandoor cold launches with fake Frigate")

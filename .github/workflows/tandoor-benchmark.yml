@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/tandoor-benchmark.yml'
       - 'scripts/ci/test_tandoor_benchmark.py'
+      - 'scripts/ci/tandoor_benchmark_native.py'
       - 'scripts/ci/tandoor_benchmark_server.py'
       - 'scripts/ci/tandoor_benchmark_smoke.py'
       - 'scripts/journeys.sh'
@@ -74,7 +75,10 @@ jobs:
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/benchmark"
-          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools' 'ndk;28.2.13676358'
+          llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$llvm/llvm-strip"
+          test -x "$llvm/llvm-objcopy"
           CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
           install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
           # Discard the job's compiler intermediates before the two R8 builds.
@@ -94,6 +98,8 @@ jobs:
             python3 -B tandoor/engine/tests/homesafe_benchmark.py app --startup-output "$scratch/apks"
           test -s "$scratch/apks/gradle.apk"
           test -s "$scratch/apks/tandoor.apk"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -I -B app/scripts/ci/tandoor_benchmark_native.py "$scratch/apks"
           (cd "$scratch/apks" && shasum -a 256 gradle.apk tandoor.apk > "$scratch/qualified.sha256")
           git -C app diff --exit-code --quiet "$GITHUB_SHA"
 
