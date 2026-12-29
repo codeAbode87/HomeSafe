@@ -67,9 +67,9 @@ def _module(root):
 def _read(root):
     app = _module(root)
     # Variant-specific files can override the module file in either builder.
-    for name in ("debug", "main"):
+    for name in ("", "main", "debug", "Debug"):
         folder = app / "src" / name
-        if (app / "src").is_symlink() or folder.is_symlink() or os.path.lexists(folder / _NAME):
+        if folder.is_symlink() or os.path.lexists(folder / _NAME):
             _invalid()
     try:
         fd = os.open(app / _NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)

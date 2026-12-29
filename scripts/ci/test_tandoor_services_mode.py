@@ -75,10 +75,18 @@ class ServicesModeTest(unittest.TestCase):
         os.link(other, self.config)
         self.reject()
         other.unlink()
-        override = self.config.parent / "src/debug/google-services.json"
-        override.parent.mkdir(parents=True)
-        override.write_bytes(self.config.read_bytes())
-        self.reject()
+        for variant in ("", "main", "debug", "Debug"):
+            for path in (self.config, self.target):
+                override = path.parent / "src" / variant / "google-services.json"
+                override.parent.mkdir(parents=True, exist_ok=True)
+                override.write_bytes(self.config.read_bytes())
+                if path == self.config:
+                    self.reject()
+                else:
+                    with self.assertRaises(ValueError):
+                        stage(self.source, self.project)
+                    self.assertFalse(self.target.exists())
+                override.unlink()
 
     def test_no_destination_overwrite_or_alias(self):
         self.config.write_text(json.dumps(synthetic_config()))
