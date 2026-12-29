@@ -80,6 +80,22 @@ class Cache(unittest.TestCase):
         store.restore(self.cache, self.copy)
         store.compare(self.cache, set(), self.after)
 
+    def test_file_checks_apply_to_same_run_readback_and_independent_replay(self):
+        store.save(self.cache, self.source, self.before, self.after)
+        store.validate_files(self.cache)
+        self.reject_restore()  # This run can check the files but cannot claim a replay.
+        os.environ["GITHUB_RUN_ID"] = "124"
+        for path in (self.cache, self.packed, self.receipt):
+            mode = path.stat().st_mode & 0o777
+            for extra in (0o040, 0o002):
+                path.chmod(mode | extra)
+                with self.assertRaises(ValueError):
+                    store.validate_files(self.cache)
+                self.reject_restore()
+            path.chmod(mode)
+        store.restore(self.cache, self.copy)
+        self.assertEqual(self.copy.read_bytes(), self.source.read_bytes())
+
     def test_wrong_context_and_same_run_replay(self):
         self.record()
         for key, value in (("GITHUB_EVENT_NAME", "pull_request"), ("GITHUB_REF", "refs/heads/feature"),

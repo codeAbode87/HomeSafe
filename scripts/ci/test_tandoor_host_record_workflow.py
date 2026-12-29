@@ -105,7 +105,13 @@ test ! -e "$AXIOM_HOME/fail"
             return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.com",
                                             "-c", "commit.gpgsign=false", *args], cwd=self.app, text=True).strip()
         git("init", "-q")
-        git("commit", "--allow-empty", "-qm", "fixture")
+        # Exercise the real isolated file validator around the fake capture.
+        scripts = self.app / "scripts/ci"
+        scripts.mkdir(parents=True)
+        for name in ("host_record_cache", "axiom_control", "host_parity", "hosts"):
+            shutil.copy(Path(__file__).with_name(f"tandoor_{name}.py"), scripts)
+        git("add", "scripts")
+        git("commit", "-qm", "fixture")
         self.env = dict(PATH=os.environ["PATH"], RUNNER_TEMP=str(self.root), GITHUB_WORKSPACE=str(self.root),
                         JAVA_HOME="/jdk", ANDROID_HOME="/sdk", TANDOOR_HEAP="3g", TANDOOR_THREADS="2",
                         TANDOOR_CMDLINE_TOOLS="24.0", AXIOM_HOME=str(self.root), PRIVATE_SENTINEL="secret",
@@ -132,6 +138,36 @@ test ! -e "$AXIOM_HOME/fail"
         self.run_step("Qualify native host recording or replay", MODE="replay", HIT="true", GITHUB_RUN_ID="2")
         (self.cache / "receipt.json").write_text("another run")
         self.run_step("Require the exact recorded bytes", ok=False, HIT="true")
+
+    def test_readback_rejects_unsafe_restored_files_even_with_matching_bytes(self):
+        self.assertIn("working-directory: app", step("Require the exact recorded bytes"))
+        self.run_step("Qualify native host recording or replay", MODE="record", HIT="")
+        self.run_step("Move the original record aside")
+        original = self.scratch / "original"
+        shutil.copytree(original, self.cache)
+
+        def reject():
+            self.run_step("Require the exact recorded bytes", ok=False, HIT="true")
+
+        for path in (self.cache, self.cache / "golden.axb", self.cache / "receipt.json"):
+            mode = path.stat().st_mode & 0o777
+            path.chmod(mode | 0o040)
+            reject()
+            path.chmod(mode)
+        extra = self.cache / "witness"
+        extra.touch()
+        reject()
+        extra.unlink()
+        receipt = self.cache / "receipt.json"
+        receipt.unlink()
+        receipt.hardlink_to(original / "receipt.json")
+        reject()
+        receipt.unlink()
+        receipt.symlink_to(original / "receipt.json")
+        reject()
+        receipt.unlink()
+        receipt.mkdir(mode=0o700)
+        reject()
 
     def test_no_fallback_or_collision(self):
         for mode, hit in (("replay", "false"), ("replay", ""), ("record", "true"), ("record", "false")):

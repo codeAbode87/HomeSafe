@@ -133,16 +133,7 @@ jobs:
           if [[ "$MODE" == check ]]; then
             test ! -e "$cache" && test ! -L "$cache" || exit 1
           elif [[ "$MODE" == record ]]; then
-            python3 -I -B - "$cache" <<'PY'
-          from pathlib import Path
-          import sys
-          cache = Path(sys.argv[1])
-          if cache.resolve(strict=True) != cache or cache.stat().st_mode & 0o077 or {p.name for p in cache.iterdir()} != {"golden.axb", "receipt.json"}:
-              sys.exit("Unexpected cache contents")
-          for p in cache.iterdir():
-              if p.is_symlink() or not p.is_file() or p.stat().st_mode & 0o077 or p.stat().st_nlink != 1 or not p.stat().st_size:
-                  sys.exit("Invalid cache file")
-          PY
+            python3 -I -B scripts/ci/tandoor_host_record_cache.py "$cache"
           fi
 
       - name: Save this run's golden and receipt
@@ -168,6 +159,7 @@ jobs:
           fail-on-cache-miss: true
 
       - name: Require the exact recorded bytes
+        working-directory: app
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
         env:
           HIT: ${{ steps.saved.outputs.cache-hit }}
@@ -175,10 +167,8 @@ jobs:
           set -euo pipefail
           test "$HIT" = true
           cache="$RUNNER_TEMP/host-record-cache"
-          test ! -L "$cache"
+          python3 -I -B scripts/ci/tandoor_host_record_cache.py "$cache"
           for item in golden.axb receipt.json; do
-            test ! -L "$cache/$item"
-            test -f "$cache/$item"
             cmp -s "$RUNNER_TEMP/host-record/original/$item" "$cache/$item"
           done
 

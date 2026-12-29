@@ -5,12 +5,15 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from tempfile import NamedTemporaryFile
 
 if __package__:
     from .tandoor_axiom_control import CONTROL_CLASS, EXPECTED
     from .tandoor_host_parity import require, unique_fields
 else:
+    if __name__ == "__main__":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     from tandoor_axiom_control import CONTROL_CLASS, EXPECTED
     from tandoor_host_parity import require, unique_fields
 
@@ -120,15 +123,20 @@ def save(cache: Path, golden: Path, unchanged: set[str], edited: set[str]):
         raise
 
 
-def recorded(cache):
-    run, inputs = context()
+def validate_files(cache):
+    """Check the same private envelope before upload, after readback and at replay."""
     require(cache.resolve(strict=True) == cache and cache.is_dir())
     require({p.name for p in cache.iterdir()} == {PACKED, RECEIPT})
     for path in (cache, cache / PACKED, cache / RECEIPT):
         require(not path.is_symlink() and path.stat().st_mode & 0o077 == 0)
-    path = cache / RECEIPT
-    regular(path, 8192)
-    raw = path.read_bytes()
+    regular(cache / PACKED, MAX_GOLDEN)
+    regular(cache / RECEIPT, 8192)
+
+
+def recorded(cache):
+    run, inputs = context()
+    validate_files(cache)
+    raw = (cache / RECEIPT).read_bytes()
     record = json.loads(raw, object_pairs_hook=unique_fields)
     require(type(record) is dict and set(record) == {"version", "run", "inputs", "golden", "selections"})
     require(raw == canonical(record) and type(record["version"]) is int and record["version"] == 1)
@@ -153,3 +161,13 @@ def compare(cache: Path, unchanged: set[str], edited: set[str]):
     record = recorded(cache)
     packed(cache / PACKED, expected=record["golden"])
     require(selections(unchanged, edited) == record["selections"])
+
+
+if __name__ == "__main__":
+    # Recording compares both files byte-for-byte to this run's originals.
+    # Only independent replay may consume the receipt through recorded().
+    try:
+        directory, = sys.argv[1:]
+        validate_files(Path(directory))
+    except Exception:
+        sys.exit("Invalid host cache files")
