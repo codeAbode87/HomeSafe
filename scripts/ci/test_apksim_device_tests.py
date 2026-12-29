@@ -172,13 +172,20 @@ class SelectionTest(unittest.TestCase):
 
 FAKE_INSTRUMENT = """
 import json, sys
+from pathlib import Path
 args = sys.argv[1:]
 with open("calls.jsonl", "a") as f:
     f.write(json.dumps(args) + "\\n")
 fails = "FAILS_ALONE" in open("mode").read() or "--isolate" not in args
 broken = ("androidApp" if "E2E_RETRY" in open("mode").read() else "core-data") in args[0] and fails
-with open(args[args.index("--xml") + 1], "w") as f:
-    f.write('<testsuite><testcase classname="a.T" name="one">'
+xml = Path(args[args.index("--xml") + 1])
+suite = xml.stem.removesuffix("-rerun")
+cls = suite + ".T" if "RECORD" in open("mode").read() else "a.T"
+if "--jvm" in args and suite != "shared":
+    path = args[-1].split(",out=")[1].split(",")[0].replace("{pid}", "123")
+    Path(path).write_text(json.dumps({"test": cls + "#one"}) + "\\n")
+with xml.open("w") as f:
+    f.write(f'<testsuite><testcase classname="{cls}" name="one">'
             + ('<failure message="boom">boom</failure>' if broken else "") + "</testcase></testsuite>")
 """
 
@@ -275,6 +282,116 @@ class OneProcessTest(unittest.TestCase):
         done, _, _ = self.run_script("--one-process", mode="FAILS_ALONE")
         self.assertEqual(1, done.returncode)
         self.assertNotIn(script.LEAKED, done.stdout)
+
+
+class NativeRecordingTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve()
+        self.scratch = self.root / ".snapshot"
+        self.scratch.mkdir(mode=0o700)
+        self.record = self.scratch / "recording"
+        scripts = self.root / "scripts/ci"
+        scripts.mkdir(parents=True)
+        for name in ("apksim-device-tests", "tandoor_device_apks", "tandoor_device_stage",
+                     "tandoor_device_parity", "tandoor_host_parity", "tandoor_hosts"):
+            shutil.copy(Path(HERE, name + ".py"), scripts)
+        self.runner = scripts / "apksim-device-tests.py"
+        (self.root / "libexec").mkdir()
+        for jar in ("axiom-agent-all.jar", "axiom-boot.jar"):
+            (self.root / "libexec" / jar).touch()
+        lock = "[import scope]\nandroid\n"
+        for module in ("core-model", "core-data", "shared", "app", "androidApp"):
+            (self.root / module).mkdir()
+            (self.root / module / "tandoor.xdl").touch()
+            lock += (f"[compile :{module}@androidTest debug]\n[runtime :{module}@androidTest debug]\n:{module}\n"
+                     f"[compile :{module} debug]\n[runtime :{module} debug]\n")
+            self.compile(module, "homesafe/Prod")
+            self.compile(module + "@androidTest", "homesafe/Test")
+        self.compile("app@androidTest", JOURNEY.replace(".", "/"))
+        (self.root / "tandoor.lock").write_text(lock)
+        (self.root / "instrument.py").write_text(FAKE_INSTRUMENT)
+
+    def compile(self, module, cls):
+        path = self.root / ".tandoor/debug" / module / "kotlin" / (cls + ".class")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"\xca\xfe\xba\xbe")
+
+    def record_run(self, *args, mode=""):
+        (self.root / "mode").write_text("RECORD " + mode)
+        env = {**os.environ, "APKSIM_INSTRUMENT": f"{sys.executable} instrument.py",
+               "GITHUB_STEP_SUMMARY": str(self.root / "summary")}
+        return subprocess.run([sys.executable, "-B", self.runner, "-", self.scratch / "results",
+                               "--isolate-e2e", "--record", self.record, "--axiom-home", self.root, *args],
+                              env=env, capture_output=True, text=True)
+
+    def test_records_each_suite_and_its_retry_except_installed_app(self):
+        stale = self.root / "app/build/classes/kotlin/android/main/outside"
+        stale.mkdir(parents=True)
+        (stale / "Stale.class").touch()
+        result = self.record_run()
+        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+        calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
+        self.assertEqual(len(calls), 7)
+        for call in calls:
+            name = Path(call[call.index("--xml") + 1]).stem
+            if name == "e2e":
+                self.assertEqual(call[call.index("--isolate"):], [*script.isolation_args(True), "--grant-permissions"])
+                continue
+            self.assertEqual(call[-3:-1], ["--", "--jvm"])
+            self.assertIn(f"/{name}-{{pid}}.jsonl,packages={script.RECORDED_PACKAGES},isolation=jvm,env=android", call[-1])
+        self.assertTrue((self.record / "witness/core-data-rerun-123.jsonl").exists())
+        rows = (self.record / "suites.tsv").read_text().splitlines()
+        self.assertEqual(len(rows), 6)
+        self.assertIn("e2e.T#one\te2e\talways", rows)
+        self.assertIn("shared.T#one\tshared\talways", rows)
+        self.assertIn("app.T#one\tapp\twitness", rows)
+        self.assertFalse((self.root / "summary").exists())
+
+    def test_installed_app_retry_stays_isolated_unrecorded_and_fails(self):
+        result = self.record_run(mode="E2E_RETRY FAILS_ALONE")
+        self.assertEqual(1, result.returncode)
+        calls = [json.loads(line) for line in (self.root / "calls.jsonl").read_text().splitlines()]
+        isolated = [call for call in calls if call[0] != call[1]]
+        self.assertEqual(len(isolated), 2)
+        for call in isolated:
+            self.assertNotIn("--jvm", call)
+            self.assertIn("--grant-permissions", call)
+            self.assertIn("--keep-class-errors", call)
+
+    def test_native_runtime_and_cli_must_be_complete_before_launch(self):
+        for args in (("--one-process",), ("--selected", "a", "--suites", "b"), ("--axiom-home", "")):
+            self.assertNotEqual(0, self.record_run(*args).returncode)
+        self.compile("shared", "homesafeevil/Unknown")
+        self.assertIn("RECORDED_PACKAGES", self.record_run().stderr)
+        shutil.rmtree(self.root / ".tandoor/debug/shared")
+        self.assertNotEqual(0, self.record_run().returncode)
+        self.assertFalse((self.root / "calls.jsonl").exists())
+
+    def test_unsafe_destinations_rejected_without_deleting_existing_files(self):
+        self.scratch.rmdir()
+        self.scratch.symlink_to(self.root)
+        self.assertNotEqual(0, self.record_run().returncode)
+        self.scratch.unlink()
+        self.scratch.mkdir(mode=0o700)
+        self.record.mkdir()
+        sentinel = self.record / "existing"
+        sentinel.touch()
+        for folder in (self.root, self.root.parent, self.record):
+            self.assertNotEqual(0, self.record_run("--record", str(folder)).returncode)
+            self.assertTrue(sentinel.exists())
+        self.assertFalse((self.root / "calls.jsonl").exists())
+
+    def test_witness_paths_and_suite_ownership(self):
+        witness = self.scratch / "app-1.jsonl"
+        witness.write_text('{"test":"a.T#one"}\n')
+        with self.assertRaises(SystemExit):
+            script.validate_witnesses(self.scratch, [("a.T#one", "shared"), ("b.T#one", "app")])
+        witness.unlink()
+        witness.symlink_to(self.root / "tandoor.lock")
+        with self.assertRaises(SystemExit):
+            script.validate_witnesses(self.scratch, [("a.T#one", "app")])
 
 
 class PinTest(unittest.TestCase):
