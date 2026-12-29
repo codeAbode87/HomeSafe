@@ -41,6 +41,11 @@ class NightlyLintWorkflow(unittest.TestCase):
         self.assertIn("name: lint-reports\n          path: androidApp/build/reports/lint-results-debug.*\n"
                       "          retention-days: 14", NIGHT)
         self.assertEqual(NIGHT.count("upload-artifact"), 1)
+        self.assertEqual(NIGHT.count("uses: aglose/greenlight@"), 1)
+        self.assertIn("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0", NIGHT)
+        self.assertIn("version: v0.6.0", NIGHT)
+        self.assertIn("GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path }}", NIGHT)
+        self.assertIn("GREENLIGHT_VERSION: ${{ steps.gate.outputs.version }}", NIGHT)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -50,7 +55,11 @@ class NightlyLintWorkflow(unittest.TestCase):
         (self.app / "androidApp").mkdir(parents=True)
         self.services = self.app / "androidApp/google-services.json"
         self.scratch = self.root / "nightly-lint"
-        self.env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
+        greenlight = self.root / "greenlight"
+        greenlight.write_text("#!/bin/bash\nexit 1\n")
+        greenlight.chmod(0o700)
+        self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
+                        PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
                         JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
 
     def invoke(self, name, **env):
@@ -72,6 +81,19 @@ class NightlyLintWorkflow(unittest.TestCase):
         self.services.unlink()
         self.assertNotEqual(self.invoke(step, GOOGLE_SERVICES_JSON="!").returncode, 0)
 
+    def test_compare_refuses_missing_or_shadowed_greenlight(self):
+        binary = self.scratch / "tandoor/engine/target/release/python3"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("#!/bin/bash\ntouch invoked\n")
+        binary.chmod(0o700)
+        self.assertNotEqual(self.invoke("Compare locked", GREENLIGHT_VERSION="latest").returncode, 0)
+        binary.with_name("greenlight").symlink_to(binary)
+        self.assertNotEqual(self.invoke("Compare locked").returncode, 0)
+        binary.with_name("greenlight").unlink()
+        (self.root / "greenlight").unlink()
+        self.assertNotEqual(self.invoke("Compare locked").returncode, 0)
+        self.assertFalse((self.app / "invoked").exists())
+
     def test_compare_without_inherited_tokens_and_cleanup_after_failure(self):
         binary = self.scratch / "tandoor/engine/target/release/python3"
         binary.parent.mkdir(parents=True)
@@ -82,6 +104,7 @@ test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${ORG_GRADLE_PROJECT_fake-}"
 test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s"
 test "$TMPDIR" = "$(dirname "$HOME")/tmp"
 test -d "$TMPDIR"
+test "$(command -v greenlight)" = "$(dirname "$(dirname "$HOME")")/greenlight"
 test -s androidApp/google-services.json
 exit 17
 """ % self.env["GITHUB_SHA"])
@@ -107,4 +130,6 @@ exit 17
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = self.app / "calls"
             self.assertIn("issue create --title Nightly Android lint: " + expected, calls.read_text())
+            if parity == "failure":
+                self.assertIn("native Greenlight gate", (self.app / "body.md").read_text())
             calls.unlink()

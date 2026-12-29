@@ -15,6 +15,9 @@ on:
       - 'scripts/ci/test_tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_workflow.py'
       - 'scripts/ci/tandoor_greenlight.py'
+      - 'scripts/ci/test_tandoor_greenlight.py'
+      - 'greenlight.toml'
+      - 'config/greenlight/**'
       - 'androidApp/lint-baseline.xml'
 
 permissions:
@@ -53,14 +56,28 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
+      - name: Install Greenlight for the private native gate
+        id: greenlight
+        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
+        with:
+          version: v0.6.0
+          cache: 'false'
+          args: ''
+
       - name: Test the adapters and compare full debug lint
         working-directory: app
+        env:
+          GREENLIGHT_BIN: ${{ steps.greenlight.outputs.binary-path }}
+          GREENLIGHT_VERSION: ${{ steps.greenlight.outputs.version }}
         run: |
           set -euo pipefail
           scratch="$(mktemp -d "$RUNNER_TEMP/lint.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           mkdir -m 700 "$scratch/home" "$scratch/tmp"
           engine="$GITHUB_WORKSPACE/tandoor/engine"
+          test "$GREENLIGHT_VERSION" = v0.6.0
+          test -x "$GREENLIGHT_BIN"
+          test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
           isolated() {
             env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
               HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
@@ -71,7 +88,8 @@ jobs:
               "$@"
           }
           isolated python3 -B -m unittest scripts.ci.test_tandoor_lint_workflow scripts.ci.test_tandoor_lint_parity \
-            scripts.ci.test_tandoor_nightly_lint_workflow scripts.ci.test_tandoor_nightly_lint
+            scripts.ci.test_tandoor_nightly_lint_workflow scripts.ci.test_tandoor_nightly_lint \
+            scripts.ci.test_tandoor_greenlight
           check_inputs() {
             isolated python3 -B - "$GITHUB_SHA" <<'PYTHON'
           import os, sys
