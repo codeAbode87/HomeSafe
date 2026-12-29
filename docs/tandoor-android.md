@@ -264,12 +264,7 @@ scripts/ci/tandoor_model.sh "$(command -v tandoor)" "$(git rev-parse HEAD)" "$(m
 ```
 
 A difference names the field and both values. Gradle knows the `preview`
-build type only with `-PpreviewType=true`, which the script passes. The
-[preview comparison](#preview-apk-delivery) checks the finished APK against
-Gradle's `release` with `-PpreviewBuild=true`.
-
-The Android comparison workflow runs the same drift check.
-A successful debug build does not qualify a release.
+build type only with `-PpreviewType=true`, which the script passes. A successful debug build does not qualify a release.
 
 ## Baseline Profile qualification
 

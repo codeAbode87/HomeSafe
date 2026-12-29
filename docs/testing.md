@@ -208,7 +208,7 @@ unreadable diffs. Device tests still run on apksim. Same-repository PR compariso
 push or manual CI run on `main` build both benchmark APKs with pinned Tandoor using
 [each revision’s tracked model](tandoor-android.md#cold-launch-benchmark-model).
 These runs bypass the Actions APK cache and fail if the base is unavailable.
-Fork PRs and manual CI runs outside `main` use Gradle and can reuse matching cached APKs. The
+Fork PRs and manual CI runs outside `main` build the same way. The
 [startup gate](webrtc-live.md#cold-launch-regression-gate-ci) launches both builds on apksim outside
 the test runner, so it times real work and not the tests' simulated clock.
 
@@ -324,9 +324,8 @@ the build and journey. It cannot update the committed profiles.
    the production Firebase client. The sign-in account belongs to the fake
    Frigate server on the runner, reachable at `http://10.0.2.2:8971`.
    - On a fresh API 34 emulator, Tandoor runs `BaselineProfileGenerator`
-     against the `nonMinifiedRelease` app after comparing both APKs with
-     independent Gradle builds. Gradle also checks the AndroidX merge
-     using the same capture.
+     against the `nonMinifiedRelease` app after checking both APKs. The
+     pinned AndroidX merge task then checks the same capture.
    - go2rtc serves ffmpeg test streams for `front_door`, `driveway`,
      `driveway_sub` and `back_yard` so the app can make a WebRTC connection.
      If the fake cameras change, update the `streams` array in

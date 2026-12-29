@@ -3,7 +3,7 @@
 Every push to `main` that gets a green CI publishes a signed Android App Bundle to the
 **internal testing** track. The job is `publish-internal` in
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml); it runs only after every Android,
-Gradle, unit-test, greenlight and relay job has passed, so a failing test never reaches a tester's phone. It doesn't wait
+unit-test, greenlight and relay job has passed, so a failing test never reaches a tester's phone. It doesn't wait
 for the iOS jobs: nothing in the bundle comes from them, so a slow Mac or a red iOS run leaves
 `ci-green` red without holding the Play build back. A dependency update the automation merges sets off
 no push run (see [dependency-updates.md](dependency-updates.md)), so CI is started on `main` for
@@ -13,7 +13,7 @@ When `main` didn't move between a pull request's CI run and its merge, the code 
 exactly what that run tested. `ci-green` records the tree (git's hash of every file) it passed on
 as a `ci-green tree` status on the pull request's head. `main`'s run compares it with its own (the
 `already-tested` job, [`scripts/ci/already-tested.sh`](../scripts/ci/already-tested.sh)), and on a
-match it skips iOS. The Gradle, relay and device jobs still run. Every CI run on `main`
+match it skips iOS. The build, relay and device jobs still run. Every CI run on `main`
 also requires the [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci) to
 build the benchmark pair, exercise optimized sign-in and compare launches before Play
 publication. If the trees differ or the check cannot read them, iOS runs too.
@@ -128,7 +128,7 @@ lets you add a required reviewer later if you ever want a human to approve a pub
 | `PLAY_SERVICE_ACCOUNT_JSON` | the whole service-account JSON key file, verbatim |
 | `GOOGLE_SERVICES_JSON` | `androidApp/google-services.json`, base64-encoded |
 
-`GOOGLE_SERVICES_JSON` already exists — the `gradle` matrix jobs use it. Copy it into the
+`GOOGLE_SERVICES_JSON` already exists — the debug build and nightly lint use it. Copy it into the
 environment as well, or the publish job will not see it.
 
 To produce the two base64 values on this Mac (the `-w0`-less form is the macOS one; both files are
