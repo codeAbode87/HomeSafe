@@ -5508,7 +5508,7 @@ androidx.test.services:test-services:1.6.0
 
 [import]
 debug
-33a2d263e798022e63e40dc8cf27b80c
+a592cb5ab4a263c0bb4f8c33bfee8818
 
 [import scope]
 android
@@ -5517,7 +5517,7 @@ android
 desktopApp
 
 [jvmApplication :fake-frigate]
-5bdb80a5e8b0b2f9d03103df7b74a40c
+13486b3eb20e4bd0c664d792ee7fa134
 
 [made for]
 bb636861172a2e5c

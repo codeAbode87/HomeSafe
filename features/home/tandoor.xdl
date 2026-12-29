@@ -11,7 +11,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api ["org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
+    api [:libs.kotlin.stdlib]
     implementation [
       :projects.shared,
       :projects.icons,
@@ -31,8 +31,8 @@ kmpLibrary {
       :libs.kotlinx.datetime,
       :libs.coil.compose,
       :libs.coil.network.ktor3,
-      "dev.zacsweers.metro:runtime:1.6.1",
-      "com.github.skydoves:compose-stability-runtime:0.15.0",
+      :libs.metro.runtime,
+      :libs.compose.stability.runtime,
     ]
   }
   commonTest {
@@ -49,20 +49,20 @@ kmpLibrary {
       :libs.androidx.activity.compose,
       :libs.androidx.work.runtime,
       :libs.ktor.client.okhttp,
-      "dev.zacsweers.metro:runtime:1.6.1",
+      :libs.metro.runtime,
     ]
   }
-  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.1"] }
+  androidHostTest { implementation [:libs.metro.runtime] }
   androidDeviceTest {
     implementation [
       :libs.compose.uiTestManifest,
       :libs.androidx.espresso.core,
       :libs.androidx.testExt.junit,
-      "dev.zacsweers.metro:runtime:1.6.1",
+      :libs.metro.runtime,
     ]
   }
 
   compose { stabilityFiles ["compose_stability_config.conf"] }
-  metro { version "1.6.1" }
+  metro { version :libs.versions.metro }
   serialization {}
 }

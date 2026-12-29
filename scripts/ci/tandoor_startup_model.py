@@ -4,10 +4,10 @@ import re
 import subprocess
 
 
-# Reviewed at 7af8e4a486cd478fb243fb4f2d90ba1737a46e24. Check configuration-time
+# Reviewed at d5926e3f64190dbe136c164fd258bdc748cd0664. Check configuration-time
 # source reads before updating this pin. The preview scanner runs as a task
 # action, outside benchmarkRelease model extraction.
-CONFIG_SHA256 = "9b9da11af5c082be73d6cf5f7921745ac9bf84fc090346f98764827ce8bfa8d6"
+CONFIG_SHA256 = "f1597a1c1fd0f319f9c829bc7152e18c21bc1700166154a791730ed10a0562bb"
 
 KMP = rb"(?:app|core-data|core-model|database|icons|kit|shared|features/(?:atlas|car3d|charging|finance|fitness|home|packages|weather))"
 SOURCE = re.compile(

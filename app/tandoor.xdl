@@ -25,7 +25,7 @@ kmpLibrary {
       :projects.car3d,
       :projects.kit,
       :libs.metrox.viewmodel.compose,
-      "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
+      :libs.kotlin.stdlib,
     ]
     implementation [
       :libs.compose.runtime,
@@ -46,8 +46,8 @@ kmpLibrary {
       :libs.kotlinx.datetime,
       :libs.coil.compose,
       :libs.coil.network.ktor3,
-      "dev.zacsweers.metro:runtime:1.6.1",
-      "com.github.skydoves:compose-stability-runtime:0.15.0",
+      :libs.metro.runtime,
+      :libs.compose.stability.runtime,
     ]
   }
   commonTest {
@@ -59,24 +59,20 @@ kmpLibrary {
     ]
   }
   androidMain {
-    implementation [
-      :libs.androidx.activity.compose,
-      :libs.androidx.tracing,
-      "dev.zacsweers.metro:runtime:1.6.1",
-    ]
+    implementation [:libs.androidx.activity.compose, :libs.androidx.tracing, :libs.metro.runtime]
   }
-  androidHostTest { implementation ["dev.zacsweers.metro:runtime:1.6.1"] }
+  androidHostTest { implementation [:libs.metro.runtime] }
   androidDeviceTest {
     implementation [
       :libs.compose.uiTestManifest,
       :libs.androidx.espresso.core,
       :projects.fake-frigate,
       :libs.androidx.testExt.junit,
-      "dev.zacsweers.metro:runtime:1.6.1",
+      :libs.metro.runtime,
     ]
   }
 
   compose { stabilityFiles ["compose_stability_config.conf"] }
-  metro { version "1.6.1" }
+  metro { version :libs.versions.metro }
   serialization {}
 }

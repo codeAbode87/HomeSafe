@@ -10,7 +10,7 @@ kmpLibrary {
     minSdk 33
   }
   commonMain {
-    api ["org.jetbrains.kotlin:kotlin-stdlib:2.5.0"]
+    api [:libs.kotlin.stdlib]
     implementation [
       :projects.shared,
       :libs.compose.runtime,
@@ -22,7 +22,7 @@ kmpLibrary {
       :libs.compose.uiToolingPreview,
       :libs.navigationevent.compose,
       :libs.androidx.lifecycle.runtimeCompose,
-      "com.github.skydoves:compose-stability-runtime:0.15.0",
+      :libs.compose.stability.runtime,
     ]
   }
   commonTest {
