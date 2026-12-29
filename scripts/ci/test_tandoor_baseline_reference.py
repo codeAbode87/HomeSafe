@@ -60,7 +60,7 @@ class Reference(unittest.TestCase):
             file.write_bytes(data)
 
     def write_proof(self):
-        self.proof.write_text(json.dumps(dict(sha=SHA, lock=gate.digest(self.lock), weather=gate.weather_evidence(self.root),
+        self.proof.write_text(json.dumps(dict(sha=SHA, lock=gate.digest(self.lock), **gate.inputs(self.root),
                                               pair={key: gate.digest(p) for key, p in self.native.items()})))
 
     def tool(self, cwd, env, name, *args):
@@ -107,6 +107,42 @@ class Reference(unittest.TestCase):
         self.compare.assert_called_once()
         self.assertFalse(self.ref.exists())
         self.assertTrue(self.lock.is_file())
+        self.assertEqual((self.work / "reference.sha256").read_text(), gate.digest(self.proof) + "\n")
+        with self.assertRaises(gate.Blocked):
+            reference.verify(self.source, self.work, SHA)
+        self.build.assert_called_once()
+
+    def test_services_must_match_and_generate_correct_reference_values(self):
+        services = self.work / "input.json"
+        gate.firebase.fixture(services)
+        gate.firebase.stage(self.root, services)
+        self.write_proof()
+        values = self.native["apk"].parent / "generated-res/google-services/values/values.xml"
+        values.parent.mkdir(parents=True)
+        expected = gate.firebase._expected(services.read_bytes())
+        values.write_text("<resources>" + "".join(
+            f'<string name="{k}" translatable="false">{v}</string>' for k, v in expected.items()) + "</resources>")
+        with self.assertRaisesRegex(gate.Blocked, "reference inputs"):
+            reference.verify(self.source, self.work, SHA)
+        self.build.assert_not_called()
+
+        def assemble(*args, **kwargs):
+            self.gradle(*args, **kwargs)
+            self.assertEqual(gate.firebase.evidence(self.ref), gate.digest(services))
+            xml = self.ref / "androidApp/build/generated/res/processNonMinifiedReleaseGoogleServices/values/values.xml"
+            xml.parent.mkdir(parents=True)
+            xml.write_bytes(b"<resources/>" if invalid else values.read_bytes())
+
+        self.build.side_effect = assemble
+        invalid = True
+        with self.assertRaisesRegex(gate.Blocked, "Google Services"):
+            reference.verify(self.source, self.work, SHA, services=services)
+        self.assertFalse((self.work / "reference.sha256").exists())
+        self.compare.assert_not_called()
+        invalid = False
+        reference.verify(self.source, self.work, SHA, services=services)
+        self.compare.assert_called_once()
+        self.assertTrue((self.work / "reference.sha256").is_file())
 
     def test_fixture_must_match(self):
         self.lock.unlink()

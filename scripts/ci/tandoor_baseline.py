@@ -1,7 +1,7 @@
 """Qualify a synthetic HomeSafe baseline profile pair, then capture on a fresh CI emulator.
 
-Run assemble NEW_SESSION followed by capture SESSION emulator-5554. The caller
-owns the temporary session. Use assemble --fixture-weather for synthetic CI
+Run assemble NEW_SESSION, remove the replay directory, run tandoor_baseline_reference.py
+on the same session, then capture SESSION emulator-5554. The caller owns the session. Use assemble --fixture-weather for synthetic CI
 qualification only. Never publish those profiles.
 """
 import argparse
@@ -37,8 +37,9 @@ PROFILES = {"baseline-prof.txt", "startup-prof.txt"}
 
 
 if __package__:
-    from . import tandoor_baseline_weather as weather
+    from . import tandoor_baseline_services as firebase, tandoor_baseline_weather as weather
 else:
+    import tandoor_baseline_services as firebase
     import tandoor_baseline_weather as weather
 
 
@@ -286,7 +287,24 @@ def weather_evidence(root):
         raise Blocked("Invalid weather configuration") from None
 
 
-def assemble(source, work, *, fixture_weather=False):
+def services_check(action, *args):
+    try:
+        return action(*args)
+    except (ValueError, OSError):
+        raise Blocked("Invalid Google Services input or generated resources") from None
+
+
+def inputs(root):
+    return dict(weather=weather_evidence(root), weather_sha256=digest(root / weather.WEATHER_API),
+                services=services_check(firebase.evidence, root))
+
+
+def native_services(work, env):
+    values = apk_paths(work, env)["apk"].parent / "generated-res/google-services/values/values.xml"
+    services_check(firebase.verify, work / "app", values)
+
+
+def assemble(source, work, *, fixture_weather=False, services=None):
     require(not work.is_relative_to(source), "Session must be outside the checkout")
     work.mkdir(mode=0o700)
     for name in ("tmp", "home"):
@@ -300,11 +318,15 @@ def assemble(source, work, *, fixture_weather=False):
             weather.stage(root)
         except ValueError:
             raise Blocked("Cannot stage synthetic weather") from None
-    fixture = weather_evidence(root)
-    require((fixture is not None) == fixture_weather, "Wrong weather mode")
+    staged = services_check(firebase.stage, root, services)
+    initial = inputs(root)
+    require((initial["weather"] is not None) == fixture_weather, "Wrong weather mode")
+    require(staged == initial["services"], "Changed Google Services input")
     import_project(work, env)
     args = ("device-test", ":baselineprofile", "--assemble-only")
     original = inspect_pair(work, env, engine(work, env, *args))
+    native_services(work, env)
+    require(inputs(root) == initial, "Qualification inputs changed")
     lock = work / "app/tandoor.lock"
     locked = digest(lock)
     replay = work / "replay"
@@ -312,9 +334,11 @@ def assemble(source, work, *, fixture_weather=False):
     clean = dict(env, TANDOOR_OUT=str(replay))
     rebuilt = inspect_pair(work, clean, engine(work, clean, *args, "--locked", "--offline"))
     require(original == rebuilt and digest(lock) == locked, "Clean replay changed APKs or lock")
-    require(weather_evidence(root) == fixture, "Weather changed during qualification")
+    native_services(work, clean)
+    require(inputs(root) == initial, "Qualification inputs changed during replay")
     require(revision(source, env) == sha, "Baseline revision changed during qualification")
-    (work / "qualified.json").write_text(json.dumps({"sha": sha, "lock": locked, "pair": original, "weather": fixture}))
+    with (work / "qualified.json").open("x") as file:
+        json.dump(dict(sha=sha, lock=locked, pair=original, **initial), file)
     print("Signed APKs matched a clean locked offline build", original)
 
 
@@ -346,6 +370,24 @@ def validate_profiles(output, report):
             "Missing HomeSafe weather UI method")
 
 
+def verified_reference(work, env):
+    qualified = work / "qualified.json"
+    stamp = digest(qualified)
+    proof = json.loads(qualified.read_text())
+    initial = inputs(work / "app")
+    require("weather" in proof and proof["weather"] == initial["weather"], "Changed qualified weather mode")
+    require(isinstance(proof.get("sha"), str) and re.fullmatch("[0-9a-f]{40}", proof["sha"])
+            and proof == dict(sha=proof["sha"], lock=digest(work / "app/tandoor.lock"),
+                              pair={key: digest(path) for key, path in apk_paths(work, env).items()}, **initial),
+            "Changed qualified pair or capture inputs")
+    receipt = work / "reference.sha256"
+    require(receipt.is_file() and receipt.resolve() == receipt and receipt.stat().st_nlink == 1
+            and receipt.read_bytes() == (stamp + "\n").encode() and digest(qualified) == stamp,
+            "Missing or mismatched Gradle reference")
+    native_services(work, env)
+    return proof
+
+
 def capture(work, serial):
     env = environment(work)
     require(serial == "emulator-5554", "Expected dedicated CI emulator")
@@ -355,13 +397,9 @@ def capture(work, serial):
 
     require(prop("ro.build.version.sdk") == "34" and (prop("ro.boot.qemu") == "1" or prop("ro.kernel.qemu") == "1"),
             "Expected API 34 emulator")
-    proof = json.loads((work / "qualified.json").read_text())
-    fixture = weather_evidence(work / "app")
-    require("weather" in proof and proof["weather"] == fixture, "Changed qualified weather mode")
+    proof = verified_reference(work, env)
+    fixture = proof["weather"]
     lock = work / "app/tandoor.lock"
-    require(digest(lock) == proof["lock"], "Changed qualification lock")
-    require({key: digest(path) for key, path in apk_paths(work, env).items()} == proof["pair"],
-            "Qualified APKs changed before capture")
     output = work / "capture"
     require(not output.exists() and not (work / "profiles").exists(), "Stale profile output")
     with weather.weather_server() if fixture else nullcontext() as server:
@@ -372,7 +410,7 @@ def capture(work, serial):
                 server.verify()
             except ValueError:
                 raise Blocked("Synthetic weather search or forecast was not verified") from None
-    require(weather_evidence(work / "app") == fixture, "Weather changed during capture")
+    require(verified_reference(work, env) == proof, "Qualification inputs changed during capture")
     require(inspect_pair(work, env, report) == proof["pair"] and digest(lock) == proof["lock"],
             "Capture differed from qualified APKs")
     try:
@@ -396,6 +434,7 @@ if __name__ == "__main__":
     modes = parser.add_subparsers(required=True, dest="mode")
     build = modes.add_parser("assemble")
     build.add_argument("session", type=Path)
+    build.add_argument("--services", type=Path)
     build.add_argument("--fixture-weather", action="store_true",
                        help="Use synthetic weather in the disposable qualification only. Do not publish.")
     device = modes.add_parser("capture")
@@ -405,7 +444,7 @@ if __name__ == "__main__":
     try:
         work = options.session.resolve()
         if options.mode == "assemble":
-            assemble(Path.cwd().resolve(), work, fixture_weather=options.fixture_weather)
+            assemble(Path.cwd().resolve(), work, fixture_weather=options.fixture_weather, services=options.services)
         else:
             capture(work, options.serial)
     except Blocked as error:

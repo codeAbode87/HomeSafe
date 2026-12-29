@@ -258,9 +258,13 @@ camera streams.
 Pull requests pass `--fixture-weather` to `assemble` to redirect the weather client
 in the disposable source archive. Capture checks that the same client is
 still present and requires both place search and forecast requests to reach
-the local fixture during the real UI journey. This qualifies synthetic
-weather only. Never publish the resulting profiles. Manual runs omit the flag
-and keep the live weather endpoints.
+the local fixture during the real UI journey. Both PR builds use a synthetic
+Firebase client for the production package. Never publish these profiles.
+
+Manual runs use live weather. On protected main they also use the weekly
+workflow’s optional Firebase client when configured. A supplied client must
+decode and validate for both builds. Other manual runs omit Firebase.
+The job removes private inputs and outputs even when qualification fails.
 
 In a separate copy, the [adapter](../scripts/ci/tandoor_baseline.py)
 uses Gradle to import and check a fresh `nonMinifiedRelease` model with
@@ -268,7 +272,7 @@ synthetic sign-in details. Tandoor builds the profile producer and target
 APKs and checks both against a clean offline rebuild.
 
 Before starting the emulator, an [independent Gradle build](../scripts/ci/tandoor_baseline_reference.py)
-uses the same commit and weather mode. The comparison checks manifest
+uses the same commit, weather mode and Firebase input. The comparison checks manifest
 flags, the inventory of non-synthetic HomeSafe classes defined in the APKs
 and the app’s native libraries. These checks do not establish runtime
 equivalence.

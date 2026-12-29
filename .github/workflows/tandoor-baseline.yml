@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
-      ENGINE_SHA: 193aead0f96c51ceea182f7808d2a7bf2f73bd44
+      ENGINE_SHA: fdeb6a10031f291eac47ade443dfc0f88de35e8a
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -129,15 +129,54 @@ jobs:
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
           df -h "$scratch"
 
+      # Match the weekly input only on protected main. Never pass the
+      # encoded client to the SDK, build commands, emulator or tests.
+      - name: Stage optional weekly Firebase client
+        id: services
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          set -C
+          client=$GOOGLE_SERVICES_JSON
+          unset GOOGLE_SERVICES_JSON
+          scratch="$RUNNER_TEMP/qualification"
+          test ! -e "$scratch/services.json" && test ! -L "$scratch/services.json" || exit 1
+          if [ -n "$client" ]; then
+            printf '%s' "$client" | python3 -I -B -c \
+              'import base64, sys; sys.stdout.buffer.write(base64.b64decode(b"".join(sys.stdin.buffer.read().split()), validate=True))' \
+              > "$scratch/services.json" 2>/dev/null
+            test -s "$scratch/services.json"
+            echo "mode=weekly" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=absent" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build qualification APKs with fixture weather on PRs and live weather on manual runs
         working-directory: app
+        env:
+          SERVICES_MODE: ${{ steps.services.outputs.mode }}
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
           set --
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            set -- --fixture-weather
-            echo "Synthetic weather qualification only. Do not publish these profiles."
+            env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
+              python3 -I -B scripts/ci/tandoor_baseline_services.py fixture "$scratch/services.json"
+            set -- --fixture-weather --services "$scratch/services.json"
+            echo "Synthetic weather and Firebase qualification only. Do not publish these profiles."
+          elif [ "${SERVICES_MODE:-}" = weekly ]; then
+            set -- --services "$scratch/services.json"
+          else
+            test -z "${SERVICES_MODE:-}" || test "$SERVICES_MODE" = absent
+            test ! -e "$scratch/services.json" && test ! -L "$scratch/services.json" || exit 1
+          fi
+          if [ "$#" -gt 0 ]; then
+            test -f "$scratch/services.json"
+            test -s "$scratch/services.json"
+            test ! -L "$scratch/services.json"
           fi
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
             RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
@@ -145,7 +184,7 @@ jobs:
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
           df -h "$scratch"
-          # Use the same weather mode for both builds before starting the emulator.
+          # Both builds consume the same weather mode and Firebase input.
           echo "Comparing qualification APKs with an independent Gradle build"
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
             RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
@@ -229,3 +268,7 @@ jobs:
           test ! -L "$RUNNER_TEMP/baseline-build/profiles/inputs"
           test ! -e "$RUNNER_TEMP/baseline-build/capture"
           git -C app diff --exit-code --quiet "$GITHUB_SHA"
+
+      - name: Remove private profile inputs and build outputs
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/qualification" "$RUNNER_TEMP/baseline-build"
