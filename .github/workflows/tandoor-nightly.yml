@@ -87,7 +87,11 @@ jobs:
           for apk in sorted(expected):
               if apk.resolve() != apk or not apk.is_file() or not apk.stat().st_size:
                   raise SystemExit("Invalid staged APK")
-              print(hashlib.sha256(apk.read_bytes()).hexdigest(), apk)
+              digest = hashlib.sha256()
+              with apk.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              print(digest.hexdigest(), apk)
           PY
           }
           check_model
