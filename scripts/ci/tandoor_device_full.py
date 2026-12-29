@@ -7,10 +7,13 @@ import sys
 import time
 
 if __package__:
+    from . import tandoor_device_methods as methods, tandoor_device_route as route
     from . import tandoor_device_parity as parity
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
+        import tandoor_device_methods as methods
+        import tandoor_device_route as route
         import tandoor_device_parity as parity
     finally:
         sys.path.pop(0)
@@ -52,6 +55,20 @@ def summary(path, reports):
     return total, flaky
 
 
+def verify_edits(compiled, reports):
+    # Keep the normal class-level proof for untouched tests. For edited tests,
+    # source declarations, actual JVM annotations and XML must agree exactly.
+    seen = set()
+    for suite, cls, names in route.changed_tests():
+        require(cls not in seen and suite in reports and names and len(names) == len(set(names)))
+        seen.add(cls)
+        require(cls in compiled and set(compiled[cls]) == {suite})
+        require(methods.declared(compiled[cls][suite], cls) == set(names))
+        owner = parity.digest(cls)
+        observed = [row[1] for row in reports[suite] if row[0] == owner]
+        require(sorted(observed) == sorted(parity.digest(cls + "#" + name) for name in names))
+
+
 def verify(started, sha):
     folder = Path.cwd() / "apksim-results"
     require(re.fullmatch("[0-9a-f]{40}", sha))
@@ -78,6 +95,8 @@ def verify(started, sha):
     # As in the device runner, only a class declaring a JUnit test has to
     # appear in the execution evidence. Helper classes can be unexecuted.
     compiled = parity.runner.strict_compiled_classes(data["inventory"], native=True)
+    if os.environ.get("REQUIRE_DEVICE_FULL") == "true":
+        verify_edits(compiled, reports)
     observed = {name: {row[0] for row in cases} for name, cases in reports.items()}
     e2e_classes = set()
     for cls, owners in compiled.items():
