@@ -30,6 +30,12 @@ class StabilityWorkflowTest(unittest.TestCase):
             "**/src/commonMain/**/*.kt", "**/src/androidMain/**/*.kt",
         })
 
+    def test_dump_tests_run_in_required_ci_too(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
+        group = workflow.split('STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest ', 1)[1].split("\n\n", 1)[0]
+        for module in ("scripts.ci.test_tandoor_stability_dump", "scripts.ci.test_tandoor_stability_dump_export"):
+            self.assertIn(module, group.split())
+
     def test_coverage_tests_precede_fresh_comparison(self):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
@@ -37,6 +43,7 @@ class StabilityWorkflowTest(unittest.TestCase):
         job = " ".join(WORKFLOW.replace("\\\n", " ").split())
         tests = job.index('STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest '
                           'scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native '
+                          'scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export '
                           'scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow '
                           'scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services '
                           'scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked '

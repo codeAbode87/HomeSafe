@@ -79,6 +79,7 @@ jobs:
           PY
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
             scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
+            scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
             scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \

@@ -63,6 +63,30 @@ Gradle still supports Axiom selection and recording and the local Compose
 stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the locked
 Tandoor debug build for its required Compose stability gate.
 
+## Local Compose stability
+
+From a clean HomeSafe checkout, use JDK 21, the Android SDK and the
+`tandoor` executable on `PATH` as in the [stability workflow](../.github/workflows/tandoor-stability.yml).
+The check builds the committed revision in disposable clones and downloads
+checksum-pinned analysis tools into the JAR directory.
+
+```sh
+scratch="$(mktemp -d)"
+scratch="$(cd "$scratch" && pwd -P)"
+mkdir "$scratch/jars"
+python3 -B -m scripts.ci.tandoor_stability_native \
+  --sha "$(git rev-parse HEAD)" --jars "$scratch/jars"
+```
+
+To generate candidate baselines, append `--dump-dir "$scratch/candidates"`
+to the command. Use a new absolute path outside the checkout without
+symlinks. Dumping is incompatible with `--services-root`. The
+comparison against existing baselines still runs and can fail. Review each
+`<module>/stability/<leaf>.stability` under the candidate directory against
+its tracked counterpart. Copy only intentional changes into the checkout
+and rerun the check after committing them. The command never updates the
+tracked baselines for you.
+
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs

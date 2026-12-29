@@ -201,6 +201,11 @@ def debug_lock(lock):
 
 
 def run(args):
+    if args.dump_dir is not None:
+        from scripts.ci import tandoor_stability_export as dumps
+        dumps.destination(args.dump_dir)
+        if args.output is not None and args.output.resolve() == args.dump_dir:
+            raise ValueError("expected separate artifact and dump directories")
     output = prepare_output(args.output) if args.output is not None else None
     compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
     with tempfile.TemporaryDirectory() as temp:
@@ -243,6 +248,10 @@ def run(args):
         rows = list(gate.inputs(gate.ROOT, reports, marker))
         if output is not None:
             artifacts.export_reports(reports, output)
+        if args.dump_dir is not None:
+            # A baseline difference still fails the check. Keep the proposed
+            # replacements available for explicit review in that case.
+            dumps.export(reports, marker, rows, args.dump_dir)
         return gate.compare(rows, comparator, stdlib)
 
 
@@ -282,7 +291,9 @@ def main(argv=None):
     parser.add_argument("--sha", required=True)
     parser.add_argument("--jars", required=True, type=Path)
     parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
-    parser.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
+    local = parser.add_mutually_exclusive_group()
+    local.add_argument("--dump-dir", type=Path, help="new absolute directory outside the checkout for baseline review")
+    local.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
     args = parser.parse_args(argv)
     if args.services_root is None:
         return run(args)
