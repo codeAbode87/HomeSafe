@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     ./gradlew assembleAndroidDeviceTest :androidApp:assembleDebug :androidApp:assembleDebugAndroidTest
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [--record DIR --axiom-home HOME | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [[--isolate-e2e] --record DIR --axiom-home HOME | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
@@ -49,7 +49,11 @@ whole class runs, or the whole suite if the class declares no test any more. Any
 --isolate-e2e runs every installed-app test in a fresh JVM. With --selected and --suites,
 use only the Tandoor compiler outputs from the same clean locked assembly as the staged APKs.
 Invalid compiler roots block selection. An unresolved test ID runs every suite, including
-all isolated E2Es. No Gradle outputs are consulted.
+all isolated E2Es. With --record, validate all packages in each staged native runtime,
+record the self-instrumenting APKs and mark every E2E as always run. Use results and
+recording under the same fresh, private directory directly under the repository
+(e.g. SCRATCH=$(mktemp -d .snapshot.XXXXXX), OUT=$SCRATCH/results and
+--record "$SCRATCH/recording"). No Gradle classes are consulted.
 
 --check OUT runs nothing: it reads the results of a run of every test and fails if a test failed that the
 selection would have left out.
@@ -57,7 +61,7 @@ selection would have left out.
 Writes to OUT a JUnit XML and a log per suite (and per rerun), results.json (every test's outcome, for
 --check), and summary.md, which also goes to the job summary.
 """
-import argparse, concurrent.futures, contextlib, glob, json, os, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, glob, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -114,14 +118,23 @@ def main():
     parser.add_argument("--one-process", action="store_true")
     parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Tandoor")
     options = parser.parse_args()
-    if options.isolate_e2e and (options.one_process or options.record):
-        parser.error("--isolate-e2e cannot be combined with --one-process or --record")
+    if options.isolate_e2e and options.one_process:
+        parser.error("--isolate-e2e cannot be combined with --one-process")
+    if options.isolate_e2e and options.record is not None and (
+            not options.record or options.selected is not None or options.suites is not None):
+        parser.error("native recording requires a fresh directory and runs every test")
     if options.record and (options.selected or not options.axiom_home):
         parser.error("--record runs every test and needs --axiom-home")
     if bool(options.selected) != bool(options.suites):
         parser.error("--selected and --suites go together")
     if options.one_process and (options.record or options.selected):
         parser.error("--one-process runs every test, unrecorded")
+    with contextlib.ExitStack() as stack:
+        run(options, stack)
+
+
+def run(options, stack):
+    native_record = options.isolate_e2e and options.record is not None
     image, out = options.image, options.out
     for name in ("record", "axiom_home", "selected", "suites"):  # given from the caller's folder
         if getattr(options, name):
@@ -132,7 +145,10 @@ def main():
     if out.startswith(".."):
         sys.exit(f"OUT must be inside the repository ({root})")
     os.chdir(root)
-    os.makedirs(out, exist_ok=True)
+    if native_record:
+        validate_scratch(Path(options.record), Path(root) / out)
+    else:
+        os.makedirs(out, exist_ok=True)
     runner = shlex.split(os.environ.get("APKSIM_INSTRUMENT") or
                          f"docker run --rm -v {shlex.quote(root)}:/work --entrypoint instrument.py {shlex.quote(image)}")
     # Where the processes that run the tests see the repository.
@@ -162,15 +178,31 @@ def main():
         recording = os.path.relpath(options.record, root)
         if recording.startswith(".."):
             sys.exit(f"--record DIR must be inside the repository ({root})")
-        if missed := unrecorded_packages():
-            sys.exit(f"add these packages to RECORDED_PACKAGES: {', '.join(sorted(missed))}")
-        shutil.rmtree(recording, ignore_errors=True)
+        if native_record:
+            validate_native_packages([name for name, *_ in suites])
+            os.mkdir(out)
+            os.mkdir(recording)
+        else:
+            if missed := unrecorded_packages():
+                sys.exit(f"add these packages to RECORDED_PACKAGES: {', '.join(sorted(missed))}")
+            shutil.rmtree(recording, ignore_errors=True)
         os.makedirs(f"{recording}/witness")
         for jar in ("axiom-agent-all.jar", "axiom-boot.jar"):  # the containers see only the repository
-            shutil.copy(find_jar(options.axiom_home, jar), f"{recording}/{jar}")
+            if native_record:
+                source = Path(options.axiom_home) / "libexec" / jar
+                if not source.is_file() or source.is_symlink():
+                    sys.exit("Missing native Axiom jar")
+            else:
+                source = find_jar(options.axiom_home, jar)
+            shutil.copy(source, f"{recording}/{jar}")
         # On a Mac apksim's sandbox lets a test process write to the temporary folder, not here.
         local = os.environ.get("APKSIM_INSTRUMENT")
-        witness = os.path.realpath(tempfile.mkdtemp(prefix="witness-")) if local else f"{seen_root}/{recording}/witness"
+        witness = f"{seen_root}/{recording}/witness"
+        if local:
+            witness = os.path.realpath(stack.enter_context(tempfile.TemporaryDirectory(prefix="witness-")))
+        if native_record and not all(re.fullmatch(r"[a-zA-Z0-9_./-]+", path)
+                                     for path in (seen_root, witness)):
+            sys.exit("Unsafe native Axiom agent path")
 
     skipped_tests = 0
     if options.selected:
@@ -197,7 +229,7 @@ def main():
         # library tests keep their own permission defaults.
         if app != test:
             args = [*args, "--grant-permissions"]
-        if recording:
+        if recording and not (native_record and app != test):
             args = [*args, "--", "--jvm", agent(f"{seen_root}/{recording}", witness, name)]
         with open(f"{out}/{name}.log", "w") as log:
             subprocess.run([*runner, app, test, "--xml", f"{out}/{name}.xml", *args],
@@ -275,14 +307,15 @@ def main():
     summary = "\n".join(lines) + "\n"
     open(f"{out}/summary.md", "w").write(summary)
     json.dump(outcomes, open(f"{out}/results.json", "w"), indent=0, sort_keys=True)
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
+    if not native_record and os.environ.get("GITHUB_STEP_SUMMARY"):
         open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(summary)
     print(f"all suites: {total:.0f} s")
     if recording:
+        folder = Path(recording) / "witness"
+        witnessed = validate_witnesses(Path(witness) if local else folder, recorded) if native_record else None
         if local:
-            shutil.copytree(witness, f"{recording}/witness", dirs_exist_ok=True)
-            shutil.rmtree(witness)
-        write_suites(recording, recorded)
+            shutil.copytree(witness, folder, dirs_exist_ok=True)
+        write_suites(recording, recorded, witnessed)
 
     for suite, c, m, msg in flaky:
         print(f"::warning title=Flaky on apksim::{c}#{m} failed, then passed when run again on its own: {first_line(msg)}")
@@ -290,6 +323,56 @@ def main():
     for suite, c, m, msg in failures:
         print(f"\nFAILED {c}#{m} ({suite})\n{msg[:4000]}")
     sys.exit(1 if failures else 0)
+
+
+def validate_scratch(recording, results):
+    """Never recursively remove a caller's native record, or reuse any prior results."""
+    scratch = recording.parent
+    if (scratch.parent != Path.cwd() or scratch.resolve(strict=True) != scratch
+            or not scratch.is_dir() or scratch.stat().st_mode & 0o777 != 0o700
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+", scratch.name)
+            or recording.name != "recording" or results != scratch / "results" or any(scratch.iterdir())):
+        sys.exit("Native recording needs an empty private scratch directory with results and recording paths")
+
+
+def validate_native_packages(names):
+    # Also support direct invocation of this script from outside the repository.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from scripts.ci.tandoor_device_stage import inventory, stage
+
+    if (sorted(names) != inventory() or any(not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+                                          or name.endswith("-rerun") for name in names)):
+        sys.exit("Invalid native suite inventory")
+    followed = tuple(p + "/" for p in [*RECORDED_PACKAGES.split(";"), UNRECORDED_PACKAGES])
+    for suite in names:
+        if suite == "journeys":  # staged with app
+            continue
+        with stage(suite) as repo:
+            folder = repo / "build/classes"
+            for path in folder.rglob("*.class"):
+                if not path.relative_to(folder).as_posix().startswith(followed):
+                    sys.exit("Native runtime package missing from RECORDED_PACKAGES")
+
+
+def validate_witnesses(folder, recorded):
+    """Bind each witness to its suite before copying or using it for suites.tsv."""
+    known = dict(recorded)
+    witnessed = set()
+    suites = set(known.values()) - {'e2e'}
+    if len(known) != len(recorded) or folder.is_symlink() or folder.resolve(strict=True) != folder.absolute():
+        sys.exit("Invalid native recording")
+    for path in folder.iterdir():
+        match = re.fullmatch(r"(.+?)(?:-rerun)?-[0-9]+\.jsonl", path.name)
+        if (not match or match[1] not in suites or path.is_symlink() or not path.is_file()
+                or path.stat().st_nlink != 1):
+            sys.exit("Invalid native witness file")
+        with path.open(encoding="utf-8") as lines:
+            for line in lines:
+                test = json.loads(line)["test"]
+                if known.get(test) != match[1]:
+                    sys.exit("Unexpected native witness ID")
+                witnessed.add(test)
+    return witnessed
 
 
 def agent(jars, witness, suite):
@@ -319,15 +402,16 @@ def unrecorded_packages():
     return packages
 
 
-def write_suites(recording, recorded):
+def write_suites(recording, recorded, witnessed=None):
     """suites.tsv: every test's suite, and whether `axiom select` can speak for it. One that left no
     witness (its process died) can't be skipped, so it runs every time until a recording has it."""
-    witnessed = set()
-    for path in glob.glob(f"{recording}/witness/*.jsonl"):
-        with open(path, encoding="utf-8") as lines:
-            for line in lines:
-                # The id is the first field; parsing the whole line (up to 1 MB) isn't needed.
-                witnessed.add(json.JSONDecoder().raw_decode(line, line.index('"', line.index(":")))[0])
+    if witnessed is None:
+        witnessed = set()
+        for path in glob.glob(f"{recording}/witness/*.jsonl"):
+            with open(path, encoding="utf-8") as lines:
+                for line in lines:
+                    # The id is the first field; parsing the whole line (up to 1 MB) isn't needed.
+                    witnessed.add(json.JSONDecoder().raw_decode(line, line.index('"', line.index(":")))[0])
     missing = [t for t, _ in recorded if t not in witnessed]
     with open(f"{recording}/suites.tsv", "w", encoding="utf-8") as f:
         for test, suite in sorted(recorded):
