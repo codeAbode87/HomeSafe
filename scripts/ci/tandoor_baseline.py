@@ -282,14 +282,26 @@ def validate_profiles(output, report):
     rows = report["profiles"]
     require(len(rows) == 2 and {p.name for p in output.iterdir()} == PROFILES
             and {r["path"] for r in rows} == {str(output / name) for name in PROFILES}, "Wrong profile outputs")
+    # The sole generator includes its entire journey in startup. Tandoor has
+    # already merged, sorted and normalized both files from that same capture.
+    hashes = set()
     for row in rows:
         path = Path(row["path"])
-        digest(path)
-        rules = path.read_text(encoding="utf-8").splitlines()
-        require(type(row["rules"]) is int and row["rules"] == len(rules) == len(set(rules))
-                and all(re.fullmatch(r"[HSP]*L[^;\s]+;(?:->\S+)?", line) for line in rules)
-                and any(line.lstrip("HSP").startswith("Lcom/meticulouscreations/homesafe/") for line in rules),
-                "Invalid HomeSafe profile")
+        hashes.add(digest(path))
+        require(path.stat().st_nlink == 1, "Linked profile output")
+    require(len(hashes) == 1, "Baseline and startup profiles differ")
+    rules = (output / "baseline-prof.txt").read_text(encoding="utf-8").splitlines()
+    require(all(type(row["rules"]) is int and row["rules"] == len(rules) for row in rows)
+            and len(rules) == len(set(rules))
+            and all(re.fullmatch(r"H?S?P?L[^;\s]+;(?:->\S+)?", line) for line in rules),
+            "Invalid HomeSafe profile")
+    # Require the actual entry points. Class loads or background weather
+    # database activity alone do not establish that the UI journey ran.
+    require(any(re.fullmatch(r"H?SP?Lcom/meticulouscreations/homesafe/MainActivity;->onCreate\(Landroid/os/Bundle;\)V",
+                             line) for line in rules), "Missing HomeSafe startup method")
+    require(any(re.fullmatch(r"[HSP]+Lcom/meticulouscreations/homesafe/weather/ui/WeatherAppKt;->WeatherApp\("
+                             r"[^()]*Landroidx/compose/runtime/Composer;I+\)V", line) for line in rules),
+            "Missing HomeSafe weather UI method")
 
 
 def capture(work, serial):

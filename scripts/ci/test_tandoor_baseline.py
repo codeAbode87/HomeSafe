@@ -184,14 +184,18 @@ class Qualification(unittest.TestCase):
             self.assertEqual(replay.args[1]["TANDOOR_CACHE"], "off")
             self.assertEqual(replay.args[2:], ("device-test", ":baselineprofile", "--assemble-only", "--locked", "--offline"))
 
+    START = "HSPLcom/meticulouscreations/homesafe/MainActivity;->onCreate(Landroid/os/Bundle;)V"
+    WEATHER = ("PLcom/meticulouscreations/homesafe/weather/ui/WeatherAppKt;->WeatherApp("
+               "Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/Composer;II)V")
+
     def profiles(self):
         folder = self.work / "capture"
         folder.mkdir(parents=True)
         rows = []
         for name in gate.PROFILES:
             path = folder / name
-            path.write_text("Lcom/meticulouscreations/homesafe/Main;")
-            rows.append(dict(path=str(path), rules=1))
+            path.write_text(self.START + "\n" + self.WEATHER)
+            rows.append(dict(path=str(path), rules=2))
         return folder, dict(ok=True, passed=1, failed=0, skipped=0, profiles=rows)
 
     def test_reject_incomplete_or_wrong_profiles(self):
@@ -201,6 +205,9 @@ class Qualification(unittest.TestCase):
                        dict(profiles=report["profiles"][:1] * 2)):
             with self.assertRaises(gate.Blocked):
                 gate.validate_profiles(folder, {**report, **change})
+        for row in report["profiles"]:
+            with patch.dict(row, rules=1), self.assertRaisesRegex(gate.Blocked, "Invalid HomeSafe"):
+                gate.validate_profiles(folder, report)
         path = folder / "startup-prof.txt"
         for content in ("", "Lother/Package;", "Lcom/meticulouscreations/homesafe/X;\ninvalid"):
             path.write_text(content)
@@ -210,6 +217,30 @@ class Qualification(unittest.TestCase):
         path.symlink_to(folder / "baseline-prof.txt")
         with self.assertRaises(gate.Blocked):
             gate.validate_profiles(folder, report)
+
+    def test_profiles_must_be_distinct_files_with_identical_normalized_bytes(self):
+        folder, report = self.profiles()
+        path = folder / "startup-prof.txt"
+        path.write_text(self.START + "\n" + "H" + self.WEATHER)
+        with self.assertRaisesRegex(gate.Blocked, "profiles differ"):
+            gate.validate_profiles(folder, report)
+        path.unlink()
+        path.hardlink_to(folder / "baseline-prof.txt")
+        with self.assertRaisesRegex(gate.Blocked, "Linked profile"):
+            gate.validate_profiles(folder, report)
+
+    def test_reject_trivial_or_incomplete_journeys_even_when_profiles_match(self):
+        folder, report = self.profiles()
+        for lines in (["Lcom/meticulouscreations/homesafe/MainActivity;"],
+                      [self.START], [self.WEATHER], [self.START.replace("HSP", "P"), self.WEATHER],
+                      [self.START, self.WEATHER.split("->")[0]],
+                      [self.START, self.WEATHER.replace("->WeatherApp(", "->WeatherAppHelper(")],
+                      [self.START, self.WEATHER.replace("homesafe/", "other/")]):
+            with self.subTest(lines=lines), self.assertRaises(gate.Blocked):
+                for row in report["profiles"]:
+                    Path(row["path"]).write_text("\n".join(lines))
+                    row["rules"] = len(lines)
+                gate.validate_profiles(folder, report)
 
     def test_capture_requires_qualified_inputs_and_dedicated_emulator(self):
         lock = self.work / "app/tandoor.lock"
