@@ -231,6 +231,8 @@ class CandidateTest(unittest.TestCase):
 class VerificationTest(unittest.TestCase):
     def setUp(self):
         self.driver = SimpleNamespace(Blocked=Blocked, qualify=Mock())
+        self.checks = {"identity_matched": True, "signing_verified_and_pinned": True,
+                       "baseline_profile_present": True}
         self.options = dict(expected_cert_sha256="private-pin", expected_package="private-package",
                             expected_version_code=43, expected_version_name="2.3.42",
                             reference_r8="private-ref", candidate_r8="private-candidate", env={})
@@ -249,8 +251,7 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
 
     def test_success_preserves_qualification_arguments(self):
-        self.driver.qualify.return_value = {"ok": True, "checks": {"signing_verified_and_pinned": True,
-                                                                    "identity_matched": True}}
+        self.driver.qualify.return_value = {"ok": True, "checks": self.checks}
         with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
             self.verify()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
@@ -289,10 +290,18 @@ class VerificationTest(unittest.TestCase):
             self.assertFailure("other", error)
 
     def test_invalid_report_fails_without_outputting_values(self):
-        for result in (None, "private", {}, [], {"ok": False}, {"ok": 1}, {"ok": True, "checks": []},
-                       {"ok": True, "checks": {"signing_verified_and_pinned": True}},
-                       {"ok": True, "checks": {"signing_verified_and_pinned": True, "identity_matched": 1}},
-                       {"ok": True, "checks": {"signing_verified_and_pinned": 1, "identity_matched": True}},
-                       {"ok": True, "checks": {"signing_verified_and_pinned": "private"}}):
+        for result in (None, "private", {}, [], {"ok": False}, {"ok": 1}, {"ok": True, "checks": []}):
             self.driver.qualify.return_value = result
             self.assertFailure("invalid-report")
+
+    def test_each_required_check_must_be_present_and_true(self):
+        for key in self.checks:
+            checks = self.checks.copy()
+            del checks[key]
+            self.driver.qualify.return_value = {"ok": True, "checks": checks}
+            with self.subTest(key=key, missing=True):
+                self.assertFailure("invalid-report")
+            for value in (False, 1, "private"):
+                with self.subTest(key=key, value=value):
+                    checks[key] = value
+                    self.assertFailure("invalid-report")

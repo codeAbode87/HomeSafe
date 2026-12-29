@@ -194,6 +194,7 @@ def verify_bundles(driver, reference, candidate, **options):
     if not (type(result) is dict and result.get("ok") is True
             and type(result.get("checks")) is dict
             and result["checks"].get("identity_matched") is True
+            and result["checks"].get("baseline_profile_present") is True
             and result["checks"].get("signing_verified_and_pinned") is True):
         print("verification.invalid-report", flush=True)
         raise ValueError("comparison blocked")
