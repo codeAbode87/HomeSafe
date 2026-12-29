@@ -1,7 +1,7 @@
 """Build a private pair of benchmarkRelease APKs for the existing cold-launch gate.
 
-Each revision supplies its own locked model. Only a historical base that
-predates the committed overlay may use a fresh, isolated Gradle import.
+Each revision supplies its own locked model. An isolated Gradle import qualifies
+a base predating the overlay or rechecks a base with an older engine pin.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -64,6 +64,8 @@ class StageError(Exception):
 def stage(side, name):
     try:
         yield
+    except overlay.EngineMismatch:
+        raise StageError(f"{side}: engine upgrade changed the committed model") from None
     except Exception:
         raise StageError(f"{side}: {name}") from None
 
@@ -126,18 +128,26 @@ def build_one(driver, source, sha, work, env, dest, side, *, historical, base_fi
         # prepare validates the pinned fake login and public debug keystore.
         fixture = driver.prepare(project)
         require(fixture and (side == "base" or fixture == base_fixture))
+
+    def import_base():
+        require(side == "base" and env.get("TANDOOR_STRICT_IMPORT") == "1")
+        imported = work / "import"
+        driver.checkout(revision, imported, env, None)
+        require(git(imported, env, "rev-parse", "HEAD") == sha.encode())
+        require(driver.prepare(imported) == fixture)
+        lock = driver.import_check(imported, env, fixture)
+        require(git(imported, env, "rev-parse", "HEAD") == sha.encode())
+        return snapshot.capture(imported, lock, fixture)
+
     if historical:
         with stage(side, "historical import and check"):
-            require(side == "base")
-            imported = work / "import"
-            driver.checkout(revision, imported, env, None)
-            require(git(imported, env, "rev-parse", "HEAD") == sha.encode())
-            require(driver.prepare(imported) == fixture)
-            lock = driver.import_check(imported, env, fixture)
-            saved = snapshot.capture(imported, lock, fixture)
+            saved = import_base()
     else:
         with stage(side, "committed model"):
-            saved = overlay.load(project, env, fixture, base=(side == "base"))
+            if side == "base":
+                saved = overlay.load(project, env, fixture, base=True, reimport=import_base)
+            else:
+                saved = overlay.load(project, env, fixture)
     with stage(side, "model restore and check"):
         lock = snapshot.restore(project, saved, fixture, driver)
         env = isolate(project, env)

@@ -39,7 +39,7 @@ def _hashes(files):
     return {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
 
 
-def _encode(debug, config, captured):
+def _encode(debug, config, captured, engine):
     require(isinstance(captured, snapshot.Snapshot) and type(captured.fixture_digest) is bytes
             and len(captured.fixture_digest) == 32)
     require(tuple(name for name, _ in captured.files) == tuple(sorted(set(debug) - {LOCK})))
@@ -68,7 +68,7 @@ def _encode(debug, config, captured):
             and re.search(rb"^\[import\]\nbenchmarkRelease\n[0-9a-f]{32}\n(?:\n|\Z)", lock, re.M)
             and re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
             and b"[gaps]" not in lock)
-    manifest = {"schema": 1, "engine": ENGINE_SHA, "configuration": config,
+    manifest = {"schema": 1, "engine": engine, "configuration": config,
                 "fixture": captured.fixture_digest.hex(), "debug": _hashes(debug),
                 "benchmarkRelease": _hashes(effective)}
     files = {name + ".snapshot": effective[name] for name in (*OVERRIDES, LOCK)}
@@ -79,15 +79,40 @@ def _encode(debug, config, captured):
 def encode(project: Path, env: dict, captured: snapshot.Snapshot) -> dict[str, bytes]:
     """Generate only fixed relative names below ROOT from an independently checked import."""
     debug, config = _debug(project, env)
-    return _encode(debug, config, captured)
+    return _encode(debug, config, captured, ENGINE_SHA)
 
 
-def load(project: Path, env: dict, fixture: dict, *, base: bool = False) -> snapshot.Snapshot:
-    """The base must match its own committed configuration, computed by the current verifier.
+class EngineMismatch(ValueError):
+    """A strict import under the new engine changed the committed base model."""
 
-    Both sides still require the current ENGINE_SHA. An engine change needs
-    independent requalification of the old model before comparing revisions.
-    """
+
+def _base_engine(project, env):
+    # Read only a literal pin in the known job-level env block from Git.
+    # Do not evaluate YAML expressions or load any code from the old revision.
+    path = ".github/workflows/ci.yml"
+    entry = model._git(project, env, "ls-tree", "HEAD", "--", path)
+    require(entry.startswith(b"100644 blob "))
+    blob = "HEAD:" + path
+    require(0 < int(model._git(project, env, "cat-file", "-s", blob)) <= LIMIT)
+    lines = model._git(project, env, "cat-file", "blob", blob).decode().splitlines()
+    lines = [line for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    for indent, key in (("", "jobs"), ("  ", "startup-perf"), ("    ", "env")):
+        header = re.compile(indent + r"""['"]?""" + key + r"""['"]?[ \t]*:""")
+        matches = [i for i, line in enumerate(lines) if header.match(line)]
+        require(len(matches) == 1 and lines[matches[0]] == indent + key + ":")
+        lines = lines[matches[0] + 1:]
+        end = next((i for i, line in enumerate(lines) if not line.startswith(indent + "  ")), len(lines))
+        lines = lines[:end]
+    require(all(re.match(r"      [A-Za-z_][A-Za-z_0-9]*: ", line) for line in lines))
+    pins = [line for line in lines if line.startswith("      ENGINE_SHA: ")]
+    require(len(pins) == 1 and re.fullmatch(r"      ENGINE_SHA: [0-9a-f]{40}", pins[0]))
+    pin = pins[0].split()[-1]
+    require(pin != "0" * 40)
+    return pin
+
+
+def load(project: Path, env: dict, fixture: dict, *, base: bool = False, reimport=None) -> snapshot.Snapshot:
+    """A prior engine pin also needs an identical independent import under the current engine."""
     debug, config = _debug(project, env, base=base)
     root = project / ROOT
     require(root.resolve(strict=True) == root and root.is_dir())
@@ -112,5 +137,10 @@ def load(project: Path, env: dict, fixture: dict, *, base: bool = False) -> snap
         require([p.name for p in (root / name).parent.iterdir()] == ["tandoor.xdl.snapshot"])
     files = tuple((name, blobs.get(name + ".snapshot", debug[name])) for name in sorted(set(debug) - {LOCK}))
     captured = snapshot.Snapshot(files, blobs[LOCK + ".snapshot"], snapshot._fixture(fixture))
-    require(_encode(debug, config, captured) == blobs)
+    if _encode(debug, config, captured, ENGINE_SHA) != blobs:
+        require(base is True and reimport is not None)
+        pin = _base_engine(project, env)
+        require(pin != ENGINE_SHA and _encode(debug, config, captured, pin) == blobs)
+        if reimport() != captured:
+            raise EngineMismatch
     return captured

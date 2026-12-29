@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts.ci import tandoor_startup_overlay as overlay
 
@@ -106,6 +106,38 @@ class StartupOverlayTest(unittest.TestCase):
                 overlay.encode(self.project, os.environ, self.capture)
         with patch.object(overlay, "ENGINE_SHA", "0" * 40), self.assertRaises(ValueError):
             overlay.load(self.project, os.environ, FIXTURE, base=True)
+
+    def test_upgrade_requires_matching_committed_job_pin_and_fresh_import(self):
+        path = self.project / ".github/workflows/ci.yml"
+        path.parent.mkdir(parents=True)
+        prefix = "jobs:\n  startup-perf:\n    env:\n"
+        pin = f"      ENGINE_SHA: {overlay.ENGINE_SHA}\n"
+        fresh = Mock(return_value=self.capture)
+        with patch.object(overlay, "ENGINE_SHA", "b" * 40):
+            for text in (prefix + pin.replace("ENGINE_SHA", "ENGINE_OTHER"), prefix + pin * 2,
+                         prefix + pin + pin.replace("ENGINE_SHA", "'ENGINE_SHA'"),
+                         prefix + pin[:-3], prefix.replace("startup-perf", "other") + pin,
+                         prefix + "      ENGINE_SHA: " + "c" * 40 + "\n"):
+                path.write_text(text)
+                self.commit(path)
+                path.write_text(prefix + pin)
+                with self.assertRaises(ValueError):
+                    overlay.load(self.project, os.environ, FIXTURE, base=True, reimport=fresh)
+            self.commit(path)
+            with self.assertRaises(ValueError):
+                overlay.load(self.project, os.environ, FIXTURE, base=True)
+            with self.assertRaises(ValueError):
+                overlay.load(self.project, os.environ, FIXTURE, reimport=fresh)
+            fresh.assert_not_called()
+            self.assertEqual(overlay.load(self.project, os.environ, FIXTURE, base=True, reimport=fresh),
+                             self.capture)
+            fresh.assert_called_once_with()
+            manifest = self.root / "manifest.json"
+            manifest.write_bytes(manifest.read_bytes() + b" ")
+            self.commit(manifest)
+            with self.assertRaises(ValueError):
+                overlay.load(self.project, os.environ, FIXTURE, base=True, reimport=fresh)
+            fresh.assert_called_once_with()
 
     def test_stale_configuration(self):
         (self.project / "settings.gradle.kts").write_text("// changed")

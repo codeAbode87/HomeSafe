@@ -50,13 +50,19 @@ def import_check(project, env, constants):
     name = (project / SOURCE).read_text()
     with (ROOT / "imports").open("a") as trace:
         print(name, file=trace)
-    assert name == "old" and (project / "gradlew").exists()
+    assert name in ("old", "base") and (project / "gradlew").exists()
     (project / ".gradle").mkdir()
     (project / "tandoor.xdl").write_text(name + ' defaultVariant "benchmarkRelease"')
     (project / "baselineprofile/tandoor.xdl").write_text("benchmarkRelease: {}")
     (project / "androidApp/tandoor.xdl").write_text("benchmarkRelease: {}")
     (project / "local.properties").write_text("TEST_SERVER_URL=synthetic\n")
     (project / "tandoor.lock").write_bytes(LOCK)
+    if FAULT == "upgrade-xdl":
+        (project / "baselineprofile/tandoor.xdl").write_text("benchmarkRelease: {changed}")
+    if FAULT == "upgrade-lock":
+        updated = LOCK.replace(b"a" * 32, b"b" * 32)
+        (project / "tandoor.lock").write_bytes(updated)
+        return updated
     if FAULT == "capture":
         (project / "tandoor.xdl").unlink()
     return LOCK
@@ -262,6 +268,38 @@ class StartupPair(unittest.TestCase):
         self.invoke(base=broken, head=self.commit("head"))
         self.assertFalse((self.engine / "imports").exists())
         self.assertFalse((self.engine / "builds").exists())
+
+    def engine_upgrade(self):
+        workflow = self.app / ".github/workflows/ci.yml"
+        workflow.parent.mkdir(parents=True)
+        prefix = "jobs:\n  startup-perf:\n    env:\n      ENGINE_SHA: "
+        config = overlay.model.configuration(self.app, self.env, "HEAD")
+        pin = self.git("-C", str(self.engine), "rev-parse", "HEAD")
+        with patch.object(overlay.model, "CONFIG_SHA256", config):
+            with patch.object(overlay, "ENGINE_SHA", "a" * 40):
+                workflow.write_text(prefix + overlay.ENGINE_SHA + "\n")
+                self.git("add", str(workflow))
+                base = self.locked_commit("base")
+            with patch.object(overlay, "ENGINE_SHA", pin):
+                workflow.write_text(prefix + pin + "\n")
+                self.git("add", str(workflow))
+                head = self.locked_commit("head")
+        return base, head
+
+    def test_engine_upgrade_reimports_only_base(self):
+        base, head = self.engine_upgrade()
+        self.invoke(base=base, head=head, success=True)
+        self.assertEqual((self.engine / "imports").read_text().splitlines(), ["base"])
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
+
+    def test_engine_upgrade_detects_any_changed_snapshot_before_build(self):
+        base, head = self.engine_upgrade()
+        for fault in ("upgrade-xdl", "upgrade-lock"):
+            with self.subTest(fault=fault):
+                result = self.invoke(base=base, head=head, fault=fault)
+                self.assertIn("base: engine upgrade changed the committed model", result.stderr)
+                self.assertFalse((self.engine / "builds").exists())
+                self.assertFalse(self.output.exists())
 
     def updated_configuration(self):
         (self.app / "build.gradle.kts").write_text("updated")
