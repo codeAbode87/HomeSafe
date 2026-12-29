@@ -31,7 +31,7 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
         self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
-        self.assertRegex(WORKFLOW, r"TANDOOR_REV: [a-f0-9]{40}\n")
+        self.assertIn("TANDOOR_REV: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55\n", WORKFLOW)
         self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
         self.assertIn("version: v0.14.0", WORKFLOW)
         for line in WORKFLOW.splitlines():
@@ -42,6 +42,8 @@ class AxiomWorkflow(unittest.TestCase):
             self.assertNotIn(forbidden, WORKFLOW)
 
     def test_commands(self):
+        self.assertIn("working-directory: app", WORKFLOW)
+        self.assertIn("python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_axiom*.py'", WORKFLOW)
         for command in ("testAndroidHostTest :fake-frigate:test", "export --plan full",
                         "tandoor test --capture-axiom", "--locked --again --once --variant debug --json",
                         'TANDOOR_OUT="$PWD/build/classes/tandoor"', "axiom snapshot --repo . --target android",
@@ -50,6 +52,8 @@ class AxiomWorkflow(unittest.TestCase):
             self.assertIn(command, SCRIPT)
         self.assertEqual(SCRIPT.count("tandoor prepare-axiom --locked --once --variant debug --json"), 2)
         self.assertIn('bash -euo pipefail "$scratch/inventory.sh" </dev/null', SCRIPT)
+        self.assertIn('git clone --quiet --no-local --no-tags --depth=1 app "$scratch/$tree"', SCRIPT)
+        self.assertEqual(SCRIPT.count("axiom pack --golden"), 1)
         self.assertNotIn("--only", SCRIPT)
         self.assertNotIn("axiom run", SCRIPT)
 
@@ -107,6 +111,38 @@ esac
 echo "private test name" >&2
 case "$*" in
   *host_parity.py*) test "$PWD" = "$scratch/reference"; stage=reference ;;
+  *suite.py*)
+    test "$PWD" = "$scratch/native"
+    test "$*" = "-B scripts/ci/tandoor_axiom_suite.py $3 $scratch"
+    test ! -e "$scratch/inventory-complete"
+    case "$3" in
+      unchanged) test -f "$scratch/unchanged.txt"; test ! -e "$scratch/edited.txt" ;;
+      edited|clean) test -f "$scratch/edited.txt" ;;
+      *) exit 1 ;;
+    esac
+    stage="$3-suite"
+    if [[ $(cat "$AXIOM_HOME/mode") == "$stage" ]]; then exit 1; fi
+    if [[ $3 == clean && $(cat "$AXIOM_HOME/mode") == dirty ]]; then
+      touch "$scratch/relocated/untracked"
+    fi ;;
+  *relocation.py*)
+    test "$PWD" = "$scratch/native"
+    test "$TANDOOR_OUT" = "$scratch/native/build/classes/tandoor"
+    test "$#" = 4
+    test "$*" = "-I -B scripts/ci/tandoor_axiom_relocation.py $scratch"
+    test ! -e "$scratch/inventory-complete"
+    test "$(tail -1 "$AXIOM_HOME/log")" = clean-suite
+    test "$(cat "$scratch/golden.axb")" = "private golden"
+    test "$(git -C "$scratch/relocated" rev-parse HEAD)" = "$sha"
+    test ! -L "$scratch/relocated"
+    test ! -e "$scratch/relocated/build"
+    test ! -e "$scratch/relocated/.git/objects/info/alternates"
+    for tree in reference native; do
+      test ! "$scratch/relocated/gradlew" -ef "$scratch/$tree/gradlew"
+    done
+    echo "private test name"
+    if [[ $(cat "$AXIOM_HOME/mode") == relocation ]]; then exit 1; fi
+    stage=relocation ;;
   *execution.py*)
     test "$PWD" = "$scratch/native"
     test "$*" = "-B scripts/ci/tandoor_axiom_execution.py $scratch"
@@ -134,6 +170,9 @@ case "$*" in
     if [[ $stage == test ]]; then
       mkdir "$scratch/capture"
       echo "private test name launch" > "$scratch/capture/classpaths.tsv"
+    elif [[ $stage == pack ]]; then
+      test "${!#}" = "$scratch/golden.axb"
+      echo "private golden" > "${!#}"
     elif [[ $stage == prepare-axiom ]]; then
       cp "$scratch/capture/classpaths.tsv" "${!#}"
       if [[ ${!#} == */"$mode".tsv ]]; then echo "private test name change" >> "${!#}"; fi
@@ -152,7 +191,7 @@ case "$*" in
           same_class) sed 's/#.*/#unrelated/' "$AXIOM_HOME/expected" > "${!#}" ;;
           failed) exit 1 ;;
           symlink) ln -s /dev/null "${!#}" ;;
-          empty|miss|rejected|edited|prepared) touch "${!#}" ;;
+          empty|miss|rejected|edited|prepared|relocation|dirty|*-suite) touch "${!#}" ;;
         esac
       fi
       if [[ -f ${!#} ]]; then
@@ -180,7 +219,8 @@ echo "$stage" >> "$AXIOM_HOME/log"
                        AXIOM_HOME=str(tools), JAVA_HOME=folder, ANDROID_HOME=folder, TANDOOR_HEAP="3g",
                        TANDOOR_THREADS="2", TANDOOR_CMDLINE_TOOLS="24.0", PRIVATE_SENTINEL="private")
             for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink", "truncated", "rejected",
-                         "edited", "prepared", "dropped", "always", "same_class"):
+                         "edited", "prepared", "dropped", "always", "same_class",
+                         "unchanged-suite", "edited-suite", "clean-suite", "relocation", "dirty"):
                 with self.subTest(mode=mode):
                     (tools / "mode").write_text(mode)
                     (tools / "log").write_text("")
@@ -193,6 +233,10 @@ echo "$stage" >> "$AXIOM_HOME/log"
                                             input="parent input", capture_output=True, text=True)
                     self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
                     failures = {
+                        **{f"{phase}-suite": f"Failed during {phase} suite execution"
+                           for phase in ("unchanged", "edited", "clean")},
+                        "relocation": "Failed during native golden relocation",
+                        "dirty": "Failed during native golden relocation",
                         "dropped": "edited selection validation",
                         "always": "unchanged selection validation",
                         "same_class": "unchanged selection validation",
@@ -208,6 +252,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         self.assertIn(failures[mode], result.stdout)
                     self.assertEqual("Verified selected test execution" in result.stdout, mode in ("empty", "extra"))
                     self.assertNotIn("private test name", result.stdout + result.stderr)
+                    self.assertNotIn("private golden", result.stdout + result.stderr)
                     self.assertFalse(list(root.glob("host-inventory.*")))
                     stages = (tools / "log").read_text().splitlines()
                     if mode != "stale":
@@ -216,11 +261,12 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         self.assertEqual(stages, ["gradle", "reference"])
                     elif mode == "stale":
                         self.assertFalse(stages)
-                    elif mode == "extra":
+                    if mode == "extra":
                         self.assertIn("::warning::1 unrelated tests selected", result.stdout)
                         self.assertIn("code-change=1", result.stdout)
                         self.assertIn("code-change=2", result.stdout)
-                    elif mode == "empty":
+                    if mode in ("empty", "extra"):
                         self.assertEqual(stages, ["gradle", "reference", "test", "inventory", "snapshot", "pack",
-                                                  "prepare-axiom", "inventory", "select", "prepare-axiom", "inventory", "select",
-                                                  "execution"])
+                                                  "prepare-axiom", "inventory", "select", "unchanged-suite",
+                                                  "prepare-axiom", "inventory", "select", "edited-suite",
+                                                  "execution", "clean-suite", "relocation"])

@@ -193,6 +193,15 @@ completed unit test comparisons and all 68 completed device test
 comparisons matched. A further device comparison stopped before comparing,
 because Gradle's side had exported nothing.
 
+The separate [Tandoor Axiom host inventory workflow](../.github/workflows/tandoor-axiom.yml)
+checks whether a native golden file still selects the same test IDs after
+the project moves. After the original clean replay, a fresh checkout at
+the same commit repeats selection with the original `golden.axb`, first
+unchanged and then with the same controlled edit. Both selections must
+match their original runs. The workflow removes its private checkouts,
+golden file and raw IDs on exit. This checks relocation within one job.
+It does not establish reuse across commits or replace the required tests.
+
 ## Device tests
 
 The same job builds every device test APK, runs all suites on apksim with

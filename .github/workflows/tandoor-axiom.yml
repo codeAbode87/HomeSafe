@@ -48,6 +48,10 @@ jobs:
           mode: install
           version: v0.14.0
 
+      - name: Test Axiom inventory and replay checks
+        working-directory: app
+        run: python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_axiom*.py'
+
       - name: Verify tools and build the pinned engine
         working-directory: tandoor/engine
         run: |
@@ -69,7 +73,9 @@ jobs:
           scratch="$(mktemp -d "$RUNNER_TEMP/host-inventory.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           mkdir "$scratch/home" "$scratch/tmp"
-          for tree in reference native; do
+          for tree in reference native relocated; do
+            test ! -e "$scratch/$tree"
+            test ! -L "$scratch/$tree"
             git clone --quiet --no-local --no-tags --depth=1 app "$scratch/$tree"
             test "$(git -C "$scratch/$tree" rev-parse HEAD)" = "$GITHUB_SHA" || {
               echo '::error::Application revision mismatch'
@@ -128,6 +134,8 @@ jobs:
             python3 -B scripts/ci/tandoor_axiom_control.py "$1" "$scratch"
           }
           select_tests unchanged prepared
+          stage='unchanged suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py unchanged "$scratch"
           echo 'Checking selection after a controlled production edit'
           stage='controlled edit'
           python3 -B scripts/ci/tandoor_axiom_control.py edit "$scratch"
@@ -136,9 +144,21 @@ jobs:
           stage='edited inventory comparison'
           check_preparation "$scratch/edited.tsv" "$scratch/edited.json"
           select_tests edited edited
+          stage='edited suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py edited "$scratch"
           stage='selected test execution'
           python3 -B scripts/ci/tandoor_axiom_execution.py "$scratch" > "$scratch/execution.log"
-          echo 'Verified selected test execution after the controlled edit'
+          stage='clean suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py clean "$scratch"
+          stage='native golden relocation'
+          test ! -L "$scratch/relocated"
+          test "$(git -C "$scratch/relocated" rev-parse HEAD)" = "$sha"
+          git -C "$scratch/relocated" status --porcelain --ignored --untracked-files=all > "$scratch/relocated.status"
+          test ! -s "$scratch/relocated.status"
+          test -s "$scratch/golden.axb"
+          test ! -L "$scratch/golden.axb"
+          python3 -I -B scripts/ci/tandoor_axiom_relocation.py "$scratch" > "$scratch/relocation.log"
+          echo 'Verified selected test execution after the controlled edit and selection in a fresh checkout'
           touch "$scratch/inventory-complete"
           CHECK
           # Keep raw diagnostics and IDs local, including failures from test workers.
