@@ -202,6 +202,17 @@ match their original runs. The workflow removes its private checkouts,
 golden file and raw IDs on exit. This checks relocation within one job.
 It does not establish reuse across commits or replace the required tests.
 
+For a separate cross-run check, select [Tandoor host golden qualification](../.github/workflows/tandoor-host-record.yml)
+in GitHub Actions and run **record** on `main`. Then start a new **replay**
+run on `main` while it still points to that commit. Record runs the full
+native host suite and saves only `golden.axb` and an aggregate receipt in
+the Actions cache. It reads both back and compares their bytes. Replay
+requires an exact hit for the same commit, Tandoor revision and Axiom
+version. It checks selections before, during and after a controlled edit.
+A missing entry fails replay. An existing entry blocks another record.
+Same-repository PRs touching the adapters run an uncached check. This
+workflow never changes the required tests.
+
 ## Device tests
 
 The same job builds every device test APK, runs all suites on apksim with

@@ -122,25 +122,32 @@ def check_snapshot(path, witnessed):
     return always
 
 
-def probe_suite(axiom, suite, files, witnessed, known):
+def probe_suite(axiom, suite, files, witnessed, known, *, packed_out=None):
     with TemporaryDirectory() as tmp, stage(suite) as repo:
         root = Path(tmp)
         folder = root / "witness"
         folder.mkdir()
         for path in files:
             shutil.copyfile(path, folder / path.name)
-        golden, packed, output = root / "device.axg", root / "device.axb", root / "selected"
+        golden, packed = root / "device.axg", packed_out or root / "device.axb"
         args = ("--repo", repo, "--target", "android")
         log = invoke(axiom, "snapshot", *args, "--witness-dir", folder, "--allow-empty", "--out", golden)
         classes = sum(1 for _ in (repo / "build/classes").rglob("*.class"))
         require(classes and re.findall(r": (\d+) \.class files,", log) == [str(classes)])
         always = check_snapshot(golden, witnessed)
         invoke(axiom, "pack", "--golden", golden, "--out", packed)
-        log = invoke(axiom, "select", *args, "--golden", packed, "--out", output)
+        return always, select(axiom, repo, packed, known)
+
+
+def select(axiom, repo, packed, known):
+    with TemporaryDirectory() as tmp:
+        output = Path(tmp) / "selected"
+        log = invoke(axiom, "select", "--repo", repo, "--target", "android",
+                     "--golden", packed, "--out", output)
         selected = output.read_text().splitlines()
         require(re.findall(r"^  RUN +: (\d+)$", log, re.MULTILINE) == [str(len(selected))])
         require(len(selected) == len(set(selected)) and set(selected) <= known)
-        return always, set(selected)
+        return set(selected)
 
 
 def main(argv=None):

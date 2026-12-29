@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       record-device:
-        description: Record a second full native run and check per-suite Axiom snapshots
+        description: Record a second full native run, check Axiom snapshots and replay a controlled edit
         type: boolean
         default: false
   workflow_call:
@@ -308,7 +308,9 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             if git diff --quiet --no-renames HEAD^1 HEAD -- scripts/ci/apksim-device-tests.py \
               scripts/ci/tandoor_device_stage.py scripts/ci/tandoor_device_snapshot.py \
-              scripts/ci/test_tandoor_device_snapshot.py scripts/ci/test_tandoor_device_record_workflow.py; then
+              scripts/ci/test_tandoor_device_snapshot.py scripts/ci/test_tandoor_device_record_workflow.py \
+              scripts/ci/tandoor_device_control.py scripts/ci/test_tandoor_device_control.py \
+              scripts/ci/tandoor_device_execution.py scripts/ci/test_tandoor_device_execution.py; then
               exit 0
             else
               test "$?" -eq 1
@@ -334,7 +336,8 @@ jobs:
           fi
           AXIOM_DEVICE_TEST_BIN="$AXIOM_HOME/bin/axiom" \
             python3 -B -m unittest scripts.ci.test_apksim_device_tests scripts.ci.test_tandoor_device_snapshot \
-            scripts.ci.test_tandoor_device_stage scripts.ci.test_tandoor_device_record_workflow
+            scripts.ci.test_tandoor_device_stage scripts.ci.test_tandoor_device_record_workflow \
+            scripts.ci.test_tandoor_device_control scripts.ci.test_tandoor_device_execution
           scratch="$(mktemp -d "$PWD/.snapshot.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           started="$(python3 -c 'import time; print(time.time_ns())')"
@@ -348,6 +351,8 @@ jobs:
             exit 1
           fi
           python3 -B -m scripts.ci.tandoor_device_snapshot --scratch "$scratch" \
+            --sha "$GITHUB_SHA" --started-ns "$started"
+          python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
             --sha "$GITHUB_SHA" --started-ns "$started"
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5

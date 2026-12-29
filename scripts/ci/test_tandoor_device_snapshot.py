@@ -212,14 +212,9 @@ class AxiomRoundTrip(unittest.TestCase):
         path = Path("shared-12.jsonl")
         path.write_text(witness(test))
         args = (axiom, "shared", [path], {test}, {test})
-        self.assertEqual(probe.probe_suite(*args), (set(), set()))
+        packed = Path.cwd() / "original.axb"
+        self.assertEqual(probe.probe_suite(*args, packed_out=packed), (set(), set()))
         self.assertEqual(probe.probe_suite(axiom, "shared", [], set(), {test}), (set(), set()))
-        invoke = probe.invoke
-
-        def edit_before_selection(binary, command, *options):
-            if command == "select":
-                compile_value(2, options[options.index("--repo") + 1] / "build/classes")
-            return invoke(binary, command, *options)
-
-        with patch.object(probe, "invoke", side_effect=edit_before_selection):
-            self.assertEqual(probe.probe_suite(*args), (set(), {test}))
+        compile_value(2, fixture.prod.parents[1])
+        with probe.stage("shared") as repo:
+            self.assertEqual(probe.select(axiom, repo, packed, {test}), {test})
