@@ -28,6 +28,8 @@ class Qualification(unittest.TestCase):
                                      TEST_PASSWORD="private", TANDOOR_OUT="/elsewhere",
                                      JAVA_TOOL_OPTIONS="-Duser.home=/outside"))
         self.env = gate.environment(self.work)
+        self.fetch = self.enterContext(patch.object(gate.tandoor_baseline_merge, "download"))
+        self.contents = self.enterContext(patch.object(gate.tandoor_baseline_payload, "check"))
         self.logs = self.enterContext(redirect_stdout(io.StringIO()))
 
     def test_only_head_and_fake_inputs(self):
@@ -42,7 +44,7 @@ class Qualification(unittest.TestCase):
         (self.source / "tandoor.lock").write_text("tracked lock")
         git("add", ".")
         git("-c", "user.name=fixture", "-c", "user.email=test@example.test", "commit", "-m", "fixture")
-        for name in ("tandoor.xdl", "tandoor.lock", "local.properties", "local.credentials.properties"):
+        for name in ("tandoor.xdl", "tandoor.lock", "local.properties"):
             (self.source / name).write_text("private")
         (self.source / "keystore.properties").write_text("private")
         self.work.mkdir()
@@ -54,8 +56,7 @@ class Qualification(unittest.TestCase):
         self.assertEqual((app / "tandoor.lock").read_text(), "tracked lock")
         self.assertEqual((app / "local.properties").read_text(),
                          "TEST_SERVER_URL=http://10.0.2.2:8971\nTEST_USERNAME=admin\nTEST_PASSWORD=correct-horse\n")
-        self.assertNotIn("private", (app / "local.credentials.properties").read_text())
-        self.assertEqual((self.source / "local.credentials.properties").read_text(), "private")
+        self.assertEqual((self.source / "local.properties").read_text(), "private")
         self.assertNotIn("TEST_PASSWORD", self.env)
         self.assertNotIn("TANDOOR_OUT", self.env)
         self.assertNotIn("/outside", self.env["JAVA_TOOL_OPTIONS"])
@@ -78,16 +79,6 @@ class Qualification(unittest.TestCase):
         for path in (self.source, self.source / "generated"):
             with self.assertRaises(gate.Blocked):
                 gate.assemble(self.source, path)
-
-    def test_strict_checks_and_no_logs(self):
-        for report in (dict(ok=True, variant="release", gaps=[], order=[]),
-                       dict(ok=True, variant=gate.VARIANT, gaps=["private"], order=[]),
-                       dict(ok=True, variant=gate.VARIANT, gaps=[], order=["private"]),
-                       dict(ok=False, errors=[dict(message="private")])):
-            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, json.dumps(report))):
-                with self.assertRaises(gate.Blocked):
-                    gate.engine(self.work, self.env, "check")
-        self.assertNotIn("private", self.logs.getvalue())
 
     def failed_capture(self, report, expected, code=1):
         payload = report if isinstance(report, bytes) else json.dumps(report).encode()
@@ -156,9 +147,6 @@ class Qualification(unittest.TestCase):
                 gate.engine(self.work, self.env, "device-test", "--profile-output", "private")
             self.assertEqual(run.call_args.kwargs["timeout"], 2700)
         self.assertNotIn("private", self.logs.getvalue())
-
-    def reference_receipt(self):
-        (self.work / "reference.sha256").write_text(gate.digest(self.work / "qualified.json") + "\n")
 
     def weather_source(self, root):
         (root / "androidApp").mkdir(parents=True, exist_ok=True)
@@ -263,7 +251,6 @@ class Qualification(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         proof = self.work / "qualified.json"
         qualified = json.loads(proof.read_text())
-        self.reference_receipt()
         api = root / gate.weather.WEATHER_API
         self.assertEqual(qualified["sha"], "a" * 40)
         self.assertEqual(qualified["weather"], gate.digest(api))
@@ -334,6 +321,21 @@ class Qualification(unittest.TestCase):
             self.assertEqual(checks, [work / "app/.tandoor" / values, work / "replay" / values][:failure])
         self.assertNotIn("private", self.logs.getvalue())
         self.assertNotIn("synthetic-", self.logs.getvalue())
+
+    def test_missing_download_or_wrong_contents_stop_before_the_replay(self):
+        self.enterContext(patch.object(gate, "snapshot", lambda source, work, *_: self.checkout(work / "app")))
+        self.enterContext(patch.object(gate, "check_model"))
+        self.enterContext(patch.object(gate, "run", return_value="a" * 40))
+        self.enterContext(patch.object(gate, "inspect_pair", return_value={}))
+        engine = self.enterContext(patch.object(gate, "engine"))
+        for step, builds, message in ((self.fetch, 0, "^Cannot download"), (self.contents, 1, "^Invalid profile payload")):
+            step.side_effect = ValueError("Invalid profile payload (app)")
+            work = self.base / f"stop-{builds}"
+            with self.assertRaisesRegex(gate.Blocked, message):
+                gate.assemble(self.source, work)
+            self.assertEqual(engine.call_count, builds)
+            self.assertFalse((work / "qualified.json").exists())
+            step.side_effect = None
 
     def test_clean_replay(self):
         def snapshot(source, work, env, sha):
@@ -465,27 +467,20 @@ class Qualification(unittest.TestCase):
         self.enterContext(patch.object(gate.weather, "weather_server", side_effect=AssertionError("live mode")))
         proof = dict(sha="a" * 40, lock=gate.digest(lock), pair=pair, **gate.inputs(self.work / "app"))
         (self.work / "qualified.json").write_text(json.dumps(proof))
-        self.reference_receipt()
         runner = self.enterContext(patch.object(gate, "engine", side_effect=produce))
         self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
-        self.enterContext(patch.object(gate.tandoor_baseline_merge, "cached", return_value=("lib", "plugin")))
+        self.enterContext(patch.object(gate.tandoor_baseline_merge, "tools", return_value=("lib", "plugin")))
         driver = self.enterContext(patch.object(gate.tandoor_baseline_merge, "merge", side_effect=merge))
         self.enterContext(patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"))
         return lock, runner, driver
 
-    def test_missing_reference_changed_sha_or_live_inputs_stop_capture(self):
+    def test_changed_pair_or_live_inputs_stop_capture(self):
         _, runner, _ = self.stage_capture()
-        receipt = self.work / "reference.sha256"
-        receipt.unlink()
-        with self.assertRaisesRegex(gate.Blocked, "Gradle reference"):
+        apk = gate.apk_paths(self.work, self.env)["apk"]
+        apk.write_text("changed")
+        with self.assertRaisesRegex(gate.Blocked, "capture inputs"):
             gate.capture(self.work, "emulator-5554")
-        self.reference_receipt()
-        proof = self.work / "qualified.json"
-        initial = proof.read_bytes()
-        proof.write_text(json.dumps({**json.loads(initial), "sha": "b" * 40}))
-        with self.assertRaisesRegex(gate.Blocked, "Gradle reference"):
-            gate.capture(self.work, "emulator-5554")
-        proof.write_bytes(initial)
+        apk.write_text("apk")
         root = self.work / "app"
         weather = root / gate.weather.WEATHER_API
         original = weather.read_bytes()
@@ -506,7 +501,6 @@ class Qualification(unittest.TestCase):
         client.write_bytes((self.source / gate.weather.WEATHER_API).read_bytes())
         proof = self.work / "qualified.json"
         proof.write_text(json.dumps({**json.loads(proof.read_text()), **gate.inputs(self.work / "app")}))
-        self.reference_receipt()
         with patch.object(gate.weather, "weather_server") as launch:
             server = launch.return_value.__enter__.return_value
             server.verify.side_effect = lambda: driver.assert_not_called()

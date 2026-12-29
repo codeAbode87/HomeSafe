@@ -1,7 +1,5 @@
-"""Compare native APK entries privately before qualifying either APK for timing."""
+"""Validate and list an APK's native libraries without exposing its entries."""
 import hashlib
-from pathlib import Path
-import sys
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 
@@ -43,13 +41,3 @@ def inventory(apk):
     if abis != ABIS:
         raise ValueError
     return libraries
-
-
-if __name__ == "__main__":
-    try:
-        folder = Path(sys.argv[1])
-        if inventory(folder / "gradle.apk") != inventory(folder / "tandoor.apk"):
-            raise ValueError
-    except Exception:
-        # ZIP errors can include private archive paths and library names.
-        sys.exit("Invalid or mismatched benchmark native libraries")

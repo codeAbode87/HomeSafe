@@ -294,12 +294,12 @@ camera streams.
 Pull requests pass `--fixture-weather` to `assemble` to redirect the weather client
 in the disposable source archive. Capture checks that the same client is
 still present and requires both place search and forecast requests to reach
-the local fixture during the real UI journey. Both PR builds use a synthetic
+the local fixture during the real UI journey. PR builds use a synthetic
 Firebase client for the production package. Never publish these profiles.
 
 Manual runs use live weather. On protected main they also use the weekly
 workflow’s optional Firebase client when configured. A supplied client must
-decode and validate for both builds. Other manual runs omit Firebase.
+decode and validate. Other manual runs omit Firebase.
 The job removes private inputs and outputs even when qualification fails.
 
 In a separate copy of the commit, the [adapter](../scripts/ci/tandoor_baseline.py)
@@ -309,12 +309,9 @@ Gradle wrapper is removed and the job fails if anything creates a Gradle home.
 It checks both APKs against a clean offline rebuild and requires the XDL files
 and lock to stay unchanged through capture.
 
-Before starting the emulator, an [independent Gradle build](../scripts/ci/tandoor_baseline_reference.py)
-uses the same commit, weather mode and Firebase input in its own copy. It first
-compares the tracked model with Gradle's. The APK comparison then checks manifest
-flags, the inventory of non-synthetic HomeSafe classes defined in the APKs
-and the app’s native libraries. These checks do not establish runtime
-equivalence.
+Before the replay, a [content check](../scripts/ci/tandoor_baseline_payload.py)
+requires the app to define its activity and weather UI, the producer to define
+only the generator, and the app to carry valid native libraries for all four ABIs.
 
 The job runs the Tandoor-built generator and target on a fresh headless
 API 34 emulator. It verifies that the lock and APKs
@@ -324,12 +321,12 @@ Both must include the activity startup and weather UI entry points.
 
 The capture uses `--keep-profile-inputs` to retain the original dated
 AndroidX files in a private directory. The [comparison](../scripts/ci/tandoor_baseline_merge.py)
-replays those files offline through the pinned AndroidX Gradle plugin’s
-merge task and requires both outputs to match Tandoor byte for byte.
+replays those files through the merge task of the pinned AndroidX plugin and
+requires both outputs to match Tandoor byte for byte. The task needs Gradle's
+libraries on its class path, so `assemble` first downloads that plugin and a
+Gradle distribution by checksum. No Gradle build runs.
 The adapter removes the validated inputs before staging the two merged
-profiles. A failed comparison leaves no staged profiles. Using one capture
-checks the merge algorithm. It cannot establish that separate Gradle and
-Tandoor APKs exercise identical code paths on the emulator.
+profiles. A failed comparison leaves no staged profiles.
 
 Pull requests and direct qualification runs leave the profiles on the runner.
 Only the [weekly workflow](../.github/workflows/baseline-profile.yml) on

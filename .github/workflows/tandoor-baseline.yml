@@ -50,7 +50,7 @@ jobs:
       digest: ${{ steps.export.outputs.digest }}
       artifact: ${{ steps.export.outputs.artifact }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 150
     env:
       ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
@@ -88,7 +88,7 @@ jobs:
           cd app
           test -s scripts/ci/test_tandoor_baseline.py
           test -s scripts/ci/test_tandoor_baseline_weather.py
-          test -s scripts/ci/test_tandoor_baseline_reference_workflow.py
+          test -s scripts/ci/test_tandoor_baseline_workflow.py
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
             python3 -B - <<'PY'
           import unittest
@@ -204,12 +204,6 @@ jobs:
             python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build" "$@"
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
-          df -h "$scratch"
-          # Both builds consume the same weather mode and Firebase input.
-          echo "Comparing qualification APKs with an independent Gradle build"
-          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
-            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
-            python3 -B scripts/ci/tandoor_baseline_reference.py "$RUNNER_TEMP/baseline-build" --sha "$GITHUB_SHA" "$@"
           df -h "$scratch"
 
       # Keep the emulator, servers and producer in a single step with local-only logs.
