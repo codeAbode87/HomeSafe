@@ -1,4 +1,8 @@
-"""Protected manual CI only. Compare committed release bundles without publishing."""
+"""Build the release bundle with Gradle and Tandoor and require them to match.
+
+The protected manual comparison stops there. CI's publish job runs the same
+comparison and stages the Tandoor bundle for Play only after it passes.
+"""
 import base64
 from datetime import datetime
 import hashlib
@@ -302,16 +306,37 @@ def verify_bundles(driver, reference, candidate, **options):
         raise ValueError("comparison blocked")
 
 
-def compare(work):
-    workspace = Path(os.environ["GITHUB_WORKSPACE"])
-    app = workspace / "app"
-    engine = workspace / "tandoor/engine"
+def protected_main(*events):
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch")
+    require(os.environ["GITHUB_EVENT_NAME"] in events)
     require(event["repository"]["id"] == 1353053709)
     require(os.environ["GITHUB_REF_PROTECTED"] == "true")
     require(os.environ["GITHUB_REF"] == "refs/heads/main")
     require(os.environ["GITHUB_REF"] == "refs/heads/" + event["repository"]["default_branch"])
+
+
+def publish_version(project):
+    """The version ci.yml worked out for Play, recomputed from its parts."""
+    code, pr = os.environ["VERSION_CODE"], os.environ.get("RELEASE_PR", "")
+    require(re.fullmatch(r"[1-9][0-9]{0,9}", code) and re.fullmatch(r"(?:[1-9][0-9]{0,9})?", pr))
+    version = ReleaseVersion(project, int(code), int(pr) if pr else None)
+    require(version.name == os.environ["VERSION_NAME"])
+    return version
+
+
+def stage_release(candidate, output):
+    """Copy only the verified bundle and the mapping file bound to it."""
+    mapping = candidate.parent / "mapping.txt"
+    require(all(path.is_file() and not path.is_symlink() and path.stat().st_size for path in (candidate, mapping)))
+    output.mkdir(parents=True, mode=0o700)
+    for source, name in ((candidate, "androidApp-release.aab"), (mapping, "mapping.txt")):
+        shutil.copyfile(source, output / name)
+
+
+def build_verified(work, workspace, version_of):
+    """Return the Tandoor bundle once it matches a Gradle build with the same key and version."""
+    app = workspace / "app"
+    engine = workspace / "tandoor/engine"
     sys.path.insert(0, str(engine / "tests"))
     import homesafe_release as driver
 
@@ -326,7 +351,7 @@ def compare(work):
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
 
-    version = ci_version(app, json.loads(os.environ.pop("CI_RELEASE_VERSION")))
+    version = version_of(app)
     print("Checking upload certificate", flush=True)
     pin = driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
     alias = os.environ.pop("ANDROID_KEY_ALIAS")
@@ -374,6 +399,19 @@ def compare(work):
         expected_version_code=version.code, expected_version_name=version.name,
         reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
     )
+    return candidate
+
+
+def compare(work):
+    protected_main("workflow_dispatch")
+    build_verified(work, Path(os.environ["GITHUB_WORKSPACE"]),
+                   lambda app: ci_version(app, json.loads(os.environ.pop("CI_RELEASE_VERSION"))))
+
+
+def publish(work, workspace, output):
+    protected_main("push", "workflow_dispatch")
+    require(not os.path.lexists(output))
+    stage_release(build_verified(work, workspace, publish_version), output)
 
 
 if __name__ == "__main__":
@@ -384,6 +422,17 @@ if __name__ == "__main__":
         except Exception:
             sys.exit("Cannot establish a unique CI version for the current main commit.")
         sys.exit(0)
+    if len(sys.argv) == 4 and sys.argv[1] == "--publish":
+        try:
+            with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
+                publish(Path(scratch), Path(sys.argv[2]).resolve(strict=True), Path(sys.argv[3]).absolute())
+        except Exception:
+            # As below, never echo child output, exception text, paths or private identities.
+            sys.exit("::error::The Tandoor release was blocked at the last reported stage. Nothing was uploaded.")
+        print("The signed Tandoor bundle matched Gradle's and is staged for Play.")
+        sys.exit(0)
+    if sys.argv[1:]:
+        sys.exit("Unknown arguments")
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
             compare(Path(scratch))
