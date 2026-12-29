@@ -138,7 +138,8 @@ tracked baselines for you.
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
-Gradle's full debug lint once and gates its XML report with Greenlight.
+Gradle's full debug lint once and gates its XML report with Greenlight
+on the schedule and in the default manual `parity` mode.
 Tandoor then checks a private copy of the same revision against that report.
 The comparison checks each module, duplicate findings and the number of
 suppressed findings at each severity. It uses the tracked debug model and
@@ -151,8 +152,19 @@ diagnostics stay private. Greenlight reports new warnings without failing
 the gate. New errors fail the gate, and the native adapter also rejects
 errors before import. A warning mismatch still fails the parity check.
 
+Both lint workflows can reuse the native CI dependency downloads for the
+same runner OS, architecture and committed debug lock. They restore only
+the files directory and copy verified dependencies into an isolated store
+after checking them against the effective lock. A cache miss allows a cold
+run. Neither lint workflow saves this cache or reuses compiled outputs.
+
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.
+For a standalone run, choose `native-only` when dispatching Nightly Android
+lint. This runs locked Tandoor lint and the same Greenlight baseline gate
+without Gradle setup, a Gradle comparison or report uploads. A successful
+standalone run leaves Gradle parity unverified.
+
 The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
 the same adapter without credentials. Its unit tests use synthetic clients.
 Run either workflow by hand to investigate a failure. Only scheduled runs
@@ -373,17 +385,29 @@ profiles. A failed comparison leaves no staged profiles. Using one capture
 checks the merge algorithm. It cannot establish that separate Gradle and
 Tandoor APKs exercise identical code paths on the emulator.
 
-The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
-still runs Gradle to regenerate the committed profiles and opens or updates
-the pull request.
+Pull requests and direct qualification runs leave the profiles on the runner.
+Only the [weekly workflow](../.github/workflows/baseline-profile.yml) on
+protected `main` requests delivery. Its scheduled and manual runs use live
+weather and the optional production Firebase client. The capture job can
+upload only the two validated profile files. A separate job checks the
+artifact digest and current `main` revision before opening or updating the
+profile pull request. The capture job never receives the pull request token.
+See [Baseline Profile regeneration](testing.md#baseline-profile-regeneration)
+for the commit gate, manual override and token setup.
 
 ## Release bundle fixture
 
 The [Android comparison](../.github/workflows/tandoor.yml) runs
-`release-fixture` on same-repository PRs that touch its workflow or
-comparison scripts, and on manual runs from protected `main`. It compares
+`release-fixture` on same-repository PRs that touch the comparison
+workflows, scripts, Google Services helpers, Android app build script or
+version catalog. It also runs manually from protected `main`. It compares
 Gradle and Tandoor release AABs and R8 outputs using the public debug key.
 The job has no release credentials and uploads no bundles or reports.
+
+The disposable checkouts use a synthetic `androidApp/google-services.json`
+with the debug client first. Both Gradle and Tandoor must generate the
+release client's resource values. This tests client selection without
+contacting Firebase or establishing that push notifications work.
 
 Gradle runs for the strict release import and the independent reference
 build. A fresh checkout of the same commit receives only the imported
@@ -398,6 +422,13 @@ guards those commands and `gradle` on `PATH`, and requires an empty,
 isolated `GRADLE_USER_HOME` and no project `.gradle` directory afterward.
 These checks cover the candidate build with that model and signing path.
 They do not establish offline operation or a Gradle-free import.
+
+After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
+to generate split APKs from both bundles with one disposable signing key.
+Tandoor `32dac236` compares split inventories, signatures, launchers and
+native libraries for arm64-v8a on API 36 and x86_64 on API 34, both at
+480 dpi in English. This local comparison neither installs the APKs nor
+tests Play delivery or Play App Signing.
 
 A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
 to verify the real upload certificate and production configuration.

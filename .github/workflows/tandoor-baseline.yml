@@ -1,10 +1,24 @@
 name: Tandoor Baseline Profile qualification
 
 on:
+  workflow_call:
+    inputs:
+      deliver:
+        type: boolean
+        required: true
+    secrets:
+      GOOGLE_SERVICES_JSON:
+        required: false
+    outputs:
+      digest:
+        value: ${{ jobs.qualify.outputs.digest }}
+      artifact:
+        value: ${{ jobs.qualify.outputs.artifact }}
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/tandoor-baseline.yml'
+      - '.github/workflows/baseline-profile.yml'
       - 'scripts/ci/tandoor_baseline*.py'
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
@@ -21,12 +35,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: tandoor-baseline-${{ github.ref }}
+  group: tandoor-baseline-${{ github.ref }}-${{ inputs.deliver && 'weekly' || 'check' }}
   cancel-in-progress: true
 
 jobs:
   qualify:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'schedule' && inputs.deliver) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    outputs:
+      digest: ${{ steps.export.outputs.digest }}
+      artifact: ${{ steps.export.outputs.artifact }}
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
@@ -133,7 +153,7 @@ jobs:
       # encoded client to the SDK, build commands, emulator or tests.
       - name: Stage optional weekly Firebase client
         id: services
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected
+        if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && github.ref_protected
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -269,6 +289,38 @@ jobs:
           test ! -e "$RUNNER_TEMP/baseline-build/capture"
           git -C app diff --exit-code --quiet "$GITHUB_SHA"
 
+      # Only the weekly caller can take the live, verified output off this runner.
+      - name: Export the verified profile pair
+        id: export
+        if: >-
+          inputs.deliver && github.repository_id == '1353053709' &&
+          github.ref == 'refs/heads/main' && github.ref_protected &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          github.workflow_ref == format('{0}/.github/workflows/baseline-profile.yml@refs/heads/main', github.repository)
+        env:
+          SERVICES_MODE: ${{ steps.services.outputs.mode }}
+        run: |
+          set -euo pipefail
+          cd app
+          scratch="$RUNNER_TEMP/qualification"
+          digest=$(env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
+            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -B scripts/ci/tandoor_baseline_delivery.py export "$RUNNER_TEMP/baseline-build" \
+              "$RUNNER_TEMP/profile-export" --sha "$GITHUB_SHA" --services-mode "$SERVICES_MODE")
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 1
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "artifact=baseline-profile-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.export.outcome == 'success'
+        with:
+          name: ${{ steps.export.outputs.artifact }}
+          path: |
+            ${{ runner.temp }}/profile-export/baseline-prof.txt
+            ${{ runner.temp }}/profile-export/startup-prof.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Remove private profile inputs and build outputs
         if: always()
-        run: rm -rf -- "$RUNNER_TEMP/qualification" "$RUNNER_TEMP/baseline-build"
+        run: rm -rf -- "$RUNNER_TEMP/qualification" "$RUNNER_TEMP/baseline-build" "$RUNNER_TEMP/profile-export"

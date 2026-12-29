@@ -168,14 +168,14 @@ class Qualification(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-baseline.yml").read_text()
         self.assertIn("features/weather/src/commonMain/**/WeatherApis.kt", workflow)
         self.assertIn("test -s scripts/ci/test_tandoor_baseline_weather.py", workflow)
-        self.assertNotIn("upload-artifact", workflow)
+        self.assertNotIn("upload-artifact", workflow.split("        id: export", 1)[0])
         block = workflow.split("- name: Build qualification APKs", 1)[1].split("        run: |\n", 1)[1]
         body = textwrap.dedent(block.split("          # Capture rechecks", 1)[0])
         fake = self.base / "qualification/bin/python3"
         fake.parent.mkdir(parents=True)
         fake.write_text('#!/bin/sh\nif [ "$4" = fixture ]; then echo synthetic > "$5"; fi\necho "$@"\n')
         fake.chmod(0o700)
-        for event in ("pull_request", "workflow_dispatch"):
+        for event in ("pull_request", "workflow_dispatch", "schedule"):
             env = dict(self.env, GITHUB_EVENT_NAME=event, RUNNER_TEMP=str(self.base), RUNNER_OS="Linux")
             result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

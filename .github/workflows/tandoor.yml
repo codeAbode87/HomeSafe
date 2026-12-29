@@ -8,6 +8,12 @@ on:
       - .github/workflows/tandoor-release.yml
       - scripts/ci/tandoor_bundle_*.py
       - scripts/ci/test_tandoor_bundle_*.py
+      - scripts/ci/tandoor_debug_services.py
+      - scripts/ci/tandoor_services_locked.py
+      - scripts/ci/tandoor_services_mode.py
+      - scripts/ci/tandoor_services_overlay.py
+      - androidApp/build.gradle.kts
+      - gradle/libs.versions.toml
       - scripts/ci/tandoor_preview.py
       - scripts/ci/tandoor_release.py
       - scripts/ci/tandoor_release_import.py
@@ -107,7 +113,13 @@ jobs:
                 HOME="$HOME" TMPDIR="$TMPDIR" TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS"
                 GITHUB_WORKSPACE="$GITHUB_WORKSPACE" GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_NUMBER="$GITHUB_RUN_NUMBER")
               "${isolated[@]}" python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_bundle_*.py'
-              "${isolated[@]}" python3 -I -B scripts/ci/tandoor_bundle_fixture.py
+              (
+                cd "$scratch"
+                "${isolated[@]}" curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+                  --output bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+                echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | "${isolated[@]}" sha256sum --check
+              )
+              "${isolated[@]}" TANDOOR_BUNDLETOOL="$scratch/bundletool.jar" python3 -I -B scripts/ci/tandoor_bundle_fixture.py
               ;;
             release-import)
               python3 -B tests/homesafe.py "$app" --variant release --import-only

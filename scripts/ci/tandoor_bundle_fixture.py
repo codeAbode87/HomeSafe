@@ -9,7 +9,8 @@ import tempfile
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import tandoor_bundle_model, tandoor_preview as preview, tandoor_release as release
+from scripts.ci import tandoor_bundle_model, tandoor_bundle_services
+from scripts.ci import tandoor_preview as preview, tandoor_release as release
 
 
 WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
@@ -79,6 +80,8 @@ def compare(work, app, engine, driver, verify):
     project, reference = work / "project", work / "reference"
     release.require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip() == sha)
     clean_checkout(driver, app, project, env, sha)
+    print("Staging synthetic Google Services for release import and Gradle", flush=True)
+    tandoor_bundle_services.stage(project)
     version = release.representative_version(project)
 
     print("Checking public debug certificate", flush=True)
@@ -113,6 +116,7 @@ def compare(work, app, engine, driver, verify):
     target = work / "candidate"
     clean_checkout(driver, app, target, env, sha)
     release.require((target / preview.DEBUG_KEYSTORE_REL).read_bytes() == store.read_bytes())
+    tandoor_bundle_services.stage(target)
     lock = tandoor_bundle_model.stage(project, target, original)
     release.require(lock == target / "tandoor.lock" and lock.read_bytes() == original)
     # Prove a portable import can sign after its original store disappears.
@@ -138,6 +142,8 @@ def compare(work, app, engine, driver, verify):
     release.require(not os.path.lexists(attempted) and not os.path.lexists(work / "fixture.ks"))
     release.require(not any(Path(signing["GRADLE_USER_HOME"]).iterdir()))
     release.require(not any(os.path.lexists(target / name) for name in (*WRAPPERS, ".gradle")))
+    print("Verifying synthetic release Google Services resources", flush=True)
+    tandoor_bundle_services.verify(reference, target)
     print("Verifying public fixture bundle evidence", flush=True)
     verify(driver, reference_aab, candidate, outputs / "mapping/release", candidate.parent, version, env)
 
@@ -157,7 +163,8 @@ def main():
             compare(Path(scratch).resolve(), app, engine, driver, verify)
     except Exception:
         sys.exit("Public bundle fixture blocked at the last reported stage.")
-    print("Public fixture comparison passed. Production signing and Firebase were not exercised.")
+    print("Public fixture comparison passed with synthetic Firebase configuration. "
+          "Production signing and live Firebase were not exercised.")
 
 
 if __name__ == "__main__":

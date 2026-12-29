@@ -24,8 +24,8 @@ class BaselineReferenceWorkflow(unittest.TestCase):
             self.assertIn(f"      - 'scripts/ci/{script}.py'", paths)
         self.assertIn("working-directory: app", STEP)
         self.assertNotIn("continue-on-error", WORKFLOW)
-        self.assertNotIn("upload-artifact", WORKFLOW)
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' "
+        self.assertLess(WORKFLOW.index("headless.sh"), WORKFLOW.index("upload-artifact"))
+        self.assertIn("if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' "
                       "&& github.ref_protected", STAGE)
         self.assertIn("GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}", STAGE)
         self.assertNotIn("secrets.", WORKFLOW.replace(STAGE, ""))
@@ -130,7 +130,7 @@ if [ -f "$TMPDIR/fail" ] && [ "$(cat "$TMPDIR/fail")" = "$2" ]; then exit 43; fi
             self.assertEqual((scratch / "tmp/commands").read_text().splitlines(), expected)
 
     def test_common_weather_mode_and_exact_sha(self):
-        for event in ("pull_request", "workflow_dispatch"):
+        for event in ("pull_request", "workflow_dispatch", "schedule"):
             with self.subTest(event=event):
                 self.run_gate(event)
 
@@ -138,6 +138,9 @@ if [ -f "$TMPDIR/fail" ] && [ "$(cat "$TMPDIR/fail")" = "$2" ]; then exit 43; fi
         self.run_gate("workflow_dispatch", mode="weekly")
         self.run_gate("workflow_dispatch", mode="absent")
         self.run_gate("workflow_dispatch", mode="weekly", missing=True)
+        self.run_gate("schedule", mode="weekly")
+        self.run_gate("schedule", mode="absent")
+        self.run_gate("schedule", mode="weekly", missing=True)
 
     def test_either_failure_blocks_capture(self):
         for script in ("scripts/ci/tandoor_baseline.py", "scripts/ci/tandoor_baseline_reference.py"):
