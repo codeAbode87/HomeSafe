@@ -100,7 +100,9 @@ It also checks that the app requests the selected interval and the detection’s
 
 apksim 0.104.0 also publishes both clips to Downloads and decodes the saved files.
 The [clip workflow](../.github/workflows/clip-tests.yml) repeats these checks on an API 34
-emulator for relevant pull requests and fails if either test is missing or skipped.
+emulator for relevant pull requests and fails if either test is missing or skipped. Tandoor
+builds the test APK before the emulator starts, and
+[`run_journeys_on_device.py`](../scripts/ci/run_journeys_on_device.py) runs the two journeys.
 
 Fakes that the tests of more than one module use (a fake web, a fake server connection, a clock moved by
 hand) live in `:testing`, which only test source sets depend on.
