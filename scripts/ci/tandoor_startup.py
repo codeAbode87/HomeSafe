@@ -137,7 +137,7 @@ def build_one(driver, source, sha, work, env, dest, side, *, historical, base_fi
             saved = snapshot.capture(imported, lock, fixture)
     else:
         with stage(side, "committed model"):
-            saved = overlay.load(project, env, fixture)
+            saved = overlay.load(project, env, fixture, base=(side == "base"))
     with stage(side, "model restore and check"):
         lock = snapshot.restore(project, saved, fixture, driver)
         env = isolate(project, env)

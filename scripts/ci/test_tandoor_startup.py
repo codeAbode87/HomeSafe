@@ -263,6 +263,29 @@ class StartupPair(unittest.TestCase):
         self.assertFalse((self.engine / "imports").exists())
         self.assertFalse((self.engine / "builds").exists())
 
+    def updated_configuration(self):
+        (self.app / "build.gradle.kts").write_text("updated")
+        self.git("commit", "-qam", "updated configuration")
+        config = overlay.model.configuration(self.app, self.env, "HEAD")
+        pin = self.git("-C", str(self.engine), "rev-parse", "HEAD")
+        with patch.object(overlay, "ENGINE_SHA", pin), patch.object(overlay.model, "CONFIG_SHA256", config):
+            return config, self.locked_commit("updated")
+
+    def test_previous_base_pin_valid_with_new_head_pin(self):
+        config, head = self.updated_configuration()
+        with (self.root / "tandoor_startup_overlay.py").open("a") as script:
+            print(f"model.CONFIG_SHA256 = {config!r}", file=script)
+        self.invoke(head=head, success=True)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "updated"])
+        self.assertFalse((self.engine / "imports").exists())
+
+    def test_consistent_overlay_cannot_bypass_head_pin(self):
+        _, head = self.updated_configuration()
+        self.invoke(head=head)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base"])
+        self.assertFalse((self.engine / "imports").exists())
+        self.assertFalse(self.output.exists())
+
     def test_stale_head_never_imports(self):
         (self.app / "build.gradle.kts").write_text("changed")
         self.git("commit", "-qam", "build changes")
