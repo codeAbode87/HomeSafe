@@ -49,7 +49,76 @@ class Inputs(unittest.TestCase):
     def run_build(self, app_id=journeys.APP_ID):
         self.output.side_effect = [json.dumps(self.app).encode(), json.dumps(self.helper).encode(),
                                    f"package: name='{app_id}' versionCode='1'".encode()]
-        journeys.prepare()
+        journeys.main([])
+
+    def model_fixture(self):
+        scratch = self.enterContext(TemporaryDirectory(dir=self.root.parent))
+        self.tmp = Path(scratch).resolve()
+        os.environ["TMPDIR"] = str(self.tmp)
+        self.launcher = self.root / journeys.startup.LAUNCHER
+        self.runtime = self.tmp / "runtime"
+        self.sha = "d" * 40
+        (self.root / "tandoor.lock").write_text("[runtime :fake-frigate]\n")
+        (self.root / "fake-frigate/tandoor.xdl").write_text("fixture")
+        (self.root / ".tandoor").rename(self.root / "fixture")
+
+        def build(command, **kwargs):
+            if command[0] != "tandoor":
+                return f"package: name='{journeys.APP_ID}' versionCode='1'".encode()
+            if command[2] == ":androidApp":
+                (self.root / "fixture").rename(self.root / ".tandoor")
+                return json.dumps(self.app).encode()
+            return json.dumps(self.helper).encode()
+
+        self.output.side_effect = build
+        self.commands.return_value.stdout = self.sha.encode()
+
+    def test_model_installs_only_verified_classpath_in_order(self):
+        self.model_fixture()
+        journeys.main(["--model-head", self.sha])
+        self.assertFalse((self.tmp / "server.classpath").exists())
+        self.assertTrue(os.access(self.launcher, os.X_OK))
+        self.assertIn(journeys.startup.MAIN + ' "$@"', self.launcher.read_text())
+        paths = sorted(self.runtime.iterdir())
+        self.assertEqual([p.read_bytes() for p in paths], [Path(x).read_bytes() for x in self.cp])
+        self.assertIn(os.pathsep.join(map(str, paths)), self.launcher.read_text())
+        self.assertEqual([c.args[0] for c in self.commands.call_args_list].count(
+            ("git", "rev-parse", "HEAD")), 2)
+        self.launch.assert_called_once_with(self.apk, "journey", dict(os.environ), notifications=False)
+
+    def test_model_requires_clean_head_and_fresh_destinations(self):
+        self.model_fixture()
+        for head in ("", self.sha[:8], "a" * 40):
+            with self.assertRaises(SystemExit):
+                journeys.main(["--model-head", head])
+        self.launcher.parent.mkdir(parents=True)
+        for path in (self.runtime, self.launcher, self.root / ".tandoor"):
+            path.symlink_to(self.tmp / "missing")
+            with self.assertRaises(SystemExit):
+                journeys.main(["--model-head", self.sha])
+            self.assertTrue(path.is_symlink())
+            path.unlink()
+        self.tmp.chmod(0o755)
+        with self.assertRaises(SystemExit):
+            journeys.main(["--model-head", self.sha])
+        self.output.assert_not_called()
+
+    def test_model_drift_after_build_blocks_install(self):
+        self.model_fixture()
+        self.launch.side_effect = lambda *a, **k: setattr(self.commands.return_value, "stdout", b"other")
+        with self.assertRaises(SystemExit):
+            journeys.main(["--model-head", self.sha])
+        self.assertFalse(self.runtime.exists())
+        self.assertFalse(self.launcher.exists())
+
+    def test_model_smoke_failure_is_redacted_and_blocks_install(self):
+        self.model_fixture()
+        self.launch.side_effect = journeys.preview.Blocked("private message")
+        with self.assertRaises(SystemExit) as error:
+            journeys.main(["--model-head", self.sha])
+        self.assertNotIn("private", str(error.exception))
+        self.assertFalse(self.runtime.exists())
+        self.assertFalse(self.launcher.exists())
 
     def test_locked_pair(self):
         self.run_build()
