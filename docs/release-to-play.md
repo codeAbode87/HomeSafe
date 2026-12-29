@@ -27,11 +27,20 @@ itself needs some one-time setup that its API cannot do for you.
    back to the debug key, and a missing `google-services.json` would ship an app that cannot
    register for push — both silent).
 2. Decodes the upload keystore and the Firebase config onto the runner.
-3. `./gradlew :androidApp:bundleRelease -PversionCode=<run number> -PreleasePr=<merged PR> -PrequireReleaseSigning=true`.
+3. Builds the release twice from the same commit, version and upload key: once with
+   `./gradlew :androidApp:bundleRelease` and once with [Tandoor](tandoor-android.md). The two must
+   have the same contents, version, signer, R8 output and device APKs. **Tandoor's bundle is the
+   one that ships.** If they differ, the job fails and nothing is uploaded.
 4. Uploads the `.aab` to the internal track with `status: completed`, along with `mapping.txt`
    so Play can deobfuscate R8-minified crash reports.
 5. Keeps the bundle and its mapping file as a workflow artifact for 90 days. The mapping is the
    only way to read a stack trace from that build once R8 has renamed everything, so keep it.
+
+### Shipping Gradle's bundle instead
+
+Set the repository variable `PLAY_BUILDER` to `gradle` (Settings → Secrets and variables → Actions →
+*Variables*), then rerun the failed publish job or merge the next change. The job then builds and
+uploads with Gradle alone and says so in a warning. Delete the variable to go back to Tandoor.
 
 The release notes shown to testers are the commit subject, then the version (see
 [versionName](#versionname)) and the short SHA.

@@ -477,7 +477,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -1268,7 +1268,15 @@ jobs:
       && needs.unit-tests.result == 'success' && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Tandoor's bundle ships only after it matches a Gradle build of the same commit, so both run.
+    timeout-minutes: 90
+    env:
+      # To ship Gradle's bundle again, set the repository variable PLAY_BUILDER to gradle and rerun
+      # this job. Nothing falls back by itself: a bundle that doesn't match is not uploaded.
+      PLAY_BUILDER: ${{ vars.PLAY_BUILDER || 'tandoor' }}
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      # Public upload certificate verified in Play Console, as in tandoor-release.yml.
+      UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
     # Holds the release secrets, so they exist on no other job in this workflow. Add required
     # reviewers to this environment in repo settings if a build should ever wait for a human.
     environment: play-internal
@@ -1277,12 +1285,20 @@ jobs:
       contents: read
       pull-requests: read
     steps:
+      - name: Which build ships?
+        run: |
+          case "$PLAY_BUILDER" in
+            tandoor) ;;
+            gradle) echo "::warning::PLAY_BUILDER is gradle, so this release is Gradle's bundle." ;;
+            *) echo "::error::PLAY_BUILDER must be tandoor or gradle"; exit 1 ;;
+          esac
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
+        if: env.PLAY_BUILDER == 'gradle'
         with:
           cache-read-only: true
 
@@ -1340,6 +1356,7 @@ jobs:
           fi
 
       - name: Write google-services.json
+        if: env.PLAY_BUILDER == 'gradle'
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
@@ -1348,6 +1365,7 @@ jobs:
       # gitignored and the runner is torn down after the job, but keep it out of any uploaded
       # artifact all the same. The passwords stay in the environment rather than in a file.
       - name: Write the release keystore
+        if: env.PLAY_BUILDER == 'gradle'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -1376,7 +1394,7 @@ jobs:
       # -PrequireReleaseSigning=true turns a missing one into a failed build instead of a bundle
       # signed with the debug key.
       - name: ./gradlew :androidApp:bundleRelease
-        if: env.STILL_NEWEST == 'true'
+        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'gradle'
         env:
           ANDROID_KEYSTORE_FILE: androidApp/keystore/homesafe-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -1388,6 +1406,48 @@ jobs:
             ${RELEASE_PR:+-PreleasePr="$RELEASE_PR"} \
             -PrequireReleaseSigning=true \
             --stacktrace
+          mkdir -p build/play
+          cp androidApp/build/outputs/bundle/release/androidApp-release.aab \
+            androidApp/build/outputs/mapping/release/mapping.txt build/play/
+
+      # The build that ships. scripts/ci/tandoor_release.py builds this commit with Gradle and with
+      # Tandoor, signs both with the upload key, and requires the same contents, version, signer and
+      # device APKs, the same check as tandoor-release.yml. Only then is Tandoor's bundle staged.
+      # The engine is built before any step that sees a secret.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        with:
+          path: release/app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: release/tandoor
+          persist-credentials: false
+      - name: Prepare Tandoor and bundletool without credentials
+        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        run: |
+          set -euo pipefail
+          test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
+          cd release/tandoor/engine
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+      - name: Build the release with Tandoor and match it against Gradle
+        if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: python3 -I -B release/app/scripts/ci/tandoor_release.py --publish release build/play
 
       # Play shows this to internal testers as the release notes for the build: the commit subject,
       # then the version the app will show when its route badge is tapped.
@@ -1415,11 +1475,11 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.meticulouscreations.homesafe
-          releaseFiles: androidApp/build/outputs/bundle/release/androidApp-release.aab
+          releaseFiles: build/play/androidApp-release.aab
           track: internal
           status: completed
           # Lets Play deobfuscate R8-minified stack traces from testers' crash reports.
-          mappingFile: androidApp/build/outputs/mapping/release/mapping.txt
+          mappingFile: build/play/mapping.txt
           whatsNewDirectory: build/whatsnew
       - name: Wait a minute before uploading again
         if: steps.upload.outcome == 'failure'
@@ -1430,10 +1490,10 @@ jobs:
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.meticulouscreations.homesafe
-          releaseFiles: androidApp/build/outputs/bundle/release/androidApp-release.aab
+          releaseFiles: build/play/androidApp-release.aab
           track: internal
           status: completed
-          mappingFile: androidApp/build/outputs/mapping/release/mapping.txt
+          mappingFile: build/play/mapping.txt
           whatsNewDirectory: build/whatsnew
 
       # Keeps the exact artefact and its mapping file for the versionCode that went out — the
@@ -1443,6 +1503,6 @@ jobs:
         with:
           name: release-bundle-${{ env.VERSION_CODE }}
           path: |
-            androidApp/build/outputs/bundle/release/*.aab
-            androidApp/build/outputs/mapping/release/mapping.txt
+            build/play/androidApp-release.aab
+            build/play/mapping.txt
           retention-days: 90

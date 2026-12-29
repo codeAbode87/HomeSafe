@@ -80,7 +80,7 @@ in a separate checkout.
 
 A missing or invalid base or a deleted or stale model fails the gate. Fork PRs
 and manual CI runs outside `main` retain Gradle builds. Release signing
-and Play publishing stay in the existing release job.
+and Play publishing stay in the [release job](release-to-play.md).
 
 On same-repository PRs, [model input changes](../scripts/ci/startup-inputs.py)
 including the overlay, engine pin, loader or regeneration scripts trigger
@@ -435,7 +435,8 @@ tests Play delivery or Play App Signing.
 
 A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
 to verify the real upload certificate and production configuration.
-Neither comparison publishes to Play.
+Neither comparison publishes to Play. The [publish job](release-to-play.md#what-the-job-does)
+runs the same signed comparison on every release and uploads Tandoor's bundle once it passes.
 
 ## Preview APK delivery
 
