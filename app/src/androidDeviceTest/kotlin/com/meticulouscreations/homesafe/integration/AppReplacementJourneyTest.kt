@@ -51,6 +51,7 @@ class AppReplacementJourneyTest(private val from: InnerApp, private val to: Inne
         awaitGone(hasTestTag("${from.name.lowercase()}_app"))
         ShellCommands.send(ShellCommand.Go(TopLevelRoute.Home))
         awaitGone(hasTestTag("${to.name.lowercase()}_app"))
+        shell.awaitSelected(TopLevelRoute.Home)
         shell.awaitCameraCard("back_yard", "Back Yard")
         assertEquals(1, server.requests.count { it.path == "/api/login" })
     }
