@@ -898,8 +898,24 @@ class GateOrchestrationTests(unittest.TestCase):
                 patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
                 patch.object(kp, "run", side_effect=fake_run),
                 patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
+                patch.object(kp, "check_first_frame") as launch,
             ):
-                res = kp.gate(src, work, version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
+                options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
+                static = kp.gate(src, work, **options)
+                launch.assert_not_called()
+                self.assertNotIn("apksim_first_frame", static["checks"])
+                with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
+                    with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
+                        kp.gate(src, root / "mismatch", first_frame=True, **options)
+                launch.assert_not_called()
+                recorded["tandoor"].clear()
+                res = kp.gate(src, root / "launch", first_frame=True, **options)
+                ref, cand, _ = recorded["compare"]
+                self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
+                self.assertTrue(res["checks"]["apksim_first_frame"])
+                self.assertEqual(res["scope"], "preview-apk-parity-and-first-frame")
+                for c in launch.call_args_list:
+                    self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
 
             self.assertTrue(res["ok"])
             self.assertEqual([c[0] for c in recorded["tandoor"]], ["import", "check", "build"])
@@ -933,6 +949,78 @@ class GateOrchestrationTests(unittest.TestCase):
         self.assertFalse(payload["ok"])
         self.assertTrue(payload["credential_free"])
         self.assertIn("variant-source-overlay", payload["error"])
+
+
+class FirstFrameTests(unittest.TestCase):
+    container = "a" * 64
+    frame = b"[apksim] first-frame            4720 ms\n"
+
+    def simulate(self, start, cleanup=0):
+        calls = []
+        created = subprocess.CompletedProcess([], 0, stdout=(self.container + "\n").encode())
+        removed = subprocess.CompletedProcess([], cleanup)
+        responses = iter((created, start, removed))
+
+        def stub(args, **kwargs):
+            calls.append(args)
+            self.assertEqual(kwargs["env"], {"TMPDIR": tempfile.gettempdir()})
+            self.assertGreater(kwargs["timeout"], 0)
+            reply = next(responses)
+            if isinstance(reply, Exception):
+                raise reply
+            if args[1] == "start":
+                kwargs["stderr"].write(reply.stderr)
+            return reply
+
+        with patch.object(kp.subprocess, "run", side_effect=stub):
+            try:
+                kp.check_first_frame(Path("/private/app.apk"), "Tandoor", {"TMPDIR": tempfile.gettempdir()})
+            finally:
+                self.assertEqual(calls[1:], [
+                    ["docker", "start", "--attach", self.container],
+                    ["docker", "rm", "--force", self.container],
+                ])
+        return calls[0]
+
+    def test_pinned_offline_launch_with_only_one_readonly_apk(self):
+        create = self.simulate(subprocess.CompletedProcess([], 0, stderr=b"private" * 12000 + b"\n" + self.frame))
+        self.assertNotIn("--no-network", create)  # macOS only
+        self.assertEqual(create, [
+            "docker", "create", "--network", "none", "--log-driver", "none",
+            "--mount", "type=bind,src=/private/app.apk,dst=/work/preview.apk,readonly",
+            "ghcr.io/aglose/apksim:0.104.0", "--headless", "--fresh",
+            "--exit-after-first-frame", "/work/preview.apk",
+        ])
+        workflow = (REPO_ROOT / ".github/workflows/tandoor-preview.yml").read_text()
+        self.assertIn('gate "$PWD" --first-frame', workflow)
+
+    def test_launch_errors_are_redacted_and_always_removed(self):
+        for start, message in (
+            (subprocess.CompletedProcess([], 1, stderr=self.frame + b"private"), "container start failed"),
+            (subprocess.CompletedProcess([], 0, stderr=b"private"), "first frame missing"),
+            (subprocess.CompletedProcess([], 0, stderr=b"private " + self.frame), "first frame missing"),
+            (subprocess.CompletedProcess([], 0, stderr=b"[apksim] first-frame unknown ms"), "first frame missing"),
+            (subprocess.TimeoutExpired("private", 180, stderr=self.frame), "container start timed out"),
+            (OSError("private"), "container start unavailable"),
+        ):
+            with self.subTest(message=message), self.assertRaises(kp.Blocked) as error:
+                self.simulate(start)
+            self.assertEqual(str(error.exception), f"Tandoor preview {message}")
+
+    def test_cleanup_failure_blocks_even_on_first_frame(self):
+        with self.assertRaisesRegex(kp.Blocked, "container rm failed"):
+            self.simulate(subprocess.CompletedProcess([], 0, stderr=self.frame), cleanup=1)
+
+    def test_launch_failure_has_its_own_cli_scope(self):
+        buf = io.StringIO()
+        with patch.object(kp, "gate", side_effect=kp.Blocked("Gradle preview first frame missing")) as gate:
+            with redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
+                kp.main(["gate", str(REPO_ROOT), "--first-frame", "--json"])
+        self.assertTrue(gate.call_args.kwargs["first_frame"])
+        self.assertEqual(ctx.exception.code, 1)
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["scope"], "preview-apk-parity-and-first-frame")
+        self.assertEqual(payload["error"], "Gradle preview first frame missing")
 
 
 if __name__ == "__main__":
