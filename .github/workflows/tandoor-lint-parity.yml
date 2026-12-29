@@ -1,12 +1,16 @@
 name: Tandoor locked Android lint comparison
 
 # Compare the checked-in debug model without Firebase on either side.
-# Keep the scheduled Android lint job and its Greenlight gate independent.
+# Exercise the nightly comparison here without its optional private configuration.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/tandoor-lint-parity.yml'
+      - '.github/workflows/android-lint-nightly.yml'
+      - 'scripts/ci/tandoor_nightly_lint.py'
+      - 'scripts/ci/test_tandoor_nightly_lint*.py'
+      - 'scripts/ci/tandoor_services_*'
       - 'scripts/ci/tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_parity.py'
       - 'scripts/ci/test_tandoor_lint_workflow.py'
@@ -22,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      ENGINE_SHA: 73110fed140949e9ac7edc3cff9c90c2dcf02309
+      ENGINE_SHA: d86ccf243cb91dc4f3b0b82cc0794bcde4b4ffc5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -64,7 +68,22 @@ jobs:
               GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
               TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
               TANDOOR_LINT_ENGINE="$engine" TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
-              python3 -B -m "$@"
+              "$@"
           }
-          isolated unittest scripts.ci.test_tandoor_lint_workflow scripts.ci.test_tandoor_lint_parity
-          isolated scripts.ci.tandoor_lint_parity --engine "$engine" --sha "$GITHUB_SHA"
+          isolated python3 -B -m unittest scripts.ci.test_tandoor_lint_workflow scripts.ci.test_tandoor_lint_parity \
+            scripts.ci.test_tandoor_nightly_lint_workflow scripts.ci.test_tandoor_nightly_lint
+          check_inputs() {
+            isolated python3 -B - "$GITHUB_SHA" <<'PYTHON'
+          import os, sys
+          from pathlib import Path
+          from scripts.ci.tandoor_lint_parity import check_inputs
+          check_inputs(Path.cwd(), os.environ, sys.argv[1])
+          PYTHON
+          }
+          check_inputs
+          test ! -e androidApp/build && test ! -L androidApp/build || exit 1
+          isolated ./gradlew --no-daemon --no-scan --no-build-cache --max-workers=2 :androidApp:lintDebug \
+            > "$scratch/gradle.log" 2>&1 || { echo "::error::Gradle reference lint failed"; exit 1; }
+          check_inputs
+          isolated python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA"
+          check_inputs

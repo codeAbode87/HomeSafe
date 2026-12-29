@@ -53,12 +53,40 @@ The native job runs full suites. Keep the existing required Gradle CI jobs
 for Axiom selection and recording, Compose stability, startup comparison
 and publishing. The native workflow does not publish or use release secrets.
 
+## Nightly Android lint
+
+[Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
+Gradle's full debug lint once and gates its XML report with Greenlight.
+Tandoor then checks a private copy of the same revision against that report.
+The comparison checks each module, duplicate findings and the number of
+suppressed findings at each severity. It uses the tracked debug model and
+applies the verified overlay only for a matching debug services client.
+
+In these lint workflows, only HomeSafe's main branch receives the optional
+services configuration.
+The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
+the same adapter without credentials. Its unit tests use synthetic clients.
+Run either workflow by hand to investigate a failure. Only scheduled runs
+open or update issues. The nightly artifact retains the original Gradle
+reports for 14 days. Neither workflow changes Play release behavior.
+
 ## Host test parity
+
+On a pull request eligible for Axiom selection, the unit job also runs
+the [path selector](../scripts/ci/tandoor_checks.py). When native CI is
+required and the build model is unchanged, the job chooses `native` and
+skips Gradle setup and compilation. The parallel Tandoor job runs every
+locked Android host test and the fake server tests. `ci-green` requires
+the independent selector to agree and that full job to succeed.
+
+Other eligible pull requests keep Axiom selection. A changed build model,
+a missing golden store or a failed selector triggers a full Gradle run.
+Pushes and manual runs on `main` still capture a new Gradle baseline.
 
 On pull requests that select native CI and run the full Gradle unit suite,
 **Host test parity (shadow)** compares the passing cases for the same merge
 commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
-request a full run. Ordinary changes keep Axiom selection. The comparison
+request a full run. The comparison
 skips selected runs because Axiomatic v0.14.0 reports requested IDs, which
 can differ from the cases executed.
 
@@ -73,10 +101,49 @@ independent of that job. Pushes and manual runs do not export these digests.
 
 ## Device test parity
 
-**Device test parity (shadow)** runs separately on pull requests selected
-for native CI, including changes to the apksim workflow. Both producers use
-the same merge commit. The Gradle job exports results while the compiled
-classes and Axiom record are still available. When Axiom selects tests,
+On same-repository pull requests selected for native CI, the
+[device routing check](../scripts/ci/tandoor_device_route.py) compares
+the merge commit with its first parent. A production Kotlin or Java addition
+or edit in a supported Android source set can reuse the full native run.
+The same applies to regular files added or edited under
+`resources/src/commonMain/composeResources/` in these formats.
+
+- `values/` and `values-es/` XML containing supported strings and plurals
+- `drawable/` XML and JPG files, and `font/` TTF files
+- `files/` assets with bin, car, env, json, txt or webp extensions
+
+For resource edits the selector checks the entire tracked tree’s paths
+and modes and reads the values XML from Git. After staging, the
+[resource check](../scripts/ci/tandoor_device_resources.py) verifies
+the APK against the merge commit, including independently encoded values.
+This check also runs when qualifying its CI wiring. A mismatch stops the
+job before the device suites can report success.
+
+A PR can also add or edit Kotlin device tests without changing production
+code. The selector accepts up to 64 supported `*Test.kt` files of at most
+256 KiB each in the existing Android device suites. It checks the
+[declarations](../scripts/ci/tandoor_device_sources.py) against the merge
+commit’s file contents. Before the native run counts, the validator repeats
+that check and requires each changed test class and its methods to match
+the compiled JUnit methods and the expected suite’s XML results.
+
+Accompanying common or Android host tests and Markdown files under `docs/`
+are allowed. Device helper edits, unsupported test declarations, build
+changes, deletions, renames, unsupported resource layouts and unknown
+inputs keep the Gradle and Axiom path.
+
+When the full native run replaces Gradle, **Device tests** still audits
+the journey model. The native job launches all suites without selection,
+isolates the installed-app E2Es and validates fresh reports against the
+compiled test inventory. `ci-green` requires both jobs to pass and both to
+report the exact merge SHA. The native run retains the JUnit XML,
+summary and results JSON as `apksim-results` for seven days. It excludes raw
+logs, selection files and Axiom records.
+
+**Device test parity (shadow)** runs on pull requests that still have both
+a Gradle reference and a native run, including changes to the apksim
+workflow. Both producers use the same merge commit. The Gradle job exports
+results while the compiled classes and Axiom record are still available. When Axiom selects tests,
 the exporter reconstructs the class or method filters the runner actually
 used. The comparison checks that scope against the full native run and
 reports how many native cases were outside it. If selection fell back to
@@ -172,3 +239,20 @@ Tandoor APKs exercise identical code paths on the emulator.
 The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
 still runs Gradle to regenerate the committed profiles and opens or updates
 the pull request.
+
+## Preview APK delivery
+
+Add the `preview-apk` label to an open PR in this repository. The
+[preview workflow](../.github/workflows/preview-apk.yml) builds its merge
+commit on labeling, reopening and subsequent pushes. The read-only
+[comparison](../.github/workflows/tandoor-preview.yml) imports the preview
+model, compares the Gradle and Tandoor release APKs signed with the shared
+public debug key, and checks first frames and offline notifications in
+headless apksim. Ordinary comparison jobs verify the exported Tandoor APK
+and discard it privately.
+
+For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
+A separate publisher without a checkout checks its SHA-256 and confirms
+the PR is still open, labeled and at the same head before replacing the
+`preview-pr<N>` prerelease. The tag points to that PR head. This workflow
+uses no Play signing credentials and does not publish to Play.

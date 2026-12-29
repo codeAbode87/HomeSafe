@@ -4,10 +4,15 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      require-device-full:
+        type: boolean
+        default: false
       check-model:
         type: boolean
         required: true
     outputs:
+      device-full:
+        value: ${{ jobs.native.outputs.device-full }}
       device-digest:
         value: ${{ jobs.native.outputs.device-digest }}
       digest:
@@ -37,6 +42,7 @@ jobs:
     name: Locked Android debug build, host tests, lint and apksim
     needs: runner
     outputs:
+      device-full: ${{ steps.full.outputs.device-full }}
       device-digest: device-native-${{ github.run_attempt }}
       digest: host-native-${{ github.run_attempt }}
     runs-on: ${{ needs.runner.outputs.runner }}
@@ -49,6 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: app
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           ref: ${{ github.sha }}
           persist-credentials: false
 
@@ -74,7 +81,12 @@ jobs:
 
       - name: Test CI adapters
         working-directory: app
-        run: python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
+        run: |
+          python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
+          python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
+            scripts.ci.test_tandoor_device_route_workflow
+          python3 -B -m unittest scripts.ci.test_tandoor_device_sources scripts.ci.test_tandoor_device_methods
+          python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
 
       - name: Install Greenlight
         uses: aglose/greenlight@v0.6.0
@@ -99,13 +111,74 @@ jobs:
           echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
 
       - name: Build and run all Android host and JVM server tests
+        id: hosts
         working-directory: app
         run: |
           set -euo pipefail
           python3 -B -m unittest scripts.ci.test_tandoor_hosts
           tandoor build :androidApp --variant debug --locked --once
+          touch "$RUNNER_TEMP/native-host-started"
+          echo 'attempted=true' >> "$GITHUB_OUTPUT"
           tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"
           python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"
+
+      # The engine XML includes process streams and exception messages. Keep
+      # test identities, outcomes and source locations without those payloads.
+      - name: Stage native host diagnostics
+        id: junit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.hosts.outputs.attempted == 'true' }}
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -I -B - "$RUNNER_TEMP" >> "$GITHUB_OUTPUT" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+
+          temp = Path(sys.argv[1])
+          start = (temp / "native-host-started").stat().st_mtime_ns
+          out = temp / "native-host-junit"
+          out.mkdir(mode=0o700)
+          root = Path.cwd() / ".tandoor/debug"
+          count = 0
+          for path in root.glob("*@test/results/TEST-*.xml"):
+              if (path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1
+                      or path.stat().st_mtime_ns < start):
+                  sys.exit("Unexpected native host report")
+              source = ET.parse(path).getroot()
+              if source.tag != "testsuite":
+                  sys.exit("Invalid native host report")
+              suite = ET.Element("testsuite", {k: source.attrib[k] for k in
+                                 ("name", "tests", "failures", "errors", "skipped", "time") if k in source.attrib})
+              for case in source.findall("testcase"):
+                  item = ET.SubElement(suite, "testcase", {k: case.attrib[k] for k in
+                                       ("name", "classname", "time") if k in case.attrib})
+                  for problem in case:
+                      if problem.tag not in ("failure", "error", "skipped"):
+                          continue
+                      child = ET.SubElement(item, problem.tag)
+                      kind = problem.get("type", "")
+                      if re.fullmatch(r"[\w$]+(?:\.[\w$]+)+", kind):
+                          child.set("type", kind)
+                      child.text = "\n".join(line.strip() for line in (problem.text or "").splitlines()
+                                             if re.fullmatch(r"at [\w.$]+\([\w$-]+\.(?:kt|java):\d+\)", line.strip()))
+              target = out / path.relative_to(root)
+              target.parent.mkdir(parents=True, exist_ok=True)
+              ET.ElementTree(suite).write(target, encoding="utf-8", xml_declaration=True)
+              count += 1
+          if count:
+              print("ready=true")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.junit.outcome == 'success' && steps.junit.outputs.ready == 'true' }}
+        continue-on-error: true
+        with:
+          name: native-host-junit-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-host-junit/*@test/results/TEST-*.xml
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Export native host test digest
         id: digest
@@ -136,12 +209,73 @@ jobs:
           test ! -e apksim-results && test ! -L apksim-results
 
       - name: Run every device suite with Tandoor APKs
+        id: full
         working-directory: app
+        env:
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+          REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/tandoor_device_apks.py
+          if [ "$SAME_REPO_PR" = true ]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            resources=$(python3 -I -B scripts/ci/tandoor_device_route.py --resources "$REQUIRE_DEVICE_FULL")
+            case "$resources" in
+              true) python3 -I -B scripts/ci/tandoor_device_resources.py ;;
+              false) ;;
+              *) exit 1 ;;
+            esac
+          elif [ "$REQUIRE_DEVICE_FULL" = true ]; then
+            exit 1
+          fi
           git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
+          test ! -e apksim-results && test ! -L apksim-results || exit 1
+          touch "$RUNNER_TEMP/tandoor-device-started"
+          started_ns=$(python3 -I -B -c 'import time; print(time.time_ns())')
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
+            if [ "$REQUIRE_DEVICE_FULL" = true ]; then
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
+      # The full run owns diagnostics when the Gradle job only audits journeys.
+      # Keep raw logs, selection files and Axiom records out of the artifact.
+      - name: Stage native device diagnostics
+        id: reports
+        if: always() && inputs.require-device-full && steps.fresh.outcome == 'success'
+        working-directory: app
+        run: |
+          python3 -B - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import shutil
+          from scripts.ci.tandoor_device_parity import inventory
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          start = (temp / "tandoor-device-started").stat().st_mtime_ns
+          source = Path.cwd() / "apksim-results"
+          dest = temp / "device-reports"
+          dest.mkdir(mode=0o700)
+          files = {"results.json", "summary.md"}
+          for suite in inventory():
+              files.update((f"{suite}.xml", f"{suite}-rerun.xml"))
+          for name in files:
+              path = source / name
+              if path.parent == source and path.is_file() and path.resolve() == path:
+                  info = path.stat()
+                  if info.st_nlink == 1 and info.st_mtime_ns >= start:
+                      shutil.copyfile(path, dest / name)
+          PYTHON
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.reports.outcome == 'success'
+        with:
+          name: apksim-results
+          path: ${{ runner.temp }}/device-reports
+          retention-days: 7
+          overwrite: true
 
       # Exercise selection on the completed run without changing what runs.
       - name: Check native device selection consumption

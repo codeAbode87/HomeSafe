@@ -65,20 +65,27 @@ def revision(folder, sha):
         raise ValueError
 
 
-def compare_locked(driver, source, sha, work):
+def locked_environment(driver, work):
     # Match homesafe.gate's isolated homes and store. Never carry credentials
     # from the calling shell, or copy the imported project's build outputs.
     env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT",
-                                           "LANG", "TMPDIR", "TANDOOR_CMDLINE_TOOLS") if key in os.environ}
+                                           "LANG", "TMPDIR", "TANDOOR_CMDLINE_TOOLS", "RUNNER_OS") if key in os.environ}
     if "ANDROID_HOME" not in env and "ANDROID_SDK_ROOT" in env:
         env["ANDROID_HOME"] = env["ANDROID_SDK_ROOT"]
     if "JAVA_HOME" in env:
         java = str(Path(env["JAVA_HOME"]) / "bin")
         env["PATH"] = os.pathsep.join([java, *env.get("PATH", "").split(os.pathsep)])
     driver.isolate_build_home(env, work)
-    env.update(TANDOOR_STRICT_IMPORT="1", TANDOOR_STORE=str(work / "store"), TANDOOR_CACHE="off",
+    (work / "android-home").mkdir(mode=0o700, exist_ok=True)
+    env.update(TANDOOR_THREADS="2", TANDOOR_HEAP="3g",
+               TANDOOR_STRICT_IMPORT="1", TANDOOR_STORE=str(work / "store"), TANDOOR_CACHE="off",
                ANDROID_USER_HOME=str(work / "android-home"), GRADLE_USER_HOME=str(work / "gradle-home"),
                GRADLE_OPTS="-Dorg.gradle.daemon=false")
+    return env
+
+
+def compare_locked(driver, source, sha, work):
+    env = locked_environment(driver, work)
     # driver.checkout removes tracked models for reimport. Keep this clone intact.
     project = work / "locked"
     driver.run(source, env, ["git", "clone", "--quiet", "--local", "--shared", "--", str(source), str(project)],
