@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -41,6 +42,49 @@ def inventory():
     names = set(suites(root, (root / "tandoor.lock").read_text()))
     require(not names.intersection({"journeys", "e2e"}))
     return sorted((names - {"androidApp"}) | {"journeys", "e2e"})
+
+
+def class_inventory(names, native):
+    # compiled_classes silently overwrites duplicate names. Walk the compiler
+    # roots first so a class must identify exactly one file in exactly one suite.
+    root = Path.cwd().resolve()
+    classes = {}
+
+    def failed(error):
+        raise error
+
+    for name in names:
+        if name == "journeys":
+            continue
+        module = "androidApp" if name == "e2e" else name
+        if native:
+            base = root / ".tandoor/debug" / (module + "@androidTest")
+            folders = [base / part for part in ("kotlin", "javac")]
+        elif name == "e2e":
+            folders = (root / module).glob("build/intermediates/*/debugAndroidTest/*/classes")
+        else:
+            base = root / module if (root / module / "build").is_dir() else root / "features" / module
+            folders = base.glob("build/classes/*/android/deviceTest")
+        for folder in folders:
+            require(not folder.is_symlink())
+            if native and not folder.exists():
+                continue  # A Kotlin-only module may have no javac output.
+            require(folder.resolve(strict=True) == folder and folder.is_dir())
+            for directory, children, files in os.walk(folder, onerror=failed):
+                require(not any((Path(directory) / child).is_symlink() for child in children))
+                for file in files:
+                    if not file.endswith(".class"):
+                        continue
+                    path = Path(directory) / file
+                    require(not path.is_symlink() and path.is_file() and path.stat().st_size)
+                    cls = ".".join(path.relative_to(folder).with_suffix("").parts)
+                    require(cls not in classes)
+                    journey = name == "app" and cls.startswith(runner.JOURNEYS + ".")
+                    classes[cls] = "journeys" if journey else name
+    require(set(classes.values()) == set(names))
+    if not native:
+        require(classes == {cls: suite for cls, (suite, _) in runner.compiled_classes(names).items()})
+    return {digest(cls): suite for cls, suite in classes.items()}
 
 
 def filters(names, results):
@@ -107,6 +151,7 @@ def read_suite(path):
 def collect(plan, sha, results):
     require(plan in (*REFERENCE, "native") and results.is_dir() and not results.is_symlink())
     names = inventory()
+    classes = class_inventory(names, plan == "native")
     scope = filters(names, results) if plan == "select" else {name: [] for name in names}
     summary = results / "results.json"
     require(not summary.is_symlink())
@@ -137,14 +182,17 @@ def collect(plan, sha, results):
             cases.append([digest(cls), digest(key), attempts, reruns[key] if failed else None])
         reports[name] = sorted(cases)
     require(set(results.glob("*.xml")) == expected and read_json(summary) == outcomes)
-    return dict(version=1, sha=sha, plan=plan, inventory=names, filters=scope, reports=reports)
+    return dict(version=2, sha=sha, plan=plan, inventory=names, classes=classes, filters=scope, reports=reports)
 
 
 def validate(data, sha, plans):
-    require(set(data) == {"version", "sha", "plan", "inventory", "filters", "reports"})
-    require(type(data["version"]) is int and data["version"] == 1 and data["sha"] == sha and data["plan"] in plans)
+    require(set(data) == {"version", "sha", "plan", "inventory", "classes", "filters", "reports"})
+    require(type(data["version"]) is int and data["version"] == 2 and data["sha"] == sha and data["plan"] in plans)
     names, scope, reports = data["inventory"], data["filters"], data["reports"]
     require(names == sorted(set(names)) and {"core-model", "core-data", "shared", "app", "e2e", "journeys"} <= set(names))
+    classes = data["classes"]
+    require(isinstance(classes, dict) and set(classes.values()) == set(names))
+    require(all(re.fullmatch("[0-9a-f]{64}", cls) for cls in classes))
     require(isinstance(scope, dict) and isinstance(reports, dict) and reports.keys() == scope.keys() <= set(names))
     require(scope.get("e2e") == [])
     if data["plan"] != "select":
@@ -159,6 +207,7 @@ def validate(data, sha, plans):
             cls, key, first, retry = row
             require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (cls, key)))
             require(type(first) is int and first >= 0 and (retry is None or type(retry) is int and retry >= 0))
+            require(classes.get(cls) == name)
             require(not tokens or cls in tokens or key in tokens)
             seen.update((cls, key))
         require(set(tokens) <= seen)
@@ -169,6 +218,16 @@ def compare(native, reference, sha):
     validate(reference, sha, REFERENCE)
     require(native["inventory"] == reference["inventory"])
     counts = Counter()
+    # Even on a selected PR, every class executed by the full native run
+    # must resolve to the same Gradle suite. Other files can be generated
+    # helpers, so count their differences without claiming test coverage.
+    observed = {row[0] for report in (native, reference) for rows in report["reports"].values() for row in rows}
+    actual_classes, expected_classes = native["classes"], reference["classes"]
+    changed = {cls for cls in actual_classes.keys() | expected_classes.keys()
+               if actual_classes.get(cls) != expected_classes.get(cls)}
+    counts["matched_classes"] = len(observed - changed)
+    counts["class_diff"] = len(changed & observed)
+    counts["unobserved_class_diff"] = len(changed - observed)
     for name, rows in reference["reports"].items():
         wanted = set(reference["filters"][name])
         actual = [row for row in native["reports"][name] if not wanted or row[0] in wanted or row[1] in wanted]
@@ -214,7 +273,7 @@ def main(argv=None):
             require(args.plan is None or reference["plan"] == args.plan)
             counts = compare(read_json(args.native), reference, args.sha)
             print(f"Device coverage ({reference['plan']}, native E2E isolated):", json.dumps(counts, sort_keys=True))
-            return int(bool(counts["missing"] or counts["extra"] or counts["retry_diff"]))
+            return int(bool(counts["missing"] or counts["extra"] or counts["retry_diff"] or counts["class_diff"]))
     except (OSError, subprocess.SubprocessError, ET.ParseError, ValueError, TypeError, AttributeError, KeyError, IndexError):
         print("Device comparison blocked by invalid, stale or incomplete evidence", file=sys.stderr)
         return 1
