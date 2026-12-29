@@ -102,6 +102,10 @@ class Stability(unittest.TestCase):
         cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle")) / "caches/modules-2/files-2.1"
         comparator = next(cache.glob("com.github.skydoves/compose-stability-gradle/0.15.0/*/compose-stability-gradle-0.15.0.jar"), None)
         stdlib = next(cache.glob("org.jetbrains.kotlin/kotlin-stdlib/2.5.0/*/kotlin-stdlib-2.5.0.jar"), None)
+        if "STABILITY_JARS" in os.environ:
+            directory = Path(os.environ["STABILITY_JARS"])
+            comparator = directory / "compose-stability-gradle-0.15.0.jar"
+            stdlib = directory / "kotlin-stdlib-2.5.0.jar"
         if not comparator or not stdlib:
             self.skipTest("pinned Skydoves and Kotlin artifacts unavailable locally")
 
