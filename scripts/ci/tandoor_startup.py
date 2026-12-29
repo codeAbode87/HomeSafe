@@ -1,7 +1,7 @@
 """Build a private pair of benchmarkRelease APKs for the existing cold-launch gate.
 
-Both commits use the workflow's pinned engine. Gradle supplies the import
-model for each revision. Only Tandoor assembles the timed APKs.
+Both commits use the workflow's pinned engine. Only reviewed Kotlin edits
+can reuse a verified model. Tandoor assembles each timed APK independently.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -16,10 +16,13 @@ import tempfile
 
 if __package__:
     from .tandoor_benchmark_native import inventory
+    from . import tandoor_startup_model as model, tandoor_startup_snapshot as snapshot
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_benchmark_native import inventory
+        import tandoor_startup_model as model
+        import tandoor_startup_snapshot as snapshot
     finally:
         sys.path.pop(0)
 
@@ -63,7 +66,7 @@ def stage(side, name):
         raise StageError(f"{side}: {name}") from None
 
 
-def build_one(driver, source, sha, work, env, dest, side):
+def build_one(driver, source, sha, work, env, dest, side, *, reuse, saved, base_fixture):
     with stage(side, "checkout"):
         # The pinned checkout helper clones HEAD and removes only the tracked
         # debug model. Select the commit in a separate clone before calling it.
@@ -76,13 +79,23 @@ def build_one(driver, source, sha, work, env, dest, side):
     with stage(side, "fixture"):
         # prepare validates the pinned fake login and public debug keystore.
         fixture = driver.prepare(project)
-        require(fixture)
-    with stage(side, "model import and check"):
-        lock = driver.import_check(project, env, fixture)
+        require(fixture and (side == "base" or fixture == base_fixture))
+    if reuse and side == "head":
+        with stage(side, "model restore and check"):
+            require(saved is not None)
+            lock = snapshot.restore(project, saved, fixture, driver)
+    else:
+        with stage(side, "model import and check"):
+            lock = driver.import_check(project, env, fixture)
+            if reuse:
+                saved = snapshot.capture(project, lock, fixture)
+                require(saved is not None)
     with stage(side, "locked build"):
-        report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
         tracked = project / "tandoor.lock"
+        require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         require(lock and tracked.resolve(strict=True) == tracked and tracked.read_bytes() == lock)
+        report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
+        require(tracked.resolve(strict=True) == tracked and tracked.read_bytes() == lock)
         apk = project / ".tandoor/benchmarkRelease/androidApp/androidApp-benchmarkRelease.apk"
         require(report.get("signed") is True and project / report["apk"] == apk)
         before = digest(apk)
@@ -96,7 +109,7 @@ def build_one(driver, source, sha, work, env, dest, side):
         with apk.open("rb") as src, dest.open("xb") as out:
             shutil.copyfileobj(src, out)
         require(digest(dest) == before == digest(apk))
-    return fixture, before
+    return fixture, before, saved
 
 
 def build_pair(source, engine, base, head):
@@ -114,27 +127,33 @@ def build_pair(source, engine, base, head):
         work = Path(tmp).resolve()
         require(not work.is_relative_to(source))
         # A single private store, no inherited Gradle credentials or override
-        # flags. Each checkout and its generated model remain independent.
+        # flags. Only a validated model can cross the checkout boundary.
         settings = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "ANDROID_HOME", "TANDOOR_CMDLINE_TOOLS")
                     if k in os.environ}
         settings["PATH"] = str(binary.parent) + os.pathsep + settings["PATH"]
         env = driver.environment(work, settings)
+        require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
         git(source, env, "merge-base", "--is-ancestor", base, head)
+        reuse = model.eligible(source, env, base, head)
+        require(type(reuse) is bool)
         expected = {}
-        fixtures = []
+        saved = base_fixture = None
         for side, sha in (("base", base), ("head", head)):
             with tempfile.TemporaryDirectory(dir=work) as directory:
                 dest = Path(stage) / f"{side}.apk"
-                fixture, expected[dest] = build_one(driver, source, sha, Path(directory), env, dest, side)
-                fixtures.append(fixture)
-        require(fixtures[0] == fixtures[1])
+                fixture, expected[dest], saved = build_one(
+                    driver, source, sha, Path(directory), env, dest, side,
+                    reuse=reuse, saved=saved, base_fixture=base_fixture)
+                if side == "base":
+                    base_fixture = fixture
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
         require(set(Path(stage).iterdir()) == set(expected))
         require(all(digest(path) == value for path, value in expected.items()))
         require(build.resolve(strict=True) == build and not os.path.lexists(output))
         Path(stage).rename(output)
+    return reuse
 
 
 @contextmanager
@@ -161,11 +180,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         with private_logs():
-            build_pair(Path.cwd(), args.engine, args.base, args.head)
+            reused = build_pair(Path.cwd(), args.engine, args.base, args.head)
     except Exception as error:
         context = str(error) if isinstance(error, StageError) else "pair setup or validation"
         print(f"Tandoor startup APK pair verification failed ({context})", file=sys.stderr)
         return 1
+    print("Reused the verified base benchmark model" if reused else "Imported both benchmark models independently")
     print("Verified both locked benchmarkRelease APKs for cold-launch comparison")
     return 0
 
