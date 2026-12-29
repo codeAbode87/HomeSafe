@@ -51,28 +51,36 @@ jobs:
           scratch="$RUNNER_TEMP/qualification"
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
           cd app
+          test -s scripts/ci/test_tandoor_baseline.py
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
-            python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_baseline*.py'
+            python3 -B - <<'PY'
+          import unittest
+          suite = unittest.defaultTestLoader.discover("scripts/ci", pattern="test_tandoor_baseline*.py")
+          if not suite.countTestCases():
+              raise SystemExit("No baseline qualification tests found")
+          raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
+          PY
+
+      - name: Make room on the hosted runner for the SDK, clean APK replay and AVD
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h "$RUNNER_TEMP"
 
       - name: Build the pinned engine and prepare Android tooling
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          test "$(command -v java)" -ef "$JAVA_HOME/bin/java"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' \
             'cmdline-tools;24.0' 'ndk;28.2.13676358' 'platform-tools' emulator "$SYSTEM_IMAGE"
           CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
           install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
           rm -rf -- "$scratch/target" "$scratch/cargo"
-
-      - name: Build the producer and target APKs with Tandoor
-        working-directory: app
-        run: |
-          set -euo pipefail
-          scratch="$RUNNER_TEMP/qualification"
-          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
-            python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build"
 
       - name: Prepare the fake Frigate and test-pattern cameras
         working-directory: app
@@ -90,7 +98,7 @@ jobs:
             "https://github.com/AlexxIT/go2rtc/releases/download/$GO2RTC_VERSION/go2rtc_linux_amd64"
           echo "$GO2RTC_SHA256  $scratch/go2rtc" | sha256sum --check
           chmod 700 "$scratch/go2rtc"
-          # Only the fake server uses Gradle. Keep its build and caches separate.
+          # Use a separate Gradle checkout for the fake server.
           git clone --quiet --no-local --depth=1 . "$scratch/server"
           cd "$scratch/server"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -98,6 +106,22 @@ jobs:
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
             ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
             > "$scratch/server-build.log" 2>&1
+          cd "$scratch"
+          mv server/fake-frigate/build/install/fake-frigate .
+          rm -rf -- server gradle
+          df -h "$scratch"
+
+      - name: Build the producer and target APKs with Tandoor
+        working-directory: app
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/qualification"
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build"
+          # Capture rechecks the original pair and lock. The verified replay is disposable.
+          rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
+          df -h "$scratch"
 
       # Keep the emulator, servers and producer in a single step with local-only logs.
       - name: Capture and validate AndroidX profiles on a fresh headless API 34 emulator
@@ -108,7 +132,7 @@ jobs:
           cat > "$scratch/run.sh" <<'RUN'
           set -euo pipefail
           scratch="$RUNNER_TEMP/qualification"
-          "$scratch/server/fake-frigate/build/install/fake-frigate/bin/fake-frigate" \
+          "$scratch/fake-frigate/bin/fake-frigate" \
             --port 8971 --host 127.0.0.1 --advertise 10.0.2.2 > "$scratch/server.log" 2>&1 &
           server=$!
           # Same candidate and stream names as baseline-profile.yml. The emulator
@@ -150,7 +174,7 @@ jobs:
           cd app
           python3 -B scripts/ci/tandoor_baseline.py capture "$RUNNER_TEMP/baseline-build" "$2"
           CAPTURE
-          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$ANDROID_HOME/platform-tools:$PATH" \
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             USER="$USER" RUNNER_TEMP="$RUNNER_TEMP" SYSTEM_IMAGE="$SYSTEM_IMAGE" bash "$scratch/run.sh"
           test -s "$RUNNER_TEMP/baseline-build/profiles/baseline-prof.txt"
