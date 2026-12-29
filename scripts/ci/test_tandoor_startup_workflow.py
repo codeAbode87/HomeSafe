@@ -113,6 +113,15 @@ test "$*" = "--no-daemon :fake-frigate:installDist --stacktrace"
 test -s build/startup-perf/base.apk
 test -s build/startup-perf/head.apk
 touch fixture-installed''')
+        # Exercise the real discovery glob. Python 3.14 returns 5 for an empty suite.
+        (self.app / "scripts/ci/test_tandoor_startup_fixture.py").write_text("""import unittest
+from pathlib import Path
+
+
+class Fixture(unittest.TestCase):
+    def test_discovered(self):
+        Path("fixture-tested").touch()
+""")
         (self.app / "scripts/ci/tandoor_startup.py").write_text('''import os, sys
 from pathlib import Path
 assert sys.flags.isolated and sys.dont_write_bytecode
@@ -131,5 +140,6 @@ for side in ("base", "head"):
                                 env=dict(self.env, ENGINE_SHA=pin, BASE_SHA=self.base, GITHUB_SHA=head),
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.app / "fixture-tested").is_file())
         self.assertTrue((self.app / "fixture-installed").exists())
         self.assertFalse(list(self.root.glob("startup-pair.*")))
