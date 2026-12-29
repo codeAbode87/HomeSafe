@@ -1,16 +1,21 @@
 """Generate Android stability reports in an isolated copy of a pinned HomeSafe commit."""
 import argparse
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability as gate
+from scripts.ci.tandoor_preview import FORBIDDEN_CHECKOUT_ENTRIES
+from scripts.ci.tandoor_services_locked import stage_locked
+from scripts.ci.tandoor_services_mode import classify
 from scripts.ci import tandoor_stability_artifacts as artifacts
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
@@ -176,27 +181,49 @@ def prepare_output(path):
     return output
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sha", required=True)
-    parser.add_argument("--jars", required=True, type=Path)
-    parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
-    args = parser.parse_args(argv)
+def checked_clone(checkout, sha):
+    clone(gate.ROOT, checkout, sha)
+    if (any(os.path.lexists(checkout / name) for name in FORBIDDEN_CHECKOUT_ENTRIES)
+            or any(checkout.rglob("google-services.json"))):
+        raise ValueError("unexpected tracked credentials or local configuration")
+    lock = checkout / "tandoor.lock"
+    if lock.is_symlink() or lock.read_bytes() != (gate.ROOT / "tandoor.lock").read_bytes():
+        raise ValueError("unexpected original lock")
+    return lock
+
+
+def debug_lock(lock):
+    data = lock.read_bytes()
+    if not re.search(rb"\n\[import\]\ndebug\n[0-9a-f]{32}\n\n", data) or b"[gaps]" in data:
+        raise ValueError("expected the committed debug comparison without gaps")
+    without_proof(data.decode())
+    return data
+
+
+def run(args):
     output = prepare_output(args.output) if args.output is not None else None
     compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp).resolve(strict=True)
-        checkout = scratch / "app"
-        clone(gate.ROOT, checkout, args.sha)
-        lock = checkout / "tandoor.lock"
-        if lock.is_symlink() or lock.read_bytes() != (gate.ROOT / "tandoor.lock").read_bytes():
-            raise ValueError("unexpected original lock")
-        original = lock.read_bytes()
-        if not re.search(rb"\n\[import\]\ndebug\n[0-9a-f]{32}\n\n", original) or b"[gaps]" in original:
-            raise ValueError("expected the committed debug comparison without gaps")
-        without_proof(original.decode())
         env = dict(os.environ, TANDOOR_STORE=str(scratch / "store"))
-        before = build(checkout, env, original, instrumented=False, output=output)
+        if args.services_root is not None:
+            # The ordinary build may contain Firebase resources. Keep them out
+            # of the check-only tree, including generated files and build state.
+            with tempfile.TemporaryDirectory(dir=scratch) as delivery:
+                project = Path(delivery) / "app"
+                tracked = checked_clone(project, args.sha)
+                original = debug_lock(tracked)
+                stage_locked(args.services_root, project)
+                build(project, env, debug_lock(tracked), instrumented=False, output=output)
+            checkout = scratch / "analysis"
+            lock = checked_clone(checkout, args.sha)
+            if lock.read_bytes() != original or classify(checkout) != "absent":
+                raise ValueError("unexpected analysis inputs")
+        else:
+            checkout = scratch / "app"
+            lock = checked_clone(checkout, args.sha)
+            original = debug_lock(lock)
+            before = build(checkout, env, original, instrumented=False, output=output)
         # Strict import is forced only on the original. The check-only overlay
         # retains any stricter policy explicitly supplied by the caller.
         reports = scratch / "reports"
@@ -209,13 +236,71 @@ def main(argv=None):
         marker = reports / "started"
         marker.touch(exist_ok=False)
         after = build(checkout, env, locked, instrumented=True)
-        changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
-        print(f"Normalized debug APK payload changed in {changed} entries "
-              f"({len(before)} original, {len(after)} with analysis)", flush=True)
+        if args.services_root is None:
+            changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
+            print(f"Normalized debug APK payload changed in {changed} entries "
+                  f"({len(before)} original, {len(after)} with analysis)", flush=True)
         rows = list(gate.inputs(gate.ROOT, reports, marker))
         if output is not None:
             artifacts.export_reports(reports, output)
         return gate.compare(rows, comparator, stdlib)
+
+
+@contextmanager
+def private_process():
+    # The CLI owns the process. Git and the Java comparator inherit both the
+    # environment and OS file descriptors, independent of Python stream redirects.
+    allowed = ("PATH", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "LANG",
+               "TANDOOR_CMDLINE_TOOLS", "TANDOOR_THREADS", "TANDOOR_HEAP", "TANDOOR_STRICT_IMPORT")
+    with tempfile.TemporaryDirectory() as directory, open(os.devnull, "w") as sink:
+        home = Path(directory).resolve()
+        tmp = home / "tmp"
+        tmp.mkdir()
+        env = {k: os.environ[k] for k in allowed if k in os.environ}
+        env.update(HOME=str(home), TMPDIR=str(tmp), TANDOOR_CACHE="off",
+                   JAVA_TOOL_OPTIONS=f'"-Duser.home={home}" "-Djava.io.tmpdir={tmp}"')
+        saved = os.environ.copy()
+        stdout, stderr = os.dup(1), os.dup(2)
+        try:
+            os.environ.clear()
+            os.environ.update(env)
+            os.dup2(sink.fileno(), 1)
+            os.dup2(sink.fileno(), 2)
+            with redirect_stdout(sink), redirect_stderr(sink):
+                yield
+        finally:
+            os.dup2(stdout, 1)
+            os.dup2(stderr, 2)
+            os.close(stdout)
+            os.close(stderr)
+            os.environ.clear()
+            os.environ.update(saved)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--jars", required=True, type=Path)
+    parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
+    parser.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
+    args = parser.parse_args(argv)
+    if args.services_root is None:
+        return run(args)
+    try:
+        with private_process():
+            source = args.services_root
+            if args.output is None or not source.is_absolute() or source.is_symlink():
+                raise ValueError("expected separate input and output paths")
+            args.services_root = source.resolve(strict=True)
+            if (args.services_root.is_relative_to(gate.ROOT) or gate.ROOT.is_relative_to(args.services_root)
+                    or args.output.resolve().is_relative_to(args.services_root)):
+                raise ValueError("overlapping input directories")
+            result = run(args)
+    except Exception:
+        result = 1
+    if result:
+        print("Private debug build or stability check failed", file=sys.stderr)
+    return result
 
 
 if __name__ == "__main__":

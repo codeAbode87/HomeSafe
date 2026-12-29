@@ -1,13 +1,8 @@
 name: CI
 
-# Shape of the pipeline: every Gradle task set that can run on its own gets its own runner
-# (the `gradle` matrix below), the unit tests run under axiom (`unit-tests`), the static checks
-# under greenlight (`greenlight`), the device tests and the startup gate (both on apksim, no
-# emulator) and iOS run beside them, and ci-green fans everything back into the one required check.
-#
-# The app builds on :core-model, :core-data, :shared (core UI), the modules under features/ and :app
-# (the composition root). Task names without a project path (`testAndroidHostTest`,
-# `stabilityCheck`) run in every module that has them.
+# The locked Tandoor debug build and Compose stability gate keep the job ID
+# gradle so ci-green and Play internal publication require the same checks.
+# Unit tests, static checks, apksim, startup and iOS run alongside that gate.
 #
 # Two tools of the same author do what Gradle tasks used to:
 # - greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
@@ -43,77 +38,167 @@ permissions:
 
 jobs:
   gradle:
-    name: ${{ matrix.name }}
-    runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Android build and stability gate
-            # Both share every module's Android compilation, so they belong on one runner.
-            # Each module with composables has its own stability baseline (<module>/stability).
-            tasks: :androidApp:assembleDebug stabilityCheck
-            # The debug APK it builds is kept too (homesafe-debug-apk), so a commit's build can
-            # be installed without building it again: Greenroom's ci recipe fetches it.
-            apk: androidApp/build/outputs/apk/debug/androidApp-debug.apk
-            artifact: android-reports
-            reports: |
-              core-model/build/reports/**
-              core-data/build/reports/**
-              shared/build/reports/**
-              features/*/build/reports/**
-              app/build/reports/**
+    name: Android build and stability gate
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ENGINE_SHA: 944833eb9a56f0065c3f29e63f03687d5acecbd1
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      # Same-repo runs get the real Firebase config; fork PRs get no secrets and build
-      # without it (androidApp/build.gradle.kts applies the plugin only when it exists).
-      # A Dependabot branch builds without it as well. GitHub already withholds secrets from the
-      # run a Dependabot pull request starts; a run the Dependency updates workflow starts on that
-      # branch would be handed them, and it is building versions nobody has vetted yet.
-      - name: Write google-services.json
-        if: ${{ !startsWith(github.ref, 'refs/heads/dependabot/') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      - name: Verify both commits and pin the analyzer and comparison tools
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.ci import tandoor_stability as gate
+          from scripts.ci import tandoor_stability_native as native
+          gate.check_sources(gate.ROOT)
+          for name in native.ARTIFACTS:
+              native.artifact(Path(os.environ["STABILITY_JARS"]), name)
+          PY
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
+            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
+            scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
+            scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \
+            scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_debug_gate
+
+      - name: Prepare pinned Tandoor and Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Prepare private debug inputs
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
+          mkdir -m 700 "$RUNNER_TEMP/debug-services" "$RUNNER_TEMP/debug-services/androidApp"
+
+      # Forks, Dependabot PRs and dispatches on Dependabot branches use the
+      # committed no-services model. The secret is scoped to this step only.
+      - name: Decode trusted debug services
+        if: >-
+          !startsWith(github.ref, 'refs/heads/dependabot/') &&
+          !startsWith(github.head_ref, 'dependabot/') &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+           (github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.user.login != 'dependabot[bot]'))
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 --decode > androidApp/google-services.json
-            echo "Firebase config written."
-          else
-            echo "GOOGLE_SERVICES_JSON secret not set; building without Firebase."
+          set -euo pipefail
+          umask 077
+          set -o noclobber
+          if [[ -n "$GOOGLE_SERVICES_JSON" ]]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" | /usr/bin/base64 --decode > "$RUNNER_TEMP/debug-services/androidApp/google-services.json"
           fi
 
-      - name: ./gradlew ${{ matrix.tasks }}
-        env: &android-gradle
-          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
-          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
-          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
-          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
-          HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
-          HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
-        run: ./gradlew ${{ matrix.tasks }} --stacktrace
+      - name: Build locked debug and check Compose stability
+        id: delivery
+        working-directory: app
+        run: |
+          set -euo pipefail
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
+              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+                echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
+                exit 1
+              }
+          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+
+      - name: Remove private debug inputs
+        if: always()
+        run: |
+          rm -rf -- "${RUNNER_TEMP:?}/debug-services"
+
+      # The adapter verifies the package and public debug signer before it
+      # starts a separate analysis build. Preserve those outputs on a later
+      # failure, while rejecting partial reports, extra files and links.
+      - name: Check verified exports
+        id: exports
+        if: ${{ !cancelled() && (steps.delivery.outcome == 'success' || steps.delivery.outcome == 'failure') }}
+        working-directory: app
+        env:
+          DELIVERY_OUTCOME: ${{ steps.delivery.outcome }}
+        run: |
+          set -euo pipefail
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$DELIVERY_OUTCOME" >> "$GITHUB_OUTPUT" <<'PYTHON'
+          import os
+          from pathlib import Path
+          import sys
+          from scripts.ci.tandoor_stability import MODULES
+
+          root = Path(sys.argv[1])
+          apk = root / "androidApp-debug.apk"
+          reports = {root / "reports" / module / "stability-info.json" for module in MODULES}
+          if len(reports) != 11 or root.is_symlink() or not root.is_dir():
+              sys.exit("No verified debug export. Check the locked model and services input.")
+          seen = set()
+          for directory, dirs, files in os.walk(root, onerror=lambda _: sys.exit("Cannot inspect debug exports")):
+              if any((Path(directory) / name).is_symlink() for name in dirs):
+                  sys.exit("Redirected debug export")
+              for name in files:
+                  path = Path(directory) / name
+                  if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+                          or not path.stat().st_size or (path != apk and path not in reports)):
+                      sys.exit("Unexpected debug export")
+                  seen.add(path)
+          if apk not in seen:
+              sys.exit("No verified debug APK. Check the locked build, services input and debug signer.")
+          if seen == reports | {apk}:
+              print("reports=true")
+              if sys.argv[2] == "failure":
+                  print("Inspect android-reports against the committed stability baselines.", file=sys.stderr)
+          elif seen != {apk} or sys.argv[2] != "failure":
+              sys.exit("Incomplete Compose stability reports")
+          else:
+              print("APK verified. Check stability overlay compilation and report validation.", file=sys.stderr)
+          print("apk=true")
+          PYTHON
 
       - uses: actions/upload-artifact@v7
-        # Kept when the stability gate fails after the APK was built: it still installs.
-        if: ${{ !cancelled() && matrix.apk && hashFiles(matrix.apk) != '' }}
+        if: ${{ !cancelled() && steps.exports.outcome == 'success' && steps.exports.outputs.apk == 'true' }}
         with:
           name: homesafe-debug-apk
-          path: ${{ matrix.apk }}
+          path: ${{ runner.temp }}/stability-output/androidApp-debug.apk
+          if-no-files-found: error
           retention-days: 14
 
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && matrix.artifact }}
+        if: ${{ !cancelled() && steps.exports.outcome == 'success' && steps.exports.outputs.reports == 'true' }}
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.reports }}
+          name: android-reports
+          path: ${{ runner.temp }}/stability-output/reports/**/stability-info.json
+          if-no-files-found: error
           retention-days: 7
 
   # greenlight: detekt's rules, ktlint, compose-rules and Android lint's checks, in one pass over
@@ -251,7 +336,13 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
       - name: Run the tests this change can reach
-        env: *android-gradle
+        env: &android-gradle
+          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
+          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
+          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
+          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
+          HOMESAFE_CACHE_PUSH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER != '' }}
+          HOMESAFE_CACHE_PASSWORD: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.HOMESAFE_CACHE_WRITER || secrets.HOMESAFE_CACHE_READER }}
         if: steps.plan.outputs.plan == 'select'
         uses: aglose/axiomatic@v0.14.0
         with:
