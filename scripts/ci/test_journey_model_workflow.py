@@ -35,11 +35,11 @@ class ModelWorkflow(unittest.TestCase):
         self.assertIn('test "$(git -C .journey-engine rev-parse HEAD)" = "$ENGINE_SHA"', prepare)
         self.assertIn('mv .journey-engine "$scratch/tandoor"', prepare)
         self.assertIn('mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp"', prepare)
-        self.assertIn("cargo build --target-dir target --locked --release -j 2 -p tandoor", prepare)
+        self.assertIn("- uses: ./.github/actions/tandoor-engine\n        with: { path: '.journey-engine' }", WORKFLOW)
         for forbidden in ("setup-gradle", "gradlew", "journeys.sh build", "continue-on-error"):
             self.assertNotIn(forbidden, WORKFLOW)
         order = ["scripts/journeys.sh audit", "scripts.ci.test_journey_model_workflow",
-                 "cargo build", 'docker pull "$APKSIM_IMAGE"', "--model-head", "scripts/journeys.sh session",
+                 "actions/tandoor-engine", 'docker pull "$APKSIM_IMAGE"', "--model-head", "scripts/journeys.sh session",
                  "scripts/journeys.sh nightly", "actions/upload-artifact", "Remove the private journey runtime"]
         positions = [WORKFLOW.index(entry) for entry in order]
         self.assertEqual(positions, sorted(positions))

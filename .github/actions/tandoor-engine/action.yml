@@ -1,0 +1,47 @@
+name: Prebuilt Tandoor
+description: >-
+  Puts the Tandoor engine of a checkout at engine/target/release/tandoor. The first run for a commit compiles it (about
+  three minutes); later runs take that binary from the Actions cache. A pull request can read what main saved, but main
+  never reads what a pull request saved. Jobs that hold the Play upload key compile their own instead of using this.
+inputs:
+  path: { description: "The Tandoor checkout, relative to the workspace", required: true }
+runs:
+  using: composite
+  steps:
+    - id: engine
+      shell: bash
+      env:
+        ENGINE_PATH: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        revision=$(git -C "$GITHUB_WORKSPACE/$ENGINE_PATH" rev-parse HEAD)
+        # The runner image is part of the key: the binary uses its C library.
+        echo "key=tandoor-engine-v1-${ImageOS:-$RUNNER_OS}-$RUNNER_ARCH-$revision" >> "$GITHUB_OUTPUT"
+    - id: saved
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ~/.cache/tandoor-engine
+        key: ${{ steps.engine.outputs.key }}
+    - shell: bash
+      env:
+        ENGINE_PATH: ${{ inputs.path }}
+        SAVED: ${{ steps.saved.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE/$ENGINE_PATH/engine"
+        if [[ "$SAVED" != true ]]; then
+          cargo build --target-dir target --locked --release -j "$(nproc)" -p tandoor
+          mkdir -p ~/.cache/tandoor-engine
+          install -m 755 target/release/tandoor ~/.cache/tandoor-engine/tandoor
+          # Only the binary is needed, and some jobs are short of disk.
+          rm -rf target
+        fi
+        mkdir -p target/release
+        install -m 755 ~/.cache/tandoor-engine/tandoor target/release/tandoor
+    - if: steps.saved.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      # Another job may have saved the same commit first.
+      continue-on-error: true
+      with:
+        path: ~/.cache/tandoor-engine
+        key: ${{ steps.engine.outputs.key }}

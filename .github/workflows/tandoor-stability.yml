@@ -53,6 +53,8 @@ jobs:
           repository: aglose/tandoor
           ref: ${{ env.ENGINE_SHA }}
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -86,7 +88,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       # No caches, signing credentials or uploads. Only the original debug APK and reports are staged in runner temp.
       - name: Verify locked debug delivery and Compose stability

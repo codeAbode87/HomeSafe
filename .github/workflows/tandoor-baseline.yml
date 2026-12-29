@@ -67,6 +67,8 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -115,9 +117,7 @@ jobs:
           test "$(command -v java)" -ef "$JAVA_HOME/bin/java"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' \
             'cmdline-tools;24.0' 'ndk;28.2.13676358' 'platform-tools' emulator "$SYSTEM_IMAGE"
-          CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
-          install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
-          rm -rf -- "$scratch/target" "$scratch/cargo"
+          install -m 700 target/release/tandoor "$scratch/bin/tandoor"
 
       - name: Prepare the fake Frigate and test-pattern cameras
         working-directory: app

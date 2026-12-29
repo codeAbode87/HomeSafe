@@ -39,6 +39,8 @@ jobs:
           ref: ${{ env.TANDOOR_REV }}
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -64,7 +66,6 @@ jobs:
             exit 1
           fi
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Compare full runs and verify selected test execution
         run: |

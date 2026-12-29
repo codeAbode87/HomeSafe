@@ -22,7 +22,7 @@ class NightlyLintWorkflow(unittest.TestCase):
     def test_pins_permissions_and_order(self):
         native = (WORKFLOWS / "tandoor-native.yml").read_text()
         for line in NIGHT.splitlines():
-            if line.strip().startswith(("- uses:", "ENGINE_SHA:", "python3 tests/install_sdk.py", "cargo build")):
+            if line.strip().startswith(("- uses:", "ENGINE_SHA:", "python3 tests/install_sdk.py")) and "- uses: ./" not in line:
                 self.assertIn(line.strip().removeprefix("ENGINE_SHA: "), native)
         self.assertEqual(NIGHT.count("persist-credentials: false"), 2)
         self.assertEqual(NIGHT.count("secrets."), 1)
@@ -31,9 +31,9 @@ class NightlyLintWorkflow(unittest.TestCase):
                       "github.event.pull_request.head.repo.full_name == github.repository", NIGHT)
         for forbidden in ("continue-on-error", "upload-artifact", "gradlew", "setup-gradle"):
             self.assertNotIn(forbidden, NIGHT)
-        order = ('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', 'cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"',
+        order = ("uses: ./.github/actions/tandoor-engine", 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', 'cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"',
                  'test "$(git rev-parse HEAD)" = "$ENGINE_SHA"', "python3 tests/install_sdk.py",
-                 "cargo build --target-dir target --locked --release -j 2 -p tandoor", "id: greenlight",
+                 "id: greenlight",
                  "secrets.GOOGLE_SERVICES_JSON", "id: lint", "Remove private inputs", "Report in an issue")
         positions = [NIGHT.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))

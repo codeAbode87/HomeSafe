@@ -38,7 +38,7 @@ class RecordWorkflow(unittest.TestCase):
         self.assertIn("version: v0.14.0", WORKFLOW)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
         for line in WORKFLOW.splitlines():
-            if "uses:" in line:
+            if "uses:" in line and "uses: ./app/.github/actions/" not in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} ")
         for forbidden in ("upload-artifact", "restore-keys", "pull_request_target", "secrets.", "GITHUB_OUTPUT",
                           "GITHUB_STEP_SUMMARY", "gradlew", "continue-on-error", "self-hosted"):

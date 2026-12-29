@@ -50,6 +50,8 @@ jobs:
           path: .lint-engine-${{ github.run_id }}
           ref: ${{ env.ENGINE_SHA }}
           persist-credentials: false
+      - uses: ./.github/actions/tandoor-engine
+        with: { path: '.lint-engine-${{ github.run_id }}' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -64,7 +66,6 @@ jobs:
           cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"
           test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Test the adapter
         if: github.event_name == 'pull_request'

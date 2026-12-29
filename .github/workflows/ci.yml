@@ -52,6 +52,8 @@ jobs:
           repository: aglose/tandoor
           ref: ${{ env.ENGINE_SHA }}
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -85,7 +87,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Prepare private debug inputs
         run: |
@@ -414,6 +415,9 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: .startup-engine-${{ github.run_id }}
           persist-credentials: false
+      - uses: ./.github/actions/tandoor-engine
+        if: steps.base.outputs.build == 'true'
+        with: { path: '.startup-engine-${{ github.run_id }}' }
 
       - name: Build both benchmark APKs with pinned Tandoor
         id: native-pair
@@ -435,10 +439,6 @@ jobs:
             llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
             test -x "$llvm/llvm-strip"
             test -x "$llvm/llvm-objcopy"
-            CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
-            mkdir -p target/release
-            install -m 700 "$scratch/target/release/tandoor" target/release/tandoor
-            rm -rf -- "$scratch/target" "$scratch/cargo"
           )
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"

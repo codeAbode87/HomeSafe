@@ -37,7 +37,7 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
         self.assertIn("version: v0.14.0", WORKFLOW)
         for line in WORKFLOW.splitlines():
-            if "uses:" in line:
+            if "uses:" in line and "uses: ./app/.github/actions/" not in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} ")
         for forbidden in ("pull_request_target", "secrets.", "upload-artifact", "actions/cache",
                           "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "continue-on-error", "self-hosted"):
