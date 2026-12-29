@@ -30,7 +30,7 @@ jobs:
         # Check both fallback and explicit release configurations without signing.
         check: >-
           ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
-              '["debug-lint","device","release-import","committed-debug"]' || '["release-import"]') }}
+              '["debug-lint","device","release-import","committed-debug"]' || '["release-import","committed-debug"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -80,9 +80,17 @@ jobs:
           mkdir -m 700 "$HOME" "$TMPDIR"
           case "$MODE" in
             committed-debug)
-              cd "$app"
-              TANDOOR_STRICT_IMPORT=1 tandoor check --gradle --android-only --variant debug
-              git diff --exit-code HEAD -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+              # Keep Gradle and Tandoor on the same isolated caches as the native model check.
+              git clone --quiet --no-local --no-tags --depth=1 "$app" "$scratch/app"
+              cd "$scratch/app"
+              test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+              env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+                RUNNER_OS="$RUNNER_OS" HOME="$HOME" TMPDIR="$TMPDIR" \
+                JAVA_TOOL_OPTIONS="-Duser.home=$HOME -Djava.io.tmpdir=$TMPDIR" \
+                GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
+                TANDOOR_STRICT_IMPORT=1 "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
+                check --gradle --android-only --variant debug
+              git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
               ;;
             debug-lint) python3 -B tests/homesafe.py "$app" --lint ;;
             device) python3 -B tests/homesafe_device.py "$app" --apksim-image ghcr.io/aglose/apksim:0.104.0 --verify-app-apk ;;

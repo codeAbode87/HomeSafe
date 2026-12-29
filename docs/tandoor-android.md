@@ -88,30 +88,38 @@ case identities, repeated cases and retry differences. Missing or skipped
 results cannot establish parity. The existing apksim reports stay in place.
 The shadow job downloads only the two three-day device digests containing
 suite names, run metadata, hashed identifiers and retry counts. It warns
-on failure without gating the merge. Nightly, main and manual runs keep
-their existing behavior.
+on failure without gating the merge. Main still records Axiom witnesses
+with Gradle.
 
-## Nightly device qualification
+## Nightly device tests
 
-For pull requests changing the qualification workflow, adapter or tests,
+For pull requests changing either nightly device workflow, adapter or tests,
 the existing Gradle device job runs every suite even with a cached Axiom
 record. It checks the merge commit against its first parent. This gives
 the shadow comparison a full Gradle reference without a second Gradle
 build. The native side of that comparison still isolates installed-app
 E2Es.
 
-On same-repository pull requests touching those files, or by manual
-dispatch, `tandoor-nightly.yml` separately assembles the locked Tandoor
-APKs once and runs them twice on the pinned apksim image. The full run
+Scheduled and manual runs of `device-tests-nightly.yml` call
+`tandoor-nightly.yml`. The latter also runs directly on same-repository
+pull requests touching those files and by manual dispatch. It assembles the
+locked Tandoor APKs once and checks their hashes before and after each of
+two runs on the pinned apksim image. The full run
 shards journeys. The `--one-process` run includes journeys in the app
 suite and runs each suite in one JVM so earlier tests can expose leaks.
 Both modes run installed-app E2Es together. A test that fails in one
 process and passes alone still fails the one-process run.
 
-This checks the two native modes against each other. It does not directly
-compare one-process execution with Gradle or establish behavior on a
-physical device. The scheduled Gradle nightly runs and main's Axiom
-recording stay unchanged.
+The [qualification run](https://github.com/codeAbode87/HomeSafe/actions/runs/52477007617)
+for #463 matched all 4,711 cases across both native modes. This comparison
+does not measure one-process parity with Gradle or behavior on a physical
+device.
+
+Use **Nightly device tests** to run both modes and retain their reports.
+The `apksim-results` and `apksim-results-one-process` artifacts contain
+XML, `results.json` and `summary.md` for seven days. Raw logs stay on the
+runner. Failures, flakes, missing results or differences between modes
+fail the run. Only scheduled failures open or update an issue.
 
 ## Updating the model
 
