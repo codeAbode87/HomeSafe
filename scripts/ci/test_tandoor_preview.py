@@ -305,12 +305,8 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
         self.assertEqual(spec["label"], "HomeSafe Preview")
         self.assertEqual(spec["preview_colors"], ("ff7b4fd6", "ff2a1458"))
         self.assertEqual(
-            spec["org_gradle_project_env"],
-            {
-                "ORG_GRADLE_PROJECT_previewBuild": "true",
-                "ORG_GRADLE_PROJECT_versionCode": "42",
-                "ORG_GRADLE_PROJECT_releasePr": "357",
-            },
+            spec["tandoor_env"],
+            {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "1.0.357"},
         )
         self.assertEqual(
             spec["gradle_property_args"],
@@ -320,7 +316,8 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
         default_spec = kp.read_preview_spec(REPO_ROOT)
         self.assertEqual(default_spec["version_code"], 1)
         self.assertEqual(default_spec["version_name"], "1.0-preview")
-        self.assertNotIn("ORG_GRADLE_PROJECT_releasePr", default_spec["org_gradle_project_env"])
+        self.assertEqual(default_spec["tandoor_env"],
+                         {"ORG_GRADLE_PROJECT_versionCode": "1", "ORG_GRADLE_PROJECT_appVersionBase": "1.0"})
         self.assertEqual(default_spec["gradle_property_args"], ("-PpreviewBuild=true", "-PversionCode=1"))
 
     def test_rejects_invalid_version_inputs_and_missing_preview_diffs(self):
@@ -386,7 +383,7 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, env)
 
-            with self.assertRaisesRegex(kp.Blocked, "unsupported preview Gradle property"):
+            with self.assertRaisesRegex(kp.Blocked, "unsupported preview property"):
                 kp.sanitized_env(work, base_env=ambient, preview_env={"ORG_GRADLE_PROJECT_requireReleaseSigning": "true"})
 
 
@@ -405,122 +402,82 @@ class CheckoutAndTandoorTests(unittest.TestCase):
         subprocess.run([*git, "add", "-A"], cwd=root, check=True)
         subprocess.run([*git, "commit", "-qm", "init"], cwd=root, check=True)
 
-    def test_checkout_strips_tracked_android_model_in_disposable_clone(self):
+    MODEL = {
+        "tandoor.xdl": 'project { name "HomeSafe" }\n',
+        "androidApp/tandoor.xdl": "androidApplication {\n  buildTypes [\n    preview: { like :release },\n  ]\n}\n",
+        "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
+    }
+
+    def test_checkout_keeps_the_committed_model_and_requires_the_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
+            work = Path(tmp).resolve()
             src = work / "src"
-            dest = work / "dest"
-            self._init_repo(src, {
-                "gradle.properties": "appVersionBase=1.0\n",
-                "tandoor.xdl": 'project { name "HomeSafe" }\n',
-                "androidApp/tandoor.xdl": "androidApplication {}\n",
-                "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
-            })
-            kp.checkout(src, dest, dict(os.environ))
-            self.assertFalse((dest / "tandoor.xdl").exists())
-            self.assertFalse((dest / "androidApp/tandoor.xdl").exists())
-            self.assertFalse((dest / "tandoor.lock").exists())
-            # Source checkout stays untouched.
-            self.assertTrue((src / "tandoor.lock").is_file())
+            env = dict(os.environ)
+            self._init_repo(src, self.MODEL)
+            commit = kp.head_commit(src, env)
+            (src / "tandoor.lock").write_text("uncommitted")
+            kp.checkout(src, work / "dest", env, commit)
+            self.assertEqual(kp._tracked_model(work / "dest", env),
+                             {name: text.encode() for name, text in self.MODEL.items()})
+            with self.assertRaisesRegex(kp.Blocked, "requested commit"):
+                kp.checkout(src, work / "other", env, b"0" * 40 + b"\n")
 
-    def test_checkout_rejects_secrets_and_imported_tandoor_lock(self):
+    def test_checkout_rejects_secrets(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            for idx, extra in enumerate((
-                {"keystore.properties": "storeFile=x\n"},
-                {"androidApp/google-services.json": "{}\n"},
-                {"local.credentials.properties": "test.password=x\n"},
-                {"tandoor.xdl": "project {}\n", "tandoor.lock": "[import]\nrelease\nabc\n\n[import scope]\nandroid\n"},
-                {"androidApp/tandoor.xdl": "androidApplication {}\n"},
-            )):
+            for idx, name in enumerate(("keystore.properties", "androidApp/google-services.json",
+                                        "local.credentials.properties", "local.properties")):
                 src = work / f"src{idx}"
-                dest = work / f"dest{idx}"
-                self._init_repo(src, {"gradle.properties": "appVersionBase=1.0\n", **extra})
-                with self.assertRaises(kp.Blocked):
-                    kp.checkout(src, dest, dict(os.environ))
+                self._init_repo(src, {**self.MODEL, name: "{}\n"})
+                with self.assertRaisesRegex(kp.Blocked, "credential"):
+                    kp.checkout(src, work / f"dest{idx}", dict(os.environ), kp.head_commit(src, dict(os.environ)))
 
-    def test_run_tandoor_fails_closed_on_variant_api_preview_overlay_gap(self):
-        report = {
-            "ok": False,
-            "errors": [
-                {"message": "Android-only import differs from Gradle:"},
-                {"message": ":androidApp: Gradle adds a source or generated directory that Tandoor does not supply: androidApp/src/preview/res"},
-            ],
-        }
-        proc = subprocess.CompletedProcess(["tandoor"], 1, stdout=json.dumps(report).encode("utf-8"))
-        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run", return_value=proc):
-            with self.assertRaises(kp.Blocked) as ctx:
-                kp.run_tandoor(Path(tmp), dict(os.environ), "import", "release", "--android-only")
-            self.assertIn("variant-source-overlay", str(ctx.exception))
-            self.assertIn("unsupported_preview_overlay=androidApp/src/preview/res", str(ctx.exception))
-
-    def test_verify_imported_preview_model_checks_every_preview_field(self):
+    def test_model_must_be_hand_owned_complete_and_hold_the_preview_type(self):
+        lock, app = self.MODEL["tandoor.lock"], self.MODEL["androidApp/tandoor.xdl"]
         with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            spec = kp.read_preview_spec(REPO_ROOT, version_code=42, release_pr=357)
-            model = {
-                "modules": [{
-                    "path": ":androidApp",
-                    "effective": {
-                        "applicationId": "com.meticulouscreations.homesafe.preview",
-                        "versionCode": 42,
-                        "versionName": "1.0.357-preview",
-                        "minify": True,
-                        "signing": {
-                            "alias": "androiddebugkey",
-                            "file": str(project / "androidApp/debug-signing.ks"),
-                        },
-                    },
-                    "variantSources": {
-                        "res": [str(project / "androidApp/src/preview/res")],
-                    },
-                }],
-            }
-            (project / ".tandoor").mkdir()
-            (project / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-            (project / "androidApp").mkdir()
-            good_xdl = (
-                'androidApplication {\n'
-                '  debugKeystore "debug-signing.ks"\n'
-                '  sources [ release: { res ["src/preview/res"] } ]\n'
-                '  versionCode 42\n'
-                '  versionName "1.0.357"\n'
-                '  buildTypes [ release: {\n'
-                '    applicationIdSuffix ".preview"\n'
-                '    versionNameSuffix "-preview"\n'
-                '    minify true\n'
-                '    shrinkResources true\n'
-                '    signing :debug\n'
-                '  } ]\n'
-                '}\n'
-            )
-            (project / "androidApp/tandoor.xdl").write_text(good_xdl, encoding="utf-8")
-            kp.verify_imported_preview_model(project, spec)
+            work = Path(tmp).resolve()
+            for idx, change in enumerate((
+                {"tandoor.lock": "[import]\nrelease\n" + "b" * 32 + "\n\n" + lock},
+                {"tandoor.lock": lock + "\n[gaps]\nx\n"},
+                {"tandoor.lock": "[libraries]\n"},
+                {"tandoor.lock": None},
+                {"tandoor.xdl": None},
+                {"androidApp/tandoor.xdl": None},
+                {"androidApp/tandoor.xdl": app.replace("preview: {", "release: {")},
+            )):
+                with self.subTest(change=change):
+                    src = work / f"src{idx}"
+                    files = {**self.MODEL, **change}
+                    self._init_repo(src, {name: text for name, text in files.items() if text is not None})
+                    with self.assertRaises(kp.Blocked):
+                        kp._tracked_model(src, dict(os.environ))
+            src = work / "redirected"
+            self._init_repo(src, self.MODEL)
+            (src / "tandoor.lock").rename(src / "moved")
+            (src / "tandoor.lock").symlink_to("moved")
+            with self.assertRaisesRegex(kp.Blocked, "unexpected"):
+                kp._tracked_model(src, dict(os.environ))
 
-            (project / "androidApp/tandoor.xdl").write_text(good_xdl.replace("src/preview/res", "src/main/res"))
-            with self.assertRaisesRegex(kp.Blocked, "tandoor.xdl"):
-                kp.verify_imported_preview_model(project, spec)
-            (project / "androidApp/tandoor.xdl").write_text(good_xdl)
-
-            # Dropping preview overlay from variantSources must fail closed.
-            bad_model = json.loads(json.dumps(model))
-            bad_model["modules"][0]["variantSources"]["res"] = []
-            (project / ".tandoor/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
-            with self.assertRaisesRegex(kp.Blocked, "src/preview/res"):
-                kp.verify_imported_preview_model(project, spec)
-
-            # Wrong versionName in gradle.json must fail closed.
-            bad_model = json.loads(json.dumps(model))
-            bad_model["modules"][0]["effective"]["versionName"] = "1.0"
-            (project / ".tandoor/gradle.json").write_text(json.dumps(bad_model), encoding="utf-8")
-            with self.assertRaisesRegex(kp.Blocked, "versionName"):
-                kp.verify_imported_preview_model(project, spec)
-
-            # Missing preview suffix in generated XDL must fail closed.
-            (project / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-            (project / "androidApp/tandoor.xdl").write_text(good_xdl.replace('applicationIdSuffix ".preview"', ""), encoding="utf-8")
-            with self.assertRaisesRegex(kp.Blocked, "tandoor.xdl"):
-                kp.verify_imported_preview_model(project, spec)
+    def test_build_failures_and_gaps_block_with_redacted_labels(self):
+        message = {"message": "/private/secret: tandoor.lock is out of date"}
+        for code, report in (
+            (1, {"ok": False, "errors": [message]}),
+            (0, {"ok": False, "errors": [message]}),
+            (0, {"ok": True, "gaps": ["private"], "errors": [message]}),
+            (0, {"ok": True, "order": ["private"], "errors": [message]}),
+            (1, {"ok": False, "failed": [{"step": "r8 private", "errors": [message]}]}),
+        ):
+            proc = subprocess.CompletedProcess(["tandoor"], code, stdout=json.dumps(report).encode("utf-8"))
+            with self.subTest(report=report), patch.object(subprocess, "run", return_value=proc) as run:
+                with self.assertRaisesRegex(kp.Blocked, "'lock': 1") as ctx:
+                    kp.build_preview(Path("/"), {}, "tandoor")
+                self.assertNotIn("private", str(ctx.exception))
+                for flag in ("--locked", "--once", "preview"):
+                    self.assertIn(flag, run.call_args.args[0])
+        for output in (b"", b"[]", b"private"):
+            proc = subprocess.CompletedProcess(["tandoor"], 0, stdout=output)
+            with patch.object(subprocess, "run", return_value=proc), self.assertRaisesRegex(kp.Blocked, "no valid JSON"):
+                kp.build_preview(Path("/"), {}, "tandoor")
 
 
 class ComparePreviewApksTests(unittest.TestCase):
@@ -651,6 +608,8 @@ class ComparePreviewApksTests(unittest.TestCase):
             ("testOnly", {"ref_test_only": True}, "testOnly=true", "1.0.357-preview"),
             ("wrong_label", {"cand_label": "HomeSafe"}, "application label", "1.0.357-preview"),
             ("missing_violet_icon", {"cand_icon_colors": ("0xff34322f", "0xff131312")}, "launcher icon overlay", "1.0.357-preview"),
+            ("wrong_package", {"cand_package": "com.meticulouscreations.homesafe"}, "expected preview package", "1.0.357-preview"),
+            ("wrong_version_code", {"cand_version_code": 43}, "expected versionCode", "1.0.357-preview"),
             ("wrong_version_name_expected", {"cand_version_name": "1.0.357"}, "expected versionName", "1.0.357-preview"),
             ("missing_preview_suffix", {"cand_version_name": "1.0.357"}, "-preview", None),
             ("missing_component", {"cand_extra_component": "com.meticulouscreations.homesafe.MissingService"}, "manifest component", "1.0.357-preview"),
@@ -772,7 +731,7 @@ class GateOrchestrationTests(unittest.TestCase):
             "gradle/wrapper/gradle-wrapper.properties": "fixture",
             "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
             "tandoor.xdl": 'project { defaultVariant "debug" }\n',
-            "androidApp/tandoor.xdl": "androidApplication {}\n",
+            "androidApp/tandoor.xdl": "androidApplication {\n  buildTypes [\n    preview: { like :release },\n  ]\n}\n",
         }
         for rel, content in files.items():
             p = src / rel
@@ -787,49 +746,8 @@ class GateOrchestrationTests(unittest.TestCase):
         subprocess.run([*git, "commit", "-qm", "init"], cwd=src, check=True)
         return src
 
-    def test_gate_fails_closed_before_gradle_when_tandoor_import_lacks_preview_overlay(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            src = self._make_source_repo(root)
-            env = make_fake_sdk(root)
-            fake_tandoor = root / "tandoor"
-            fake_tandoor.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            fake_tandoor.chmod(0o755)
-            work = root / "work"
-            work.mkdir()
-
-            seen_import_env = {}
-            gradle_called = []
-
-            def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
-                seen_import_env.update(kenv)
-                raise kp.Blocked(
-                    "import: gaps=0 order=0 errors={'variant-source-overlay': 1} "
-                    "unsupported_preview_overlay=androidApp/src/preview/res"
-                )
-
-            real_run = kp.run
-
-            def spy_run(cwd, renv, args, stage):
-                if str(args[0]).endswith("gradlew"):
-                    gradle_called.append(args)
-                return real_run(cwd, renv, args, stage)
-
-            with (
-                patch.object(kp, "export_debug_keystore_sha256", return_value=SYNTHETIC_DEBUG_FP),
-                patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
-                patch.object(kp, "run", side_effect=spy_run),
-            ):
-                with self.assertRaisesRegex(kp.Blocked, "unsupported_preview_overlay=androidApp/src/preview/res"):
-                    kp.gate(src, work, version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
-
-            self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_previewBuild"], "true")
-            self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_versionCode"], "42")
-            self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_releasePr"], "357")
-            self.assertEqual(gradle_called, [])
-
     @contextmanager
-    def preview_gate(self, signer=SYNTHETIC_DEBUG_FP, *, fault=None, after_check=None):
+    def preview_gate(self, signer=SYNTHETIC_DEBUG_FP, *, fault=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             src = self._make_source_repo(root)
@@ -840,79 +758,29 @@ class GateOrchestrationTests(unittest.TestCase):
             work = root / "work"
             work.mkdir()
 
-            recorded = {"tandoor": [], "gradle": None, "compare": None}
+            recorded = {"steps": [], "gradle": None, "compare": None}
 
-            def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
-                recorded["tandoor"].append((stage, variant, args, dict(kenv)))
-                if stage == "import":
-                    recorded["project"] = proj
-                    self.assertFalse((proj / "tandoor.lock").exists())
-                    (proj / ".tandoor").mkdir(exist_ok=True)
-                    (proj / ".gradle").mkdir()
-                    (proj / "build").mkdir()
-                    (proj / "build/import-only").touch()
-                    (Path(kenv["GRADLE_USER_HOME"]) / "import-only").touch()
-                    model = {
-                        "modules": [{
-                            "path": ":androidApp",
-                            "effective": {
-                                "applicationId": "com.meticulouscreations.homesafe.preview",
-                                "versionCode": 42,
-                                "versionName": "1.0.357-preview",
-                                "minify": True,
-                                "signing": {"alias": "androiddebugkey", "file": str(proj / kp.DEBUG_KEYSTORE_REL)},
-                            },
-                            "variantSources": {"res": [str(proj / kp.PREVIEW_RES_REL)]},
-                        }],
-                    }
-                    (proj / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-                    (proj / "tandoor.xdl").write_text('project {\n  defaultVariant "release"\n}\n', encoding="utf-8")
-                    (proj / "tandoor.lock").write_text("[import]\nrelease\n" + "b" * 32 + "\n\n[import scope]\nandroid\n")
-                    (proj / "androidApp/tandoor.xdl").write_text(
-                        'androidApplication {\n'
-                        '  debugKeystore "debug-signing.ks"\n'
-                        '  sources [ release: { res ["src/preview/res"] } ]\n'
-                        '  versionCode 42\n'
-                        '  versionName "1.0.357"\n'
-                        '  buildTypes [ release: {\n'
-                        '    applicationIdSuffix ".preview"\n'
-                        '    versionNameSuffix "-preview"\n'
-                        '    minify true\n'
-                        '    shrinkResources true\n'
-                        '    signing :debug\n'
-                        '  } ]\n'
-                        '}\n',
-                        encoding="utf-8",
-                    )
-                    return {"ok": True, "variant": "release", "gaps": [], "order": []}
-                if stage == "check":
-                    return {"ok": True, "variant": "release", "gaps": [], "order": []}
-                if stage == "build":
-                    recorded["candidate"] = proj
-                    recorded["before_build"] = {
-                        name: (proj / name).read_bytes() for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl")
-                    }
-                    for name in (".tandoor", ".gradle", "build", "androidApp/build", "local.properties",
-                                 "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar"):
-                        self.assertFalse(os.path.lexists(proj / name), name)
-                    self.assertEqual((proj / "gradle/wrapper/gradle-wrapper.properties").read_text(), "fixture")
-                    self.assertEqual(list(Path(kenv["GRADLE_USER_HOME"]).iterdir()), [])
-                    out_dir = proj / ".tandoor/release/androidApp"
-                    make_r8_dir(out_dir, tandoor_layout=True)
-                    apk = out_dir / "androidApp-release.apk"
-                    make_preview_apk(apk, res_xml_line=42)
-                    if fault:
-                        fault(proj, kenv)
-                    return {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
-                raise AssertionError(stage)
+            def fake_build(proj, kenv, tandoor_bin):
+                recorded["steps"].append("tandoor")
+                recorded["candidate"], recorded["build_env"] = proj, dict(kenv)
+                for name in (".tandoor", ".gradle", "build", "androidApp/build", "local.properties",
+                             "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar"):
+                    self.assertFalse(os.path.lexists(proj / name), name)
+                self.assertEqual(list(Path(kenv["GRADLE_USER_HOME"]).iterdir()), [])
+                out_dir = proj / ".tandoor/preview/androidApp"
+                make_r8_dir(out_dir, tandoor_layout=True)
+                apk = out_dir / "androidApp-preview.apk"
+                make_preview_apk(apk, res_xml_line=42)
+                report = {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
+                changed = fault(proj, kenv, report) if fault else None
+                return changed if isinstance(changed, dict) else report
 
             real_run = kp.run
 
             def fake_run(cwd, renv, args, stage):
                 if str(args[0]) == "./gradlew":
                     self.assertTrue((cwd / "gradlew").is_file())
-                    if after_check:
-                        after_check(recorded["project"])
+                    recorded["steps"].append("gradle")
                     recorded["reference"] = cwd
                     recorded["gradle"] = (list(args), dict(renv))
                     out = Path(cwd) / "androidApp/build/outputs"
@@ -931,7 +799,7 @@ class GateOrchestrationTests(unittest.TestCase):
 
             with (
                 patch.object(kp, "export_debug_keystore_sha256", return_value=signer),
-                patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
+                patch.object(kp, "build_preview", side_effect=fake_build),
                 patch.object(kp, "run", side_effect=fake_run),
                 patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
                 patch.object(kp, "check_container") as container,
@@ -940,31 +808,24 @@ class GateOrchestrationTests(unittest.TestCase):
                 options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env, expected_abis="arm64-v8a")
                 yield root, src, options, recorded, container, launch
 
-    def test_candidate_uses_a_fresh_checkout_and_only_the_checked_model(self):
+    def test_candidate_builds_the_committed_model_in_its_own_checkout(self):
         with self.preview_gate() as (root, src, options, recorded, _, _):
             (src / "untracked").touch()
+            tracked = (src / "androidApp/tandoor.xdl").read_bytes()
+            (src / "androidApp/tandoor.xdl").write_text("uncommitted")
             kp.gate(src, root / "work", **options)
-            project, reference, candidate = (recorded[k] for k in ("project", "reference", "candidate"))
-            self.assertEqual(len({project, reference, candidate, src}), 4)
-            self.assertTrue((candidate / ".git").is_dir())
+            reference, candidate = recorded["reference"], recorded["candidate"]
+            self.assertEqual(len({reference, candidate, src}), 3)
             revisions = {subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder)
-                         for folder in (src, project, reference, candidate)}
+                         for folder in (src, reference, candidate)}
             self.assertEqual(len(revisions), 1)
             self.assertFalse((candidate / "untracked").exists())
-            self.assertTrue((project / ".tandoor/gradle.json").is_file())
-            self.assertTrue((project / "build/import-only").is_file())
             self.assertTrue((reference / "androidApp/build/outputs").is_dir())
             self.assertTrue(recorded["compare"][1].is_relative_to(candidate))
-            self.assertIn(b"[import scope]\nandroid\n", (src / "tandoor.lock").read_bytes())
-            self.assertIn(b"\nrelease\n", recorded["before_build"]["tandoor.lock"])
-            for name, data in recorded["before_build"].items():
-                self.assertEqual((project / name).read_bytes(), data)
-                self.assertFalse((candidate / name).samefile(project / name))
-            imported, checked, built = [step[3] for step in recorded["tandoor"]]
-            self.assertIn("--offline", recorded["tandoor"][1][2])
-            for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME"):
-                self.assertNotIn(built[key], (imported[key], checked[key], recorded["gradle"][1][key]))
-            self.assertEqual(built["TANDOOR_STORE"], imported["TANDOOR_STORE"])
+            self.assertEqual((candidate / "androidApp/tandoor.xdl").read_bytes(), tracked)
+            built, gradle = recorded["build_env"], recorded["gradle"][1]
+            for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME", "TANDOOR_STORE"):
+                self.assertNotEqual(built[key], gradle[key])
             self.assertEqual(built["TANDOOR_STRICT_IMPORT"], "1")
 
     def reject_candidate(self, **faults):
@@ -973,14 +834,14 @@ class GateOrchestrationTests(unittest.TestCase):
             with self.assertRaises(kp.Blocked):
                 kp.gate(src, root / "work", offline_notifications=True, export_apk=dest, **options)
             self.assertFalse(dest.exists())
-            self.assertIsNotNone(seen["gradle"])
+            self.assertIn("candidate", seen)
+            self.assertIsNone(seen["gradle"])
             self.assertIsNone(seen["compare"])
             container.assert_not_called()
-            self.assertEqual("candidate" in seen, "fault" in faults)
 
     def test_gradle_attempts_are_blocked_even_if_exit_is_ignored(self):
         for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
-            def invoke(project, env):
+            def invoke(project, env, report):
                 # Never run a real tool, even if the guard was not staged.
                 guard = project.parent / "no-gradle" / name
                 self.assertEqual(shutil.which(name, path=env["PATH"]), str(guard))
@@ -992,20 +853,31 @@ class GateOrchestrationTests(unittest.TestCase):
                 self.reject_candidate(fault=invoke)
 
     def test_gradle_cache_and_candidate_model_changes_prevent_export(self):
-        self.reject_candidate(fault=lambda project, env: (Path(env["GRADLE_USER_HOME"]) / "cache").touch())
+        self.reject_candidate(fault=lambda project, env, report: (Path(env["GRADLE_USER_HOME"]) / "cache").touch())
         for name in ("tandoor.lock", "androidApp/tandoor.xdl", "tandoor.xdl", "extra.xdl",
                      ".tandoor/gradle.json", ".gradle", "gradlew"):
             with self.subTest(file=name):
-                self.reject_candidate(fault=lambda project, env: (project / name).write_bytes(b"changed"))
+                self.reject_candidate(fault=lambda project, env, report: (project / name).write_text("changed"))
 
-    def test_model_edits_after_offline_check_block_candidate_before_build(self):
-        for name in ("androidApp/tandoor.xdl", "tandoor.lock"):
-            def rewrite(project):
-                path = project / name
-                path.write_bytes(path.read_bytes() + b" ")
+    def test_unsigned_redirected_or_misplaced_output_blocks(self):
+        def redirect(project, env, report):
+            apk = project / report["apk"]
+            apk.rename(project / "elsewhere.apk")
+            apk.symlink_to(project / "elsewhere.apk")
 
-            with self.subTest(file=name):
-                self.reject_candidate(after_check=rewrite)
+        for fault in (lambda project, env, report: {**report, "signed": False},
+                      lambda project, env, report: {**report, "apk": ".tandoor/release/androidApp/androidApp-release.apk"},
+                      lambda project, env, report: {"ok": True, "signed": True},
+                      lambda project, env, report: (project / report["apk"]).unlink(),
+                      redirect):
+            self.reject_candidate(fault=fault)
+
+    def test_commit_change_blocks(self):
+        def commit(project, env, report):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                            "commit", "-q", "--allow-empty", "-m", "other"], cwd=project, check=True)
+
+        self.reject_candidate(fault=commit)
 
     def test_gate_passes_exact_preview_properties_and_runs_apk_parity(self):
         with self.preview_gate() as (root, src, options, recorded, container, launch):
@@ -1022,7 +894,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(kp.Blocked, "no frame"):
                     kp.gate(src, root / "failed-frame", offline_notifications=True, **options)
             container.assert_not_called()
-            recorded["tandoor"].clear()
+            recorded["steps"].clear()
             res = kp.gate(src, root / "launch", offline_notifications=True, **options)
             ref, cand, _ = recorded["compare"]
             self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
@@ -1035,11 +907,9 @@ class GateOrchestrationTests(unittest.TestCase):
                 self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
 
             self.assertTrue(res["ok"])
-            self.assertEqual([c[0] for c in recorded["tandoor"]], ["import", "check", "build"])
-            # Tandoor build builds an APK (never --bundle) and is locked.
-            build_args = recorded["tandoor"][2][2]
-            self.assertIn("--locked", build_args)
-            self.assertNotIn("--bundle", build_args)
+            self.assertEqual(recorded["steps"], ["tandoor", "gradle"])
+            self.assertEqual({k: v for k, v in recorded["build_env"].items() if k.startswith("ORG_GRADLE_PROJECT_")},
+                             {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "1.0.357"})
             # Gradle receives exact preview properties and never requireReleaseSigning.
             gradle_args, gradle_env = recorded["gradle"]
             self.assertIn("-PpreviewBuild=true", gradle_args)
@@ -1233,14 +1103,14 @@ class GateOrchestrationTests(unittest.TestCase):
 
     def test_cli_json_error_reports_redacted_block_and_exits_nonzero(self):
         buf = io.StringIO()
-        with patch.object(kp, "gate", side_effect=kp.Blocked("import: gaps=1 order=0 errors={'variant-source-overlay': 1}")):
+        with patch.object(kp, "gate", side_effect=kp.Blocked("build: errors={'lock': 1}")):
             with redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
                 kp.main(["gate", str(REPO_ROOT), "--json"])
         self.assertEqual(ctx.exception.code, 1)
         payload = json.loads(buf.getvalue())
         self.assertFalse(payload["ok"])
         self.assertTrue(payload["credential_free"])
-        self.assertIn("variant-source-overlay", payload["error"])
+        self.assertIn("lock", payload["error"])
 
 
 class NotificationTests(unittest.TestCase):

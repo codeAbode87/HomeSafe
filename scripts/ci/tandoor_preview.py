@@ -1,27 +1,15 @@
-"""Credential-free HomeSafe preview release APK Gradle vs Tandoor parity driver.
+"""Build HomeSafe's preview APK from the tracked Tandoor model and compare it with Gradle.
 
-Drives and qualifies a Tandoor-built preview release APK against the Gradle
-reference preview release APK (`:androidApp:assembleRelease -PpreviewBuild=true`)
-without accessing any release signing keys, Play credentials, or Firebase
-configs, and without publishing or uploading. The hosted gate also opts into
-headless first-frame and offline notification checks after static comparison.
+The delivered APK is the `preview` build type of the committed tandoor.xdl and tandoor.lock,
+built without Gradle in its own clone. A second clone builds the independent Gradle reference
+(`:androidApp:assembleRelease -PpreviewBuild=true`). Neither has release signing keys, Play
+credentials or Firebase configuration, and nothing here publishes. The hosted gate also opts
+into headless first-frame and offline notification checks after the static comparison.
 
-Respects HomeSafe's actual preview build properties from
-`androidApp/build.gradle.kts`, `gradle.properties`, and
-`.github/workflows/preview-apk.yml`:
-- `-PpreviewBuild=true` (`ORG_GRADLE_PROJECT_previewBuild=true`)
-  -> `applicationId` = `com.meticulouscreations.homesafe.preview`
-  -> `versionName` suffix = `-preview`
-  -> `release` source set overlay `androidApp/src/preview/res`
-     (`app_name` = "HomeSafe Preview", violet `ic_launcher_background`)
-- `-PversionCode=<N>` (`ORG_GRADLE_PROJECT_versionCode=<N>`, default `1`)
-- optional `-PreleasePr=<PR>` (`ORG_GRADLE_PROJECT_releasePr=<PR>`)
-  -> `versionName` = `<appVersionBase>.<PR>-preview` (or `<appVersionBase>-preview`)
-- credential-free signing via committed public `androidApp/debug-signing.ks`
-
-Fails closed on unsupported Tandoor behavior (such as unmodeled AGP Variant API
-static resource overlays, import gaps, classpath order drift, missing preview
-overlay resources, missing R8/profile evidence, or wrong signer identity).
+- package `com.meticulouscreations.homesafe.preview`
+- `versionName` `<appVersionBase>.<PR>-preview`, or `<appVersionBase>-preview` without a PR
+- `androidApp/src/preview/res`: "HomeSafe Preview" and the violet launcher icon
+- signed with the committed public `androidApp/debug-signing.ks`
 
 Unverified runtime limits:
 - Static structural, signing, resource-overlay, ABI, baseline-profile, and R8
@@ -65,7 +53,6 @@ PUBLIC_DEBUG_CERT_SHA256 = "331b24685b4c1f409e201e87e714d5804aee82abb55715f8f84f
 DEBUG_KEYSTORE_REL = Path("androidApp/debug-signing.ks")
 DEBUG_KEY_ALIAS = "androiddebugkey"
 DEBUG_KEY_PASSWORD = "android"
-PREVIEW_RES_REL = "androidApp/src/preview/res"
 PREVIEW_STRINGS_REL = Path("androidApp/src/preview/res/values/strings.xml")
 PREVIEW_ICON_BG_REL = Path("androidApp/src/preview/res/drawable/ic_launcher_background.xml")
 MAIN_STRINGS_REL = Path("androidApp/src/main/res/values/strings.xml")
@@ -80,9 +67,8 @@ FORBIDDEN_CHECKOUT_ENTRIES = (
     ".tandoor",
 )
 ALLOWED_PREVIEW_ENV_KEYS = frozenset({
-    "ORG_GRADLE_PROJECT_previewBuild",
     "ORG_GRADLE_PROJECT_versionCode",
-    "ORG_GRADLE_PROJECT_releasePr",
+    "ORG_GRADLE_PROJECT_appVersionBase",
 })
 SAFE_BASE_ENV_KEYS = (
     "PATH",
@@ -329,16 +315,16 @@ def read_preview_spec(project, *, version_code=1, release_pr=None):
         expected_label=preview_label,
     )
 
-    org_env = {
-        "ORG_GRADLE_PROJECT_previewBuild": "true",
+    # The model has no property for the PR number, so Tandoor takes the version up to the suffix.
+    tandoor_env = {
         "ORG_GRADLE_PROJECT_versionCode": str(version_code),
+        "ORG_GRADLE_PROJECT_appVersionBase": version_name.removesuffix("-preview"),
     }
     gradle_props = [
         "-PpreviewBuild=true",
         f"-PversionCode={version_code}",
     ]
     if release_pr is not None:
-        org_env["ORG_GRADLE_PROJECT_releasePr"] = str(release_pr)
         gradle_props.append(f"-PreleasePr={release_pr}")
 
     return {
@@ -349,9 +335,8 @@ def read_preview_spec(project, *, version_code=1, release_pr=None):
         "version_name": version_name,
         "label": preview_label,
         "preview_colors": preview_colors,
-        "preview_res_rel": PREVIEW_RES_REL,
         "debug_keystore": debug_keystore,
-        "org_gradle_project_env": org_env,
+        "tandoor_env": tandoor_env,
         "gradle_property_args": tuple(gradle_props),
     }
 
@@ -406,10 +391,10 @@ def sanitized_env(work, *, base_env=None, preview_env=None):
     if preview_env is not None:
         unexpected = set(preview_env.keys()) - ALLOWED_PREVIEW_ENV_KEYS
         if unexpected:
-            raise Blocked("unsupported preview Gradle property override")
+            raise Blocked("unsupported preview property override")
         for key, value in preview_env.items():
             if not isinstance(value, str) or not value.strip() or "\r" in value or "\n" in value:
-                raise Blocked("invalid preview Gradle property value")
+                raise Blocked("invalid preview property value")
             env[key] = value
     return env
 
@@ -478,52 +463,26 @@ def export_debug_keystore_sha256(keystore_path, env):
     return digest
 
 
-# ---- Disposable checkout & Tandoor model execution ----
+# ---- Disposable checkouts & Tandoor build ----
 
-def checkout(source, dest, env):
-    if not source.is_dir():
-        raise Blocked("source checkout not found")
+def head_commit(root, env):
+    return run(root, env, ["git", "rev-parse", "HEAD"], "commit")
+
+
+def checkout(source, dest, env, commit):
     # A local clone of HEAD excludes untracked files, gitignored secrets, and build outputs.
     run(source, env, ["git", "clone", "--quiet", "--local", "--shared", "--", str(source), str(dest)], "clone")
+    if head_commit(dest, env) != commit:
+        raise Blocked("checkout is not the requested commit")
     for rel in FORBIDDEN_CHECKOUT_ENTRIES:
         entry = dest / rel
         if entry.exists() or entry.is_symlink():
             raise Blocked("unexpected credential or local configuration file in checkout")
 
-    # HomeSafe's own Tandoor model is tracked alongside Gradle. Unlink its
-    # disposable copy so this preview release imports independently.
-    lock = dest / "tandoor.lock"
-    model = dest / "tandoor.xdl"
-    if lock.is_file() and model.is_file() and not lock.is_symlink() and not model.is_symlink():
-        data = lock.read_bytes()
-        if b"[import]" not in data and b"\n[import scope]\nandroid\n" in data:
-            files = list(dest.rglob("tandoor.xdl"))
-            if any(path.is_symlink() or not path.is_file() for path in files):
-                raise Blocked("expected regular Android model files")
-            for path in files:
-                path.unlink()
-            lock.unlink()
-
-    if (
-        (dest / "tandoor.lock").exists()
-        or (dest / "tandoor.lock").is_symlink()
-        or (dest / "tandoor.xdl").exists()
-        or (dest / "tandoor.xdl").is_symlink()
-        or any(dest.rglob("tandoor.xdl"))
-    ):
-        raise Blocked("expected a fresh Gradle checkout or tracked Android model")
-
 
 def classify_message(message):
-    if "Gradle adds a source or generated directory" in message or "src/preview/res" in message:
-        return "variant-source-overlay"
     for needle, label in (
         ("unknown option", "cli"),
-        ("outside the Android import", "android-scope"),
-        ("no Android targets", "android-scope"),
-        ("Android import needs", "android-scope"),
-        ("check scope differs", "android-scope"),
-        ("devCompileOnly", "hot-reload"),
         ("Compose", "compose"),
         ("Room", "room"),
         ("Metro", "metro"),
@@ -531,8 +490,6 @@ def classify_message(message):
         ("KSP", "processor"),
         ("kapt", "processor"),
         ("processor", "processor"),
-        ("Tandoor cannot verify Gradle's", "gradle-task"),
-        ("source or generated directory", "sources"),
         ("source set", "sources"),
         ("signing", "signing"),
         ("keystore", "signing"),
@@ -540,7 +497,6 @@ def classify_message(message):
         ("class path", "classpath"),
         ("tandoor.lock", "lock"),
         ("TANDOOR_STRICT_IMPORT", "strict-import"),
-        ("Gradle failed", "gradle"),
         ("repository", "repository"),
         ("dependency", "dependency"),
         ("variant", "variant"),
@@ -573,10 +529,11 @@ def classify_step(step):
     return "other"
 
 
-def run_tandoor(root, env, stage, variant, *args, tandoor_bin="tandoor"):
+def build_preview(root, env, tandoor_bin):
+    """Build the locked preview build type. Errors carry only fixed labels and counts."""
     try:
         result = subprocess.run(
-            [str(tandoor_bin), stage, *args, "--variant", variant, "--json"],
+            [str(tandoor_bin), "build", ":androidApp", "--once", "--locked", "--variant", "preview", "--json"],
             cwd=root,
             env=env,
             stdin=subprocess.DEVNULL,
@@ -584,121 +541,27 @@ def run_tandoor(root, env, stage, variant, *args, tandoor_bin="tandoor"):
             stderr=subprocess.DEVNULL,
         )
     except FileNotFoundError:
-        raise Blocked(f"{stage}: tandoor executable not found") from None
+        raise Blocked("build: tandoor executable not found") from None
     try:
         report = json.loads(result.stdout)
     except ValueError:
-        raise Blocked(f"{stage}: no valid JSON report (exit={result.returncode})") from None
+        report = None
     if not isinstance(report, dict):
-        raise Blocked(f"{stage}: no valid JSON report (exit={result.returncode})")
-    gaps = report.get("gaps")
-    order = report.get("order")
-    if result.returncode or report.get("ok") is not True or gaps or order:
-        counts = Counter()
-        failed_steps = Counter()
-        preview_overlay_gap = False
-        for item in report.get("errors") or ():
-            message = item.get("message", "") if isinstance(item, dict) else ""
-            if message.startswith((
-                "Tandoor would build",
-                "Say it in",
-                "Tandoor differs from",
-                "Android-only import differs from",
-            )):
-                continue
-            if PREVIEW_RES_REL in message:
-                preview_overlay_gap = True
-            counts[classify_message(message)] += 1
+        raise Blocked(f"build: no valid JSON report (exit={result.returncode})")
+    if result.returncode or report.get("ok") is not True or report.get("gaps") or report.get("order"):
+        def messages(errors):
+            return [str(e.get("message", "")) if isinstance(e, dict) else "" for e in errors or ()]
+
         failures = report.get("failed")
-        for item in failures if isinstance(failures, list) else ():
-            if not isinstance(item, dict):
-                failed_steps["other"] += 1
-                continue
-            failed_steps[classify_step(str(item.get("step", "")))] += 1
-            for err in item.get("errors") or ():
-                message = err.get("message", "") if isinstance(err, dict) else ""
-                if PREVIEW_RES_REL in message:
-                    preview_overlay_gap = True
-                counts[classify_message(message)] += 1
-        if isinstance(gaps, list):
-            for gap in gaps:
-                text = str(gap)
-                if PREVIEW_RES_REL in text:
-                    preview_overlay_gap = True
-                if not counts:
-                    counts[classify_message(text)] += 1
-        gap_count = len(gaps) if isinstance(gaps, list) else 0
-        order_count = len(order) if isinstance(order, list) else 0
-        detail = f"{stage}: gaps={gap_count} order={order_count} errors={dict(counts)}"
-        if failed_steps:
-            detail += f" failed={dict(failed_steps)}"
-        if preview_overlay_gap:
-            detail += f" unsupported_preview_overlay={PREVIEW_RES_REL}"
+        failures = [f if isinstance(f, dict) else {} for f in failures] if isinstance(failures, list) else []
+        errors = Counter(classify_message(m) for m in messages(report.get("errors")))
+        for item in failures:
+            errors.update(classify_message(m) for m in messages(item.get("errors")))
+        detail = f"build: errors={dict(errors)}"
+        if failures:
+            detail += f" failed={dict(Counter(classify_step(str(item.get('step', ''))) for item in failures))}"
         raise Blocked(detail)
-    if stage in ("import", "check") and (report.get("variant") != variant or gaps != [] or order != []):
-        raise Blocked(f"{stage}: incomplete comparison")
     return report
-
-
-def verify_imported_preview_model(project, spec):
-    """Fail closed if the imported Gradle model or XDL dropped preview properties."""
-    model_path = project / ".tandoor/gradle.json"
-    if not model_path.is_file():
-        raise Blocked("import: missing .tandoor/gradle.json")
-    try:
-        model = json.loads(model_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise Blocked("import: unreadable .tandoor/gradle.json") from None
-    modules = model.get("modules")
-    if not isinstance(modules, list):
-        raise Blocked("import: missing modules in gradle.json")
-    app_mod = next((m for m in modules if isinstance(m, dict) and m.get("path") == ":androidApp"), None)
-    if app_mod is None:
-        raise Blocked("import: missing :androidApp module in gradle.json")
-    effective = app_mod.get("effective")
-    if not isinstance(effective, dict):
-        raise Blocked("import: missing effective variant data for :androidApp")
-    if effective.get("applicationId") != spec["package"]:
-        raise Blocked("import: Gradle preview applicationId does not match expected preview package")
-    if effective.get("versionCode") != spec["version_code"]:
-        raise Blocked("import: Gradle preview versionCode does not match expected versionCode")
-    if effective.get("versionName") != spec["version_name"]:
-        raise Blocked("import: Gradle preview versionName does not match expected versionName")
-    if effective.get("minify") is not True:
-        raise Blocked("import: Gradle preview release does not have R8 minification enabled")
-    signing = effective.get("signing")
-    if not isinstance(signing, dict):
-        raise Blocked("import: missing signing config in preview release model")
-    signing_file = str(signing.get("file") or "")
-    if signing.get("alias") != DEBUG_KEY_ALIAS or Path(signing_file).name != DEBUG_KEYSTORE_REL.name:
-        raise Blocked("import: preview release must use committed debug-signing.ks")
-
-    variant_sources = app_mod.get("variantSources")
-    res_dirs = variant_sources.get("res") if isinstance(variant_sources, dict) else None
-    if not isinstance(res_dirs, list) or not any(
-        isinstance(d, str) and d.replace("\\", "/").endswith(f"/{PREVIEW_RES_REL}")
-        for d in res_dirs
-    ):
-        raise Blocked("import: Gradle preview model is missing androidApp/src/preview/res overlay")
-
-    xdl_path = project / "androidApp/tandoor.xdl"
-    if not xdl_path.is_file():
-        raise Blocked("import: missing androidApp/tandoor.xdl")
-    xdl_text = xdl_path.read_text(encoding="utf-8")
-    base_version_name = spec["version_name"].removesuffix("-preview")
-    for required in (
-        'debugKeystore "debug-signing.ks"',
-        'release: { res ["src/preview/res"] }',
-        f"versionCode {spec['version_code']}",
-        f'versionName "{base_version_name}"',
-        'applicationIdSuffix ".preview"',
-        'versionNameSuffix "-preview"',
-        "minify true",
-        "shrinkResources true",
-        "signing :debug",
-    ):
-        if required not in xdl_text:
-            raise Blocked("import: generated androidApp/tandoor.xdl does not match preview release settings")
 
 
 # ---- Pure-Python DEX, binary XML, baseline profile, and R8 parsers ----
@@ -1906,26 +1769,16 @@ def _export_candidate(candidate, destination, snapshot):
 WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
 
 
-def _preview_models(root, env):
-    # checkout() removed the tracked model, leaving the reviewed
-    # module inventory in the Git index. Only those paths may be restaged.
+def _tracked_model(root, env):
+    """Read the committed XDL files and lock. Any other, missing or redirected model file blocks."""
     raw = run(root, env, ["git", "ls-files", "-z", "--", "tandoor.lock", "*.xdl"], "preview model inventory")
-    paths = set(os.fsdecode(raw).split("\0")) - {""}
-    if (not {"tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"} <= paths
-            or any(name != "tandoor.lock" and not re.fullmatch(
-                r"(?:(?:features/)?[A-Za-z0-9_-]+/)?tandoor\.xdl", name) for name in paths)):
-        raise Blocked("unexpected preview model inventory")
-    return paths
+    expected = set(os.fsdecode(raw).split("\0")) - {""}
 
-
-def _preview_snapshot(root, expected):
     def failed(error):
         raise error
 
     files = {}
     try:
-        if os.path.lexists(root / ".tandoor/import-pending"):
-            raise Blocked("pending preview model")
         for folder, dirs, names in os.walk(root, onerror=failed):
             if Path(folder) == root:
                 dirs.remove(".git")
@@ -1936,73 +1789,77 @@ def _preview_snapshot(root, expected):
                 relative = path.relative_to(root).as_posix()
                 info = path.lstat()
                 if (relative not in expected or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                        or not 0 < info.st_size <= 8 << 20 or path.resolve(strict=True) != path):
+                        or path.resolve(strict=True) != path):
                     raise Blocked("unexpected preview model file")
-                data = path.read_bytes()
-                if not data.strip() or b"\0" in data:
-                    raise Blocked("invalid preview model file")
-                files[relative] = data
-        if files.keys() != expected:
-            raise Blocked("incomplete preview model")
-        if files:
-            lock = files["tandoor.lock"]
-            if (lock.count(b"[import]") != 1 or lock.count(b"[import scope]") != 1 or b"[gaps]" in lock
-                    or not re.search(rb"^\[import\]\nrelease\n[0-9a-f]{32}\n(?:\n|\Z)", lock, re.M)
-                    or not re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
-                    or b'defaultVariant "release"' not in files["tandoor.xdl"]):
-                raise Blocked("invalid preview release model")
-        return files
+                files[relative] = path.read_bytes()
     except (OSError, RuntimeError, ValueError):
         raise Blocked("cannot read preview model") from None
+    if files.keys() != expected or not {"tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"} <= expected:
+        raise Blocked("incomplete preview model")
+    lock = files["tandoor.lock"]
+    # An import record would tie the lock to a Gradle import of one variant.
+    if (b"[import]" in lock or b"[gaps]" in lock or b"\n[import scope]\nandroid\n" not in lock
+            or b"\n    preview: {" not in files["androidApp/tandoor.xdl"]):
+        raise Blocked("the tracked model does not hold the preview build type")
+    return files
 
 
-def _standalone_preview(work, candidate, base, model):
-    # Use the dependency store, but no Gradle outputs or user caches. Keep
-    # gradle-wrapper.properties because strict import fingerprints that input.
-    env = dict(base)
+def _without_gradle(candidate, env):
+    # Tandoor gets no wrapper, no Gradle caches and commands that record any attempt to run Gradle.
+    guard = candidate.parent / "no-gradle"
     try:
-        _preview_snapshot(candidate, set())
-        for name in (*FORBIDDEN_CHECKOUT_ENTRIES, ".gradle", "androidApp/build", "build"):
+        for name in (".gradle", "androidApp/build", "build"):
             if os.path.lexists(candidate / name):
                 raise Blocked("unexpected preview build state")
         for name in WRAPPERS:
             path = candidate / name
-            if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
+            if path.resolve(strict=True) != path or not path.is_file():
                 raise Blocked("invalid preview wrapper")
             path.unlink()
-        for name in [*sorted(model.keys() - {"tandoor.lock"}), "tandoor.lock"]:
-            path = candidate / name
-            if path.parent.resolve(strict=True) != path.parent:
-                raise Blocked("redirected preview model destination")
-            with path.open("xb") as out:
-                os.fchmod(out.fileno(), 0o600)
-                out.write(model[name])
-        for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME"):
-            path = work / ("candidate-" + Path(base[key]).name)
-            path.mkdir(mode=0o700)
-            env[key] = str(path)
-        env["JAVA_TOOL_OPTIONS"] = f'-Duser.home="{env["HOME"]}" -Djava.io.tmpdir="{env["TMPDIR"]}"'
-        guard = work / "no-gradle"
         guard.mkdir(mode=0o700)
         for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
             tool = guard / name
             tool.write_text('#!/bin/sh\n: > "${0%/*}/invoked"\nexit 127\n')
             tool.chmod(0o700)
-        env["PATH"] = str(guard) + os.pathsep + env["PATH"]
     except (OSError, RuntimeError):
         raise Blocked("cannot stage standalone preview") from None
-    return env
+    return dict(env, PATH=str(guard) + os.pathsep + env["PATH"],
+                JAVA_TOOL_OPTIONS=f'-Duser.home="{env["HOME"]}" -Djava.io.tmpdir="{env["TMPDIR"]}"')
 
 
-def _check_standalone(work, candidate, env, model):
+def _check_standalone(candidate, env, model, commit):
     home = Path(env["GRADLE_USER_HOME"])
     if (not home.is_dir() or home.resolve(strict=True) != home or any(home.iterdir())
-            or os.path.lexists(Path(env["HOME"]) / ".gradle") or os.path.lexists(work / "no-gradle/invoked")
+            or os.path.lexists(Path(env["HOME"]) / ".gradle")
+            or os.path.lexists(candidate.parent / "no-gradle/invoked")
             or any(os.path.lexists(candidate / name) for name in
                    (*WRAPPERS, ".gradle", ".tandoor/gradle.json", "androidApp/build", "build"))):
         raise Blocked("unexpected Gradle state in standalone preview")
-    if _preview_snapshot(candidate, model.keys()) != model:
+    if _tracked_model(candidate, env) != model or head_commit(candidate, env) != commit:
         raise Blocked("standalone preview model changed")
+
+
+def gradle_reference(source, work, spec, base_env, commit):
+    """Build the independent reference in its own clone and Gradle home."""
+    env = sanitized_env(work / "reference-env", base_env=base_env)
+    reference = work / "reference"
+    checkout(source, reference, env, commit)
+    run(reference, env, [
+        "./gradlew",
+        "--no-daemon",
+        "--no-scan",
+        "--no-build-cache",
+        "--no-configuration-cache",
+        "-Dorg.gradle.isolated-projects=false",
+        "-Dorg.gradle.unsafe.isolated-projects=false",
+        *spec["gradle_property_args"],
+        ":androidApp:assembleRelease",
+    ], "Gradle preview release assembly")
+    outputs = reference / "androidApp/build/outputs"
+    apks = sorted((outputs / "apk/release").glob("*.apk"))
+    if len(apks) != 1:
+        raise Blocked(f"expected one Gradle preview release APK (found {len(apks)})")
+    return apks[0], outputs / "mapping/release"
 
 
 def gate(
@@ -2019,7 +1876,7 @@ def gate(
     offline_notifications=False,
     export_apk=None,
 ):
-    """Clone committed HEAD, import/build preview release APK with Gradle & Tandoor, and compare."""
+    """Build the committed HEAD's preview APK with Tandoor and compare it with a Gradle reference."""
     version_code, release_pr = validate_version_inputs(version_code, release_pr)
     expected_abi_set = normalize_expected_abis(expected_abis)
     if export_apk is not None:
@@ -2034,99 +1891,36 @@ def gate(
     if not resolved_tandoor:
         raise Blocked("tandoor executable not found")
 
-    project, reference = work / "project", work / "reference"
-    checkout(Path(source), project, base)
-    spec = read_preview_spec(project, version_code=version_code, release_pr=release_pr)
+    source, candidate = Path(source), work / "candidate"
+    if not source.is_dir():
+        raise Blocked("source checkout not found")
+    commit = head_commit(source, base)
+    checkout(source, candidate, base, commit)
+    spec = read_preview_spec(candidate, version_code=version_code, release_pr=release_pr)
     debug_cert_sha256 = export_debug_keystore_sha256(spec["debug_keystore"], base)
     if export_apk is not None and debug_cert_sha256 != PUBLIC_DEBUG_CERT_SHA256:
         raise Blocked("preview APK export requires the pinned public debug signer")
-    shutil.copytree(project, reference, symlinks=True)
-    candidate = work / "candidate"
-    shutil.copytree(project, candidate, symlinks=True)
-    inventory = _preview_models(candidate, base)
 
-    # 1. Strict Android-only Tandoor import under the actual preview Gradle properties.
-    #    Fail closed BEFORE spending time on Gradle if Tandoor cannot strictly model
-    #    the preview release build (e.g., AGP Variant API src/preview/res overlay).
-    preview_env = sanitized_env(work, base_env=base_env, preview_env=spec["org_gradle_project_env"])
-    run_tandoor(project, preview_env, "import", "release", "--android-only", tandoor_bin=resolved_tandoor)
-
-    gradle_model = project / ".tandoor/gradle.json"
-    if (not gradle_model.is_file() or gradle_model.resolve() != gradle_model
-            or gradle_model.stat().st_nlink != 1):
-        raise Blocked("import: missing or redirected Gradle model")
-    model = _preview_snapshot(project, inventory)
-    verify_imported_preview_model(project, spec)
-
-    run_tandoor(
-        project,
-        preview_env,
-        "check",
-        "release",
-        "--android-only",
-        "--offline",
-        "--model",
-        ".tandoor/gradle.json",
-        tandoor_bin=resolved_tandoor,
-    )
-    if _preview_snapshot(project, inventory) != model:
-        raise Blocked("check: preview model changed")
-
-    # 2. Build Gradle reference preview release APK (credential-free).
-    gradle_cmd = [
-        "./gradlew",
-        "--no-daemon",
-        "--no-scan",
-        "--no-build-cache",
-        "--no-configuration-cache",
-        "-Dorg.gradle.isolated-projects=false",
-        "-Dorg.gradle.unsafe.isolated-projects=false",
-        *spec["gradle_property_args"],
-        ":androidApp:assembleRelease",
-    ]
-    run(reference, base, gradle_cmd, "Gradle preview release assembly")
-    outputs = reference / "androidApp/build/outputs"
-    apks = sorted((outputs / "apk/release").glob("*.apk"))
-    if len(apks) != 1:
-        raise Blocked(f"expected one Gradle preview release APK (found {len(apks)})")
-
-    # 3. Build locked Tandoor candidate preview release APK (no --bundle, no release secrets).
-    if _preview_snapshot(project, inventory) != model:
-        raise Blocked("build: preview model changed")
-    candidate_env = _standalone_preview(work, candidate, base, model)
-    _check_standalone(work, candidate, candidate_env, model)
-    report = run_tandoor(
-        candidate,
-        candidate_env,
-        "build",
-        "release",
-        ":androidApp",
-        "--once",
-        "--locked",
-        tandoor_bin=resolved_tandoor,
-    )
-    _check_standalone(work, candidate, candidate_env, model)
-    apk_rel = report.get("apk")
-    if report.get("signed") is not True or not isinstance(apk_rel, str):
+    # 1. Build the preview APK from the tracked model, without Gradle.
+    model = _tracked_model(candidate, base)
+    candidate_env = _without_gradle(candidate, sanitized_env(
+        work / "candidate-env", base_env=base_env, preview_env=spec["tandoor_env"]))
+    _check_standalone(candidate, candidate_env, model, commit)
+    report = build_preview(candidate, candidate_env, resolved_tandoor)
+    _check_standalone(candidate, candidate_env, model, commit)
+    candidate_apk = candidate / ".tandoor/preview/androidApp/androidApp-preview.apk"
+    if report.get("signed") is not True or report.get("apk") != str(candidate_apk.relative_to(candidate)):
         raise Blocked("invalid Tandoor preview APK output")
-    try:
-        candidate_apk = (candidate / apk_rel).resolve(strict=True)
-    except OSError:
-        raise Blocked("invalid Tandoor preview APK output") from None
-    if not candidate_apk.is_file() or not candidate_apk.is_relative_to(candidate.resolve()):
-        raise Blocked("invalid Tandoor preview APK output")
+    snapshot = _apk_snapshot(candidate_apk)
 
-    if export_apk is not None:
-        expected = candidate.resolve() / ".tandoor/release/androidApp/androidApp-release.apk"
-        if candidate.resolve() / apk_rel != expected or candidate_apk != expected:
-            raise Blocked("invalid Tandoor preview APK export path")
-        snapshot = _apk_snapshot(candidate_apk)
+    # 2. Build the Gradle reference.
+    reference_apk, reference_r8 = gradle_reference(source, work, spec, base_env, commit)
 
-    # 4. Strict fail-closed static APK parity comparison.
+    # 3. Strict fail-closed static APK parity comparison.
     result = compare_preview_apks(
-        apks[0],
+        reference_apk,
         candidate_apk,
-        reference_r8=outputs / "mapping/release",
+        reference_r8=reference_r8,
         candidate_r8=candidate_apk.parent,
         expected_package=spec["package"],
         expected_version_code=spec["version_code"],
@@ -2144,21 +1938,21 @@ def gate(
                 or not isinstance(result.get("checks"), dict)
                 or result["checks"].get("debug_signing_verified_and_matched") is not True):
             raise Blocked("unverified preview APK export")
-        if _apk_snapshot(candidate_apk) != snapshot:
-            raise Blocked("preview APK changed during comparison")
+    if _apk_snapshot(candidate_apk) != snapshot:
+        raise Blocked("preview APK changed during comparison")
 
     if first_frame or offline_notifications:
-        check_first_frame(apks[0], "Gradle", base)
+        check_first_frame(reference_apk, "Gradle", base)
         check_first_frame(candidate_apk, "Tandoor", base)
         result["scope"] = "preview-apk-parity-and-first-frame"
         result["checks"]["apksim_first_frame"] = True
     if offline_notifications:
-        check_container(apks[0], "Gradle", base, notifications=True)
+        check_container(reference_apk, "Gradle", base, notifications=True)
         check_container(candidate_apk, "Tandoor", base, notifications=True)
         result["scope"] = "preview-apk-parity-first-frame-and-offline-notifications"
         result["checks"]["apksim_offline_notifications"] = True
     if export_apk is not None:
-        _check_standalone(work, candidate, candidate_env, model)
+        _check_standalone(candidate, candidate_env, model, commit)
         _validate_export(export_apk, work)
         result["checks"]["exported_sha256"] = snapshot[0]
         _export_candidate(candidate_apk, export_apk, snapshot)
@@ -2200,7 +1994,7 @@ def main(argv=None):
 
     gate_parser = subparsers.add_parser(
         "gate",
-        help="Clone committed HEAD, import/build preview release APKs with Gradle and Tandoor, and verify parity.",
+        help="Build the committed HEAD's preview APK with Tandoor and verify it against Gradle.",
     )
     gate_parser.add_argument(
         "source",
@@ -2221,13 +2015,13 @@ def main(argv=None):
         "--version-code",
         type=int,
         default=1,
-        help="Preview -PversionCode integer (default: 1, matching androidApp/build.gradle.kts).",
+        help="Preview versionCode (default: 1, as in androidApp/tandoor.xdl).",
     )
     gate_parser.add_argument(
         "--release-pr",
         type=int,
         default=None,
-        help="Optional PR number for -PreleasePr=<N> (as set by preview-apk.yml).",
+        help="Optional PR number for the versionName (as set by preview-apk.yml).",
     )
     gate_parser.add_argument(
         "--tandoor",
