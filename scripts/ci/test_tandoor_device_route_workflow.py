@@ -205,7 +205,11 @@ class DeviceRouting(unittest.TestCase):
         selector = CI.split("  already-tested:\n", 1)[1].split("      - id: tandoor", 1)[0]
         for locale in ("values", "values-es"):
             self.assertIn(f"resources/src/commonMain/composeResources/{locale}\n", selector)
-        for module in ("device_resources", "compose_values"):
+        self.assertIn("androidApp/src/androidTest/kotlin\n", selector)
+        for module in ("app", "shared", "core-data", "core-model", "features/atlas", "features/car3d",
+                       "features/finance", "features/fitness", "features/home", "features/packages", "features/weather"):
+            self.assertIn(f"{module}/src/androidDeviceTest/kotlin\n", selector)
+        for module in ("device_resources", "compose_values", "device_sources", "device_methods"):
             self.assertIn(f"scripts.ci.test_tandoor_{module}", step(NATIVE, "Test CI adapters"))
         self.assertNotIn("continue-on-error", full)
         self.assertNotIn("--selected", full)
@@ -234,6 +238,7 @@ python3() {
     "-I -B -c "*) echo 123 ;;
     "-I -B scripts/ci/tandoor_device_full.py")
       test "$TANDOOR_DEVICE_STARTED_NS" = 123 && test -f ran || return 3
+      test "$REQUIRE_DEVICE_FULL" = "$EXPECTED_FULL" || return 4
       touch validated
       return "$VALIDATION"
       ;;
@@ -262,6 +267,7 @@ exit "$TEST_RESULT"
                 env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA, RUNNER_TEMP=tmp,
                            GITHUB_OUTPUT=str(output), SAME_REPO_PR="false" if fault in ("fork", "untrusted") else "true",
                            REQUIRE_DEVICE_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
+                           EXPECTED_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
                            RESOURCE_ROUTE=("bad" if fault == "bad-route" else
                                            "false" if fault in ("fallback", "code-only") else "true"),
                            RESOURCE_RESULT="1" if fault == "resource" else "0",

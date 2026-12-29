@@ -1,4 +1,6 @@
 """Exercise the native device route with raw Git records and actual merges."""
+from contextlib import chdir
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -116,6 +118,80 @@ class DeviceRoute(unittest.TestCase):
             self.assertFalse((root / assets / "font/regular.ttf").exists())
             expect(full, verify)
             git("sparse-checkout", "disable")
+
+    def test_device_test_count_and_class_must_be_unambiguous(self):
+        record = change(b"app/src/androidDeviceTest/kotlin/com/meticulouscreations/homesafe/ExampleTest.kt")
+        case = ("app", "com.meticulouscreations.homesafe.ExampleTest", ("example",))
+        with patch.object(route, "read_test", return_value=case) as read:
+            self.assertFalse(route.eligible(record * 65))
+            read.assert_not_called()
+            self.assertFalse(route.eligible(record + record.replace(b"app/src/", b"shared/src/")))
+            proof = []
+            self.assertTrue(route.eligible(record + change(), proof))
+            self.assertEqual(proof, [case])
+
+    def test_test_only_sparse_route_rechecks_git_source_and_revision(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        directory = Path("app/src/androidDeviceTest/kotlin")
+        path = root / directory / "com/meticulouscreations/homesafe/integration/ExampleTest.kt"
+        source = """package com.meticulouscreations.homesafe.integration
+
+import org.junit.Test
+
+class ExampleTest {
+    @Test
+    fun example() {}
+}
+"""
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            "-c", "commit.gpgsign=false", *args], cwd=root, text=True).strip()
+
+        def merge(name, file, content):
+            git("checkout", "-qb", name)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
+            git("add", ".")
+            git("commit", "-qm", name)
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "-qm", "merge", name)
+            return git("rev-parse", "HEAD")
+
+        def expect(allowed):
+            self.assertEqual(subprocess.check_output(
+                [sys.executable, "-I", "-B", route.__file__], cwd=root, text=True),
+                f"device-full={str(allowed).lower()}\n")
+
+        def proof(sha):
+            with patch.dict(os.environ, GITHUB_SHA=sha), chdir(root):
+                return route.changed_tests()
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        git("commit", "--allow-empty", "-qm", "base")
+        first = merge("add", path, source)
+        git("sparse-checkout", "set", "--cone", "scripts/ci", str(directory))
+        expect(True)
+        expected = ("journeys", "com.meticulouscreations.homesafe.integration.ExampleTest", ("example",))
+        self.assertEqual(proof(first), [expected])
+        path.write_text(source.replace("example()", "stale()"))
+        expect(False)
+        with self.assertRaises(ValueError):
+            proof(first)
+        path.write_text(source)
+        git("sparse-checkout", "disable")
+        second = merge("modify", path, source.replace("example()", "nextTest()"))
+        expect(True)
+        self.assertEqual(proof(second), [(*expected[:2], ("nextTest",))])
+        with self.assertRaises(ValueError):
+            proof(first)
+        production = merge("code", root / APP.decode(), "code")
+        expect(True)
+        self.assertEqual(proof(production), [])
+        invalid = merge("helper", path, source.replace("@Test", ""))
+        expect(False)
+        with self.assertRaises(ValueError):
+            proof(invalid)
 
     def test_git_first_parent_and_missing_history(self):
         root = Path(self.enterContext(TemporaryDirectory())).resolve()

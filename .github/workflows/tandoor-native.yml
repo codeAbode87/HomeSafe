@@ -85,6 +85,7 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
           python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
             scripts.ci.test_tandoor_device_route_workflow
+          python3 -B -m unittest scripts.ci.test_tandoor_device_sources scripts.ci.test_tandoor_device_methods
           python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
 
       - name: Install Greenlight
