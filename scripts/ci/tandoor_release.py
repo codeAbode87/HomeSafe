@@ -248,7 +248,7 @@ def verification_category(error):
 
 def valid_split_report(report):
     # The pinned driver counts matched pairs. Each device needs a base and a config APK.
-    return (type(report) is dict
+    return (type(report) is dict and set(report) == {"devices", "apks"}
             and type(report.get("devices")) is int and report["devices"] == 2
             and type(report.get("apks")) is int and report["apks"] >= 4)
 
@@ -262,7 +262,10 @@ def verify_bundles(driver, reference, candidate, **options):
         print(f"verification.{label}", flush=True)
         raise
     if not (type(result) is dict and result.get("ok") is True
+            and result.get("scope") == "static-aab-qualification"
             and type(result.get("checks")) is dict
+            and result["checks"].get("debug_cert_rejected") is True
+            and result["checks"].get("debuggable_false") is True
             and result["checks"].get("identity_matched") is True
             and result["checks"].get("baseline_profile_present") is True
             and result["checks"].get("signing_verified_and_pinned") is True

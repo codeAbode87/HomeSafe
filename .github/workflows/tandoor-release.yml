@@ -129,7 +129,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 42fd88fe2170f595b9b233645bcf80d3d76df9a1
+          ref: 32dac23654f6b31a1e519fa0d0d4820c295af6e1
           path: tandoor
           persist-credentials: false
 
@@ -142,7 +142,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 42fd88fe2170f595b9b233645bcf80d3d76df9a1
+          test "$(git rev-parse HEAD)" = 32dac23654f6b31a1e519fa0d0d4820c295af6e1
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 

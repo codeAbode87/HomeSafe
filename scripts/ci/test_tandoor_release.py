@@ -341,7 +341,10 @@ class VerificationTest(unittest.TestCase):
         environment.start()
         self.addCleanup(environment.stop)
         self.checks = {"identity_matched": True, "signing_verified_and_pinned": True,
+                       "debug_cert_rejected": True, "debuggable_false": True,
                        "baseline_profile_present": True, "bundletool": {"devices": 2, "apks": 4}}
+        self.result = {"ok": True, "scope": "static-aab-qualification", "checks": self.checks}
+        self.driver.qualify.return_value = self.result
         self.options = dict(expected_cert_sha256="private-pin", expected_package="private-package",
                             expected_version_code=43, expected_version_name="2.3.42",
                             reference_r8="private-ref", candidate_r8="private-candidate", env={})
@@ -360,7 +363,6 @@ class VerificationTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
 
     def test_success_preserves_qualification_arguments(self):
-        self.driver.qualify.return_value = {"ok": True, "checks": self.checks}
         with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()) as err:
             self.verify()
         self.assertEqual(out.getvalue() + err.getvalue(), "")
@@ -369,8 +371,8 @@ class VerificationTest(unittest.TestCase):
         )
 
     def test_split_report_requires_two_devices_and_at_least_four_matched_pairs(self):
-        self.driver.qualify.return_value = {"ok": True, "checks": self.checks}
         for report in (None, {}, [], {"devices": 2}, {"apks": 4},
+                       {"devices": 2, "apks": 4, "error": "private"},
                        *({"devices": d, "apks": 4} for d in (True, 1, 3, "2", 2.0)),
                        *({"devices": 2, "apks": a} for a in (True, -1, 0, 3, "private", 4.0))):
             with self.subTest(report=report):
@@ -414,6 +416,12 @@ class VerificationTest(unittest.TestCase):
                       Blocked("private-password"), OSError("/private/r8.json"), RuntimeError("signer")):
             self.assertFailure("other", error)
 
+    def test_diagnostics_or_unspecified_scope_cannot_qualify(self):
+        self.result.pop("scope")
+        self.assertFailure("invalid-report")
+        self.result["scope"] = "static-aab-diagnostics-only"
+        self.assertFailure("invalid-report")
+
     def test_invalid_report_fails_without_outputting_values(self):
         for result in (None, "private", {}, [], {"ok": False}, {"ok": 1}, {"ok": True, "checks": []}):
             self.driver.qualify.return_value = result
@@ -423,7 +431,7 @@ class VerificationTest(unittest.TestCase):
         for key in self.checks:
             checks = self.checks.copy()
             del checks[key]
-            self.driver.qualify.return_value = {"ok": True, "checks": checks}
+            self.driver.qualify.return_value = dict(self.result, checks=checks)
             with self.subTest(key=key, missing=True):
                 self.assertFailure("invalid-report")
             for value in (False, 1, "private"):
