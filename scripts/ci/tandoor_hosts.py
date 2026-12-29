@@ -69,5 +69,15 @@ def verify(root, report, *, capture=False):
 
 
 if __name__ == "__main__":
+    if __package__:
+        from . import tandoor_host_methods
+    else:
+        import tandoor_host_methods
+
+    root = Path.cwd()
     data = json.loads(Path(sys.argv[1]).read_text())
-    print(f"Verified {verify(Path.cwd(), data)} host tests across {len(data['modules'])} modules")
+    total = verify(root, data)
+    compiled = tandoor_host_methods.verify(root, data)
+    if type(compiled) is not int or compiled != total:
+        sys.exit("Compiled and executed host test totals differ")
+    print(f"Verified {total} host tests across {len(data['modules'])} modules")

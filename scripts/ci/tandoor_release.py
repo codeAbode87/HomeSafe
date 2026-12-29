@@ -1,5 +1,6 @@
 """Protected manual CI only. Compare committed release bundles without publishing."""
 import base64
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -26,7 +27,8 @@ def decode(name):
 # Only emit our own labels in a fixed order, never exception text or counts.
 ERRORS = (
     "cli", "android-scope", "hot-reload", "compose", "room", "metro", "multiplatform",
-    "processor", "gradle-task", "sources", "signing", "plugin", "classpath", "lock",
+    "processor", "gradle-task", "sources", "signing", "signing-store", "signing-entry",
+    "signing-certificate", "signing-operation", "plugin", "classpath", "lock",
     "strict-import", "gradle", "repository", "dependency", "variant", "other",
 )
 STEPS = (
@@ -55,6 +57,137 @@ def report_build_failure(error):
                 print(f"candidate.build.{kind}.{label}", flush=True)
 
 
+MAX_VERSION_CODE = 2_100_000_000  # Google Play versionCode limit
+
+
+class ReleaseVersion:
+    def __init__(self, project, code, pr=None):
+        require(type(code) is int and 1 <= code <= MAX_VERSION_CODE)
+        require(pr is None or (type(pr) is int and pr > 0))
+        lines = (project / "gradle.properties").read_text(encoding="utf-8").splitlines()
+        base, = (line.removeprefix("appVersionBase=") for line in lines if line.startswith("appVersionBase="))
+        require(base and base == base.strip())
+        self.code = code
+        self.name = base if pr is None else f"{base}.{pr}"
+        props = {"versionCode": str(code)}
+        if pr is not None:
+            props["releasePr"] = str(pr)
+        self.env = {f"ORG_GRADLE_PROJECT_{key}": value for key, value in props.items()}
+        self.flags = [f"-P{key}={value}" for key, value in props.items()]
+
+
+def representative_version(project):
+    # Exercise both production properties, even on run 1. This workflow's
+    # sequence is independent of Play publishing and actual merged PR numbers.
+    run = os.environ.get("GITHUB_RUN_NUMBER", "")
+    require(re.fullmatch(r"[1-9][0-9]{0,9}", run))
+    return ReleaseVersion(project, int(run) + 1, int(run))
+
+
+def ci_version_inputs(sha, runs, pull_pages, offset):
+    """Match ci.yml's version calculation, regardless of the CI run's conclusion."""
+    require(type(sha) is str and re.fullmatch(r"[0-9a-f]{40}", sha))
+    # The workflow endpoint is filtered by SHA and branch. Reject truncated
+    # responses so a second eligible run cannot be hidden on another page.
+    require(type(runs) is dict and type(runs.get("workflow_runs")) is list)
+    records = runs["workflow_runs"]
+    require(type(runs.get("total_count")) is int and runs["total_count"] == len(records))
+    numbers = []
+    for run in records:
+        require(type(run) is dict and run.get("path") == ".github/workflows/ci.yml")
+        require(run.get("head_sha") == sha and run.get("head_branch") == "main")
+        require(type(run.get("event")) is str and run["event"])
+        if run["event"] in ("push", "workflow_dispatch"):
+            require(type(run.get("run_number")) is int and run["run_number"] > 0)
+            numbers.append(run["run_number"])
+    require(len(numbers) == 1)
+    require(type(offset) is str and re.fullmatch(r"(?:0|[1-9][0-9]{0,9})?", offset))
+    code = numbers[0] + int(offset or "0")
+    require(code <= MAX_VERSION_CODE)
+
+    # An empty successful response means plain appVersionBase. Malformed
+    # responses must never silently remove the PR suffix.
+    require(type(pull_pages) is list and pull_pages)
+    merged = []
+    for page in pull_pages:
+        require(type(page) is list)
+        for pull in page:
+            require(type(pull) is dict and "merged_at" in pull and type(pull.get("base")) is dict)
+            base = pull["base"].get("ref")
+            require(type(base) is str and base)
+            if pull["merged_at"] is None or base != "main":
+                continue
+            require(type(pull["merged_at"]) is str)
+            datetime.strptime(pull["merged_at"], "%Y-%m-%dT%H:%M:%SZ")
+            require(pull.get("merge_commit_sha") == sha)
+            require(type(pull.get("number")) is int and pull["number"] > 0)
+            merged.append(pull["number"])
+    require(len(merged) <= 1)
+    return {"sha": sha, "code": code, "pr": merged[0] if merged else None}
+
+
+def ci_version(project, inputs):
+    require(type(inputs) is dict and set(inputs) == {"sha", "code", "pr"})
+    require(inputs["sha"] == os.environ["GITHUB_SHA"])
+    return ReleaseVersion(project, inputs["code"], inputs["pr"])
+
+
+def version_preflight():
+    scratch = Path(os.environ["RUNNER_TEMP"])
+    inputs = ci_version_inputs(os.environ["GITHUB_SHA"], json.loads((scratch / "runs.json").read_bytes()),
+                               json.loads((scratch / "pulls.json").read_bytes()), os.environ["OFFSET"])
+    ci_version(Path.cwd(), inputs)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+        print("version=" + json.dumps(inputs, separators=(",", ":")), file=output)
+
+
+def check_release_signing(model_file, store, alias, version):
+    # A release variant can still select debug signing. Check both the named
+    # configuration used for XDL and the effective selection reported by AGP.
+    code = "model.signing.variant"
+    try:
+        model = json.loads(model_file.read_bytes())
+        app, = (module for module in model["modules"] if module["path"] == ":androidApp")
+        require(app["variant"] == "release")
+        code = "model.signing.config"
+        android = app["android"]
+        release, = (item for item in android["buildTypes"] if item["name"] == "release")
+        require(release["signing"] == "release")
+        code = "model.signing.store"
+        signing = app["effective"]["signing"]
+        require(android["keys"]["release"] == signing["file"] == str(store))
+        code = "model.signing.alias"
+        require(signing["alias"] == alias)
+        code = "model.signing.version"
+        for values in (android, app["effective"]):
+            require(type(values["versionCode"]) is int and values["versionCode"] == version.code)
+            require(values["versionName"] == version.name)
+    except (OSError, ValueError, KeyError, TypeError):
+        print(code, flush=True)
+        raise ValueError("comparison blocked") from None
+
+
+def import_release_model(driver, project, env, store, alias, version):
+    # Import only needs the signing configuration and alias. Keep the actual
+    # passwords out of Gradle model extraction and offline checks.
+    model = dict(env, **version.env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
+                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
+                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
+    driver.tandoor(project, model, "import", "release", "--android-only")
+    check_release_signing(project / ".tandoor/gradle.json", store, alias, version)
+    print("Checking release lock and Android-only scope", flush=True)
+    lock = project / "tandoor.lock"
+    require((project / "tandoor.xdl").is_file())
+    original = lock.read_bytes()
+    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
+    print("Verifying offline release model", flush=True)
+    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
+                "--model", ".tandoor/gradle.json")
+    require(lock.read_bytes() == original)
+    return lock, original
+
+
 def build_candidate(driver, project, signing, lock, original, store):
     code = "candidate.build"
     try:
@@ -75,6 +208,98 @@ def build_candidate(driver, project, signing, lock, original, store):
         if code == "candidate.build" and isinstance(error, driver.Blocked):
             report_build_failure(error)
         raise
+
+
+# qualify() stops at the first mismatch and raises Blocked with a message,
+# sometimes containing counts. Only the fixed labels below may be emitted.
+# Specific checks precede shared terms like DEX and payload.
+VERIFICATION = (
+    ("bundletool", ("bundletool", "split", "apk description", "unexpected selected native abi")),
+    ("signer", ("signer", "certificate", "fingerprint", "keytool", "jar signature", "signed jar",
+                "signature block", "meta-inf/manifest.mf", "unsigned manifest", "strong digest")),
+    ("identity", ("identity", "aab package", "versioncode", "versionname", "expected package")),
+    ("manifest", ("manifest",)),
+    ("profile", ("baseline profile", "baseline.prof")),
+    ("r8", ("r8 ", "r8.json", "proguard.map", "configuration.txt", "seeds.txt")),
+    ("services", ("service loader",)),
+    ("dex", (" dex", "class definition")),
+    ("resources", ("resource table", "resource package", "resources.pb")),
+    ("bundle-config", ("bundleconfig.pb",)),
+    ("modules", ("module inventory", "base module")),
+    ("native", ("native ", "native.pb", " abi")),
+    ("assets", ("assets.pb",)),
+    ("dependencies", ("dependencies.pb",)),
+    ("app-metadata", ("app-metadata.properties",)),
+    ("compression", ("zip compression",)),
+    ("payload", ("payload", "zip archive", "zip entries", "missing reference aab", "missing candidate aab")),
+)
+
+
+def model_failure(error):
+    """Reduce the pinned driver's import/check summary to fixed labels."""
+    detail = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ""
+    for stage in ("import", "check"):
+        if not detail.startswith(stage + ": "):
+            continue
+        body = detail[len(stage) + 2:]
+        if re.fullmatch(r"no valid JSON report \(exit=-?[0-9]+\)", body):
+            return [f"{stage}.invalid-report"]
+        if body == "executable not found":
+            return [f"{stage}.missing-executable"]
+        if body == "incomplete comparison":
+            return [f"{stage}.incomplete-comparison"]
+        labels = [f"{stage}.blocked"]
+        summary = re.fullmatch(
+            r"gaps=([0-9]+) order=([0-9]+) errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?", body)
+        if summary:
+            for kind, count in (("gaps", summary[1]), ("order", summary[2])):
+                if count.strip("0"):
+                    labels.append(f"{stage}.{kind}")
+            for kind, allowed, counter in (("error", ERRORS, summary[3]), ("step", STEPS, summary[4])):
+                entries = (counter or "").split(", ")
+                labels += [f"{stage}.{kind}.{label}" for label in allowed
+                           if any(re.fullmatch(rf"'{label}': [1-9][0-9]*", entry) for entry in entries)]
+        return labels
+    return ["model.blocked"]
+
+
+def verification_category(error):
+    if len(error.args) == 1 and type(error.args[0]) is str:
+        detail = error.args[0]
+        if detail.isascii() and detail.isprintable():
+            detail = detail.lower()
+            for label, markers in VERIFICATION:
+                if any(marker in detail for marker in markers):
+                    return label
+    return "other"
+
+
+def valid_split_report(report):
+    # The pinned driver counts matched pairs. Each device needs a base and a config APK.
+    return (type(report) is dict and set(report) == {"devices", "apks"}
+            and type(report.get("devices")) is int and report["devices"] == 2
+            and type(report.get("apks")) is int and report["apks"] >= 4)
+
+
+def verify_bundles(driver, reference, candidate, **options):
+    try:
+        bundletool = Path(os.environ["RUNNER_TEMP"]) / "bundletool.jar"
+        result = driver.qualify(reference, candidate, bundletool=bundletool, **options)
+    except Exception as error:
+        label = verification_category(error) if isinstance(error, driver.Blocked) else "other"
+        print(f"verification.{label}", flush=True)
+        raise
+    if not (type(result) is dict and result.get("ok") is True
+            and result.get("scope") == "static-aab-qualification"
+            and type(result.get("checks")) is dict
+            and result["checks"].get("debug_cert_rejected") is True
+            and result["checks"].get("debuggable_false") is True
+            and result["checks"].get("identity_matched") is True
+            and result["checks"].get("baseline_profile_present") is True
+            and result["checks"].get("signing_verified_and_pinned") is True
+            and valid_split_report(result["checks"].get("bundletool"))):
+        print("verification.invalid-report", flush=True)
+        raise ValueError("comparison blocked")
 
 
 def compare(work):
@@ -101,6 +326,7 @@ def compare(work):
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
 
+    version = ci_version(app, json.loads(os.environ.pop("CI_RELEASE_VERSION")))
     print("Checking upload certificate", flush=True)
     pin = driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
     alias = os.environ.pop("ANDROID_KEY_ALIAS")
@@ -125,21 +351,7 @@ def compare(work):
     project, reference = work / "project", work / "reference"
     driver.checkout(app, project, env, services)
     shutil.copytree(project, reference, symlinks=True)
-    # Import only needs the signing configuration and alias. Keep the actual
-    # passwords out of Gradle model extraction and offline checks.
-    model = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
-                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
-                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
-                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
-    driver.tandoor(project, model, "import", "release", "--android-only")
-    print("Checking release lock and Android-only scope", flush=True)
-    lock = project / "tandoor.lock"
-    original = lock.read_bytes()
-    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
-    print("Verifying offline release model", flush=True)
-    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
-                "--model", ".tandoor/gradle.json")
-    require(lock.read_bytes() == original)
+    lock, original = import_release_model(driver, project, env, store, alias, version)
 
     print("Building Gradle reference", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
@@ -147,29 +359,35 @@ def compare(work):
     driver.run(reference, gradle, [
         "./gradlew", "--no-daemon", "--no-scan", "--no-build-cache", "--no-configuration-cache",
         "-Dorg.gradle.isolated-projects=false", "-Dorg.gradle.unsafe.isolated-projects=false",
-        "-PrequireReleaseSigning=true", ":androidApp:bundleRelease",
+        "-PrequireReleaseSigning=true", *version.flags, ":androidApp:bundleRelease",
     ], "reference")
     outputs = reference / "androidApp/build/outputs"
     reference_aab, = (outputs / "bundle/release").glob("*.aab")
 
     print("Building locked Tandoor candidate", flush=True)
-    signing = dict(env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
+    signing = dict(env, **version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
     candidate = build_candidate(driver, project, signing, lock, original, store)
-    print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
-    result = driver.qualify(
-        reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
+    print("Verifying both signers, payloads, profiles, R8 reports and device splits", flush=True)
+    verify_bundles(
+        driver, reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
+        expected_version_code=version.code, expected_version_name=version.name,
         reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
     )
-    require(result["ok"] is True and result["checks"]["signing_verified_and_pinned"] is True)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:] == ["--version-preflight"]:
+        try:
+            version_preflight()
+        except Exception:
+            sys.exit("Cannot establish a unique CI version for the current main commit.")
+        sys.exit(0)
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
             compare(Path(scratch))
     except Exception:
         # Never echo child output, exception text, paths or private identities.
         sys.exit("Release comparison blocked at the last reported stage.")
-    print("Static signed bundle comparison passed. No distribution or device testing performed.")
+    print("Signed bundles and local APK splits matched for two device specs. No distribution or device testing performed.")

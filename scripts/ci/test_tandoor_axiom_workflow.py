@@ -31,7 +31,7 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
         self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
-        self.assertIn("TANDOOR_REV: dc08ddd9d1666485ca886fd19eff4d123602fd49\n", WORKFLOW)
+        self.assertIn("TANDOOR_REV: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55\n", WORKFLOW)
         self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
         self.assertIn("version: v0.14.0", WORKFLOW)
         for line in WORKFLOW.splitlines():

@@ -113,6 +113,17 @@ class HostParity(unittest.TestCase):
         with self.assertRaises(ValueError):
             parity.read_json(self.host)
 
+    def test_compare_requires_the_requested_reference_plan(self):
+        native, reference = self.root / "native.json", self.root / "reference.json"
+        native.write_text(json.dumps(self.native()))
+        command = ["compare", "--sha", SHA, "--native", str(native), "--reference", str(reference)]
+        for plan in ("full", "capture"):
+            with self.subTest(plan=plan), redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                reference.write_text(json.dumps(self.reference(plan)))
+                self.assertEqual(parity.main(command), 0)
+                self.assertEqual(parity.main(command + ["--plan", "full"]), int(plan != "full"))
+                self.assertEqual(parity.main(command + ["--plan", "capture"]), int(plan != "capture"))
+
     def test_command_and_private_diagnostics(self):
         output = StringIO()
         with patch.object(Path, "cwd", return_value=self.root), redirect_stdout(output), redirect_stderr(output):
