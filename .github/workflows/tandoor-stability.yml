@@ -1,0 +1,74 @@
+name: Native Compose stability comparison
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-stability.yml'
+      - 'scripts/ci/tandoor_stability*.py'
+      - 'scripts/ci/tandoor_stability/**'
+      - 'scripts/ci/test_tandoor_stability*.py'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      ENGINE_SHA: ba27247e777f241c45cf64e1e0710e9d3d4f96bd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify both commits and pin the analyzer and comparison tools
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
+          import os
+          from pathlib import Path
+          from scripts.ci import tandoor_stability_native as native
+          for name in native.ARTIFACTS:
+              native.artifact(Path(os.environ["STABILITY_JARS"]), name)
+          PY
+          STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
+            scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native
+
+      - name: Prepare pinned Tandoor and Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      # No caches, signing credentials or uploads. Neither APK leaves the temporary clone.
+      - name: Verify locked debug, then analyze a disposable plugin overlay
+        working-directory: app
+        run: |
+          set -euo pipefail
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars"
+          git diff --exit-code "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
