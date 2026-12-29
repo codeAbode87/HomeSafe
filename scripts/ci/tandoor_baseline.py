@@ -92,11 +92,92 @@ def snapshot(source, work, env):
             out.write(f"{name}={value}\n")
 
 
+def capture_failure(work, report):
+    # Tandoor writes the transcript before parsing and JUnit before collecting
+    # profiles. Never follow paths in the report or print any diagnostic input.
+    results = work / "app/.tandoor" / VARIANT / "baselineprofile/results"
+
+    def local(name):
+        path = results / name
+        try:
+            if path.resolve(strict=True) == path and path.is_file() and path.stat().st_nlink == 1:
+                with path.open("rb") as stream:
+                    return stream.read(1024 * 1024).decode("utf-8", errors="replace")
+        except (OSError, RuntimeError):
+            pass
+        return ""
+
+    xml = local("TEST-instrumentation.xml")
+    transcript = local("instrumentation.txt")
+    details = [xml, transcript]
+    for field, key in (("errors", "message"), ("failures", "trace")):
+        rows = report.get(field)
+        if isinstance(rows, list):
+            details.extend(row[key] for row in rows[:32] if isinstance(row, dict) and isinstance(row.get(key), str))
+    text = "\n".join(details).lower()
+    if "missing, ambiguous or invalid androidx profile report" in text:
+        if "INSTRUMENTATION_STATUS: additionalTestOutputFile_" in transcript:
+            return "AndroidX profile records rejected"
+        if transcript and "INSTRUMENTATION_CODE: -1" in transcript:
+            return "AndroidX profile records missing"
+        return "Invalid AndroidX profile report"
+    if any(isinstance(row, dict) and str(row.get("message")).startswith("publish ")
+           for row in (report["errors"][:32] if isinstance(report.get("errors"), list) else [])):
+        return "Profile publication"
+    if report.get("skipped") or "<skipped/>" in xml:
+        return "Generator skipped"
+    for category, markers in (
+        ("APK installation", ("adb install failed", "adb did not install", "install_failed_")),
+        ("Profile output setup", ("adb create profile output failed", "unable to select a directory for writing files")),
+        ("Profile transfer", ("adb check profile file failed", "adb pull profile failed", "adb clean profile output failed")),
+        ("Profile merge", ("invalid androidx profile", "empty androidx profile")),
+        ("Sign-in autofill", ("sign-in form without the autofill button",)),
+        ("Sign-in connect", ("no connect button",)),
+        ("Home feed timeout", ("home feed did not appear within",)),
+        ("Home feed scroll", ("home feed not on screen",)),
+        ("Weather launch", ("the weather app did not open",)),
+        ("Weather place search", ("no way into the weather app", "no place search field")),
+        ("Weather geocoding", ("no place found for",)),
+        ("Weather forecast timeout", ("no forecast within",)),
+        ("Weather forecast tab", ("no forecast tab", "weather_forecast not on screen")),
+        ("Weather today tab", ("no today tab", "weather_today not on screen", "weather_today not back on screen")),
+        ("AndroidX profile generation", ("generated profile is empty", "no profiles found for")),
+        ("Instrumentation timeout", ("timeoutexception", "timed out", "testtimedout", "timeout waiting")),
+        ("Instrumentation process crash", ("process crashed", "process has crashed", "process died")),
+        ("Instrumentation runner", ("adb instrument failed", "instrumentation_failed", "instrumentation error",
+                                    "unable to find instrumentation", "unable to instantiate instrumentation",
+                                    "incomplete instrumentation", "unexpected instrumentation status",
+                                    "instrumentation_result: shortmsg=", "initializationerror")),
+        ("Weather settings", ("no weather settings button", "no still sky switch")),
+        ("Generator assertion", ("assertionerror", "illegalstateexception")),
+        ("AndroidX benchmark", ("androidx.benchmark.",)),
+        ("Generator failure", ("<failure>", "instrumentation_status: stack=")),
+    ):
+        if any(marker in text for marker in markers):
+            return category
+    return "Unclassified capture failure"
+
+
 def engine(work, env, command, *args, pending=False):
     print(f"Running {command} for {VARIANT}", flush=True)
-    proc = subprocess.run(["tandoor", command, *args, "--variant", VARIANT, "--once", "--json"],
-                          cwd=work / "app", env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    report = json.loads(proc.stdout)
+    recording = command == "device-test" and "--profile-output" in args
+    try:
+        proc = subprocess.run(["tandoor", command, *args, "--variant", VARIANT, "--once", "--json"],
+                              cwd=work / "app", env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=45 * 60 if recording else None)
+    except subprocess.TimeoutExpired:
+        raise Blocked("Device capture timed out" if recording else "Engine timed out") from None
+    try:
+        report = json.loads(proc.stdout)
+    except (ValueError, RecursionError):
+        if not recording:
+            raise
+        report = {}
+    if recording:
+        if not isinstance(report, dict):
+            report = {}
+        if proc.returncode != 0 or report.get("ok") is not True:
+            raise Blocked("device-test failed. " + capture_failure(work, report))
     if pending:
         expected = "- :androidApp: these fields of BuildConfig are not the same in Gradle and in the build files: "
         expected += ", ".join(sorted(field for _, field, _ in FIELDS))

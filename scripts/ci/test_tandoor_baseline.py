@@ -85,6 +85,74 @@ class Qualification(unittest.TestCase):
                     gate.engine(self.work, self.env, "check")
         self.assertNotIn("private", self.logs.getvalue())
 
+    def failed_capture(self, report, expected, code=1):
+        payload = report if isinstance(report, bytes) else json.dumps(report).encode()
+        result = subprocess.CompletedProcess([], code, payload)
+        with patch.object(subprocess, "run", return_value=result):
+            with self.assertRaises(gate.Blocked) as error:
+                gate.engine(self.work, self.env, "device-test", "--profile-output", "private")
+        self.assertEqual(str(error.exception), "device-test failed. " + expected)
+        self.assertNotIn("private", self.logs.getvalue())
+
+    def test_private_capture_categories(self):
+        for marker, category in (
+            ("Sign-in form without the autofill button", "Sign-in autofill"),
+            ("No Connect button", "Sign-in connect"),
+            ("Home feed did not appear within 30000ms", "Home feed timeout"),
+            ("The weather app did not open from homesafe://weather", "Weather launch"),
+            ("No place search field", "Weather place search"),
+            ('No place found for "private"', "Weather geocoding"),
+            ("No forecast within 30000ms", "Weather forecast timeout"),
+            ("No Forecast tab", "Weather forecast tab"),
+            ("weather_today not back on screen", "Weather today tab"),
+            ("Generated Profile is empty, before filtering", "AndroidX profile generation"),
+            ("java.util.concurrent.TimeoutException", "Instrumentation timeout"),
+            ("Process crashed", "Instrumentation process crash"),
+            ("java.lang.AssertionError", "Generator assertion"),
+            ("androidx.benchmark.macro.BaselineProfilesKt", "AndroidX benchmark"),
+        ):
+            with self.subTest(category=category):
+                trace = f"{marker} /private/path\n::error::private"
+                self.failed_capture(dict(ok=False, failed=1, failures=[dict(trace=trace)]), category)
+        for message, category in (
+            ("adb install failed", "APK installation"),
+            ("adb instrument failed", "Instrumentation runner"),
+            ("adb create profile output failed", "Profile output setup"),
+            ("adb pull profile failed", "Profile transfer"),
+            ("invalid AndroidX profile descriptor", "Profile merge"),
+        ):
+            self.failed_capture(dict(ok=False, errors=[dict(message=message + " /private/path")]), category)
+        self.failed_capture(dict(ok=False, skipped=1), "Generator skipped", code=0)
+        self.failed_capture(dict(ok=True), "Unclassified capture failure")
+
+    def test_local_capture_evidence_is_bounded_to_expected_files(self):
+        results = self.work / "app/.tandoor" / gate.VARIANT / "baselineprofile/results"
+        results.mkdir(parents=True)
+        transcript = results / "instrumentation.txt"
+        xml = results / "TEST-instrumentation.xml"
+        errors = dict(ok=False, errors=[dict(message="missing, ambiguous or invalid AndroidX profile report")])
+        transcript.write_text("INSTRUMENTATION_CODE: -1\n")
+        self.failed_capture(errors, "AndroidX profile records missing")
+        transcript.write_text("INSTRUMENTATION_STATUS: additionalTestOutputFile_private=/private/path\n"
+                              "INSTRUMENTATION_CODE: -1\n")
+        self.failed_capture(errors, "AndroidX profile records rejected")
+        transcript.write_text("INSTRUMENTATION_RESULT: shortMsg=Process crashed private")
+        self.failed_capture(b"invalid private", "Instrumentation process crash")
+        transcript.unlink()
+        xml.write_text("<failure>No forecast within 30000ms private</failure>")
+        self.failed_capture(b"invalid private", "Weather forecast timeout")
+        outside = self.base / "private"
+        xml.rename(outside)
+        xml.symlink_to(outside)
+        self.failed_capture(dict(ok=False, xml=str(outside)), "Unclassified capture failure")
+
+    def test_capture_timeout_is_private(self):
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(["private"], 2700)) as run:
+            with self.assertRaisesRegex(gate.Blocked, "^Device capture timed out$"):
+                gate.engine(self.work, self.env, "device-test", "--profile-output", "private")
+            self.assertEqual(run.call_args.kwargs["timeout"], 2700)
+        self.assertNotIn("private", self.logs.getvalue())
+
     def test_clean_replay(self):
         def snapshot(source, work, env):
             (work / "app").mkdir()
