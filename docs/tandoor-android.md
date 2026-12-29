@@ -55,15 +55,6 @@ and publishing. The native workflow does not publish or use release secrets.
 
 ## Host test parity
 
-The separate [Tandoor Axiom host inventory workflow](../.github/workflows/tandoor-axiom.yml)
-checks whether a native golden file still selects the same test IDs after
-the project moves. After the original clean replay, a fresh checkout at
-the same commit repeats selection with the original `golden.axb`, first
-unchanged and then with the same controlled edit. Both selections must
-match their original runs. The workflow removes its private checkouts,
-golden file and raw IDs on exit. This checks relocation within one job.
-It does not establish reuse across commits or replace required Gradle CI.
-
 On pull requests that select native CI and run the full Gradle unit suite,
 **Host test parity (shadow)** compares the passing cases for the same merge
 commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
@@ -79,6 +70,15 @@ missing and extra cases. Missing evidence or a mismatch fails the separate
 shadow job and adds a warning to the run summary. The workflow allows
 that job to fail so the PR autopilot, `ci-green` and publishing gates stay
 independent of that job. Pushes and manual runs do not export these digests.
+
+The separate [Tandoor Axiom host inventory workflow](../.github/workflows/tandoor-axiom.yml)
+checks whether a native golden file still selects the same test IDs after
+the project moves. After the original clean replay, a fresh checkout at
+the same commit repeats selection with the original `golden.axb`, first
+unchanged and then with the same controlled edit. Both selections must
+match their original runs. The workflow removes its private checkouts,
+golden file and raw IDs on exit. This checks relocation within one job.
+It does not establish reuse across commits or replace required Gradle CI.
 
 ## Device test parity
 
