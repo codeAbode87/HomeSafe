@@ -106,7 +106,8 @@ class FullDeviceEvidence(unittest.TestCase):
     def test_required_edit_matches_compiler_and_executed_ids(self):
         os.environ["REQUIRE_DEVICE_FULL"] = "true"
         edited = ("e2e", "Privatee2e", ("first",))
-        with patch.object(gate.route, "changed_tests", return_value=[edited]) as changes, \
+        with patch.object(gate.route, "inner_apps", side_effect=AssertionError), \
+                patch.object(gate.route, "changed_tests", return_value=[edited]) as changes, \
                 patch.object(gate.methods, "declared", return_value={"first"}) as declared:
             self.verify()
             declared.assert_called_once_with(self.e2e.resolve(), "Privatee2e")
@@ -146,3 +147,43 @@ class FullDeviceEvidence(unittest.TestCase):
             self.verify()
             changes.assert_called_once_with()
             declared.assert_not_called()
+
+    def test_parameterized_journeys_require_every_named_case_exactly_once(self):
+        os.environ["REQUIRE_DEVICE_FULL"] = "true"
+        handoff = gate.parity.runner.JOURNEYS + ".AppHandoffJourneyTest"
+        replacement = gate.parity.runner.JOURNEYS + ".AppReplacementJourneyTest"
+        edited = [("journeys", handoff, ("first", "second")), ("journeys", replacement, ("switch",))]
+        for _, cls, _ in edited:
+            self.run_fixture.compile("journeys", cls, True)
+        apps = ("FINANCE", "WEATHER", "FITNESS")
+        pairs = ("FINANCE to WEATHER", "FINANCE to FITNESS", "WEATHER to FINANCE",
+                 "WEATHER to FITNESS", "FITNESS to FINANCE", "FITNESS to WEATHER")
+        cases = [(handoff, f"{method}[{app}]", "") for method in ("first", "second") for app in apps]
+        cases += [(replacement, f"switch[{pair}]", "") for pair in pairs]
+
+        def save(rows):
+            self.run_fixture.rows["journeys"] = rows
+            self.run_fixture.save()
+            self.write_summary()
+
+        declared = {handoff: {"first", "second"}, replacement: {"switch"}}
+        with patch.object(gate.route, "changed_tests", return_value=edited), \
+                patch.object(gate.methods, "declared", side_effect=lambda path, cls: declared[cls]), \
+                patch.object(gate.route, "inner_apps", return_value=apps) as enum:
+            save(list(reversed(cases)))  # XML ordering is irrelevant.
+            self.verify()
+            enum.assert_called_once_with()
+            for bad in (cases[1:], cases + [cases[0]], cases[:-1],
+                        [(handoff, "first[UNKNOWN]", "")] + cases[1:],
+                        [(handoff, "first", "")] + cases[1:],
+                        cases[:-1] + [(replacement, "switch[WEATHER to FITNESS]", "")],
+                        cases[:-1] + [(replacement, "switch[WEATHER to WEATHER]", "")],
+                        cases[:-1] + [(replacement, "switch[FITNESS, WEATHER]", "")]):
+                save(bad)
+                self.reject()
+            save(cases)
+            declared[handoff] = {"first[FINANCE]", "second"}
+            self.reject()
+            declared[handoff] = {"first", "second"}
+            enum.side_effect = ValueError
+            self.reject()
