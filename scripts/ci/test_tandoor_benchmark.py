@@ -1,4 +1,5 @@
 """Check the benchmark workflow without Gradle, Android tooling, Docker or network."""
+import hashlib
 import json
 import os
 import sys
@@ -18,6 +19,29 @@ WORKFLOW = (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text()
 def script(title):
     step = WORKFLOW.split("      - name: " + title + "\n", 1)[1].split("\n      - ", 1)[0]
     return textwrap.dedent(step.split("        run: |\n", 1)[1])
+
+
+def smoke_trace(mode):
+    events = [
+        dict(kind="walk_start", contexts=dict(data="household", relay="off", role="admin", window="phone")),
+        dict(kind="arrive", node="home", via="start", ok=True),
+    ]
+    src = "home"
+    for node in ("moments", "settings", "home", "quick_switcher"):
+        events.append(dict(kind="edge", edge=node, src=src, dst=node, node=node, ok=True))
+        events.append(dict(kind="arrive", node=node, via=node, ok=True))
+        src = node
+    events.append(dict(kind="walk_end", status="passed", steps_run=4, steps_total=4))
+    if mode == "blocked":
+        events[-1]["status"] = "blocked"
+    if mode == "truthy":
+        events[1]["ok"] = "false"
+    if mode == "incomplete":
+        events.pop()
+    if mode == "missing-node":
+        del events[-3:-1]
+    return "".join(json.dumps(dict(e, source="nines", seq=i, scene="s1", walk="w1")) + "\n"
+                   for i, e in enumerate(events, 1))
 
 
 class BenchmarkWorkflow(unittest.TestCase):
@@ -104,6 +128,15 @@ test "$5" = "${HOME%/home}/apks"
         self.assertIn('"apksim", "--headless"', launcher)
         self.assertIn("APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0", WORKFLOW)
         self.assertIn("if: always()", WORKFLOW)
+        self.assertIn("PyYAML==6.0.3", WORKFLOW)
+        self.assertIn("timeout --kill-after=10s 10m scripts/journeys.sh smoke", body)
+        self.assertLess(body.index("scripts/journeys.sh smoke"), body.index("--port 8971 --host ::"))
+        model = (ROOT / "journeys/nines.yaml").read_text()
+        for item in ("admin: {username: admin, password: correct-horse}", "http://localhost:8971",
+                     "fresh: true", '"--no-network"', "id: home_feed", "id: sign_in_connect"):
+            self.assertIn(item, model)
+        self.assertIn('headless=not getattr(args, "headed", False)', (ROOT / "tools/nines/src/nines/cli.py").read_text())
+        self.assertIn('-v "$apk:$apk:ro"', (ROOT / "scripts/ci/apksim").read_text())
         subprocess.run(["bash", "-n"], input=body, text=True, timeout=5, check=True)
 
     def test_launch_step_requires_complete_measurements_after_child_reads_stdin(self):
@@ -113,6 +146,8 @@ test "$5" = "${HOME%/home}/apks"
                 for side in ("base", "head") for i in range(15)]
         data = "".join(json.dumps(row) + "\n" for row in rows)
         for mode in ("complete", "missing", "empty", "malformed", "failed", "early",
+                     "blocked", "truthy", "incomplete", "missing-node", "stale-trace", "no-second-trace",
+                     "smoke-failed", "swapped-apk", "busy", "missing-launcher",
                      "build-failed", "malformed-report", "oversized", "wrong-module", "relative",
                      "outside", "separator", "missing-clip", "different-clip", "swapped", "stale"):
             with self.subTest(mode=mode), TemporaryDirectory() as temp:
@@ -139,6 +174,40 @@ exit 1""")
                 server = Path("scripts/ci/tandoor_benchmark_server.py")
                 (fixture / server).parent.mkdir(parents=True)
                 (fixture / server).write_bytes((ROOT / server).read_bytes())
+                smoke = Path("scripts/ci/tandoor_benchmark_smoke.py")
+                # Exercise the verifier without opening ports on a developer machine.
+                probe = 'raise OSError("hidden")' if mode == "busy" else "pass"
+                (fixture / smoke).write_text((ROOT / smoke).read_text().replace("    wait_for_port()", "    " + probe))
+                hashes = []
+                for side in ("gradle", "tandoor"):
+                    (scratch / "apks" / f"{side}.apk").write_text(side)
+                    hashes.append(f"{hashlib.sha256(side.encode()).hexdigest()}  {side}.apk\n")
+                (scratch / "qualified.sha256").write_text("".join(hashes))
+                if mode != "missing-launcher":
+                    stub(fixture / "scripts/ci/apksim", "exit 1")
+                journey = Path("scripts/journeys.sh")
+                stub(fixture / journey, (ROOT / journey).read_text())
+                (fixture / "gradle-trace").write_text(smoke_trace("complete"))
+                (fixture / "tandoor-trace").write_text(smoke_trace(mode))
+                (fixture / "mode").write_text(mode)
+                stub(fixture / "scripts/ci/nines-bin/nines", """echo hidden
+test "$APKSIM_IMAGE" = stub
+test -z "${UNTRUSTED_INPUT-}${GRADLE_USER_HOME-}${NINES_HOME-}"
+test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
+test -n "$SERVER_CP"
+test "$TMPDIR" = "$PWD/build/nines/tmp"
+test ! -f started
+side=gradle
+if test -f walks; then side=tandoor; fi
+test "$NINES_APK" = "$PWD/build/qualified/$side.apk"
+test "$(cat "$NINES_APK")" = "$side"
+test "$*" = "test journeys/nines.yaml --apk $NINES_APK --levels J1 --only-nodes home,moments,settings,quick_switcher --out build/nines/smoke --fail-fast"
+echo "$side" >> walks
+mkdir build/nines/smoke
+if test "$side" = tandoor && test "$(cat mode)" = no-second-trace; then exit 0; fi
+cp "$side-trace" build/nines/smoke/trace.jsonl
+if test "$(cat mode)" = swapped-apk; then echo hidden >> "$NINES_APK"; fi
+if test "$(cat mode)" = smoke-failed; then exit 124; fi""")
                 jar = fixture.resolve() / ".tandoor/main/fake-frigate/fake-frigate.jar"
                 jar.parent.mkdir(parents=True)
                 clip = "fake-frigate/two-seconds.mp4"
@@ -170,6 +239,10 @@ test "$*" = "build :fake-frigate --runtime-classpath --locked --json --once"
 test -d build/qualified
 cat >/dev/null
 echo hidden >&2
+if test "$(cat mode)" = stale-trace; then
+  mkdir -p build/nines/smoke
+  cp gradle-trace build/nines/smoke/trace.jsonl
+fi
 cat report
 """ + ("exit 1" if mode == "build-failed" else ""))
                 stub(scratch / "jdk/bin/java", """echo hidden
@@ -205,6 +278,8 @@ exec sleep 20""")
                 self.assertEqual((fixture / "launched").exists(), expected, result.stderr)
                 self.assertEqual(result.returncode == 0, mode == "complete", result.stderr)
                 if mode == "complete":
+                    self.assertEqual((fixture / "walks").read_text(), "gradle\ntandoor\n")
+                    self.assertFalse((fixture / "build/nines").exists())
                     self.assertEqual(result.stdout.splitlines(), [
                         f"Batch 1 {label} n=15 median ms launch.wall=107 launch.cpu=27 pixel=207"
                         for label in ("Gradle", "Tandoor")])
