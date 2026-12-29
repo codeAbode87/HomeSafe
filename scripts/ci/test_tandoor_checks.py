@@ -33,6 +33,8 @@ class TandoorSelection(unittest.TestCase):
         for name in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml", "scripts/ci/test_tandoor_checks.py",
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True, True))
+        self.assertEqual(checks(["scripts/ci/preview_notifications.py"]), (False, True, False))
+        self.assertEqual(checks(["scripts/ci/test_tandoor_preview.py"]), (True, True, False))
         self.assertEqual(checks(["scripts/ci/tandoor_preview.py"]), (True, True, False))
 
     def test_module_build_logic_excludes_source_packages(self):

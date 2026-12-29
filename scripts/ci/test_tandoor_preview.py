@@ -4,6 +4,7 @@ Runs completely offline with no real Gradle build, Tandoor binary, Android SDK,
 JDK keytool, keystore access, device launch, or network.
 """
 
+import base64
 from contextlib import redirect_stdout
 import io
 import json
@@ -22,6 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.ci import preview_notifications as notifications  # noqa: E402
 from scripts.ci import tandoor_preview as kp  # noqa: E402
 
 SYNTHETIC_DEBUG_FP = "1122334455667788" * 4
@@ -898,7 +900,8 @@ class GateOrchestrationTests(unittest.TestCase):
                 patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
                 patch.object(kp, "run", side_effect=fake_run),
                 patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
-                patch.object(kp, "check_first_frame") as launch,
+                patch.object(kp, "check_container") as container,
+                patch.object(kp, "check_first_frame", wraps=kp.check_first_frame) as launch,
             ):
                 options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
                 static = kp.gate(src, work, **options)
@@ -908,12 +911,19 @@ class GateOrchestrationTests(unittest.TestCase):
                     with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
                         kp.gate(src, root / "mismatch", first_frame=True, **options)
                 launch.assert_not_called()
+                with patch.object(kp, "check_first_frame", side_effect=[None, kp.Blocked("no frame")]):
+                    with self.assertRaisesRegex(kp.Blocked, "no frame"):
+                        kp.gate(src, root / "failed-frame", offline_notifications=True, **options)
+                container.assert_not_called()
                 recorded["tandoor"].clear()
-                res = kp.gate(src, root / "launch", first_frame=True, **options)
+                res = kp.gate(src, root / "launch", offline_notifications=True, **options)
                 ref, cand, _ = recorded["compare"]
                 self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
                 self.assertTrue(res["checks"]["apksim_first_frame"])
-                self.assertEqual(res["scope"], "preview-apk-parity-and-first-frame")
+                self.assertTrue(res["checks"]["apksim_offline_notifications"])
+                self.assertEqual(res["scope"], "preview-apk-parity-first-frame-and-offline-notifications")
+                self.assertEqual([(c.args[0], c.kwargs["notifications"]) for c in container.call_args_list],
+                                 [(ref, False), (cand, False), (ref, True), (cand, True)])
                 for c in launch.call_args_list:
                     self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
 
@@ -951,11 +961,86 @@ class GateOrchestrationTests(unittest.TestCase):
         self.assertIn("variant-source-overlay", payload["error"])
 
 
+class NotificationTests(unittest.TestCase):
+    def simulate(self, fault=None):
+        alerts = {}
+        sent = {}
+        messages = []
+
+        def command(line):
+            if line == "permission grant POST_NOTIFICATIONS":
+                return "ok"
+            if line == "permission":
+                return "waiting: none; granted: " + ("none" if fault == "permission" else "POST_NOTIFICATIONS")
+            if line == "notifications shell":
+                rows = list(alerts.values())
+                if rows or fault == "baseline":
+                    rows.append({"title": "group", "text": "", "key": "group"})
+                return base64.b64encode(json.dumps(rows).encode()).decode()
+            self.assertTrue(line.startswith("push "))
+            message = json.loads(line[5:])
+            self.assertEqual(set(message), {"data"})
+            data = message["data"]
+            self.assertEqual(data["summary"], "1")
+            messages.append(data)
+            key, when = data["notif_id"], int(data["sent_at"])
+            if fault != "no post" and (fault == "stale" or when > sent.get(key, 0)):
+                sent[key] = when
+                alerts[key] = {"title": data["title"], "text": "" if fault == "body" else data["body"],
+                               "key": data["title"] if fault == "replacement" else key}
+            return "pushed through receiver"
+
+        with patch.object(notifications.time, "sleep"), patch.object(
+                notifications.time, "monotonic", side_effect=range(0, 1000, 5)):
+            notifications.exercise(command)
+        return messages
+
+    def test_linux_launch_requires_isolation_and_reaps_on_failure(self):
+        with (
+            patch.object(notifications.sys, "platform", "linux"),
+            patch.object(notifications.os, "listdir", return_value=["lo", "eth0"]) as interfaces,
+            patch.object(notifications.subprocess, "Popen") as launch,
+        ):
+            with self.assertRaises(RuntimeError):
+                notifications.run("/work/preview.apk")
+            launch.assert_not_called()
+            interfaces.return_value = ["lo"]
+            proc = launch.return_value
+            proc.poll.return_value = None
+            proc.wait.side_effect = [subprocess.TimeoutExpired("private", 5), 0]
+            with patch.object(notifications.time, "monotonic", side_effect=[0, 91]):
+                with self.assertRaises(RuntimeError):
+                    notifications.run("/work/preview.apk")
+            args = launch.call_args.args[0]
+            env = launch.call_args.kwargs["env"]
+            self.assertEqual(args[:8], ["apksim", "--headless", "--fresh", "--no-autofill",
+                                       "--control", "auto", "--control-bind", "127.0.0.1"])
+            self.assertIn("--control-token-file", args)
+            self.assertNotIn("--no-network", args)
+            self.assertEqual(env["APKSIM_HOME"], "/opt/apksim/work")
+            self.assertEqual(env["EGL_PLATFORM"], "surfaceless")
+            self.assertEqual(env["APKSIM_CANVAS_PREVIEW"], "0")
+            proc.terminate.assert_called_once()
+            proc.kill.assert_called_once()
+
+    def test_permission_visible_data_only_alerts(self):
+        first, update, stale, other = self.simulate()
+        self.assertEqual(first["notif_id"], update["notif_id"])
+        self.assertEqual(stale["notif_id"], update["notif_id"])
+        self.assertLess(int(stale["sent_at"]), int(update["sent_at"]))
+        self.assertNotEqual(other["notif_id"], update["notif_id"])
+
+    def test_push_ack_alone_cannot_pass(self):
+        for fault in ("permission", "baseline", "no post", "stale", "body", "replacement"):
+            with self.subTest(fault=fault), self.assertRaises((RuntimeError, TimeoutError)):
+                self.simulate(fault)
+
+
 class FirstFrameTests(unittest.TestCase):
     container = "a" * 64
     frame = b"[apksim] first-frame            4720 ms\n"
 
-    def simulate(self, start, cleanup=0):
+    def simulate(self, start, cleanup=0, *, push=False):
         calls = []
         created = subprocess.CompletedProcess([], 0, stdout=(self.container + "\n").encode())
         removed = subprocess.CompletedProcess([], cleanup)
@@ -968,13 +1053,13 @@ class FirstFrameTests(unittest.TestCase):
             reply = next(responses)
             if isinstance(reply, Exception):
                 raise reply
-            if args[1] == "start":
+            if args[1] == "start" and not push:
                 kwargs["stderr"].write(reply.stderr)
             return reply
 
         with patch.object(kp.subprocess, "run", side_effect=stub):
             try:
-                kp.check_first_frame(Path("/private/app.apk"), "Tandoor", {"TMPDIR": tempfile.gettempdir()})
+                kp.check_container(Path("/private/app.apk"), "Tandoor", {"TMPDIR": tempfile.gettempdir()}, notifications=push)
             finally:
                 self.assertEqual(calls[1:], [
                     ["docker", "start", "--attach", self.container],
@@ -993,6 +1078,23 @@ class FirstFrameTests(unittest.TestCase):
         ])
         workflow = (REPO_ROOT / ".github/workflows/tandoor-preview.yml").read_text()
         self.assertIn('gate "$PWD" --first-frame', workflow)
+
+    def test_offline_container_runs_only_apk_and_trusted_driver(self):
+        create = self.simulate(subprocess.CompletedProcess([], 0, stdout=b"offline notifications passed\n"), push=True)
+        self.assertEqual(create, [
+            "docker", "create", "--network", "none", "--log-driver", "none",
+            "--mount", "type=bind,src=/private/app.apk,dst=/work/preview.apk,readonly",
+            "--mount", f"type=bind,src={Path(notifications.__file__).resolve()},dst=/work/check.py,readonly",
+            "--entrypoint", "python3", "ghcr.io/aglose/apksim:0.104.0", "-I", "-B", "/work/check.py",
+        ])
+        workflow = (REPO_ROOT / ".github/workflows/tandoor-preview.yml").read_text()
+        self.assertIn('gate "$PWD" --first-frame --offline-notifications', workflow)
+        for start in (subprocess.CompletedProcess([], 0, stdout=b"private"),
+                      subprocess.CompletedProcess([], 1, stdout=b"offline notifications passed"),
+                      subprocess.TimeoutExpired("private", 180)):
+            with self.assertRaises(kp.Blocked) as error:
+                self.simulate(start, push=True)
+            self.assertNotIn("private", str(error.exception))
 
     def test_launch_errors_are_redacted_and_always_removed(self):
         for start, message in (
