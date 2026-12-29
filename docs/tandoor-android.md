@@ -125,35 +125,23 @@ tracked baselines for you.
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
 locked Tandoor lint on `main` every night and gates its reports on
-HomeSafe's Greenlight baselines, without Gradle. Start it by hand with
-`parity` after a Tandoor or lint upgrade. That mode first runs Gradle's full
-debug lint and gates its XML report with Greenlight. Tandoor then checks a
-private copy of the same revision against that report.
-The comparison checks each module, duplicate findings and the number of
-suppressed findings at each severity. It uses the tracked model and
-copies the services file only if it has a matching debug client.
-After the findings match, Greenlight v0.6.0 checks the same native reports
-against HomeSafe’s baselines. The `parity` mode reuses the executable from
-its Gradle gate. The PR comparison installs that version without running
-an extra check on the checkout. Raw native reports and Greenlight
-diagnostics stay private. Greenlight reports new warnings without failing
-the gate. New errors fail the gate, and the native adapter also rejects
-errors before import. A warning mismatch still fails the parity check.
+HomeSafe's Greenlight baselines, without Gradle. It checks a private copy of
+the revision, requires a report from each module and counts the findings the
+baselines suppress. It uses the tracked model and copies the services file only
+if it has a matching debug client. Greenlight v0.6.0 then checks the reports.
+New warnings are reported without failing the gate. New errors fail it, and the
+adapter also rejects errors before import. Raw reports and Greenlight's output
+stay private.
 
-Both lint workflows can reuse the native CI dependency downloads for the
-same runner OS, architecture and committed lock. They restore only
-the files directory and copy verified dependencies into an isolated store
-after checking them against that lock. A cache miss allows a cold
-run. Neither lint workflow saves this cache or reuses compiled outputs.
+The workflow can reuse the native CI dependency downloads for the same runner
+OS, architecture and committed lock. It restores only the files directory and
+copies verified dependencies into an isolated store after checking them against
+that lock. A cache miss allows a cold run. It never saves this cache or reuses
+compiled outputs.
 
-In these lint workflows, only HomeSafe's main branch receives the optional
-services configuration.
-
-The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
-the same adapter without credentials. Its unit tests use synthetic clients.
-Run either workflow by hand to investigate a failure. Only scheduled runs
-open or update issues. The `parity` artifact retains the original Gradle
-reports for 14 days. Neither workflow changes Play release behavior.
+Pull requests that change the check run it with its unit tests. Only HomeSafe's
+main branch receives the optional services configuration, and only scheduled
+runs open or update issues.
 
 ## Host tests
 
