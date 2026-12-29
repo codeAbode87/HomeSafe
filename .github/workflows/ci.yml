@@ -964,9 +964,10 @@ jobs:
           cp androidApp/build/outputs/bundle/release/androidApp-release.aab \
             androidApp/build/outputs/mapping/release/mapping.txt build/play/
 
-      # The build that ships. scripts/ci/tandoor_release.py builds this commit with Gradle and with
-      # Tandoor, signs both with the upload key, and requires the same contents, version, signer and
-      # device APKs, the same check as tandoor-release.yml. Only then is Tandoor's bundle staged.
+      # The build that ships. scripts/ci/tandoor_release.py builds this commit's tracked Tandoor model
+      # and a Gradle reference, signs both with the upload key, and requires the same contents,
+      # version, signer and device APKs, the same check as tandoor-release.yml. Only then is
+      # Tandoor's bundle staged.
       # The engine is built before any step that sees a secret.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'

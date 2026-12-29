@@ -19,9 +19,8 @@ described in [updating the model](#updating-the-model).
 `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`. It never falls back to the debug key. The other build
 types use the public debug key and can go without Google Services. The
-published preview APK is this model's `preview` type, and the weekly Baseline
-Profile is generated from its `nonMinifiedRelease`. The published release job
-still imports its own model in a clean copy.
+published release and preview APK build from this model, and the weekly
+Baseline Profile is generated from its `nonMinifiedRelease`.
 
 With Greenlight v0.6.0 and Docker installed, run the remaining checks from
 a checkout without Gradle APK outputs. The adapter stages APKs under build/
@@ -268,8 +267,7 @@ build type only with `-PpreviewType=true`, which the script passes. The
 Gradle's `release` with `-PpreviewBuild=true`.
 
 The Android comparison workflow runs the same drift check.
-Its Gradle reference builds and the signed comparison import fresh models
-inside disposable clones. A successful debug build does not qualify a release.
+A successful debug build does not qualify a release.
 
 ## Baseline Profile qualification
 
@@ -333,8 +331,9 @@ for the commit gate, manual override and token setup.
 
 The [Android comparison](../.github/workflows/tandoor.yml) runs
 `release-fixture` on same-repository PRs that touch the comparison
-workflows, scripts, Google Services helpers, Android app build script or
-version catalog. It also runs manually from protected `main`. It compares
+workflows, scripts, Google Services helpers, Android app build script,
+version catalog, XDL files or `tandoor.lock`. It also runs manually from
+protected `main`. It compares
 Gradle and Tandoor release AABs and R8 outputs using the public debug key.
 The job has no release credentials and uploads no bundles or reports.
 
@@ -343,19 +342,17 @@ with the debug client first. Both Gradle and Tandoor must generate the
 release client's resource values. This tests client selection without
 contacting Firebase or establishing that push notifications work.
 
-Gradle runs for the strict release import and the independent reference
-build. A fresh checkout of the same commit receives only the imported
-XDL files and `tandoor.lock`. Older engine pins record the public
-`fixture.ks` path literally, so the store stays there. When the importer
-writes `storeFile { env "RELEASE_STORE_FILE" }`, CI moves the fixture
-after staging and points that variable at its new location for the locked
-build. Both paths can reuse the Tandoor dependency store.
+The candidate is a clone of the commit with its tracked model, built with
+`--locked`. Before building, CI requires that model to sign `release` only
+with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*` variables, to need Google
+Services and to take its version from the job. Gradle builds the independent
+reference in a separate clone without the model.
 
-CI removes `gradlew` and `gradlew.bat`,
-guards those commands and `gradle` on `PATH`, and requires an empty,
-isolated `GRADLE_USER_HOME` and no project `.gradle` directory afterward.
-These checks cover the candidate build with that model and signing path.
-They do not establish offline operation or a Gradle-free import.
+CI removes `gradlew` and `gradlew.bat` from the candidate, guards those
+commands and `gradle` on `PATH`, and requires an empty, isolated
+`GRADLE_USER_HOME`, no project `.gradle` directory and an unchanged model
+afterward. The publish job builds with the same code. These checks do not
+establish offline operation.
 
 After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
 to generate split APKs from both bundles with one disposable signing key.
