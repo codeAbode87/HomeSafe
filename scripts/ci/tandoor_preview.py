@@ -1908,7 +1908,7 @@ def gate(
     report = build_preview(candidate, candidate_env, resolved_tandoor)
     _check_standalone(candidate, candidate_env, model, commit)
     candidate_apk = candidate / ".tandoor/preview/androidApp/androidApp-preview.apk"
-    if report.get("signed") is not True or report.get("apk") != str(candidate_apk.relative_to(candidate)):
+    if report.get("signed") is not True or report.get("apk") != str(candidate_apk):
         raise Blocked("invalid Tandoor preview APK output")
     snapshot = _apk_snapshot(candidate_apk)
 

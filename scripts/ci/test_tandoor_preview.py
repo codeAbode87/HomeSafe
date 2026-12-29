@@ -770,7 +770,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 make_r8_dir(out_dir, tandoor_layout=True)
                 apk = out_dir / "androidApp-preview.apk"
                 make_preview_apk(apk, res_xml_line=42)
-                report = {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
+                report = {"ok": True, "signed": True, "apk": str(apk)}
                 changed = fault(proj, kenv, report) if fault else None
                 return changed if isinstance(changed, dict) else report
 
@@ -865,7 +865,7 @@ class GateOrchestrationTests(unittest.TestCase):
             apk.symlink_to(project / "elsewhere.apk")
 
         for fault in (lambda project, env, report: {**report, "signed": False},
-                      lambda project, env, report: {**report, "apk": ".tandoor/release/androidApp/androidApp-release.apk"},
+                      lambda project, env, report: {**report, "apk": str(project / ".tandoor/release/androidApp/androidApp-release.apk")},
                       lambda project, env, report: {"ok": True, "signed": True},
                       lambda project, env, report: (project / report["apk"]).unlink(),
                       redirect):
