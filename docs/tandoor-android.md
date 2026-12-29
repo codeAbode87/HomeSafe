@@ -66,7 +66,8 @@ Tandoor debug build for its required Compose stability gate.
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
-Gradle's full debug lint once and gates its XML report with Greenlight.
+Gradle's full debug lint once and gates its XML report with Greenlight
+on the schedule and in the default manual `parity` mode.
 Tandoor then checks a private copy of the same revision against that report.
 The comparison checks each module, duplicate findings and the number of
 suppressed findings at each severity. It uses the tracked debug model and
@@ -81,6 +82,11 @@ errors before import. A warning mismatch still fails the parity check.
 
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.
+For a standalone run, choose `native-only` when dispatching Nightly Android
+lint. This runs locked Tandoor lint and the same Greenlight baseline gate
+without Gradle setup, a Gradle comparison or report uploads. A successful
+standalone run leaves Gradle parity unverified.
+
 The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
 the same adapter without credentials. Its unit tests use synthetic clients.
 Run either workflow by hand to investigate a failure. Only scheduled runs
