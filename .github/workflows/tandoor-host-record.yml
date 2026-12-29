@@ -1,0 +1,177 @@
+name: Tandoor host golden qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Record a new golden or replay a previous run of the same commit
+        type: choice
+        required: true
+        options: [record, replay]
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-host-record.yml'
+      - 'scripts/ci/tandoor_host_record*.py'
+      - 'scripts/ci/test_tandoor_host_record*.py'
+      - 'scripts/ci/tandoor_axiom*.py'
+      - 'scripts/ci/tandoor_hosts.py'
+      - 'scripts/ci/tandoor_host_parity.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tandoor-host-record-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: >-
+      github.repository == 'codeAbode87/HomeSafe' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        (inputs.mode == 'record' || inputs.mode == 'replay')) ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+      TANDOOR_THREADS: '2'
+      TANDOOR_HEAP: 3g
+      TANDOOR_REV: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      MODE: ${{ github.event_name == 'pull_request' && 'check' || inputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.TANDOOR_REV }}
+          path: tandoor
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f # v0.14.0
+        with:
+          mode: install
+          version: v0.14.0
+
+      - name: Test the host record adapters
+        working-directory: app
+        run: python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_host_record*.py'
+
+      - name: Verify tools and build the pinned engine
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TANDOOR_REV" || { echo '::error::Engine revision mismatch'; exit 1; }
+          if [[ -z ${AXIOM_HOME:-} || "$(command -v axiom)" != "$AXIOM_HOME/bin/axiom" ||
+                ! -f "$AXIOM_HOME/libexec/axiom-agent-all.jar" || ! -f "$AXIOM_HOME/libexec/axiom-boot.jar" ||
+                "$(axiom --version)" != 'axiom 0.14.0' ]]; then
+            echo '::error::Axiom installation check failed'
+            exit 1
+          fi
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Prepare private directories
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$RUNNER_TEMP/host-record"
+          cache="$RUNNER_TEMP/host-record-cache"
+          test ! -e "$cache" && test ! -L "$cache" || exit 1
+          mkdir "$scratch" "$scratch/home" "$scratch/tmp"
+
+      - name: Look for this commit's golden
+        id: lookup
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/host-record-cache
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+          lookup-only: ${{ inputs.mode == 'record' }}
+          fail-on-cache-miss: ${{ inputs.mode == 'replay' }}
+
+      - name: Qualify native host recording or replay
+        working-directory: app
+        env:
+          HIT: ${{ steps.lookup.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          umask 077
+          scratch="$RUNNER_TEMP/host-record"
+          cache="$RUNNER_TEMP/host-record-cache"
+          case "$GITHUB_EVENT_NAME:$MODE" in
+            pull_request:check) test -z "$HIT" ;;
+            workflow_dispatch:record)
+              test "$GITHUB_REF" = refs/heads/main
+              test -z "$HIT" || { echo '::error::Golden already exists. Run replay.'; exit 1; } ;;
+            workflow_dispatch:replay)
+              test "$GITHUB_REF" = refs/heads/main
+              test "$HIT" = true || { echo '::error::Exact golden required'; exit 1; } ;;
+            *) exit 1 ;;
+          esac
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git status --porcelain --ignored --untracked-files=all > "$scratch/status"
+          test ! -s "$scratch/status"
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
+            TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" \
+            TANDOOR_THREADS="$TANDOOR_THREADS" TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" \
+            TANDOOR_OUT="$PWD/build/classes/tandoor" TANDOOR_REV="$TANDOOR_REV" \
+            GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            python3 -I -B scripts/ci/tandoor_host_record.py "$MODE" "$scratch" "$cache" \
+              </dev/null > "$scratch/diagnostics" 2>&1 || { echo '::error::Host golden qualification failed'; exit 1; }
+          if [[ "$MODE" == check ]]; then
+            test ! -e "$cache" && test ! -L "$cache" || exit 1
+          elif [[ "$MODE" == record ]]; then
+            python3 -I -B scripts/ci/tandoor_host_record_cache.py "$cache"
+          fi
+
+      - name: Save this run's golden and receipt
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/host-record-cache
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+
+      # A save action can warn and return success on a collision. Require the
+      # immutable key to return both files, including this run's receipt.
+      - name: Move the original record aside
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        run: mv "$RUNNER_TEMP/host-record-cache" "$RUNNER_TEMP/host-record/original"
+
+      - name: Read back this run's cache entry
+        id: saved
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/host-record-cache
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+          fail-on-cache-miss: true
+
+      - name: Require the exact recorded bytes
+        working-directory: app
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        env:
+          HIT: ${{ steps.saved.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$HIT" = true
+          cache="$RUNNER_TEMP/host-record-cache"
+          python3 -I -B scripts/ci/tandoor_host_record_cache.py "$cache"
+          for item in golden.axb receipt.json; do
+            cmp -s "$RUNNER_TEMP/host-record/original/$item" "$cache/$item"
+          done
+
+      - name: Remove private data
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/host-record" "$RUNNER_TEMP/host-record-cache"
