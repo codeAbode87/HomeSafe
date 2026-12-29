@@ -9,9 +9,10 @@ pluginManagement {
                 includeGroupAndSubgroups("com.google")
             }
         }
-        // Hosted runners share Maven Central's rate limit. Prefer Google's Central mirror
-        // on Linux CI, with Central still available for releases the mirror doesn't have yet.
-        if (providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+        // Hosted runners share Maven Central's rate limit, and the iOS runner shares its Mac's.
+        // Prefer Google's Central mirror on CI, with Central still available for releases the
+        // mirror doesn't have yet.
+        if (!providers.environmentVariable("RUNNER_OS").orNull.isNullOrEmpty()) {
             maven("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral {
@@ -32,7 +33,7 @@ dependencyResolutionManagement {
             }
         }
         // Match pluginManagement for project dependencies.
-        if (providers.environmentVariable("RUNNER_OS").orNull == "Linux") {
+        if (!providers.environmentVariable("RUNNER_OS").orNull.isNullOrEmpty()) {
             maven("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
