@@ -1,4 +1,4 @@
-"""Limit full native device substitution to supported Android sources, icons and Compose assets."""
+"""Limit full native device substitution to supported Android sources, icons, text and Compose assets."""
 import hashlib
 import os
 from pathlib import Path
@@ -9,12 +9,16 @@ import sys
 if __package__:
     from .tandoor_compose_values import encode
     from .tandoor_device_icons import ICON
+    from .tandoor_device_strings import FILES, STRING
+    from .tandoor_string_link import validate
     from .tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_compose_values import encode
         from tandoor_device_icons import ICON
+        from tandoor_device_strings import FILES, STRING
+        from tandoor_string_link import validate
         from tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
     finally:
         sys.path.pop(0)
@@ -93,7 +97,7 @@ def eligible(raw, tests=None):
             return False
         if DOC.fullmatch(path):
             continue
-        if RESOURCE.fullmatch(path) or ICON.fullmatch(path):
+        if RESOURCE.fullmatch(path) or ICON.fullmatch(path) or STRING.fullmatch(path):
             required = True
             continue
         match = SOURCE.fullmatch(path)
@@ -124,6 +128,12 @@ QUALIFY = re.compile(
 QUALIFY_ICONS = re.compile(
     rb"(?:\.github/workflows/tandoor-native\.yml|scripts/ci/(?:test_)?tandoor_"
     rb"(?:device_route(?:_workflow)?|device_icons|icon_link)\.py)"
+)
+
+
+QUALIFY_STRINGS = re.compile(
+    rb"(?:\.github/workflows/(?:ci|tandoor-native)\.yml|scripts/ci/(?:test_)?tandoor_"
+    rb"(?:device_route(?:_workflow)?|device_strings|string_link)\.py)"
 )
 
 
@@ -176,6 +186,22 @@ def resources_supported(sha):
     return pos == len(blobs)
 
 
+def strings_supported(sha):
+    # Check all five inputs against the merge tree in both the sparse selector
+    # and full workspace. Debug overlays can hide values in another file.
+    try:
+        files = {}
+        for entry in git("ls-tree", "-z", sha, "--", *sorted(FILES)).split(b"\0")[:-1]:
+            meta, name = entry.split(b"\t", 1)
+            key = name.decode("ascii")
+            if key not in FILES or not re.fullmatch(rb"100644 blob [0-9a-f]{40}", meta):
+                return False
+            files[key] = checked_source(key, meta.split()[2], 256 * 1024)
+        return files.keys() == FILES and bool(validate(files))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        return False
+
+
 def decisions(tests=None, expected=None):
     parents = git("rev-list", "--parents", "-1", "HEAD").split()
     if len(parents) != 3 or len(set(parents)) != 3:
@@ -186,15 +212,19 @@ def decisions(tests=None, expected=None):
                "--ignore-submodules=none", "-z", "HEAD^1", "HEAD", "--")
     full = eligible(diff, tests)
     paths = diff.split(b"\0")[1::2]
+    text = any(STRING.fullmatch(path) for path in paths)
+    if full and text and not strings_supported(parents[0]):
+        full = False
     changed = any(path.startswith(RESOURCE_ROOT + b"/") for path in paths)
     wiring = any(QUALIFY.fullmatch(path) for path in paths)
     verify = (full and changed) or wiring
     if verify and not resources_supported(parents[0]):
         full = verify = False
     icons = any(QUALIFY_ICONS.fullmatch(path) or (full and ICON.fullmatch(path)) for path in paths)
+    strings = (full and text) or any(QUALIFY_STRINGS.fullmatch(path) for path in paths)
     if git("rev-parse", "HEAD").strip() != parents[0]:
         raise ValueError
-    return full, verify, icons
+    return full, verify, icons, strings
 
 
 def changed_tests():
@@ -218,12 +248,12 @@ if __name__ == "__main__":
         print("device-full=" + str(route()).lower())
     elif sys.argv[1:] in (["--resources", "true"], ["--resources", "false"]):
         try:
-            full, compose, icons = decisions(expected=os.environ.get("GITHUB_SHA", "").encode())
+            full, compose, icons, strings = decisions(expected=os.environ.get("GITHUB_SHA", "").encode())
         except (OSError, ValueError, subprocess.SubprocessError):
             sys.exit("Native device routing could not be confirmed")
         if full != (sys.argv[2] == "true"):
             sys.exit("Native device routing changed")
-        print({(False, False): "none", (True, False): "compose",
-               (False, True): "icons", (True, True): "both"}[compose, icons])
+        checks = (("compose", compose), ("icons", icons), ("strings", strings))
+        print("+".join(name for name, needed in checks if needed) or "none")
     else:
         sys.exit("Invalid routing arguments")

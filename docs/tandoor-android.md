@@ -111,6 +111,30 @@ Review the differences, copy only the generated files into
 `ci/benchmarkRelease/` and commit them for CI qualification.
 Keep local properties and Gradle extraction files out of the overlay.
 
+## Local Compose stability
+
+From a clean HomeSafe checkout, use JDK 21, the Android SDK and the
+`tandoor` executable on `PATH` as in the [stability workflow](../.github/workflows/tandoor-stability.yml).
+The check builds the committed revision in disposable clones and downloads
+checksum-pinned analysis tools into the JAR directory.
+
+```sh
+scratch="$(mktemp -d)"
+scratch="$(cd "$scratch" && pwd -P)"
+mkdir "$scratch/jars"
+python3 -B -m scripts.ci.tandoor_stability_native \
+  --sha "$(git rev-parse HEAD)" --jars "$scratch/jars"
+```
+
+To generate candidate baselines, append `--dump-dir "$scratch/candidates"`
+to the command. Use a new absolute path outside the checkout without
+symlinks. Dumping is incompatible with `--services-root`. The
+comparison against existing baselines still runs and can fail. Review each
+`<module>/stability/<leaf>.stability` under the candidate directory against
+its tracked counterpart. Copy only intentional changes into the checkout
+and rerun the check after committing them. The command never updates the
+tracked baselines for you.
+
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
@@ -199,9 +223,18 @@ main background keep the Gradle reference run. The [icon check](../scripts/ci/ta
 checks the effective sources against the merge commit and independently
 links them with AAPT2 using the staged debug APK’s resource IDs. Resource
 table entries and binary XML, including inline drawables, must match.
-Changes to the icon verifier or its workflow also exercise this check
-alongside Gradle. A PR changing both Compose assets and Android icons must
-pass both checks before device tests start.
+
+The same route accepts edits to `strings.xml` in the app’s main and shared
+Android resources (default and Spanish) and the app’s default debug
+resources. The [text check](../scripts/ci/tandoor_device_strings.py)
+independently links strings and plurals with AAPT2 and checks the staged
+APK. Unsupported XML and edits to hidden values retain the Gradle reference
+run. Debug overrides the main `app_name` (`HomeSafe`), and the app overrides
+six shared shortcut labels in both languages.
+Each Android check runs for its eligible edits and alongside Gradle
+for changes to its verification code or workflow. A mixed PR
+must also pass the Compose check if it changes Compose assets. All
+applicable checks finish before device tests start.
 
 A PR can also add or edit Kotlin device tests without changing production
 code. The selector accepts up to 64 supported `*Test.kt` files of at most
@@ -380,6 +413,16 @@ model, compares the Gradle and Tandoor release APKs signed with the shared
 public debug key, and checks first frames and offline notifications in
 headless apksim. Ordinary comparison jobs verify the exported Tandoor APK
 and discard it privately.
+
+The comparison uses three disposable copies of the same commit. The first
+imports and checks the Android-only preview release model against Gradle.
+The second builds the Gradle reference APK. The third receives only the
+generated XDL files and lock from the first copy. Tandoor builds the APK
+there with `--locked`, a fresh `GRADLE_USER_HOME` and the tracked
+`androidApp/debug-signing.ks`. Both wrapper launchers and the wrapper JAR
+are removed from this copy. It retains `gradle/wrapper/gradle-wrapper.properties`
+because the strict import check hashes that file along with the Gradle
+build scripts and version catalog.
 
 For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
 A separate publisher without a checkout checks its SHA-256 and confirms
