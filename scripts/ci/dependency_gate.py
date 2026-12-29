@@ -7,19 +7,24 @@ but only when this script says the whole difference from main is a plain version
 else (a source file, a new dependency, a line added or removed) is a change someone has to read,
 and the pull request waits for them.
 
-    python3 scripts/ci/dependency_gate.py --base <commit> --head <commit> [--json out.json] [--markdown out.md]
+    python3 scripts/ci/dependency_gate.py --base <commit> --head <commit> [--main <commit>] [--lock <file>]
+        [--json out.json] [--markdown out.md]
 
 Exit status 0 means "only version numbers", 1 means "needs a person", 2 means it could not tell.
 It reads both commits out of git and never checks out or runs anything from the pull request,
 so it is safe to run from main against a branch nobody has looked at.
 
-Two things have to hold:
+Three things have to hold:
 
 1. Every changed file is a dependency manifest this script knows, and every changed line in it
    is a version (or, for the Gradle wrapper, the files Gradle regenerates with one).
 2. If anyone other than Dependabot has committed to the branch (the repair job in the workflow
    does, to hold back an update that broke the build), each line is either what main has or what
    Dependabot proposed. So a later commit can take updates out, but cannot change one or add one.
+3. If the version catalog or tandoor.lock changed, the pull request's tandoor.lock is byte for byte
+   the one in --lock, which scripts/ci/dependency_lock.py made from main's build files and the pull
+   request's catalog. Without --lock the answer is no. When a wrong lock is all that needs mending,
+   the report says so (`refresh_lock`), and the workflow commits the right one.
 
 Runs with nothing but the standard library (Python 3.11 or newer, for tomllib).
 """
@@ -42,7 +47,12 @@ WRAPPER_PROPERTIES = "gradle/wrapper/gradle-wrapper.properties"
 # they are accepted only byte for byte as Dependabot committed them, and only beside a new version.
 WRAPPER_COMPANIONS = ("gradle/wrapper/gradle-wrapper.jar", "gradlew", "gradlew.bat")
 
+CATALOG = "gradle/libs.versions.toml"
+LOCK = "tandoor.lock"
+
 VERSION = r"[A-Za-z0-9_.+!\-]+"
+# What a catalog entry may become: one exact version, so not `1.+`, `[1.0,2.0)` or `../elsewhere`.
+EXACT_VERSION = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_.+\-]*[A-Za-z0-9])?")
 
 CATALOG_LINE = re.compile(r'^(?P<pre>\s*[A-Za-z0-9_.\-]+\s*=\s*)"(?P<version>[^"\\]*)"(?P<post>\s*(?:#.*)?)$')
 TABLE_HEADER = re.compile(r"^\s*\[\s*(?P<name>[^\[\]]+?)\s*\]\s*(?:#.*)?$")
@@ -96,6 +106,8 @@ class Verdict:
     problems: list[str]
     files: list[FileVerdict]
     held_back: list[str]
+    lock_problem: str | None = None
+    refresh_lock: bool = False
 
     def as_json(self) -> dict:
         return {
@@ -108,12 +120,17 @@ class Verdict:
             "problems": self.problems,
             "files": [{"path": f.path, "ok": f.ok, "problems": f.problems, "updates": f.updates} for f in self.files],
             "held_back": self.held_back,
+            "lock_problem": self.lock_problem,
+            "refresh_lock": self.refresh_lock,
         }
 
     def as_markdown(self) -> str:
         lines: list[str] = []
         if self.simple:
-            lines.append("Every changed line is a version number in a dependency manifest.")
+            line = "Every changed line is a version number in a dependency manifest"
+            if any(changed.path == LOCK for changed in self.files):
+                line += f", or in `{LOCK}`, which is exactly what `tandoor lock` writes for those versions"
+            lines.append(f"{line}.")
         else:
             lines.append("This is more than version numbers, so it is not merged automatically:")
             lines.append("")
@@ -157,6 +174,10 @@ class Repo:
         """(sha, author name) for each commit after base, oldest first."""
         out = self.git("rev-list", "--reverse", "--format=%H%x00%an", "--no-commit-header", f"{base}..{head}").decode()
         return [tuple(line.split("\0", 1)) for line in out.splitlines() if line]
+
+    def only_changes_lock(self, commit: str) -> bool:
+        """What the refresh job commits. A merge commit lists no files here, so it is never one."""
+        return self.git("diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames", "-z", commit) == f"{LOCK}\0".encode()
 
 
 def text_lines(data: bytes) -> list[str] | None:
@@ -224,6 +245,8 @@ def check_catalog(verdict: FileVerdict, old_bytes: bytes, new_bytes: bytes) -> N
         versions = same_but_version(CATALOG_LINE, a, b)
         if not versions or table[number - 1] != "versions":
             verdict.problems.append(f"line {number} changes something other than a `[versions]` entry: `{b.strip()}`")
+        elif not EXACT_VERSION.fullmatch(versions[1]):
+            verdict.problems.append(f"line {number} is not one exact version: `{b.strip()}`")
         else:
             verdict.updates.append(f"{describe(CATALOG_LINE, a)} {versions[0]} → {versions[1]}")
     # The same question asked of the parsed file, so nothing rides in on a line that only looks
@@ -364,8 +387,38 @@ def check_against_proposal(
             verdict.problems.append(f"line {number} is neither main's nor Dependabot's: `{now.strip()}`")
 
 
-def evaluate(repo: Repo, base_rev: str, head_rev: str) -> Verdict:
+def is_lock_input(path: str) -> bool:
+    """What `tandoor lock` reads, and the lock itself."""
+    return path in (CATALOG, LOCK, "gradle.properties") or path.rsplit("/", 1)[-1] == "tandoor.xdl"
+
+
+def check_lock(
+    repo: Repo, base: str, head: str, main: str, files: list[FileVerdict], expected: bytes | None
+) -> tuple[str | None, bool]:
+    """(what is wrong with the pull request's tandoor.lock, whether committing the expected one mends it)."""
+    moved = [path for _, path in repo.changes(base, main) if is_lock_input(path)]
+    if moved:
+        # The expected lock is made from main as it is now, and so is what would be merged.
+        return (f"main has changed `{moved[0]}` since this branch started, so its `{LOCK}` would be wrong after a "
+                "merge. Comment `@dependabot recreate` to start it again from main"), False
+    for changed in files:
+        if is_lock_input(changed.path) and changed.path not in (CATALOG, LOCK):
+            return f"the pull request changes `{changed.path}`, which `{LOCK}` is made from", False
+        if changed.path == CATALOG and not changed.ok:
+            return f"`{LOCK}` is only made for a catalog whose versions are all that changed", False
+    if expected is None:
+        return f"`{LOCK}` could not be made again for these versions; the workflow's lock job says why", False
+    if repo.blob(head, LOCK) == expected:
+        return None, False
+    problem = f"`{LOCK}` is not what `tandoor lock` writes for these versions"
+    # Once per commit that isn't a lock: if a lock was just committed and is still wrong, another
+    # would be too.
+    return problem, not repo.only_changes_lock(head)
+
+
+def evaluate(repo: Repo, base_rev: str, head_rev: str, main_rev: str | None = None, lock: bytes | None = None) -> Verdict:
     base, head = repo.resolve(base_rev), repo.resolve(head_rev)
+    main = repo.resolve(main_rev or base_rev)
     problems: list[str] = []
     held_back: list[str] = []
 
@@ -374,7 +427,7 @@ def evaluate(repo: Repo, base_rev: str, head_rev: str) -> Verdict:
     # "Dependabot's" here is the author name git records, which anyone who can push could type.
     # The workflow asks GitHub about every commit in dependabot_commits before it believes any.
     dependabot_commits: list[str] = []
-    others = 0
+    others = refreshes = 0
     for sha, author in commits:
         if author == DEPENDABOT_AUTHOR:
             if others:
@@ -383,6 +436,7 @@ def evaluate(repo: Repo, base_rev: str, head_rev: str) -> Verdict:
             dependabot_commits.append(sha)
         else:
             others += 1
+            refreshes += repo.only_changes_lock(sha)
     dependabot_commit = dependabot_commits[-1] if dependabot_commits else None
     if dependabot_commit is None:
         problems.append("no commit by Dependabot on the branch")
@@ -399,6 +453,8 @@ def evaluate(repo: Repo, base_rev: str, head_rev: str) -> Verdict:
         if status != "M":
             verdict.problems.append({"A": "a new file", "D": "a deleted file"}.get(status, f"status {status}"))
             continue
+        if path == LOCK:
+            continue  # all of it is judged below, against the expected one
         old_bytes, new_bytes = repo.blob(base, path), repo.blob(head, path)
         check_file(verdict, old_bytes, new_bytes, new_gradle)
         if others and dependabot_commit:
@@ -410,22 +466,36 @@ def evaluate(repo: Repo, base_rev: str, head_rev: str) -> Verdict:
             if path not in changed:
                 held_back.append(f"`{path}`: every change")
 
+    lock_problem, refresh_lock = None, False
+    if repo.blob(base, LOCK) is not None and changed & {CATALOG, LOCK}:
+        lock_problem, refresh_lock = check_lock(repo, base, head, main, files, lock)
+        if lock_problem:
+            problems.append(lock_problem)
+
     simple = not problems and all(verdict.ok for verdict in files)
-    return Verdict(simple, base, head, dependabot_commit, dependabot_commits, others, problems, files, held_back)
+    # Refreshed locks are not counted: other_commits is how often the repair job has had a go.
+    return Verdict(simple, base, head, dependabot_commit, dependabot_commits, others - refreshes, problems, files,
+                   held_back, lock_problem, refresh_lock and dependabot_commit is not None)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--base", required=True, help="the commit on main the branch started from")
     parser.add_argument("--head", required=True, help="the pull request's head commit")
+    parser.add_argument("--main", help="main as it is now, when that is not --base")
+    parser.add_argument("--lock", help="the tandoor.lock that dependency_lock.py made for the pull request's catalog")
     parser.add_argument("--repo", default=".", help="path to the git repository")
     parser.add_argument("--json", help="write the verdict here as JSON")
     parser.add_argument("--markdown", help="write the verdict here as markdown, for a comment")
     args = parser.parse_args(argv)
 
     try:
-        verdict = evaluate(Repo(args.repo), args.base, args.head)
-    except GateError as error:
+        lock = None
+        if args.lock:
+            with open(args.lock, "rb") as expected:
+                lock = expected.read()
+        verdict = evaluate(Repo(args.repo), args.base, args.head, args.main, lock)
+    except (GateError, OSError) as error:
         print(f"dependency_gate: {error}", file=sys.stderr)
         return 2
 

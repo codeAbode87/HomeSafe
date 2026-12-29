@@ -5,6 +5,8 @@ name: Dependency updates
 #
 # It runs each time CI finishes on a Dependabot branch:
 #
+# - The version catalog changed and tandoor.lock doesn't fit it, whatever CI said: the lock is made
+#   again and committed to the branch, and CI starts over. Dependabot can't do that part itself.
 # - CI green, and scripts/ci/dependency_gate.py finds nothing in the diff but version numbers:
 #   an agent reads the release notes (when there is a key for one), and the pull request is
 #   squash-merged. CI is then started on main, so the merge is built and published like any other.
@@ -27,6 +29,11 @@ name: Dependency updates
 # repair job hands its change over as a patch, and a separate job with no agent in it commits that
 # to the branch. The agent cannot merge anything, and what it changed goes back through CI and the
 # gate like the rest.
+#
+# The lock is made the same way round. The lock job runs Tandoor, which reads what Maven repositories
+# answer, with nothing it could push with and no secret; all it gets of the pull request is the
+# catalog. The refresh job can push, and takes nothing but the lock. The gate then has it made once
+# more, on the next run, and accepts only the same bytes (scripts/ci/dependency_lock.py).
 #
 # Needs no setup to merge updates that pass. The review and the repair run Claude Code on a Claude
 # subscription: they need the CLAUDE_CODE_OAUTH_TOKEN repository secret (from `claude setup-token`),
@@ -59,7 +66,7 @@ env:
 
 jobs:
   triage:
-    name: Find the pull request and read its diff
+    name: Find the pull request
     # Only CI runs on this repository's own Dependabot branches. A fork can name a branch anything,
     # so the repository is checked here and the pull request's author below.
     if: >-
@@ -81,9 +88,9 @@ jobs:
       conclusion: ${{ steps.pr.outputs.conclusion }}
       run-id: ${{ steps.pr.outputs.run-id }}
       run-attempt: ${{ steps.pr.outputs.run-attempt }}
-      base: ${{ steps.gate.outputs.base }}
-      simple: ${{ steps.gate.outputs.simple }}
-      other-commits: ${{ steps.gate.outputs.other-commits }}
+      base: ${{ steps.commits.outputs.base }}
+      main: ${{ steps.commits.outputs.main }}
+      lock: ${{ steps.commits.outputs.lock }}
     steps:
       # main's scripts, never the pull request's: the gate must not be something a branch can edit.
       - uses: actions/checkout@v7
@@ -127,7 +134,7 @@ jobs:
             # Run by hand: go by the last CI run that finished on the pull request's head.
             run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
               -f head_sha="$sha" -f status=completed \
-              --jq '[.workflow_runs[] | select(.event == "pull_request" or .event == "workflow_dispatch")] | sort_by(.updated_at) | last // empty')
+              --jq '[.workflow_runs[] | select((.event == "pull_request" or .event == "workflow_dispatch") and .conclusion != "action_required")] | sort_by(.updated_at) | last // empty')
             [ -n "$run" ] || stop "CI has not finished on #$number's head ($sha) yet."
             RUN_ID=$(jq -r .id <<< "$run")
             RUN_ATTEMPT=$(jq -r .run_attempt <<< "$run")
@@ -154,60 +161,216 @@ jobs:
             echo "run-attempt=$RUN_ATTEMPT"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Is it only version numbers?
-        id: gate
+      # One main for every job below, and the one file the lock job gets of the pull request's.
+      - name: Take the version catalog
+        id: commits
         if: steps.pr.outputs.go == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.pr }}
           SHA: ${{ steps.pr.outputs.sha }}
         run: |
           git fetch --quiet origin "refs/pull/$PR/head"
-          base=$(git merge-base "origin/$DEFAULT_BRANCH" "$SHA")
+          main=$(git rev-parse "origin/$DEFAULT_BRANCH")
+          base=$(git merge-base "$main" "$SHA")
+          lock=false
+          if ! git diff --quiet "$base" "$SHA" -- gradle/libs.versions.toml tandoor.lock; then
+            lock=true
+            mkdir -p build/dependency-catalog
+            # Empty when the pull request deleted it, which the lock job refuses.
+            git cat-file blob "$SHA:gradle/libs.versions.toml" > build/dependency-catalog/libs.versions.toml || true
+          fi
+          {
+            echo "base=$base"
+            echo "main=$main"
+            echo "lock=$lock"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.commits.outputs.lock == 'true'
+        with:
+          name: dependency-catalog
+          path: build/dependency-catalog/libs.versions.toml
+          if-no-files-found: error
+          retention-days: 14
+
+  # tandoor.lock as it has to be for the pull request's catalog. No step here has a token or a
+  # secret, and nothing is restored from a cache.
+  lock:
+    name: Make tandoor.lock for these versions
+    needs: triage
+    if: needs.triage.outputs.go == 'true' && needs.triage.outputs.lock == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ needs.triage.outputs.main }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependency-catalog
+          path: catalog
+      - name: Build the pinned Tandoor engine
+        working-directory: tandoor/engine
+        run: |
+          test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
+          cargo build --target-dir target --locked --release -p tandoor
+      - name: Lock
+        working-directory: app
+        run: |
+          mkdir ../lock
+          python3 -B scripts/ci/dependency_lock.py regenerate --catalog ../catalog/libs.versions.toml \
+            --tandoor ../tandoor/engine/target/release/tandoor --output ../lock/tandoor.lock
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dependency-lock
+          path: lock/tandoor.lock
+          if-no-files-found: error
+          retention-days: 14
+
+  gate:
+    name: Read its diff
+    needs: [triage, lock]
+    # The lock job is skipped when there is no lock to make. When it failed, the gate says no.
+    if: ${{ !cancelled() && needs.triage.outputs.go == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      simple: ${{ steps.gate.outputs.simple }}
+      other-commits: ${{ steps.gate.outputs.other-commits }}
+      refresh-lock: ${{ steps.gate.outputs.refresh-lock }}
+      lock-stuck: ${{ steps.gate.outputs.lock-stuck }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.triage.outputs.main }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        if: needs.lock.result == 'success'
+        with:
+          name: dependency-lock
+          path: build/dependency-lock
+
+      - name: Is it only version numbers?
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.triage.outputs.pr }}
+          SHA: ${{ needs.triage.outputs.sha }}
+          BASE: ${{ needs.triage.outputs.base }}
+          MAIN: ${{ needs.triage.outputs.main }}
+        run: |
+          git fetch --quiet origin "refs/pull/$PR/head"
           out=build/dependency-updates
           mkdir -p "$out"
+          lock=()
+          if [ -f build/dependency-lock/tandoor.lock ]; then lock=(--lock build/dependency-lock/tandoor.lock); fi
 
           status=0
-          python3 scripts/ci/dependency_gate.py --base "$base" --head "$SHA" \
+          python3 scripts/ci/dependency_gate.py --base "$BASE" --head "$SHA" --main "$MAIN" "${lock[@]}" \
             --json "$out/gate.json" --markdown "$out/gate.md" || status=$?
           # 0 is "only version numbers" and 1 is "more than that"; anything else is the gate failing.
           [ "$status" -le 1 ] || exit "$status"
           simple=$(jq -r .simple "$out/gate.json")
+          refresh=$(jq -r .refresh_lock "$out/gate.json")
 
           # The gate goes by the author name git records, which anyone who can push could type.
           # GitHub knows who really made a commit. Every one the gate took for Dependabot's has to
           # be Dependabot's and signed, not only the last: an earlier one with the name typed in
           # could otherwise leave a version of its own choosing in the diff.
-          if [ "$simple" = "true" ]; then
+          if [ "$simple" = "true" ] || [ "$refresh" = "true" ]; then
+            theirs=true
             for commit in $(jq -r '.dependabot_commits[]' "$out/gate.json"); do
               who=$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit" --jq '"\(.author.login) \(.commit.verification.verified)"')
               if [ "$who" != "dependabot[bot] true" ]; then
-                simple=false
+                theirs=false
                 printf '\nNot merged automatically: commit %s is not a signed commit by Dependabot (%s).\n' "$commit" "$who" >> "$out/gate.md"
               fi
             done
-            if [ "$simple" != "true" ]; then cat "$out/gate.md"; fi
+            if [ "$theirs" != "true" ]; then
+              simple=false
+              refresh=false
+              cat "$out/gate.md"
+            fi
           fi
 
-          git diff "$base" "$SHA" > "$out/changes.diff"
+          # Without the lock: it is a machine's, thousands of lines long, and judged above.
+          git diff "$BASE" "$SHA" -- . ':(exclude)tandoor.lock' > "$out/changes.diff"
           {
-            echo "base=$base"
             echo "simple=$simple"
+            echo "refresh-lock=$refresh"
+            # Wrong, and not for the refresh job to mend.
+            echo "lock-stuck=$(jq --argjson refresh "$refresh" '.lock_problem != null and ($refresh | not)' "$out/gate.json")"
             echo "other-commits=$(jq -r .other_commits "$out/gate.json")"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
-        if: steps.pr.outputs.go == 'true'
         with:
           name: dependency-gate
           path: build/dependency-updates/
           retention-days: 14
 
+  # The lock is wrong and that can be mended, so nothing else is looked at until CI has run on the
+  # right one. Holds a token that can push: it runs main's script and takes nothing but the lock.
+  refresh:
+    name: Commit tandoor.lock to the branch
+    needs: [triage, gate]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.refresh-lock == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # push the lock to the Dependabot branch
+      pull-requests: read
+      actions: write # start CI on the branch
+    outputs:
+      follow: ${{ steps.push.outputs.follow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.triage.outputs.main }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependency-lock
+          path: ${{ runner.temp }}/lock
+      - name: Commit it, and start CI
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ needs.triage.outputs.pr }}
+          SHA: ${{ needs.triage.outputs.sha }}
+          BRANCH: ${{ needs.triage.outputs.branch }}
+        run: |
+          git fetch --quiet origin "refs/pull/$PR/head"
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + .head.sha')
+          if [ "$now" != "open $SHA" ]; then
+            echo "::notice::#$PR has changed since CI finished (now: $now); leaving it to the next CI run."
+            exit 0
+          fi
+          pushed=$(python3 -B scripts/ci/dependency_lock.py commit --head "$SHA" --branch "$BRANCH" --lock "$RUNNER_TEMP/lock/tandoor.lock")
+          # The push was made with GITHUB_TOKEN, which sets off no run that would start unasked.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          echo "follow=$pushed" >> "$GITHUB_OUTPUT"
+
   # Green and only version numbers: before it merges, have the release notes read.
   review:
     name: Read the release notes
-    needs: triage
-    if: needs.triage.outputs.go == 'true' && needs.triage.outputs.conclusion == 'success' && needs.triage.outputs.simple == 'true'
+    needs: [triage, gate]
+    # !cancelled(): the lock job before the gate may have been skipped, which would skip this too.
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.triage.outputs.conclusion == 'success' && needs.gate.outputs.simple == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -297,9 +460,9 @@ jobs:
 
   merge:
     name: Merge it, or leave it for someone
-    needs: [triage, review]
+    needs: [triage, gate, review]
     # always(): the review is skipped when the gate already said no, and this still has to say so.
-    if: always() && needs.triage.outputs.go == 'true' && needs.triage.outputs.conclusion == 'success'
+    if: always() && needs.gate.result == 'success' && needs.triage.outputs.conclusion == 'success' && needs.gate.outputs.refresh-lock != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -312,7 +475,7 @@ jobs:
       PR: ${{ needs.triage.outputs.pr }}
       SHA: ${{ needs.triage.outputs.sha }}
       BRANCH: ${{ needs.triage.outputs.branch }}
-      SIMPLE: ${{ needs.triage.outputs.simple }}
+      SIMPLE: ${{ needs.gate.outputs.simple }}
       REVIEWED: ${{ needs.review.outputs.ran }}
       VERDICT: ${{ needs.review.outputs.verdict }}
       # Optional. Everything here works with GITHUB_TOKEN as far as GitHub documents it; this is
@@ -433,8 +596,11 @@ jobs:
   # Red: find the update that broke the build, and hand back a patch that takes it out.
   repair:
     name: Work out what broke
-    needs: triage
-    if: needs.triage.outputs.go == 'true' && needs.triage.outputs.conclusion == 'failure'
+    needs: [triage, gate]
+    # Not while the lock is wrong: Android's build refuses it, so the log says nothing of the update.
+    if: >-
+      ${{ !cancelled() && needs.gate.result == 'success' && needs.triage.outputs.conclusion == 'failure'
+      && needs.gate.outputs.refresh-lock != 'true' && needs.gate.outputs.lock-stuck != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Read-only, and nothing from the pull request is run here: the agent has no shell, so it reads
@@ -451,7 +617,7 @@ jobs:
       SHA: ${{ needs.triage.outputs.sha }}
       BASE: ${{ needs.triage.outputs.base }}
       RUN_ID: ${{ needs.triage.outputs.run-id }}
-      OTHER_COMMITS: ${{ needs.triage.outputs.other-commits }}
+      OTHER_COMMITS: ${{ needs.gate.outputs.other-commits }}
     steps:
       - name: Check for an agent key, and that there are tries left
         id: key
@@ -505,7 +671,7 @@ jobs:
           gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --log-failed > "$out/failed.log" || true
           wc -l "$out/failed.log"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"# " + .title + "\n\n" + (.body // "")' > "$out/pull-request.md"
-          git diff "$BASE" "$SHA" > "$out/changes.diff"
+          git diff "$BASE" "$SHA" -- . ':(exclude)tandoor.lock' > "$out/changes.diff"
 
       # File tools only, and no GitHub token in this step. --setting-sources user: the branch's own
       # .claude settings are not loaded, so it cannot bring hooks for the agent to run.
@@ -546,9 +712,9 @@ jobs:
 
   after-failure:
     name: Apply the repair, rerun, or ask for help
-    needs: [triage, repair]
+    needs: [triage, gate, repair]
     # always(): this still has to answer when the repair job itself failed.
-    if: always() && needs.triage.outputs.go == 'true' && needs.triage.outputs.conclusion == 'failure'
+    if: always() && needs.gate.result == 'success' && needs.triage.outputs.conclusion == 'failure' && needs.gate.outputs.refresh-lock != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # No agent here, and nothing from the pull request is run: the patch is applied as data.
@@ -556,6 +722,8 @@ jobs:
       contents: write # push the repair to the Dependabot branch
       pull-requests: write # comment and label
       actions: write # rerun CI, or start it on the branch
+    outputs:
+      follow: ${{ steps.answer.outputs.follow }}
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ needs.triage.outputs.pr }}
@@ -565,6 +733,7 @@ jobs:
       RUN_ID: ${{ needs.triage.outputs.run-id }}
       RUN_ATTEMPT: ${{ needs.triage.outputs.run-attempt }}
       REPAIRED: ${{ needs.repair.outputs.ran }}
+      LOCK_STUCK: ${{ needs.gate.outputs.lock-stuck }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.triage.outputs.run-id }}
     steps:
       - uses: actions/checkout@v7
@@ -577,8 +746,13 @@ jobs:
         with:
           name: dependency-repair
           path: ${{ runner.temp }}/repair
+      - uses: actions/download-artifact@v8
+        with:
+          name: dependency-gate
+          path: ${{ runner.temp }}/gate
 
       - name: Apply the repair, rerun, or ask for help
+        id: answer
         env:
           REPAIR: ${{ runner.temp }}/repair
         run: |
@@ -608,8 +782,16 @@ jobs:
           rerun() {
             gh run rerun "$RUN_ID" --repo "$GITHUB_REPOSITORY" --failed
             echo "::notice::Rerunning the failed jobs of CI run $RUN_ID."
+            # One of Dependabot's own runs comes back here by itself; one this workflow started doesn't.
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .event)" = "workflow_dispatch" ]; then
+              echo "follow=$SHA" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           }
+
+          if [ "$LOCK_STUCK" = "true" ]; then
+            needs_a_human "CI failed, and Android can't build this until its lock is right: $(jq -r .lock_problem "$RUNNER_TEMP/gate/gate.json"). To look again, run the **Dependency updates** workflow with this pull request's number."
+          fi
 
           action=none
           if [ "$REPAIRED" = "true" ]; then
@@ -647,7 +829,7 @@ jobs:
                 fence='```'
                 needs_a_human "$(printf "CI failed, and the repair job's fix touches files it may not change:\n\n%s\n%s\n%s" "$fence" "$protected" "$fence")"
               fi
-              if git diff --cached --quiet "$BASE"; then
+              if git diff --cached --quiet "$BASE" -- . ':(exclude)tandoor.lock'; then
                 git reset --quiet --hard "$SHA"
                 needs_a_human "CI failed, and the only way the repair job found to get it green was to hold back every update in this pull request."
               fi
@@ -663,6 +845,7 @@ jobs:
               comment "$RUNNER_TEMP/comment.md"
               # The push was made with GITHUB_TOKEN, which sets off no run that would start unasked.
               gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+              echo "follow=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               ;;
             rerun)
               if [ "$RUN_ATTEMPT" -lt 3 ]; then rerun; fi
@@ -678,3 +861,37 @@ jobs:
               needs_a_human "CI failed twice on this commit, and nothing here could repair it."
               ;;
           esac
+
+  # GitHub starts no workflow_run for a CI run that GITHUB_TOKEN started, so nothing would look at
+  # the pull request again when that one ends. A workflow_dispatch it does start, so this waits for
+  # CI and then starts this workflow by hand.
+  follow:
+    name: Look again once CI has finished
+    needs: [triage, refresh, after-failure]
+    if: ${{ !cancelled() && (needs.refresh.outputs.follow != '' || needs.after-failure.outputs.follow != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      pull-requests: read
+      actions: write # start this workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ needs.triage.outputs.pr }}
+      FOLLOW: ${{ needs.refresh.outputs.follow || needs.after-failure.outputs.follow }}
+    steps:
+      - name: Wait for CI, then start this workflow
+        run: |
+          while sleep 60; do
+            # An API call that fails is tried again a minute later; the job's time limit ends it.
+            now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + .head.sha') || continue
+            if [ "$now" != "open $FOLLOW" ]; then
+              echo "::notice::#$PR has moved on from $FOLLOW (now: $now)."
+              exit 0
+            fi
+            ended=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f head_sha="$FOLLOW" -f event=workflow_dispatch -f status=completed --jq .total_count) || continue
+            if [ "$ended" -gt 0 ]; then
+              gh workflow run dependency-updates.yml --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f pr="$PR"
+              exit 0
+            fi
+          done
