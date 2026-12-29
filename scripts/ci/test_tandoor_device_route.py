@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from scripts.ci import tandoor_device_route as route
+from unittest.mock import patch
 
 
 APP = b"app/src/commonMain/kotlin/example/Screen.kt"
@@ -36,6 +37,85 @@ class DeviceRoute(unittest.TestCase):
         for diff in (b"", change()[:-1], change() + b"extra\0", change().replace(b" M\0", b" D\0"),
                      change().replace(b"100644", b"120000"), change().replace(b"100644", b"100755")):
             self.assertFalse(route.eligible(diff))
+
+    def test_known_resource_additions_and_edits_only(self):
+        root = route.RESOURCE_ROOT + b"/"
+        for relative in (b"values/strings.xml", b"values-es/today.xml", b"files/car/body.car",
+                         b"files/movement/a/b/x.json", b"files/car/day.env", b"files/car/image.webp",
+                         b"files/movement/Notice.txt", b"files/car/shadow.bin", b"drawable/compose-multiplatform.xml",
+                         b"drawable/backyard.jpg", b"font/medium.ttf"):
+            for added in (True, False):
+                record = change(root + relative, added)
+                self.assertTrue(route.eligible(record), relative)
+                self.assertTrue(route.eligible(change() + record), relative)
+                self.assertFalse(route.eligible(record.replace(b"100644", b"120000")))
+        for relative in (b"values-fr/messages.xml", b"values-en/strings.xml", b"values-es/words.json",
+                         b"drawable-night/logo.xml", b"font/f.ttf.zip", b"drawable/sub/app.xml",
+                         b"files/.secret.txt", b"files/../file.txt", b"files/item.kt", b"font/f.otf",
+                         b"values/strings.xml\n", b"drawable/\xff.jpg"):
+            self.assertFalse(route.eligible(change() + change(root + relative)), relative)
+
+    def test_limit_xml_blobs_before_requesting_contents(self):
+        oid = b"b" * 40
+        entry = b"100644 blob " + oid + b"\t" + route.RESOURCE_ROOT + b"/values/x.xml\0"
+        for count, size in ((1, 0), (1, 4194305), (5, 4194304)):
+            with patch.object(route, "git", side_effect=[
+                entry * count, (oid + b" blob %d\n" % size) * count
+            ]) as git:
+                self.assertFalse(route.resources_supported("HEAD"))
+                self.assertEqual(git.call_count, 2)
+
+    def test_sparse_resource_merges_check_unchanged_tree_and_qualify_wiring(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=root, check=True, capture_output=True)
+
+        def write(path, data):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(data)
+
+        def expect(full, verify):
+            def cli(*args):
+                return subprocess.run([sys.executable, "-I", "-B", route.__file__, *args], cwd=root,
+                                      text=True, capture_output=True)
+            flag = str(full).lower()
+            self.assertEqual(cli().stdout, f"device-full={flag}\n")
+            check = cli("--resources", flag)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            self.assertEqual(check.stdout, f"{str(verify).lower()}\n")
+            if not full:
+                self.assertNotEqual(cli("--resources", "true").returncode, 0)
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        assets = Path(route.RESOURCE_ROOT.decode())
+        strings = assets / "values-es/strings.xml"
+        write(strings, '<resources><string name="ok">Sí</string></resources>')
+        write(assets / "font/regular.ttf", "font")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        for i, (path, content, full, verify) in enumerate((
+            (assets / "files/car/body.car", "edited", True, True),
+            ("scripts/ci/tandoor_device_resources.py", "qualification", False, True),
+            (strings, "<resources><array/></resources>", False, False),
+            (assets / "font/regular.ttf", "changed", False, False),
+            (strings, '<resources><string name="ok">Sí</string></resources>', True, True),
+            (assets / "unknown/data.txt", "other", False, False),
+            (assets / "font/regular.ttf", "updated", False, False),
+            (APP.decode(), "code", True, False),
+        )):
+            branch = f"pr-{i}"
+            git("checkout", "-qb", branch)
+            write(path, content)
+            git("add", ".")
+            git("commit", "-qm", branch)
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "-qm", "merge", branch)
+            git("sparse-checkout", "set", "--cone", "scripts/ci", str(assets / "values"), str(assets / "values-es"))
+            self.assertFalse((root / assets / "font/regular.ttf").exists())
+            expect(full, verify)
+            git("sparse-checkout", "disable")
 
     def test_git_first_parent_and_missing_history(self):
         root = Path(self.enterContext(TemporaryDirectory())).resolve()

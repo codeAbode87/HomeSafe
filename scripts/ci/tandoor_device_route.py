@@ -1,6 +1,18 @@
-"""Limit full native device substitution to known source-only PR merge diffs."""
+"""Limit full native device substitution to supported Android sources and shared Compose assets."""
+import os
+from pathlib import Path
 import re
 import subprocess
+import sys
+
+if __package__:
+    from .tandoor_compose_values import encode
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from tandoor_compose_values import encode
+    finally:
+        sys.path.pop(0)
 
 # Only modules in the current Android runtime closure. Unknown source sets,
 # fixtures and any device test changes retain Gradle assembly and Axiom.
@@ -10,6 +22,15 @@ SOURCE = re.compile(
     rb"/(?:java|kotlin)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:kt|java)"
 )
 DOC = re.compile(rb"docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.md")
+
+
+RESOURCE_ROOT = b"resources/src/commonMain/composeResources"
+RESOURCE = re.compile(
+    RESOURCE_ROOT + rb"/(?:(?:values|values-es)/[A-Za-z0-9_-]+\.xml"
+    rb"|drawable/[A-Za-z0-9_-]+\.(?:xml|jpg)"
+    rb"|font/[A-Za-z0-9_-]+\.ttf"
+    rb"|files/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.(?:bin|car|env|json|txt|webp))"
+)
 
 
 def eligible(raw):
@@ -24,6 +45,9 @@ def eligible(raw):
             return False
         if DOC.fullmatch(path):
             continue
+        if RESOURCE.fullmatch(path):
+            production = True
+            continue
         match = SOURCE.fullmatch(path)
         if not match:
             return False
@@ -31,20 +55,93 @@ def eligible(raw):
     return production
 
 
+QUALIFY = re.compile(
+    rb"(?:\.github/workflows/tandoor-native\.yml|scripts/ci/(?:test_)?tandoor_"
+    rb"(?:device_route(?:_workflow)?|device_resources|compose_values)\.py)"
+)
+
+
+def git(*args, data=None):
+    return subprocess.check_output(["git", "--no-replace-objects", *args], input=data, stderr=subprocess.DEVNULL,
+                                   env=dict(os.environ, GIT_NO_LAZY_FETCH="1"), timeout=30)
+
+
+def resources_supported(sha):
+    # The selector has a sparse checkout. Enumerate every path in Git, but
+    # inspect only the values XML blobs materialized by both checkouts.
+    tree = git("ls-tree", "-rz", sha, "--", RESOURCE_ROOT)
+    entries = tree.split(b"\0")
+    if entries.pop() or not 0 < len(entries) <= 4096:
+        return False
+    values = []
+    for entry in entries:
+        meta, _, path = entry.partition(b"\t")
+        if not re.fullmatch(rb"100644 blob [a-f0-9]{40}", meta) or not RESOURCE.fullmatch(path):
+            return False
+        if path.startswith(RESOURCE_ROOT + b"/values"):
+            values.append(meta.split()[2])
+    if not values:
+        return True
+    request = b"".join(oid + b"\n" for oid in values)
+    headers = git("cat-file", "--batch-check", data=request).splitlines()
+    sizes = []
+    for oid, header in zip(values, headers, strict=True):
+        if not header.startswith(oid + b" blob "):
+            return False
+        size = int(header.split()[2])
+        if not 0 < size <= 4 * 1024 * 1024:
+            return False
+        sizes.append(size)
+    if sum(sizes) > 16 * 1024 * 1024:
+        return False
+    blobs = git("cat-file", "--batch", data=request)
+    pos = 0
+    for header, size in zip(headers, sizes, strict=True):
+        if not blobs.startswith(header + b"\n", pos):
+            return False
+        pos += len(header) + 1
+        if blobs[pos + size:pos + size + 1] != b"\n":
+            return False
+        try:
+            encode(blobs[pos:pos + size])
+        except ValueError:
+            return False
+        pos += size + 1
+    return pos == len(blobs)
+
+
+def decisions():
+    parents = git("rev-list", "--parents", "-1", "HEAD").split()
+    if len(parents) != 3 or len(set(parents)) != 3:
+        return False, False
+    diff = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
+               "--ignore-submodules=none", "-z", "HEAD^1", "HEAD", "--")
+    full = eligible(diff)
+    paths = diff.split(b"\0")[1::2]
+    changed = any(path.startswith(RESOURCE_ROOT + b"/") for path in paths)
+    wiring = any(QUALIFY.fullmatch(path) for path in paths)
+    verify = (full and changed) or wiring
+    if verify and not resources_supported(parents[0]):
+        return False, False
+    if git("rev-parse", "HEAD").strip() != parents[0]:
+        raise ValueError
+    return full, verify
+
+
 def route():
     try:
-        def git(*args):
-            return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
-
-        parents = git("rev-list", "--parents", "-1", "HEAD").split()
-        if len(parents) != 3 or len(set(parents)) != 3:
-            return False
-        diff = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
-                   "--ignore-submodules=none", "-z", "HEAD^1", "HEAD", "--")
-        return eligible(diff) and git("rev-parse", "HEAD").strip() == parents[0]
-    except (OSError, subprocess.SubprocessError):
+        return decisions()[0]
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
 
 
 if __name__ == "__main__":
-    print("device-full=" + str(route()).lower())
+    if len(sys.argv) == 1:
+        print("device-full=" + str(route()).lower())
+    elif sys.argv[1:] in (["--resources", "true"], ["--resources", "false"]):
+        full, verify = decisions()
+        if sys.argv[2] == "true" and not full:
+            sys.exit("Native device routing could not be confirmed")
+        print(str(verify).lower())
+    else:
+        sys.exit("Invalid routing arguments")
