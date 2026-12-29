@@ -50,6 +50,7 @@ class StartupInputsTest(unittest.TestCase):
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_startup.py",
                      "scripts/ci/tandoor_startup_server.py", "scripts/ci/tandoor_benchmark_server.py",
                      "scripts/ci/test_tandoor_startup_server.py", "scripts/ci/tandoor_startup_overlay.py",
+                     "scripts/ci/regenerate_startup_model.py", "scripts/ci/test_tandoor_startup_regeneration.py",
                      "ci/benchmarkRelease/tandoor.lock.snapshot", "ci/benchmarkRelease/manifest.json",
                      "ci/benchmarkRelease/androidApp/tandoor.xdl.snapshot", "shared/tandoor.xdl", "tandoor.lock",
                      "buildSrc/src/main/Plugin.kt", "build-logic/settings.gradle.kts", "gradle.properties",

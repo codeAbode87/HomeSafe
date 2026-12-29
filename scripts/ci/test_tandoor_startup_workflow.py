@@ -215,7 +215,8 @@ sys.exit(%d)
         for filename in ("tandoor_startup_model.py", "tandoor_startup_snapshot.py", "qualify_startup_model.py",
                          "test_tandoor_startup_model.py", "test_tandoor_startup_snapshot.py",
                          "test_tandoor_startup_qualification.py", "tandoor_startup_overlay.py",
-                         "test_tandoor_startup_overlay.py", "tandoor_startup.py"):
+                         "test_tandoor_startup_overlay.py", "tandoor_startup.py",
+                         "regenerate_startup_model.py", "test_tandoor_startup_regeneration.py"):
             with self.subTest(filename=filename):
                 head = self.commit(scripts / filename, cwd=scripts)
                 self.assertEqual(run("pull_request", base, head, True), 0)
