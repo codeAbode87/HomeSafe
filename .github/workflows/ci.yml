@@ -393,6 +393,7 @@ jobs:
       skip: ${{ steps.decide.outputs.skip }}
       pr: ${{ steps.decide.outputs.pr }}
       native: ${{ steps.tandoor.outputs.native }}
+      device-full: ${{ steps.route.outputs.device-full }}
       model: ${{ steps.tandoor.outputs.model }}
       preview: ${{ steps.tandoor.outputs.preview }}
     steps:
@@ -408,6 +409,9 @@ jobs:
       - id: tandoor
         if: github.ref != 'refs/heads/main'
         run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"
+      - id: route
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.tandoor.outputs.native == 'true'
+        run: python3 -I -B scripts/ci/tandoor_device_route.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         with:
@@ -428,16 +432,16 @@ jobs:
   # Every module's device tests, the whole-app journeys and the end-to-end tests, on apksim
   # (apksim.yml): Android's framework on the JVM in a Linux container, no emulator. Every night they
   # all run again, and each suite in one process besides (device-tests-nightly.yml).
-  # A pull request runs the installed-app E2Es and the tests axiom selects. Main runs them
-  # all, always, and makes that record. It also saves the Gradle cache this job restores on a pull
-  # request: setup-gradle keys it by job and workflow.
+  # Eligible PRs use the required full native run and still audit the journeys here.
+  # Other PRs run the installed-app E2Es and Axiom selection. Main records all tests.
   android-ui:
     name: Device tests
+    needs: already-tested
     uses: ./.github/workflows/apksim.yml
     secrets:
-      HOMESAFE_CACHE_READER: ${{ secrets.HOMESAFE_CACHE_READER }}
+      HOMESAFE_CACHE_READER: ${{ needs.already-tested.outputs.device-full != 'true' && secrets.HOMESAFE_CACHE_READER || '' }}
     with:
-      tests: ${{ github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
+      tests: ${{ needs.already-tested.outputs.device-full == 'true' && 'audit' || github.event_name == 'pull_request' && 'select' || github.ref == 'refs/heads/main' && 'record' || 'all' }}
 
   # The cold-launch regression gate. Builds the base branch's app and this one's (benchmarkRelease:
   # release bytecode with the fake Frigate's test login), then launches both on apksim, interleaved:
@@ -845,6 +849,7 @@ jobs:
     if: needs.already-tested.outputs.native == 'true'
     uses: ./.github/workflows/tandoor-native.yml
     with:
+      require-device-full: ${{ needs.already-tested.outputs.device-full == 'true' }}
       check-model: ${{ needs.already-tested.outputs.model == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
@@ -858,7 +863,7 @@ jobs:
     name: Device test parity (shadow)
     continue-on-error: true
     needs: [already-tested, android-ui, tandoor-native]
-    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true'
+    if: github.event_name == 'pull_request' && needs.already-tested.outputs.native == 'true' && needs.already-tested.outputs.device-full != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -970,6 +975,7 @@ jobs:
       # jobs were skipped instead (see already-tested), and that is a pass.
       - name: Fail unless every job succeeded
         env:
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           NEEDS: ${{ toJSON(needs) }}
         run: |
           if [ "$(jq -r '.["already-tested"].outputs.skip' <<< "$NEEDS")" = "true" ]; then
@@ -996,6 +1002,25 @@ jobs:
               *) echo "::error::Tandoor $kind selection '$selected' ended $result"; exit 1 ;;
             esac
           done
+          # An audit alone is never a device test. Require both jobs to prove
+          # they completed on this merge commit before accepting the native route.
+          jq -e --arg event "$GITHUB_EVENT_NAME" --arg same "$SAME_REPO_PR" --arg sha "$GITHUB_SHA" '
+            .["already-tested"].outputs as $selection |
+            .["android-ui"] as $ui | .["tandoor-native"] as $native |
+            ($selection["device-full"] // "") as $route |
+            ($ui.outputs["device-audit"] // "") as $audit |
+            ($native.outputs["device-full"] // "") as $full |
+            $ui.result == "success" and
+            (if $route == "true" or $audit != "" or $full != "" then
+               $event == "pull_request" and $same == "true" and $selection.native == "true" and
+               $route == "true" and $native.result == "success" and ($sha | test("^[0-9a-f]{40}$")) and
+               $audit == $sha and $full == $sha
+             elif $event == "pull_request" and $same == "true" and $selection.native == "true" then $route == "false"
+             else $route == "" or $route == "false" end)
+          ' <<< "$NEEDS" >/dev/null || {
+            echo "::error::Missing or inconsistent device test evidence"
+            exit 1
+          }
           failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::Not every job succeeded: $failed"
