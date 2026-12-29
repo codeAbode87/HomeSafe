@@ -278,6 +278,16 @@ public debug key, and checks first frames and offline notifications in
 headless apksim. Ordinary comparison jobs verify the exported Tandoor APK
 and discard it privately.
 
+The comparison uses three disposable copies of the same commit. The first
+imports and checks the Android-only preview release model against Gradle.
+The second builds the Gradle reference APK. The third receives only the
+generated XDL files and lock from the first copy. Tandoor builds the APK
+there with `--locked`, a fresh `GRADLE_USER_HOME` and the tracked
+`androidApp/debug-signing.ks`. Both wrapper launchers and the wrapper JAR
+are removed from this copy. It retains `gradle/wrapper/gradle-wrapper.properties`
+because the strict import check hashes that file along with the Gradle
+build scripts and version catalog.
+
 For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
 A separate publisher without a checkout checks its SHA-256 and confirms
 the PR is still open, labeled and at the same head before replacing the
