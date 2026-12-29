@@ -1,4 +1,4 @@
-"""Run the workflow shell with stand-ins for the two Python commands."""
+"""Run the workflow shell with stand-ins for the isolated Python commands."""
 import os
 from pathlib import Path
 import subprocess
@@ -19,6 +19,7 @@ class DebugServicesWorkflow(unittest.TestCase):
     paths:
       - '.github/workflows/tandoor-debug-services.yml'
       - 'scripts/ci/tandoor_debug_services.py'
+      - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/test_tandoor_debug_services.py'
       - 'scripts/ci/test_tandoor_debug_services_workflow.py'
       - 'scripts/ci/tandoor_services_*.py'
@@ -46,7 +47,8 @@ class DebugServicesWorkflow(unittest.TestCase):
         self.assertIn('test "$(git -C "$GITHUB_WORKSPACE/app" rev-parse HEAD)" = "$GITHUB_SHA"', WORKFLOW)
 
     def test_isolation_cleanup_and_error_propagation(self):
-        for fail in ("none", "unittest", "scripts.ci.tandoor_debug_services"):
+        commands = ["unittest", "scripts.ci.tandoor_debug_services", "scripts.ci.tandoor_services_unmatched"]
+        for fail in ("none", *commands):
             with self.subTest(fail=fail), TemporaryDirectory() as tmp:
                 workspace = Path(tmp).resolve() / "test workspace"
                 app = workspace / "app"
@@ -76,6 +78,7 @@ if [ "$3" = unittest ]; then
     test "$6" = scripts.ci.test_tandoor_services_mode
     test "$7" = scripts.ci.test_tandoor_services_overlay
     test "$8" = scripts.ci.test_tandoor_services_locked
+    test "$9" = scripts.ci.test_tandoor_services_unmatched
 else
     test "$4" = --engine
     test "$5" = "$TANDOOR_DEBUG_SERVICES_ENGINE"
@@ -90,8 +93,6 @@ if [ "$3" = "$(cat fail)" ]; then exit 17; fi
                                                  GITHUB_WORKSPACE=str(workspace), RUNNER_TEMP=str(runner),
                                                  JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux"))
                 self.assertEqual(result.returncode, 0 if fail == "none" else 17, result.stderr)
-                calls = ["unittest"]
-                if fail != "unittest":
-                    calls.append("scripts.ci.tandoor_debug_services")
+                calls = commands if fail == "none" else commands[:commands.index(fail) + 1]
                 self.assertEqual((app / "calls").read_text().splitlines(), calls)
                 self.assertEqual(list(runner.iterdir()), [])

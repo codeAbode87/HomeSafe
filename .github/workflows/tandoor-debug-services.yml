@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/tandoor-debug-services.yml'
       - 'scripts/ci/tandoor_debug_services.py'
+      - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/test_tandoor_debug_services.py'
       - 'scripts/ci/test_tandoor_debug_services_workflow.py'
       - 'scripts/ci/tandoor_services_*.py'
@@ -22,7 +23,7 @@ jobs:
   compare:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       ENGINE_SHA: 4a4d6b99694928f16d0de7ba0a8f02c45617fbc1
     steps:
@@ -51,7 +52,7 @@ jobs:
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      - name: Test the adapter and compare synthetic debug resources
+      - name: Test adapters and compare synthetic matching and release-only clients
         working-directory: app
         run: |
           set -euo pipefail
@@ -69,5 +70,7 @@ jobs:
               python3 -B -m "$@"
           }
           isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services \
-            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked \
+            scripts.ci.test_tandoor_services_unmatched
           isolated scripts.ci.tandoor_debug_services --engine "$engine" --sha "$GITHUB_SHA"
+          isolated scripts.ci.tandoor_services_unmatched --engine "$engine" --sha "$GITHUB_SHA"
