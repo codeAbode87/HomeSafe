@@ -1904,6 +1904,108 @@ def _export_candidate(candidate, destination, snapshot):
         raise
 
 
+WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
+
+
+def _preview_models(root, env):
+    # checkout() removed the committed debug model, leaving the reviewed
+    # module inventory in the Git index. Only those paths may be restaged.
+    raw = run(root, env, ["git", "ls-files", "-z", "--", "tandoor.lock", "*.xdl"], "preview model inventory")
+    paths = set(os.fsdecode(raw).split("\0")) - {""}
+    if (not {"tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"} <= paths
+            or any(name != "tandoor.lock" and not re.fullmatch(
+                r"(?:(?:features/)?[A-Za-z0-9_-]+/)?tandoor\.xdl", name) for name in paths)):
+        raise Blocked("unexpected preview model inventory")
+    return paths
+
+
+def _preview_snapshot(root, expected):
+    def failed(error):
+        raise error
+
+    files = {}
+    try:
+        if os.path.lexists(root / ".tandoor/import-pending"):
+            raise Blocked("pending preview model")
+        for folder, dirs, names in os.walk(root, onerror=failed):
+            if Path(folder) == root:
+                dirs.remove(".git")
+            for name in (*dirs, *names):
+                if name != "tandoor.lock" and not name.endswith(".xdl"):
+                    continue
+                path = Path(folder) / name
+                relative = path.relative_to(root).as_posix()
+                info = path.lstat()
+                if (relative not in expected or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                        or not 0 < info.st_size <= 8 << 20 or path.resolve(strict=True) != path):
+                    raise Blocked("unexpected preview model file")
+                data = path.read_bytes()
+                if not data.strip() or b"\0" in data:
+                    raise Blocked("invalid preview model file")
+                files[relative] = data
+        if files.keys() != expected:
+            raise Blocked("incomplete preview model")
+        if files:
+            lock = files["tandoor.lock"]
+            if (lock.count(b"[import]") != 1 or lock.count(b"[import scope]") != 1 or b"[gaps]" in lock
+                    or not re.search(rb"^\[import\]\nrelease\n[0-9a-f]{32}\n(?:\n|\Z)", lock, re.M)
+                    or not re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
+                    or b'defaultVariant "release"' not in files["tandoor.xdl"]):
+                raise Blocked("invalid preview release model")
+        return files
+    except (OSError, RuntimeError, ValueError):
+        raise Blocked("cannot read preview model") from None
+
+
+def _standalone_preview(work, candidate, base, model):
+    # Use the dependency store, but no Gradle outputs or user caches. Keep
+    # gradle-wrapper.properties because strict import fingerprints that input.
+    env = dict(base)
+    try:
+        _preview_snapshot(candidate, set())
+        for name in (*FORBIDDEN_CHECKOUT_ENTRIES, ".gradle", "androidApp/build", "build"):
+            if os.path.lexists(candidate / name):
+                raise Blocked("unexpected preview build state")
+        for name in WRAPPERS:
+            path = candidate / name
+            if path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1:
+                raise Blocked("invalid preview wrapper")
+            path.unlink()
+        for name in [*sorted(model.keys() - {"tandoor.lock"}), "tandoor.lock"]:
+            path = candidate / name
+            if path.parent.resolve(strict=True) != path.parent:
+                raise Blocked("redirected preview model destination")
+            with path.open("xb") as out:
+                os.fchmod(out.fileno(), 0o600)
+                out.write(model[name])
+        for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME"):
+            path = work / ("candidate-" + Path(base[key]).name)
+            path.mkdir(mode=0o700)
+            env[key] = str(path)
+        env["JAVA_TOOL_OPTIONS"] = f'-Duser.home="{env["HOME"]}" -Djava.io.tmpdir="{env["TMPDIR"]}"'
+        guard = work / "no-gradle"
+        guard.mkdir(mode=0o700)
+        for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+            tool = guard / name
+            tool.write_text('#!/bin/sh\n: > "${0%/*}/invoked"\nexit 127\n')
+            tool.chmod(0o700)
+        env["PATH"] = str(guard) + os.pathsep + env["PATH"]
+    except (OSError, RuntimeError):
+        raise Blocked("cannot stage standalone preview") from None
+    return env
+
+
+def _check_standalone(work, candidate, env, model):
+    home = Path(env["GRADLE_USER_HOME"])
+    if (not home.is_dir() or home.resolve(strict=True) != home or any(home.iterdir())
+            or os.path.lexists(Path(env["HOME"]) / ".gradle") or os.path.lexists(work / "no-gradle/invoked")
+            or any(os.path.lexists(candidate / name) for name in
+                   (*WRAPPERS, ".gradle", ".tandoor/gradle.json", "androidApp/build", "build"))):
+        raise Blocked("unexpected Gradle state in standalone preview")
+    if _preview_snapshot(candidate, model.keys()) != model:
+        raise Blocked("standalone preview model changed")
+
+
 def gate(
     source,
     work,
@@ -1940,6 +2042,9 @@ def gate(
     if export_apk is not None and debug_cert_sha256 != PUBLIC_DEBUG_CERT_SHA256:
         raise Blocked("preview APK export requires the pinned public debug signer")
     shutil.copytree(project, reference, symlinks=True)
+    candidate = work / "candidate"
+    shutil.copytree(project, candidate, symlinks=True)
+    inventory = _preview_models(candidate, base)
 
     # 1. Strict Android-only Tandoor import under the actual preview Gradle properties.
     #    Fail closed BEFORE spending time on Gradle if Tandoor cannot strictly model
@@ -1947,18 +2052,11 @@ def gate(
     preview_env = sanitized_env(work, base_env=base_env, preview_env=spec["org_gradle_project_env"])
     run_tandoor(project, preview_env, "import", "release", "--android-only", tandoor_bin=resolved_tandoor)
 
-    lock_file = project / "tandoor.lock"
-    if (
-        not (project / "tandoor.xdl").is_file()
-        or not lock_file.is_file()
-        or not (project / ".tandoor/gradle.json").is_file()
-        or (project / ".tandoor/import-pending").exists()
-    ):
-        raise Blocked("import: missing generated files or pending import marker")
-    lock_bytes = lock_file.read_bytes()
-    if b"[import scope]\nandroid\n" not in lock_bytes:
-        raise Blocked("import: missing android-only scope in tandoor.lock")
-
+    gradle_model = project / ".tandoor/gradle.json"
+    if (not gradle_model.is_file() or gradle_model.resolve() != gradle_model
+            or gradle_model.stat().st_nlink != 1):
+        raise Blocked("import: missing or redirected Gradle model")
+    model = _preview_snapshot(project, inventory)
     verify_imported_preview_model(project, spec)
 
     run_tandoor(
@@ -1972,8 +2070,8 @@ def gate(
         ".tandoor/gradle.json",
         tandoor_bin=resolved_tandoor,
     )
-    if not lock_file.is_file() or lock_file.read_bytes() != lock_bytes:
-        raise Blocked("check: tandoor.lock changed")
+    if _preview_snapshot(project, inventory) != model:
+        raise Blocked("check: preview model changed")
 
     # 2. Build Gradle reference preview release APK (credential-free).
     gradle_cmd = [
@@ -1994,9 +2092,13 @@ def gate(
         raise Blocked(f"expected one Gradle preview release APK (found {len(apks)})")
 
     # 3. Build locked Tandoor candidate preview release APK (no --bundle, no release secrets).
+    if _preview_snapshot(project, inventory) != model:
+        raise Blocked("build: preview model changed")
+    candidate_env = _standalone_preview(work, candidate, base, model)
+    _check_standalone(work, candidate, candidate_env, model)
     report = run_tandoor(
-        project,
-        base,
+        candidate,
+        candidate_env,
         "build",
         "release",
         ":androidApp",
@@ -2004,21 +2106,20 @@ def gate(
         "--locked",
         tandoor_bin=resolved_tandoor,
     )
-    if not lock_file.is_file() or lock_file.read_bytes() != lock_bytes:
-        raise Blocked("build: tandoor.lock changed")
+    _check_standalone(work, candidate, candidate_env, model)
     apk_rel = report.get("apk")
     if report.get("signed") is not True or not isinstance(apk_rel, str):
         raise Blocked("invalid Tandoor preview APK output")
     try:
-        candidate_apk = (project / apk_rel).resolve(strict=True)
+        candidate_apk = (candidate / apk_rel).resolve(strict=True)
     except OSError:
         raise Blocked("invalid Tandoor preview APK output") from None
-    if not candidate_apk.is_file() or not candidate_apk.is_relative_to(project.resolve()):
+    if not candidate_apk.is_file() or not candidate_apk.is_relative_to(candidate.resolve()):
         raise Blocked("invalid Tandoor preview APK output")
 
     if export_apk is not None:
-        expected = project.resolve() / ".tandoor/release/androidApp/androidApp-release.apk"
-        if project.resolve() / apk_rel != expected or candidate_apk != expected:
+        expected = candidate.resolve() / ".tandoor/release/androidApp/androidApp-release.apk"
+        if candidate.resolve() / apk_rel != expected or candidate_apk != expected:
             raise Blocked("invalid Tandoor preview APK export path")
         snapshot = _apk_snapshot(candidate_apk)
 
@@ -2058,6 +2159,7 @@ def gate(
         result["scope"] = "preview-apk-parity-first-frame-and-offline-notifications"
         result["checks"]["apksim_offline_notifications"] = True
     if export_apk is not None:
+        _check_standalone(work, candidate, candidate_env, model)
         _validate_export(export_apk, work)
         result["checks"]["exported_sha256"] = snapshot[0]
         _export_candidate(candidate_apk, export_apk, snapshot)
