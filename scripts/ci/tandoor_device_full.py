@@ -1,4 +1,5 @@
 """Require fresh evidence from every suite of an unfiltered native apksim run."""
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -9,12 +10,14 @@ import time
 if __package__:
     from . import tandoor_device_methods as methods, tandoor_device_route as route
     from . import tandoor_device_parity as parity
+    from .tandoor_device_sources import PARAMETER_ARITY
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import tandoor_device_methods as methods
         import tandoor_device_route as route
         import tandoor_device_parity as parity
+        from tandoor_device_sources import PARAMETER_ARITY
     finally:
         sys.path.pop(0)
 
@@ -59,14 +62,25 @@ def verify_edits(compiled, reports):
     # Keep the normal class-level proof for untouched tests. For edited tests,
     # source declarations, actual JVM annotations and XML must agree exactly.
     seen = set()
+    apps = None
     for suite, cls, names in route.changed_tests():
         require(cls not in seen and suite in reports and names and len(names) == len(set(names)))
         seen.add(cls)
         require(cls in compiled and set(compiled[cls]) == {suite})
         require(methods.declared(compiled[cls][suite], cls) == set(names))
+        cases = names
+        if cls in PARAMETER_ARITY:
+            arity = PARAMETER_ARITY[cls]
+            require(suite == "journeys" and arity in (1, 2))
+            if apps is None:
+                apps = route.inner_apps()
+            require(len(apps) == len(set(apps)) and len(apps) >= arity)
+            # JUnit appends [APP] or [FROM to TO] to each declared method.
+            # Opposite directions are separate cases. Self-switches never run.
+            cases = (f"{method}[{' to '.join(case)}]" for method in names for case in permutations(apps, arity))
         owner = parity.digest(cls)
         observed = [row[1] for row in reports[suite] if row[0] == owner]
-        require(sorted(observed) == sorted(parity.digest(cls + "#" + name) for name in names))
+        require(sorted(observed) == sorted(parity.digest(cls + "#" + name) for name in cases))
 
 
 def verify(started, sha):

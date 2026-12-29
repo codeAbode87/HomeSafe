@@ -206,6 +206,7 @@ class DeviceRouting(unittest.TestCase):
         for locale in ("values", "values-es"):
             self.assertIn(f"resources/src/commonMain/composeResources/{locale}\n", selector)
         self.assertIn("androidApp/src/androidTest/kotlin\n", selector)
+        self.assertIn("shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens\n", selector)
         for module in ("app", "shared", "core-data", "core-model", "features/atlas", "features/car3d",
                        "features/finance", "features/fitness", "features/home", "features/packages", "features/weather"):
             self.assertIn(f"{module}/src/androidDeviceTest/kotlin\n", selector)

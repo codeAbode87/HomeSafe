@@ -8,12 +8,12 @@ import sys
 
 if __package__:
     from .tandoor_compose_values import encode
-    from .tandoor_device_sources import SOURCE_PATH, parse
+    from .tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_compose_values import encode
-        from tandoor_device_sources import SOURCE_PATH, parse
+        from tandoor_device_sources import PARAMETER_ARITY, SOURCE_PATH, parse
     finally:
         sys.path.pop(0)
 
@@ -36,17 +36,46 @@ RESOURCE = re.compile(
 )
 
 
-def read_test(name, oid):
-    # Both checkouts include the supported Kotlin test trees. Match each raw
-    # file to the merge diff's postimage, even if the index hides a local edit.
+INNER_APP = "shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens/InnerApp.kt"
+
+
+def checked_source(name, oid, limit):
+    # Check raw bytes against the merge tree even if the index hides a local edit.
     path = Path.cwd() / name
     if path.resolve(strict=True) != path or not path.is_file():
         raise ValueError
     with path.open("rb") as stream:
-        data = stream.read(256 * 1024 + 1)
-    if len(data) > 256 * 1024 or hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest().encode() != oid:
+        data = stream.read(limit + 1)
+    if len(data) > limit or hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest().encode() != oid:
         raise ValueError
-    return parse(name, data)
+    return data
+
+
+def read_test(name, oid):
+    return parse(name, checked_source(name, oid, 256 * 1024))
+
+
+def inner_apps() -> tuple[str, ...]:
+    """Use only the simple enum at the exact revision that supplied the test."""
+    sha = os.environ.get("GITHUB_SHA", "")
+    if not re.fullmatch("[0-9a-f]{40}", sha) or git("rev-parse", "HEAD").strip() != sha.encode():
+        raise ValueError("Unexpected InnerApp revision")
+    entry = git("ls-tree", "-z", sha, "--", INNER_APP)
+    blob = re.fullmatch(rb"100644 blob ([0-9a-f]{40})\t" + re.escape(INNER_APP.encode()) + rb"\0", entry)
+    if not blob:
+        raise ValueError("Missing or unsupported InnerApp source")
+    data = checked_source(INNER_APP, blob[1], 4096)
+    match = re.fullmatch(
+        rb"\s*package[ \t]+com\.meticulouscreations\.homesafe\.ui\.screens[ \t]*\r?\n"
+        rb"\s*enum\s+class\s+InnerApp\s*\{\s*([A-Z][A-Z0-9_]*(?:\s*,\s*[A-Z][A-Z0-9_]*){1,15})\s*\}\s*",
+        data,
+    )
+    if not match:
+        raise ValueError("Unsupported InnerApp declaration")
+    names = tuple(name.strip() for name in match[1].decode("ascii").split(","))
+    if len(names) != len(set(names)):
+        raise ValueError("Duplicate InnerApp entry")
+    return names
 
 
 def eligible(raw, tests=None):
@@ -74,7 +103,9 @@ def eligible(raw, tests=None):
         changed.append((path.decode(), header.split()[3]))
     try:
         parsed = [read_test(name, oid) for name, oid in changed]
-    except (OSError, ValueError, RuntimeError):  # symlink loops on Python 3.11
+        if any(cls in PARAMETER_ARITY for _, cls, _ in parsed):
+            inner_apps()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):  # symlink loops on Python 3.11
         return False
     if len({cls for _, cls, _ in parsed}) != len(parsed):
         return False

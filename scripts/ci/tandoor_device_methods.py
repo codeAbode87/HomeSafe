@@ -6,6 +6,16 @@ verifier. Unknown formats or ambiguous test identities block substitution.
 import io
 import re
 
+if __package__:
+    from .tandoor_device_sources import PARAMETER_ARITY
+else:
+    from tandoor_device_sources import PARAMETER_ARITY
+
+RUN_WITH = b"Lorg/junit/runner/RunWith;"
+ANDROID = b"Landroidx/test/ext/junit/runners/AndroidJUnit4;"
+PARAMETERIZED = b"Lorg/junit/runners/Parameterized;"
+PARAMETERS = b"Lorg/junit/runners/Parameterized$Parameters;"
+PROVIDERS = {1: (b"apps", b"{0}"), 2: (b"switches", b"{0} to {1}")}
 MAX_CLASS = 8 * 1024 * 1024
 TEST = b"Lorg/junit/Test;"
 IGNORE = b"Lorg/junit/Ignore;"
@@ -76,18 +86,18 @@ def element(reader, strings, depth):
 def annotation(reader, strings, depth):
     name = strings[reader.number()]
     pairs = reader.number()
-    if name == b"Lorg/junit/runner/RunWith;":
-        require(pairs == 1 and strings[reader.number()] == b"value" and reader.read(1) == b"c")
-        require(strings[reader.number()] == b"Landroidx/test/ext/junit/runners/AndroidJUnit4;")
-        return name
+    if name in (RUN_WITH, PARAMETERS):
+        key, tag = (b"value", b"c") if name == RUN_WITH else (b"name", b"s")
+        require(pairs == 1 and strings[reader.number()] == key and reader.read(1) == tag)
+        return name, strings[reader.number()]
     for _ in range(pairs):
         require(reader.number() in strings)
         element(reader, strings, depth)
-    return name
+    return name, None
 
 
 def attributes(reader, strings):
-    annotations = set()
+    annotations = {}
     visible = code = False
     for _ in range(reader.number()):
         name = strings[reader.number()]
@@ -97,9 +107,9 @@ def attributes(reader, strings):
             visible = True
             body = Reader(data)
             for _ in range(body.number()):
-                descriptor = annotation(body, strings, 0)
+                descriptor, value = annotation(body, strings, 0)
                 require(descriptor not in annotations)
-                annotations.add(descriptor)
+                annotations[descriptor] = value
             body.end()
         elif name == b"Code":
             require(not code and len(data) >= 12)
@@ -124,13 +134,23 @@ def declared(path, cls):
         reader.read(2 * reader.number())  # interfaces
         for _ in range(reader.number()):  # fields
             reader.read(6)
-            attributes(reader, strings)
+            fields, _ = attributes(reader, strings)
+            require(PARAMETERS not in fields and RUN_WITH not in fields)
+        arity = PARAMETER_ARITY.get(cls)
+        provider = None
         methods = set()
         for _ in range(reader.number()):
             flags = reader.number()
             name = strings[reader.number()]
             signature = strings[reader.number()]
             annotations, code = attributes(reader, strings)
+            require(RUN_WITH not in annotations)
+            if PARAMETERS in annotations:
+                # Kotlin @JvmStatic exposes one public provider on the test
+                # class itself. A companion method alone cannot drive JUnit.
+                require(arity in PROVIDERS and provider is None and IGNORE not in annotations)
+                require(flags in (0x0009, 0x0019) and code and signature == b"()Ljava/util/List;")
+                provider = (name, annotations[PARAMETERS])
             if TEST in annotations:
                 # JUnit requires a public, non-static, zero-argument void method.
                 require(flags in (0x0001, 0x0011) and code and signature == b"()V")  # public, optionally final
@@ -139,7 +159,11 @@ def declared(path, cls):
                 require(method not in methods)
                 methods.add(method)
         annotations, _ = attributes(reader, strings)
-        require(IGNORE not in annotations)
+        require(IGNORE not in annotations and PARAMETERS not in annotations)
+        if arity is None:
+            require(annotations.get(RUN_WITH) in (None, ANDROID))
+        else:
+            require(annotations.get(RUN_WITH) == PARAMETERIZED and provider == PROVIDERS[arity])
         reader.end()
         require(methods)
         return methods
