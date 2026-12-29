@@ -265,15 +265,16 @@ class CandidateTest(unittest.TestCase):
         self.assertBlocked("candidate.build", "candidate.build.error.signing",
                            "candidate.build.step.r8", "candidate.build.step.sign")
 
-    def test_isolated_jdk_signing_categories(self):
+    def test_bundle_jdk_signing_categories_at_package_step(self):
         for label in ("signing-store", "signing-entry", "signing-certificate", "signing-operation"):
             with self.subTest(label=label):
                 self.driver.tandoor.side_effect = Blocked(
-                    f"build: gaps=0 order=0 errors={{'{label}': 876, '{label}-private': 1}} failed={{'sign': 1}}"
+                    f"build: gaps=0 order=0 errors={{'{label}': 876, '{label}-private': 1}} failed={{'package': 1}}"
                 )
-                self.assertBlocked("candidate.build", "candidate.build.error." + label, "candidate.build.step.sign")
+                self.assertBlocked("candidate.build", "candidate.build.error." + label,
+                                   "candidate.build.step.package")
 
-    def test_bundle_step_classified_as_other_by_driver(self):
+    def test_other_error_and_step_are_allowed(self):
         self.driver.tandoor.side_effect = Blocked(
             "build: gaps=0 order=0 errors={'other': 1} failed={'other': 1}"
         )
