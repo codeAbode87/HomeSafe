@@ -1,0 +1,108 @@
+"""Expose one completed native device build to Axiom 0.14.0 discovery.
+
+After clean locked device assembly, use the directory yielded by stage(suite)
+as --repo for the duration of the Axiom call. Use separate snapshots per suite.
+Independent APKs can define different bytecode for the same class name.
+This helper neither selects nor runs tests.
+"""
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import re
+import shutil
+from tempfile import TemporaryDirectory
+
+from scripts.ci.tandoor_device_parity import inventory, runner
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("Invalid or incomplete native device class inputs")
+
+
+def runtime_modules(lock, module):
+    # Locked runtime rows already list transitive project dependencies.
+    # Instrumentation for an application excludes the separate target APK.
+    sections = {}
+    header = ""
+    for line in lock.splitlines():
+        if line.startswith("["):
+            header = line
+            if header.startswith(("[runtime ", "[compile ")):
+                require(header not in sections)
+                sections[header] = []
+        elif header in sections and line.lstrip().startswith(":"):
+            sections[header].append(line)
+
+    def projects(name):
+        rows = sections.get(f"[runtime :{name} debug]")
+        require(rows is not None and len(rows) == len(set(rows)))
+        require(all(re.fullmatch(r":[\w-]+", row) for row in rows))
+        return {row[1:] for row in rows}
+
+    modules = projects(module + "@androidTest")
+    if module == "androidApp":
+        modules.add(module)
+        modules.update(projects(module))
+    require(module in modules)
+    for name in modules:
+        # The JVM fixture is packaged into the test APK and has no variant.
+        if name == "fake-frigate":
+            require("[compile :fake-frigate]" in sections)
+        else:
+            require(f"[compile :{name} debug]" in sections)
+            require(projects(name) <= modules)
+    return modules
+
+
+def production_classes(base):
+    def failed(error):
+        raise error
+
+    found = False
+    for compiler in ("kotlin", "javac"):
+        folder = base / compiler
+        require(not folder.is_symlink())
+        if not folder.exists():
+            continue
+        require(folder.is_dir() and folder.resolve(strict=True) == folder)
+        for directory, children, files in os.walk(folder, onerror=failed):
+            require(not any((Path(directory) / child).is_symlink() for child in children))
+            for file in files:
+                if file.endswith(".class"):
+                    path = Path(directory) / file
+                    require(path.is_file() and not path.is_symlink())
+                    with path.open("rb") as stream:
+                        require(stream.read(4) == b"\xca\xfe\xba\xbe")
+                    yield ".".join(path.relative_to(folder).with_suffix("").parts), path
+                    found = True
+    require(found)
+
+
+@contextmanager
+def stage(suite):
+    root = Path.cwd()
+    lock = root / "tandoor.lock"
+    require(not lock.is_symlink() and suite in inventory())
+    # Both package filters execute the same APK and can use shared helpers.
+    names = ["app", "journeys"] if suite in ("app", "journeys") else [suite]
+    module = "androidApp" if suite == "e2e" else names[0]
+    tests = runner.strict_compiled_classes(names, native=True)
+    classes = {name: path for name, (_, path) in tests.items()}
+    for name in runtime_modules(lock.read_text(), module):
+        for cls, path in production_classes(root / ".tandoor/debug" / name):
+            require(cls not in classes)
+            classes[cls] = path
+
+    with TemporaryDirectory() as tmp:
+        repo = Path(tmp).resolve()
+        for cls, source in classes.items():
+            parts = cls.split(".")
+            require(all(parts))
+            relative = Path(*parts).with_suffix(".class")
+            require(source.is_relative_to(root) and source.parts[-len(parts):] == relative.parts)
+            target = repo / "build/classes" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with source.open("rb") as src, target.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+        yield repo

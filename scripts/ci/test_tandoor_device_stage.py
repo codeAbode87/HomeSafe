@@ -1,0 +1,103 @@
+import contextlib
+from pathlib import Path
+import tempfile
+import unittest
+
+from scripts.ci import tandoor_device_stage as staging
+
+
+def bytecode(module, name, compiler="kotlin"):
+    path = Path(".tandoor/debug", module, compiler, name + ".class")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\xca\xfe\xba\xbe" + module.encode())
+    return path
+
+
+class DeviceStage(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(contextlib.chdir(tmp.name))
+        sections = ["[import scope]", "android"]
+        for name in ("core-model", "core-data", "app", "shared", "androidApp"):
+            Path(name).mkdir()
+            Path(name, "tandoor.xdl").touch()
+            sections.extend([f"[compile :{name}@androidTest debug]", f"[compile :{name} debug]",
+                             f"[runtime :{name} debug]"])
+            if name in ("app", "androidApp"):
+                sections.append(":shared")
+            sections.append(f"[runtime :{name}@androidTest debug]")
+            if name == "androidApp":
+                sections.append(":fake-frigate")
+            else:
+                sections.append(":" + name)
+                if name == "app":
+                    sections.append(":shared")
+        sections.append("[compile :fake-frigate]")
+        self.lock = Path("tandoor.lock")
+        self.lock.write_text("\n".join(sections))
+        self.test = bytecode("shared@androidTest", "demo/Suite")
+        self.prod = bytecode("shared", "demo/Shared", "javac")
+        bytecode("app", "App")
+        bytecode("app@androidTest", "demo/Suite")
+        self.journey = bytecode("app@androidTest", staging.runner.JOURNEYS.replace(".", "/") + "/Trip")
+        bytecode("androidApp", "Target")
+        bytecode("androidApp@androidTest", "Instrument")
+        bytecode("fake-frigate", "Fixture")
+
+    def test_isolated_snapshot_and_cleanup_even_on_failure(self):
+        bytecode("shared@test", "demo/Suite")
+        bytecode("shared", "Stale", "ic/kotlin")
+        Path("build").mkdir()
+        Path("build/Old.class").touch()
+        self.prod.with_suffix(".java").touch()
+        with self.assertRaisesRegex(RuntimeError, "probe"):
+            with staging.stage("shared") as repo:
+                outputs = {p.relative_to(repo).as_posix(): p.read_bytes() for p in repo.rglob("*") if p.is_file()}
+                self.assertEqual(outputs, {"build/classes/demo/Shared.class": self.prod.read_bytes(),
+                                           "build/classes/demo/Suite.class": self.test.read_bytes()})
+                raise RuntimeError("probe")
+        self.assertFalse(repo.exists())
+        self.assertTrue(Path("build/Old.class").exists())
+
+    def test_shared_test_apk_and_separate_target(self):
+        for suite in ("app", "journeys", "e2e"):
+            with staging.stage(suite) as repo:
+                names = {p.stem for p in repo.rglob("*.class")}
+                self.assertEqual(names, {"Shared", "Target", "Instrument", "Fixture"} if suite == "e2e"
+                                 else {"Shared", "App", "Suite", "Trip"})
+        self.journey.unlink()
+        self.reject("app")
+        self.reject("journeys")
+
+    def reject(self, suite="shared"):
+        with self.assertRaises((ValueError, OSError)):
+            with staging.stage(suite):
+                self.fail("invalid input reached Axiom")
+
+    def test_duplicates_redirects_and_invalid_bytecode(self):
+        for cls in ("Shared", "Suite"):
+            duplicate = bytecode("shared", "demo/" + cls)
+            self.reject()
+            duplicate.unlink()
+        self.prod.unlink()
+        self.reject()
+        self.prod.symlink_to(self.test.resolve())
+        self.reject()
+        self.prod.unlink()
+        self.prod.write_bytes(b"bad")
+        self.reject()
+        self.prod.write_bytes(self.test.read_bytes())
+        self.prod.parent.rename(self.prod.parent.with_name("other"))
+        self.prod.parent.symlink_to("other")
+        self.reject()
+
+    def test_invalid_suite_and_runtime(self):
+        self.reject("../app")
+        original = self.lock.read_text()
+        for replacement in ("", ":../app", ":shared@test", ":shared\n:shared", ":unknown"):
+            self.lock.write_text(original.replace("[runtime :app@androidTest debug]\n:app\n:shared",
+                                                  "[runtime :app@androidTest debug]\n:app\n" + replacement))
+            self.reject("app")
+        self.lock.write_text(original + "\n[runtime :shared debug]")
+        self.reject()
