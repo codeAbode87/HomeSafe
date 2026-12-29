@@ -126,3 +126,68 @@ class HostParityWorkflow(unittest.TestCase):
             self.assertIn("path: ${{ runner.temp }}/" + source + ".json", export)
             self.assertIn("name: host-" + source + "-${{ github.run_attempt }}", export)
             self.assertIn(f'"$RUNNER_TEMP/{source}/{source}.json"', shadow)
+
+    def test_host_artifacts_only_after_an_attempt_and_successful_staging(self):
+        host = NATIVE.split("      - name: Build and run all Android host and JVM server tests", 1)[1]
+        host, stage = host.split("      - name: Stage native host diagnostics\n", 1)
+        self.assertIn("id: hosts\n", host)
+        self.assertLess(host.index("tandoor build :androidApp"), host.index('touch "$RUNNER_TEMP/native-host-started"'))
+        self.assertLess(host.index('touch "$RUNNER_TEMP/native-host-started"'), host.index("attempted=true"))
+        self.assertLess(host.index("attempted=true"), host.index("tandoor test --variant debug"))
+        stage, upload = stage.split("      - uses: actions/upload-artifact@", 1)
+        self.assertIn("id: junit\n", stage)
+        self.assertIn("if: ${{ !cancelled() && github.event_name == 'pull_request' && "
+                      "steps.hosts.outputs.attempted == 'true' }}", stage)
+        upload = upload.split("\n      - ", 1)[0]
+        self.assertIn("if: ${{ !cancelled() && steps.junit.outcome == 'success' && "
+                      "steps.junit.outputs.ready == 'true' }}", upload)
+        self.assertIn("name: native-host-junit-${{ github.run_attempt }}", upload)
+        self.assertIn("path: ${{ runner.temp }}/native-host-junit/*@test/results/TEST-*.xml\n", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertIn("retention-days: 7", upload)
+        gradle = CI.split("          name: unit-test-reports\n", 1)[0].rsplit("      - uses:", 1)[1]
+        self.assertIn("if: ${{ always() && steps.plan.outputs.plan != 'native' }}", gradle)
+
+    def test_native_xml_staging_filters_payloads_and_rejects_stale_or_redirected_reports(self):
+        step = NATIVE.split("      - name: Stage native host diagnostics\n", 1)[1].split("\n      - ", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        for mode in ("fresh", "empty", "stale", "symlink", "hardlink"):
+            with self.subTest(mode=mode), TemporaryDirectory() as temp:
+                root = Path(temp)
+                marker = root / "native-host-started"
+                marker.touch()
+                output = root / "outputs"
+                report = Path("shared@test/results/TEST-Example.xml")
+                path = root / ".tandoor/debug" / report
+                path.parent.mkdir(parents=True)
+                (path.parent / "private.log").write_text("private-content")
+                if mode != "empty":
+                    path.write_text(
+                        '<testsuite name="Example" tests="1" failures="1" hostname="private-content">'
+                        '<properties><property name="secret" value="private-content"/></properties>'
+                        '<testcase classname="Example" name="broken" time="1">'
+                        '<failure type="java.lang.AssertionError" message="private-content">'
+                        'private-content\n  at Example.broken(Example.kt:7)\n</failure>'
+                        '<system-err>private-content</system-err></testcase>'
+                        '<system-out>private-content</system-out></testsuite>')
+                if mode == "stale":
+                    os.utime(path, (1, 1))
+                elif mode == "symlink":
+                    target = path.rename(root / "other.xml")
+                    path.symlink_to(target)
+                elif mode == "hardlink":
+                    (root / "other.xml").hardlink_to(path)
+                result = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True,
+                                        env=dict(os.environ, RUNNER_TEMP=temp, GITHUB_OUTPUT=str(output)))
+                self.assertEqual(result.returncode == 0, mode in ("fresh", "empty"), result.stderr)
+                self.assertNotIn(b"private-content", result.stdout + result.stderr)
+                self.assertEqual(output.read_text(), "ready=true\n" if mode == "fresh" else "")
+                staged = root / "native-host-junit"
+                files = [p.relative_to(staged) for p in staged.rglob("*") if p.is_file()]
+                self.assertEqual(files, [report] if mode == "fresh" else [])
+                if mode == "fresh":
+                    xml = (staged / report).read_text()
+                    self.assertNotIn("private-content", xml)
+                    self.assertIn('classname="Example"', xml)
+                    self.assertIn('type="java.lang.AssertionError"', xml)
+                    self.assertIn('at Example.broken(Example.kt:7)', xml)
