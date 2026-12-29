@@ -233,10 +233,16 @@ the pull request.
 ## Release bundle fixture
 
 The [Android comparison](../.github/workflows/tandoor.yml) runs
-`release-fixture` on same-repository PRs that touch its workflow or
-comparison scripts, and on manual runs from protected `main`. It compares
+`release-fixture` on same-repository PRs that touch the comparison
+workflows, scripts, Google Services helpers, Android app build script or
+version catalog. It also runs manually from protected `main`. It compares
 Gradle and Tandoor release AABs and R8 outputs using the public debug key.
 The job has no release credentials and uploads no bundles or reports.
+
+The disposable checkouts use a synthetic `androidApp/google-services.json`
+with the debug client first. Both Gradle and Tandoor must generate the
+release client's resource values. This tests client selection without
+contacting Firebase or establishing that push notifications work.
 
 Gradle runs for the strict release import and the independent reference
 build. A fresh checkout of the same commit receives only the imported
