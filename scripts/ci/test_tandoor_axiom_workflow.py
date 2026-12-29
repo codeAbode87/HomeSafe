@@ -21,7 +21,12 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("'.github/workflows/tandoor-axiom.yml'", WORKFLOW)
         self.assertIn("'scripts/ci/tandoor_axiom*.py'", WORKFLOW)
         self.assertIn("permissions:\n  contents: read\n\n", WORKFLOW)
-        self.assertIn("runs-on: ubuntu-24.04", WORKFLOW)
+        self.assertIn("  inventory:\n    if: github.event_name == 'workflow_dispatch' || "
+                      "github.event.pull_request.head.repo.full_name == github.repository\n"
+                      "    runs-on: ubuntu-24.04", WORKFLOW)
+        for path in ("bin/axiom", "libexec/axiom-agent-all.jar", "libexec/axiom-boot.jar"):
+            self.assertIn(f'"$AXIOM_HOME/{path}"', WORKFLOW)
+        self.assertIn('AXIOM_HOME="$AXIOM_HOME"', SCRIPT)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
@@ -133,6 +138,14 @@ echo "$stage" >> "$AXIOM_HOME/log"
                     result = subprocess.run(["bash", "-c", script], cwd=root, env=env,
                                             input="parent input", capture_output=True, text=True)
                     self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
+                    failures = {
+                        "missing": "unchanged selection validation", "failed": "unchanged selection",
+                        "stale": "Application revision mismatch", "miss": "edited selection validation",
+                        "symlink": "unchanged selection validation", "truncated": "Inventory script did not complete",
+                    }
+                    if mode in failures:
+                        self.assertIn("::error::", result.stdout)
+                        self.assertIn(failures[mode], result.stdout)
                     self.assertNotIn("private test name", result.stdout + result.stderr)
                     self.assertFalse(list(root.glob("host-inventory.*")))
                     stages = (tools / "log").read_text().splitlines()
