@@ -53,7 +53,8 @@ def checks(paths):
                             "scripts/ci/apksim-device-tests.py", ".github/workflows/apksim.yml")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
-        if (path in (".github/workflows/tandoor-preview.yml", "androidApp/proguard-rules.pro",
+        if (path in (".github/workflows/tandoor-preview.yml", ".github/workflows/preview-apk.yml",
+                     "scripts/ci/test_tandoor_preview_delivery.py", "androidApp/proguard-rules.pro",
                      "scripts/ci/preview_notifications.py")
                 or path.startswith("androidApp/src/preview/")
                 or (path.startswith("scripts/ci/") and name.endswith("tandoor_preview.py"))):
