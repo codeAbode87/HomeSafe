@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 from scripts.ci.tandoor_services_locked import stage_locked
 
 
-ENGINE_SHA = "4a4d6b99694928f16d0de7ba0a8f02c45617fbc1"
+ENGINE_SHA = "2f0e06d958e520fa68a50af846f1b04b5dbe5c55"
 PACKAGE = "com.meticulouscreations.homesafe"
 PROJECT = {"project_number": "123456789", "project_id": "synthetic"}
 GRADLE = Path("reference/androidApp/build/generated/res/processDebugGoogleServices/values/values.xml")

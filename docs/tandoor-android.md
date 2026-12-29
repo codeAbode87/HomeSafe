@@ -427,7 +427,7 @@ They do not establish offline operation or a Gradle-free import.
 
 After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
 to generate split APKs from both bundles with one disposable signing key.
-Tandoor `32dac236` compares split inventories, signatures, launchers and
+The pinned Tandoor compares split inventories, signatures, launchers and
 native libraries for arm64-v8a on API 36 and x86_64 on API 34, both at
 480 dpi in English. This local comparison neither installs the APKs nor
 tests Play delivery or Play App Signing.
