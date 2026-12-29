@@ -135,3 +135,20 @@ machine paths and sensitive values before committing. Never commit .tandoor/.
 The manual Android comparison checks the tracked debug model separately.
 Its Gradle reference builds and the signed comparison import fresh models
 inside disposable clones. A successful debug build does not qualify a release.
+
+## Preview APK delivery
+
+Add the `preview-apk` label to an open PR in this repository. The
+[preview workflow](../.github/workflows/preview-apk.yml) builds its merge
+commit on labeling, reopening and subsequent pushes. The read-only
+[comparison](../.github/workflows/tandoor-preview.yml) imports the preview
+model, compares the Gradle and Tandoor release APKs signed with the shared
+public debug key, and checks first frames and offline notifications in
+headless apksim. Ordinary comparison jobs verify the exported Tandoor APK
+and discard it privately.
+
+For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
+A separate publisher without a checkout checks its SHA-256 and confirms
+the PR is still open, labeled and at the same head before replacing the
+`preview-pr<N>` prerelease. The tag points to that PR head. This workflow
+uses no Play signing credentials and does not publish to Play.
