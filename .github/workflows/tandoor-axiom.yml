@@ -48,6 +48,10 @@ jobs:
           mode: install
           version: v0.14.0
 
+      - name: Test Axiom inventory and replay checks
+        working-directory: app
+        run: python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_axiom*.py'
+
       - name: Verify tools and build the pinned engine
         working-directory: tandoor/engine
         run: |
@@ -128,6 +132,8 @@ jobs:
             python3 -B scripts/ci/tandoor_axiom_control.py "$1" "$scratch"
           }
           select_tests unchanged prepared
+          stage='unchanged suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py unchanged "$scratch"
           echo 'Checking selection after a controlled production edit'
           stage='controlled edit'
           python3 -B scripts/ci/tandoor_axiom_control.py edit "$scratch"
@@ -136,8 +142,12 @@ jobs:
           stage='edited inventory comparison'
           check_preparation "$scratch/edited.tsv" "$scratch/edited.json"
           select_tests edited edited
+          stage='edited suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py edited "$scratch"
           stage='selected test execution'
           python3 -B scripts/ci/tandoor_axiom_execution.py "$scratch" > "$scratch/execution.log"
+          stage='clean suite execution'
+          python3 -B scripts/ci/tandoor_axiom_suite.py clean "$scratch"
           echo 'Verified selected test execution after the controlled edit'
           touch "$scratch/inventory-complete"
           CHECK
