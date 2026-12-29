@@ -404,7 +404,7 @@ class CheckoutAndTandoorTests(unittest.TestCase):
 
     MODEL = {
         "tandoor.xdl": 'project { name "HomeSafe" }\n',
-        "androidApp/tandoor.xdl": "androidApplication {\n  buildTypes [\n    preview: { like :release },\n  ]\n}\n",
+        "androidApp/tandoor.xdl": "androidApplication {}\n",
         "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
     }
 
@@ -432,8 +432,8 @@ class CheckoutAndTandoorTests(unittest.TestCase):
                 with self.assertRaisesRegex(kp.Blocked, "credential"):
                     kp.checkout(src, work / f"dest{idx}", dict(os.environ), kp.head_commit(src, dict(os.environ)))
 
-    def test_model_must_be_hand_owned_complete_and_hold_the_preview_type(self):
-        lock, app = self.MODEL["tandoor.lock"], self.MODEL["androidApp/tandoor.xdl"]
+    def test_model_must_be_hand_owned_and_complete(self):
+        lock = self.MODEL["tandoor.lock"]
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp).resolve()
             for idx, change in enumerate((
@@ -443,7 +443,6 @@ class CheckoutAndTandoorTests(unittest.TestCase):
                 {"tandoor.lock": None},
                 {"tandoor.xdl": None},
                 {"androidApp/tandoor.xdl": None},
-                {"androidApp/tandoor.xdl": app.replace("preview: {", "release: {")},
             )):
                 with self.subTest(change=change):
                     src = work / f"src{idx}"
@@ -731,7 +730,7 @@ class GateOrchestrationTests(unittest.TestCase):
             "gradle/wrapper/gradle-wrapper.properties": "fixture",
             "tandoor.lock": "[libraries]\n\n[import scope]\nandroid\n",
             "tandoor.xdl": 'project { defaultVariant "debug" }\n',
-            "androidApp/tandoor.xdl": "androidApplication {\n  buildTypes [\n    preview: { like :release },\n  ]\n}\n",
+            "androidApp/tandoor.xdl": "androidApplication {}\n",
         }
         for rel, content in files.items():
             p = src / rel

@@ -1798,9 +1798,8 @@ def _tracked_model(root, env):
         raise Blocked("incomplete preview model")
     lock = files["tandoor.lock"]
     # An import record would tie the lock to a Gradle import of one variant.
-    if (b"[import]" in lock or b"[gaps]" in lock or b"\n[import scope]\nandroid\n" not in lock
-            or b"\n    preview: {" not in files["androidApp/tandoor.xdl"]):
-        raise Blocked("the tracked model does not hold the preview build type")
+    if b"[import]" in lock or b"[gaps]" in lock or b"\n[import scope]\nandroid\n" not in lock:
+        raise Blocked("the tracked lock is not a hand-owned Android lock")
     return files
 
 
