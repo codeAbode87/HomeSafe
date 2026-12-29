@@ -1,0 +1,225 @@
+"""Compare HomeSafe's apksim executions in clean checkouts at the same SHA.
+
+Export immediately after a successful run into a fresh results directory.
+Selected runs replay the runner's class filters against native results. They
+only establish coverage of the executed subset. E2E process isolation differs
+by design and Axiom recording adds an agent, so report these separately.
+"""
+import argparse
+from collections import Counter
+from contextlib import redirect_stdout
+import hashlib
+import importlib.util
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+if __package__:
+    from .tandoor_device_apks import suites
+    from .tandoor_host_parity import read_json, require
+else:
+    from tandoor_device_apks import suites
+    from tandoor_host_parity import read_json, require
+
+
+REFERENCE = ("all", "record", "fallback", "select")
+SPEC = importlib.util.spec_from_file_location("apksim_device_tests", Path(__file__).with_name("apksim-device-tests.py"))
+runner = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(runner)
+
+
+def digest(name):
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
+def inventory():
+    root = Path.cwd().resolve()
+    names = set(suites(root, (root / "tandoor.lock").read_text()))
+    require(not names.intersection({"journeys", "e2e"}))
+    return sorted((names - {"androidApp"}) | {"journeys", "e2e"})
+
+
+def filters(names, results):
+    # The runner expands requests to classes or whole suites when necessary.
+    # Replay its decision while the compiled class directories still exist.
+    baseline = Path(".axiom/device/suites.tsv")
+    selected = results / "selected.txt"
+    require(not selected.is_symlink() and not baseline.is_symlink())
+    inputs = [(name, "", "", []) for name in names]
+    try:
+        with redirect_stdout(io.StringIO()):
+            chosen, _ = runner.only_selected(inputs, selected, baseline)
+    except SystemExit:
+        raise ValueError("Invalid selection") from None
+    scope = {}
+    for name, _, _, args in chosen:
+        tokens = []
+        if args:
+            require(args[:2] == ["-e", "class"] and args[2])
+            # class_argument escapes backslashes and commas in parameter names.
+            parts = re.findall(r"(?:\\.|[^,\\])+", args[2])
+            require(",".join(parts) == args[2])
+            tokens = [digest(re.sub(r"\\([,\\])", r"\1", part)) for part in parts]
+        scope[name] = tokens
+    require(scope.get("e2e") == [])
+    return scope
+
+
+def read_suite(path):
+    require(path.is_file() and not path.is_symlink())
+    suite = ET.parse(path).getroot()
+    require(suite.tag == "testsuite" and suite.get("name") == "apksim")
+    require(all(node.tag in ("properties", "testcase") for node in suite))
+    require(all(suite.get(key, "0") == "0" for key in ("disabled", "errors")))
+    require(suite.get("skipped") == "0")
+    rows = []
+    for case in suite.findall("testcase"):
+        cls, method = case.get("classname"), case.get("name")
+        require(cls and cls.strip() and not cls.startswith("(") and "#" not in cls and method and method.strip())
+        require("status" not in case.attrib and "disabled" not in case.attrib)
+        require(all(node.tag in ("failure", "properties", "system-out", "system-err") for node in case))
+        require(len(case.findall("failure")) <= 1)
+        # Match instrument.py's died(): an isolated retry cannot prove
+        # that a crashed or timed-out invocation actually completed.
+        messages = [text for node in case.findall("failure") for text in (node.get("message", ""), node.text or "")]
+        # instrument.py emits the retry count and first failure together.
+        # The message can be empty, but its property must still be present.
+        attempts = case.findall("./properties/property[@name='apksim.retried']")
+        shared = case.findall("./properties/property[@name='apksim.shared_failure']")
+        require(len(attempts) == len(shared) <= 1)
+        retries = 0
+        if attempts:
+            value = attempts[0].get("value", "")
+            require(re.fullmatch("[1-9][0-9]*", value) and "value" in shared[0].attrib)
+            retries = int(value)
+            messages.append(shared[0].attrib["value"])
+        require(not any(msg.startswith(("apksim ", "not run:", "timed out ")) for msg in messages))
+        rows.append((cls, cls + "#" + method, case.find("failure") is not None, retries))
+    require(rows and suite.get("tests") == str(len(rows)))
+    require(suite.get("failures") == str(sum(row[2] for row in rows)))
+    return rows
+
+
+def collect(plan, sha, results):
+    require(plan in (*REFERENCE, "native") and results.is_dir() and not results.is_symlink())
+    names = inventory()
+    scope = filters(names, results) if plan == "select" else {name: [] for name in names}
+    summary = results / "results.json"
+    require(not summary.is_symlink())
+    outcomes = {}
+    reports = {}
+    expected = set()
+    for name in scope:
+        first = results / f"{name}.xml"
+        expected.add(first)
+        rows = read_suite(first)
+        failures = [key for _, key, failed, _ in rows if failed]
+        reruns = {}
+        if failures:
+            require(len(failures) <= runner.MAX_RERUNS and len(set(failures)) == len(failures))
+            retry = results / f"{name}-rerun.xml"
+            expected.add(retry)
+            repeated = read_suite(retry)
+            require(Counter(row[1] for row in repeated) == Counter(failures))
+            for _, key, failed, attempts in repeated:
+                require(not failed)
+                reruns[key] = attempts
+        cases = []
+        for cls, key, failed, attempts in rows:
+            # results.json loses duplicates. Retain all occurrences from XML,
+            # rejecting collisions where the summary could hide a failure.
+            outcome = "flaky" if failed else "passed"
+            require(outcomes.setdefault(key, outcome) == outcome)
+            cases.append([digest(cls), digest(key), attempts, reruns[key] if failed else None])
+        reports[name] = sorted(cases)
+    require(set(results.glob("*.xml")) == expected and read_json(summary) == outcomes)
+    return dict(version=1, sha=sha, plan=plan, inventory=names, filters=scope, reports=reports)
+
+
+def validate(data, sha, plans):
+    require(set(data) == {"version", "sha", "plan", "inventory", "filters", "reports"})
+    require(type(data["version"]) is int and data["version"] == 1 and data["sha"] == sha and data["plan"] in plans)
+    names, scope, reports = data["inventory"], data["filters"], data["reports"]
+    require(names == sorted(set(names)) and {"core-model", "core-data", "shared", "app", "e2e", "journeys"} <= set(names))
+    require(isinstance(scope, dict) and isinstance(reports, dict) and reports.keys() == scope.keys() <= set(names))
+    require(scope.get("e2e") == [])
+    if data["plan"] != "select":
+        require(scope == {name: [] for name in names})
+    for name, rows in reports.items():
+        require(isinstance(rows, list) and rows)
+        tokens = scope[name]
+        require(isinstance(tokens, list) and len(tokens) == len(set(tokens)))
+        seen = set()
+        for row in rows:
+            require(isinstance(row, list) and len(row) == 4)
+            cls, key, first, retry = row
+            require(all(re.fullmatch("[0-9a-f]{64}", value) for value in (cls, key)))
+            require(type(first) is int and first >= 0 and (retry is None or type(retry) is int and retry >= 0))
+            require(not tokens or cls in tokens or key in tokens)
+            seen.update((cls, key))
+        require(set(tokens) <= seen)
+
+
+def compare(native, reference, sha):
+    validate(native, sha, ("native",))
+    validate(reference, sha, REFERENCE)
+    require(native["inventory"] == reference["inventory"])
+    counts = Counter()
+    for name, rows in reference["reports"].items():
+        wanted = set(reference["filters"][name])
+        actual = [row for row in native["reports"][name] if not wanted or row[0] in wanted or row[1] in wanted]
+        expected_ids = Counter(tuple(row[:2]) for row in rows)
+        actual_ids = Counter(tuple(row[:2]) for row in actual)
+        counts["missing"] += sum((expected_ids - actual_ids).values())
+        counts["extra"] += sum((actual_ids - expected_ids).values())
+        counts["isolation_diff" if name == "e2e" else "observed"] += sum((expected_ids & actual_ids).values())
+        for label, cases in (("native", actual), ("reference", rows)):
+            counts[label + "_retried"] += sum(first > 0 or retry is not None for _, _, first, retry in cases)
+        if expected_ids == actual_ids:
+            counts["retry_diff"] += sum((Counter(map(tuple, actual)) - Counter(map(tuple, rows))).values())
+    counts["outside_scope"] = sum(map(len, native["reports"].values())) - counts["observed"] - counts["isolation_diff"] - counts["extra"]
+    return counts
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True, dest="command")
+    export = commands.add_parser("export")
+    export.add_argument("--plan", choices=(*REFERENCE, "native"), required=True)
+    export.add_argument("--results", type=Path, default=Path("apksim-results"))
+    export.add_argument("--out", type=Path, required=True)
+    check = commands.add_parser("compare")
+    check.add_argument("--plan", choices=REFERENCE)
+    check.add_argument("--native", type=Path, required=True)
+    check.add_argument("--reference", type=Path, required=True)
+    for command in (export, check):
+        command.add_argument("--sha", required=True)
+    args = parser.parse_args(argv)
+    try:
+        require(re.fullmatch("[0-9a-f]{40}", args.sha))
+        if args.command == "export":
+            head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL)
+            require(head.strip() == args.sha)
+            report = collect(args.plan, args.sha, args.results)
+            validate(report, args.sha, (args.plan,))
+            with args.out.open("x") as output:
+                json.dump(report, output, sort_keys=True)
+            print(f"Exported {len(report['reports'])} device suites ({args.plan})")
+        else:
+            reference = read_json(args.reference)
+            require(args.plan is None or reference["plan"] == args.plan)
+            counts = compare(read_json(args.native), reference, args.sha)
+            print(f"Device coverage ({reference['plan']}, native E2E isolated):", json.dumps(counts, sort_keys=True))
+            return int(bool(counts["missing"] or counts["extra"] or counts["retry_diff"]))
+    except (OSError, subprocess.SubprocessError, ET.ParseError, ValueError, TypeError, AttributeError, KeyError, IndexError):
+        print("Device comparison blocked by invalid, stale or incomplete evidence", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

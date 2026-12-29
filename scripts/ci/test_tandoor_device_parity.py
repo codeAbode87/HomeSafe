@@ -1,0 +1,206 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from scripts.ci import tandoor_device_parity as parity
+
+
+SHA = "a" * 40
+OUT = Path("apksim-results")
+
+
+def write(name, entries):
+    rows = []
+    for cls, method, body in entries:
+        rows.append(f'<testcase classname="{cls}" name="{method}">{body}</testcase>')
+    failures = sum("<failure" in row for row in rows)
+    (OUT / f"{name}.xml").write_text(
+        f'<testsuite name="apksim" tests="{len(rows)}" failures="{failures}" skipped="0">'
+        '<properties><property name="apksim.run.cores" value="4"/></properties>'
+        + "".join(rows) + "</testsuite>")
+
+
+class DeviceParity(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.enterContext(contextlib.chdir(tmp.name))
+        OUT.mkdir()
+        modules = ("shared", "app", "core-model", "core-data", "androidApp")
+        Path("tandoor.lock").write_text("[import scope]\nandroid\n" +
+                                        "".join(f"[compile :{m}@androidTest debug]\n" for m in modules))
+        for module in modules:
+            Path(module).mkdir()
+            Path(module, "tandoor.xdl").touch()
+        self.rows = {name: [("Private" + name, "first", "")] for name in parity.inventory()}
+        self.rows["shared"] += [("Privateshared", "second", "")] * 2
+        self.save()
+
+    def save(self):
+        for path in OUT.glob("*.xml"):
+            path.unlink()
+        summary = {}
+        for name, entries in self.rows.items():
+            write(name, entries)
+            for cls, method, body in entries:
+                summary[f"{cls}#{method}"] = "flaky" if "<failure" in body else "passed"
+        (OUT / "results.json").write_text(json.dumps(summary))
+
+    def export(self, plan="native"):
+        return parity.collect(plan, SHA, OUT)
+
+    def test_full_reference_and_e2e_isolation(self):
+        native = self.export()
+        self.assertNotIn("Private", json.dumps(native))
+        for plan in ("fallback", "record", "all"):
+            counts = parity.compare(native, self.export(plan), SHA)
+            self.assertEqual((counts["observed"], counts["isolation_diff"], counts["outside_scope"]), (7, 1, 0))
+        self.rows["shared"].pop()
+        self.save()
+        self.assertEqual(parity.compare(native, self.export("fallback"), SHA)["extra"], 1)
+
+    def select(self, selected, methods=b"first second", always=False):
+        code = Path("shared/build/classes/kotlin/android/deviceTest/Privateshared.class")
+        code.parent.mkdir(parents=True, exist_ok=True)
+        code.write_bytes(methods)
+        (OUT / "selected.txt").write_text(selected)
+        baseline = Path(".axiom/device/suites.tsv")
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        kind = "always" if always else "witness"
+        baseline.write_text(f"Privateshared#first\tshared\t{kind}\nPrivateshared#second\tshared\twitness\n")
+        self.rows = {name: rows for name, rows in self.rows.items() if name in ("shared", "e2e")}
+
+    def test_empty_selection_still_checks_all_e2es(self):
+        native = self.export()
+        self.select("")
+        del self.rows["shared"]
+        self.save()
+        counts = parity.compare(native, self.export("select"), SHA)
+        self.assertEqual((counts["outside_scope"], counts["isolation_diff"]), (7, 1))
+        self.rows["e2e"].append(("Another", "test", ""))
+        self.save()
+        self.assertEqual(parity.compare(native, self.export("select"), SHA)["missing"], 1)
+
+    def test_selected_or_always_method_and_unrequested_cases(self):
+        native = self.export()
+        self.select("", always=True)
+        self.save()
+        with self.assertRaises(ValueError):
+            parity.compare(native, self.export("select"), SHA)
+        self.rows["shared"] = self.rows["shared"][:1]
+        self.save()
+        for selected in ("", "Privateshared#first"):
+            (OUT / "selected.txt").write_text(selected)
+            counts = parity.compare(native, self.export("select"), SHA)
+            self.assertEqual((counts["observed"], counts["extra"], counts["outside_scope"]), (1, 0, 6))
+
+    def test_whole_class_and_whole_suite_fallback(self):
+        native = self.export()
+        for methods in (b"Lorg/junit/Test;", b""):
+            self.select("Privateshared#removed", methods)
+            self.save()
+            counts = parity.compare(native, self.export("select"), SHA)
+            self.assertEqual(counts["observed"], 3)
+            self.assertEqual(counts["extra"], 0)
+        self.rows["shared"].pop()
+        self.save()
+        self.assertEqual(parity.compare(native, self.export("select"), SHA)["extra"], 1)
+
+    def test_recovery_requires_an_exact_retry_and_preserves_internal_retries(self):
+        native = self.export()
+        self.rows["app"] = [("Privateapp", "first", "<failure>private crash</failure>")]
+        self.save()
+        with self.assertRaises(ValueError):
+            self.export()
+        for invalid in (("Privateapp", "first", "<failure/>"), ("(run)", "first", ""),
+                        ("Other", "first", ""), ("Privateapp", "first", "<skipped/>")):
+            write("app-rerun", [invalid])
+            with self.assertRaises(ValueError):
+                self.export()
+        write("app-rerun", [("Privateapp", "first", "")])
+        report = self.export("fallback")
+        counts = parity.compare(native, report, SHA)
+        self.assertEqual((counts["reference_retried"], counts["retry_diff"]), (1, 1))
+        write("app-rerun", [("Privateapp", "first",
+                             '<properties><property name="apksim.retried" value="2"/>'
+                             '<property name="apksim.shared_failure" value="assertion"/></properties>')])
+        self.assertEqual(parity.compare(self.export(), report, SHA)["retry_diff"], 1)
+
+    def test_internal_retry_requires_paired_evidence_on_initial_and_rerun(self):
+        attempts = '<property name="apksim.retried" value="2"/>'
+        failure = '<property name="apksim.shared_failure" value="assertion"/>'
+        for rerun in (False, True):
+            name = "app-rerun" if rerun else "app"
+            if rerun:
+                self.rows["app"] = [("Privateapp", "first", "<failure>assertion</failure>")]
+                self.save()
+            for properties in (attempts, failure, attempts * 2 + failure, attempts + failure * 2,
+                               attempts + '<property name="apksim.shared_failure"/>',
+                               attempts + failure.replace("assertion", "apksim exited (1)")):
+                with self.subTest(name=name, properties=properties):
+                    write(name, [("Privateapp", "first", f"<properties>{properties}</properties>")])
+                    with self.assertRaises(ValueError):
+                        self.export()
+            write(name, [("Privateapp", "first", f"<properties>{attempts}{failure}</properties>")])
+            report = self.export()
+            self.assertEqual(report["reports"]["app"][0][2:], [0, 2] if rerun else [2, None])
+            self.assertNotIn("assertion", json.dumps(report))
+
+    def test_process_death_cannot_be_reclassified_as_an_assertion_flake(self):
+        for message in ("apksim exited (1)", "timed out after 30 s", "not run: process died"):
+            self.rows["shared"] = [("Private", "first", f'<failure message="{message}"/>')]
+            self.save()
+            write("shared-rerun", [("Private", "first", "")])
+            with self.assertRaises(ValueError):
+                self.export()
+
+    def test_rejects_crash_incomplete_skip_and_failure(self):
+        for invalid in ([], [("(listing)", "first", "")], [("Privateapp", "first", "<skipped/>")],
+                        [("Privateapp", "", "")], [("Privateapp", "first", "<error/>")]):
+            write("app", invalid)
+            with self.assertRaises(ValueError):
+                self.export()
+        self.save()
+        path = OUT / "app.xml"
+        path.write_text(path.read_text().replace('tests="1"', 'tests="2"'))
+        with self.assertRaises(ValueError):
+            self.export()
+
+    def test_stale_missing_duplicate_and_redirected_evidence(self):
+        native = self.export()
+        for fields in (dict(sha="0" * 40), dict(plan="native"), dict(reports={}), dict(filters={})):
+            with self.assertRaises(ValueError):
+                parity.compare(native, dict(self.export("record"), **fields), SHA)
+        write("e2e-rerun", self.rows["e2e"])
+        with self.assertRaises(ValueError):
+            self.export()
+        self.save()
+        path = OUT / "app.xml"
+        path.rename("old.xml")
+        with self.assertRaises(ValueError):
+            self.export()
+        path.symlink_to(Path("old.xml").resolve())
+        with self.assertRaises(ValueError):
+            self.export()
+        self.save()
+        for invalid in ("{}", '{"a":"passed","a":"passed"}'):
+            (OUT / "results.json").write_text(invalid)
+            with self.assertRaises(ValueError):
+                self.export()
+
+    def test_cli_and_redaction(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            with patch.object(parity.subprocess, "check_output", return_value=SHA):
+                for plan in ("native", "fallback"):
+                    self.assertEqual(parity.main(["export", "--plan", plan, "--sha", SHA, "--out", plan]), 0)
+                write("app", [("Privateapp", "first", "<error/>")])
+                self.assertEqual(parity.main(["export", "--plan", "record", "--sha", SHA, "--out", "record"]), 1)
+            args = ["compare", "--sha", SHA, "--native", "native", "--reference", "fallback"]
+            self.assertEqual(parity.main(args), 0)
+            self.assertEqual(parity.main(args + ["--plan", "select"]), 1)
+        self.assertNotIn("private", output.getvalue().lower())
