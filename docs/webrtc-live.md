@@ -175,12 +175,20 @@ meant, raise `MAX_MORE_CLASSES` in the same pull request.
 A run that breaks before sign-in is taken once more. One that signs in and draws no camera within a minute fails
 the job. Either way it is in the summary.
 
-On a push to main the base is the commit main was at before. The base's APK is not rebuilt when main's own run
-already built it: each run on main keeps its APK in the Actions cache under a hash of the files that can reach
-it (`scripts/ci/startup-inputs.py --apk`). A pull request's runs keep theirs too, so a later push that changes none
-of those files takes the APK from there; it is launched and compared all the same. The
-medians land in the job summary; the raw runs (`runs.jsonl`), the app's logs and, when a run failed, the screen
-and logcat are in the `startup-perf` artifact.
+On same-repository pull requests that need a comparison, `scripts/ci/tandoor_startup.py` builds the
+exact base commit and the PR merge commit with the same pinned Tandoor engine. Gradle supplies
+each revision's Android model and builds the fake Frigate server. Tandoor assembles both APKs
+from fresh, checked locks. Neither APK is read from or saved to the Actions APK cache. A failure
+on either side stops the comparison. The separate `tandoor-benchmark.yml` workflow compares
+Gradle and Tandoor builds of a single commit.
+
+Pushes to main, fork pull requests and manual runs use Gradle for both APKs. On main, the base
+is the commit before the push. Gradle runs can reuse a cached APK keyed by its inputs
+(`scripts/ci/startup-inputs.py --apk`) and the build script. Both APKs still run on the same
+runner when the comparison is required.
+
+The medians land in the job summary. The `startup-perf` artifact contains the raw runs
+(`runs.jsonl`), the app's logs and, for failed runs, the screen and logcat.
 
 **What it can and can't see.** The app runs on HotSpot, so nothing here is a phone's time, and ART, Baseline
 Profiles, the GPU and the system's side of a launch are out of sight

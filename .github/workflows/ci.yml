@@ -463,8 +463,8 @@ jobs:
 
   # On main: whether this exact code already passed ci-green on its pull request
   # (scripts/ci/already-tested.sh). It has when main didn't move between that CI run and the
-  # merge, and then the launch comparison and iOS aren't run a second time on it: the iOS jobs are skipped, and
-  # startup-perf only keeps this commit's benchmark APK for the pull requests based on it. The other
+  # merge, and then the iOS jobs are skipped. Main still compares Gradle-built APKs because
+  # a PR may have used Tandoor for the launch comparison. The other
   # jobs run either way: they keep the Gradle cache that every other branch reads up to date, and
   # unit-tests and android-ui, of which a pull request runs only the tests it can reach, run them all
   # and record what the pull requests select theirs by. Anything else (a pull request, a
@@ -548,14 +548,15 @@ jobs:
     name: Cold launch vs base (apksim)
     needs: already-tested
     runs-on: ${{ vars.ANDROID_BUILD_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: 180
     env:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ALREADY_TESTED: ${{ needs.already-tested.outputs.skip }}
+      NATIVE_PAIR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -571,8 +572,6 @@ jobs:
             fi
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          # compare: whether to launch both. Not on a main whose pull request
-          # already did (see already-tested); this commit's APK is still built and kept below.
           if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
             if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
               echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
@@ -580,31 +579,28 @@ jobs:
               echo "build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # What each APK is made of, which is what the kept ones are stored by.
-            HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
-            BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
-            echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
-            echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            if [ "$ALREADY_TESTED" = "true" ]; then
-              echo "::notice::Its pull request already compared this tree's cold launch; this only keeps its benchmark APK."
-              echo "compare=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "compare=true" >> "$GITHUB_OUTPUT"
+            # Never reuse a timing verdict across the two build engines.
+            if [ "$NATIVE_PAIR" != true ]; then
+              HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
+              BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
+              echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
+              echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
             fi
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "compare=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::No base commit to compare against ($BASE_SHA); nothing to gate."
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "compare=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         if: steps.base.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
-        if: steps.base.outputs.build == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -629,12 +625,57 @@ jobs:
         if: steps.base.outputs.compare == 'true'
         run: docker pull --quiet "$APKSIM_IMAGE" > pull.log 2>&1 &
 
+      # Build the same benchmarkRelease variant from both commits with one engine.
+      # Keep the second checkout outside the app before cloning either revision.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: .startup-engine-${{ github.run_id }}
+          persist-credentials: false
+
+      - name: Build both benchmark APKs with pinned Tandoor
+        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          engine="$scratch/engine-repo"
+          mv ".startup-engine-$GITHUB_RUN_ID" "$engine"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C "$engine" rev-parse HEAD)" = "$ENGINE_SHA"
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_startup*.py'
+          (
+            cd "$engine/engine"
+            python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools' 'ndk;28.2.13676358'
+            llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            test -x "$llvm/llvm-strip"
+            test -x "$llvm/llvm-objcopy"
+            CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
+            mkdir -p target/release
+            install -m 700 "$scratch/target/release/tandoor" target/release/tandoor
+            rm -rf -- "$scratch/target" "$scratch/cargo"
+          )
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine"
+          test -s build/startup-perf/base.apk
+          test -s build/startup-perf/head.apk
+          # Only the fixture server still needs a Gradle distribution on this path.
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            ./gradlew --no-daemon :fake-frigate:installDist --stacktrace
+
       # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
       # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
       # of its pull request built, or main's. The launches are compared either way. Main always
       # builds its own: that run is where the Gradle cache comes from.
       - name: This APK, if an earlier push already built it
-        if: steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
@@ -642,7 +683,7 @@ jobs:
 
       - name: Build the benchmark APK and the fake Frigate
         id: head
-        if: steps.base.outputs.build == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
         env: *android-gradle
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
@@ -663,7 +704,7 @@ jobs:
           smoke=$(python3 scripts/ci/startup-inputs.py --smoke "$BASE_SHA")
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
 
-      # Main always exercises sign-in before Play, even when the PR already timed the build.
+      # Main always exercises sign-in before Play.
       - name: Sign in and navigate the optimized APK before publishing
         id: smoke
         if: steps.base.outputs.build == 'true' && (github.ref == 'refs/heads/main' || steps.journey.outputs.smoke == 'true')
@@ -683,7 +724,7 @@ jobs:
       # covers this checkout's build script including the test login: a different recipe requires a
       # fresh build of the base.
       - name: The base's benchmark APK, if main's run kept it
-        if: steps.base.outputs.compare == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
           path: build/startup-perf/kept
@@ -693,7 +734,7 @@ jobs:
         env:
           HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
           HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
-        if: steps.base.outputs.compare == 'true'
+        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
             echo "Using the APK main's run built from $BASE_SHA."
@@ -707,12 +748,12 @@ jobs:
       # has still left its APK behind. GitHub gives main's to every run and a pull request's to that
       # pull request alone.
       - name: Keep this benchmark APK
-        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         run: |
           mkdir -p build/startup-perf/kept
           cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
       - name: Save it for later pushes and for the runs this commit is the base of
-        if: steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
@@ -756,7 +797,7 @@ jobs:
         if: steps.base.outputs.compare == 'true'
         run: |
           # The builds' daemons would otherwise compete with the launches being timed.
-          ./gradlew --stop > /dev/null
+          if [ "$NATIVE_PAIR" != true ]; then ./gradlew --stop > /dev/null; fi
           docker pull --quiet "$APKSIM_IMAGE"
           scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
 
