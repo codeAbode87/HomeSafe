@@ -58,6 +58,7 @@ jobs:
           grep -Fxq '[runtime :fake-frigate]' app/tandoor.lock
           grep -Fq -- '--runtime-classpath' tandoor/engine/crates/tandoor/src/main.rs
           grep -Fq -- '--profile-output' tandoor/engine/crates/tandoor/src/main.rs
+          grep -Fq -- '--keep-profile-inputs' tandoor/engine/crates/tandoor/src/main.rs
           scratch="$RUNNER_TEMP/qualification"
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp" "$scratch/bin"
           cd app
@@ -208,4 +209,7 @@ jobs:
             USER="$USER" RUNNER_TEMP="$RUNNER_TEMP" SYSTEM_IMAGE="$SYSTEM_IMAGE" bash "$scratch/run.sh"
           test -s "$RUNNER_TEMP/baseline-build/profiles/baseline-prof.txt"
           test -s "$RUNNER_TEMP/baseline-build/profiles/startup-prof.txt"
+          test ! -e "$RUNNER_TEMP/baseline-build/profiles/inputs"
+          test ! -L "$RUNNER_TEMP/baseline-build/profiles/inputs"
+          test ! -e "$RUNNER_TEMP/baseline-build/capture"
           git -C app diff --exit-code --quiet "$GITHUB_SHA"
