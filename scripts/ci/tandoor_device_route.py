@@ -1,4 +1,5 @@
 """Limit full native device substitution to supported Android sources and shared Compose assets."""
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -7,15 +8,17 @@ import sys
 
 if __package__:
     from .tandoor_compose_values import encode
+    from .tandoor_device_sources import SOURCE_PATH, parse
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_compose_values import encode
+        from tandoor_device_sources import SOURCE_PATH, parse
     finally:
         sys.path.pop(0)
 
 # Only modules in the current Android runtime closure. Unknown source sets,
-# fixtures and any device test changes retain Gradle assembly and Axiom.
+# fixtures and unsupported device tests retain Gradle assembly and Axiom.
 KMP = rb"(?:app|core-data|core-model|database|icons|kit|shared|features/(?:atlas|car3d|charging|finance|fitness|home|packages|weather))"
 SOURCE = re.compile(
     rb"(?:androidApp/src/main|" + KMP + rb"/src/(androidMain|commonMain|androidHostTest|commonTest))"
@@ -33,26 +36,51 @@ RESOURCE = re.compile(
 )
 
 
-def eligible(raw):
+def read_test(name, oid):
+    # Both checkouts include the supported Kotlin test trees. Match each raw
+    # file to the merge diff's postimage, even if the index hides a local edit.
+    path = Path.cwd() / name
+    if path.resolve(strict=True) != path or not path.is_file():
+        raise ValueError
+    with path.open("rb") as stream:
+        data = stream.read(256 * 1024 + 1)
+    if len(data) > 256 * 1024 or hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest().encode() != oid:
+        raise ValueError
+    return parse(name, data)
+
+
+def eligible(raw, tests=None):
     # Raw records preserve modes and both object IDs, without decoding or
     # splitting paths on whitespace. Never accept symlinks or mode changes.
     records = raw.split(b"\0")
     if records.pop() or len(records) % 2:
         return False
-    production = False
+    required = False
+    changed = []
     for header, path in zip(records[::2], records[1::2]):
         if not re.fullmatch(rb":(?:100644 100644 [0-9a-f]{40} [0-9a-f]{40} M|000000 100644 0{40} [0-9a-f]{40} A)", header):
             return False
         if DOC.fullmatch(path):
             continue
         if RESOURCE.fullmatch(path):
-            production = True
+            required = True
             continue
         match = SOURCE.fullmatch(path)
-        if not match:
+        if match:
+            required |= match[1] not in (b"androidHostTest", b"commonTest")
+            continue
+        if not path.isascii() or not SOURCE_PATH.fullmatch(path.decode()) or len(changed) >= 64:
             return False
-        production |= match[1] not in (b"androidHostTest", b"commonTest")
-    return production
+        changed.append((path.decode(), header.split()[3]))
+    try:
+        parsed = [read_test(name, oid) for name, oid in changed]
+    except (OSError, ValueError, RuntimeError):  # symlink loops on Python 3.11
+        return False
+    if len({cls for _, cls, _ in parsed}) != len(parsed):
+        return False
+    if tests is not None:
+        tests.extend(parsed)
+    return required or bool(parsed)
 
 
 QUALIFY = re.compile(
@@ -110,13 +138,15 @@ def resources_supported(sha):
     return pos == len(blobs)
 
 
-def decisions():
+def decisions(tests=None, expected=None):
     parents = git("rev-list", "--parents", "-1", "HEAD").split()
     if len(parents) != 3 or len(set(parents)) != 3:
         return False, False
+    if expected is not None and parents[0] != expected:
+        return False, False
     diff = git("diff", "--raw", "--no-abbrev", "--no-renames", "--no-ext-diff",
                "--ignore-submodules=none", "-z", "HEAD^1", "HEAD", "--")
-    full = eligible(diff)
+    full = eligible(diff, tests)
     paths = diff.split(b"\0")[1::2]
     changed = any(path.startswith(RESOURCE_ROOT + b"/") for path in paths)
     wiring = any(QUALIFY.fullmatch(path) for path in paths)
@@ -126,6 +156,15 @@ def decisions():
     if git("rev-parse", "HEAD").strip() != parents[0]:
         raise ValueError
     return full, verify
+
+
+def changed_tests():
+    """Recheck the exact merge and test sources before granting full device proof."""
+    sha = os.environ.get("GITHUB_SHA", "")
+    tests = []
+    if not re.fullmatch("[0-9a-f]{40}", sha) or not decisions(tests, sha.encode())[0]:
+        raise ValueError("Unverified native device test route")
+    return tests
 
 
 def route():

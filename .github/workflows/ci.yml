@@ -521,6 +521,18 @@ jobs:
             scripts/ci
             resources/src/commonMain/composeResources/values
             resources/src/commonMain/composeResources/values-es
+            androidApp/src/androidTest/kotlin
+            app/src/androidDeviceTest/kotlin
+            core-data/src/androidDeviceTest/kotlin
+            core-model/src/androidDeviceTest/kotlin
+            shared/src/androidDeviceTest/kotlin
+            features/atlas/src/androidDeviceTest/kotlin
+            features/car3d/src/androidDeviceTest/kotlin
+            features/finance/src/androidDeviceTest/kotlin
+            features/fitness/src/androidDeviceTest/kotlin
+            features/home/src/androidDeviceTest/kotlin
+            features/packages/src/androidDeviceTest/kotlin
+            features/weather/src/androidDeviceTest/kotlin
       - id: tandoor
         if: github.ref != 'refs/heads/main'
         run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"

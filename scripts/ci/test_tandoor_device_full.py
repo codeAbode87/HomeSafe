@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 from scripts.ci import tandoor_device_full as gate
 from scripts.ci import test_tandoor_device_parity as fixture
@@ -12,6 +13,7 @@ from scripts.ci import test_tandoor_device_parity as fixture
 
 class FullDeviceEvidence(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, REQUIRE_DEVICE_FULL="false"))
         self.started = time.time_ns()
         self.run_fixture = fixture.DeviceParity()
         self.addCleanup(self.run_fixture.doCleanups)
@@ -100,3 +102,47 @@ class FullDeviceEvidence(unittest.TestCase):
         self.assertEqual(self.verify()["flaky"], 1)
         self.write_summary()
         self.reject()
+
+    def test_required_edit_matches_compiler_and_executed_ids(self):
+        os.environ["REQUIRE_DEVICE_FULL"] = "true"
+        edited = ("e2e", "Privatee2e", ("first",))
+        with patch.object(gate.route, "changed_tests", return_value=[edited]) as changes, \
+                patch.object(gate.methods, "declared", return_value={"first"}) as declared:
+            self.verify()
+            declared.assert_called_once_with(self.e2e.resolve(), "Privatee2e")
+            for invalid in ([edited, edited], [("app", "Privatee2e", ("first",))],
+                            [("e2e", "Other", ("first",))], [("e2e", "Privatee2e", ())],
+                            [("e2e", "Privatee2e", ("first", "first"))]):
+                changes.return_value = invalid
+                self.reject()
+            changes.return_value = [edited]
+            for invalid in (set(), {"another"}, {"first", "second"}):
+                declared.return_value = invalid
+                self.reject()
+            changes.side_effect = ValueError
+            self.reject()
+
+    def test_edited_methods_require_exact_xml_multiplicity(self):
+        os.environ["REQUIRE_DEVICE_FULL"] = "true"
+        edited = ("shared", "Privateshared", ("second", "first"))
+        with patch.object(gate.route, "changed_tests", return_value=[edited]), \
+                patch.object(gate.methods, "declared", return_value={"first", "second"}):
+            for names in (("first", "second", "second"), ("first",), ("first", "second", "third"),
+                          ("first", "different"), ("first", "second")):
+                self.run_fixture.rows["shared"] = [("Privateshared", name, "") for name in names]
+                self.run_fixture.save()
+                self.write_summary()
+                if names == ("first", "second"):
+                    self.verify()
+                else:
+                    self.reject()
+
+    def test_reference_path_skips_edit_proof_and_empty_production_diff_needs_no_parser(self):
+        with patch.object(gate.route, "changed_tests", return_value=[]) as changes, \
+                patch.object(gate.methods, "declared") as declared:
+            self.verify()
+            changes.assert_not_called()
+            os.environ["REQUIRE_DEVICE_FULL"] = "true"
+            self.verify()
+            changes.assert_called_once_with()
+            declared.assert_not_called()

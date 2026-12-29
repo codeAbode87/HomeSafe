@@ -119,9 +119,18 @@ the APK against the merge commit, including independently encoded values.
 This check also runs when qualifying its CI wiring. A mismatch stops the
 job before the device suites can report success.
 
+A PR can also add or edit Kotlin device tests without changing production
+code. The selector accepts up to 64 supported `*Test.kt` files of at most
+256 KiB each in the existing Android device suites. It checks the
+[declarations](../scripts/ci/tandoor_device_sources.py) against the merge
+commit’s file contents. Before the native run counts, the validator repeats
+that check and requires each changed test class and its methods to match
+the compiled JUnit methods and the expected suite’s XML results.
+
 Accompanying common or Android host tests and Markdown files under `docs/`
-are allowed. Device test changes, build changes, deletions, renames,
-unsupported resource layouts and unknown inputs keep the Gradle and Axiom path.
+are allowed. Device helper edits, unsupported test declarations, build
+changes, deletions, renames, unsupported resource layouts and unknown
+inputs keep the Gradle and Axiom path.
 
 When the full native run replaces Gradle, **Device tests** still audits
 the journey model. The native job launches all suites without selection,
