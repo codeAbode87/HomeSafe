@@ -42,6 +42,20 @@ def decode(value):
     return base64.b64decode(value, validate=True).decode("utf-8")
 
 
+def check_classes(out, roots, capture):
+    folder = out / ("capture-results" if capture else "results")
+    parity.require(folder.resolve(strict=True) == folder)
+    classes = set()
+    for path in folder.glob("TEST-*.xml"):
+        parity.require(not path.is_symlink())
+        classes.update(case.attrib["classname"] for case in ET.parse(path).findall("testcase"))
+    parity.require(classes)
+    for name in classes:
+        parity.require(all(part and "/" not in part and "\\" not in part for part in name.split(".")))
+        files = [d / (name.replace(".", "/") + ".class") for d in roots]
+        parity.require(any(p.is_file() and p.resolve() == p for p in files))
+
+
 def check_manifest(root, path, capture):
     tasks = locked_tasks(root)
     remaining = tasks.copy()
@@ -63,7 +77,7 @@ def check_manifest(root, path, capture):
         out = host_output(root, capture) / (module[1:] + "@test")
         roots = [out / name for name in ("kotlin", "javac") if (out / name).is_dir()]
         parity.require(roots and all(d in cp and d.resolve() == d for d in roots))
-        parity.require(any(next(d.rglob("*.class"), None) for d in roots))
+        check_classes(out, roots, capture)
         fields = decode(launch).split("\n")
         parity.require(fields[0] == f"workingDir={directory}")
         parity.require(fields[1].startswith("javaExecutable=/") and fields[2] == f"tmpDir={out}/tmp")

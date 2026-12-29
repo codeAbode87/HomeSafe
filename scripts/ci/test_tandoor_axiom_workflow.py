@@ -1,0 +1,135 @@
+"""Exercise the workflow shell with disposable Git repositories and fake tools."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import shutil
+
+from scripts.ci import tandoor_axiom_control as control
+import tempfile
+import textwrap
+import unittest
+
+
+WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-axiom.yml").read_text()
+SCRIPT = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
+
+
+class AxiomWorkflow(unittest.TestCase):
+    def test_scope_pins_and_permissions(self):
+        self.assertIn("  workflow_dispatch:\n  pull_request:\n    paths:", WORKFLOW)
+        self.assertIn("'.github/workflows/tandoor-axiom.yml'", WORKFLOW)
+        self.assertIn("'scripts/ci/tandoor_axiom*.py'", WORKFLOW)
+        self.assertIn("permissions:\n  contents: read\n\n", WORKFLOW)
+        self.assertIn("runs-on: ubuntu-24.04", WORKFLOW)
+        self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
+        self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
+        self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
+        self.assertRegex(WORKFLOW, r"TANDOOR_REV: [a-f0-9]{40}\n")
+        self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
+        self.assertIn("version: v0.14.0", WORKFLOW)
+        for line in WORKFLOW.splitlines():
+            if "uses:" in line:
+                self.assertRegex(line, r"@[0-9a-f]{40} ")
+        for forbidden in ("pull_request_target", "secrets.", "upload-artifact", "actions/cache",
+                          "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "continue-on-error", "self-hosted"):
+            self.assertNotIn(forbidden, WORKFLOW)
+
+    def test_commands(self):
+        for command in ("testAndroidHostTest :fake-frigate:test", "export --plan full",
+                        "tandoor test --capture-axiom", "--locked --again --once --variant debug --json",
+                        'TANDOOR_OUT="$PWD/build/classes/tandoor"', "axiom snapshot --repo . --target android",
+                        'axiom pack --golden "$scratch/golden.axg"', "tandoor prepare-axiom --locked",
+                        'axiom select --repo . --target android --manifest "$scratch/$2.tsv"'):
+            self.assertIn(command, SCRIPT)
+        self.assertNotIn("--only", SCRIPT)
+        self.assertNotIn("axiom run", SCRIPT)
+
+    def test_revision_outputs_redaction_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            app = root / "app"
+            app.mkdir()
+            tools = root / "tools"
+            tools.mkdir()
+            # The stub log lives outside the disposable clones so we can check
+            # the exact sequence even after the workflow has cleaned up.
+            (app / "gradlew").write_text("""#!/bin/bash
+set -eu
+echo "private test name" >&2
+echo "private test name"
+test "$PWD" = "$scratch/reference"
+test -z "${PRIVATE_SENTINEL:-}"
+echo gradle >> "$AXIOM_HOME/log"
+""")
+            (app / "gradlew").chmod(0o755)
+            repo = Path(__file__).resolve().parents[2]
+            for path in (control.SOURCE, control.TEST, Path("scripts/ci/tandoor_axiom_control.py")):
+                (app / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(repo / path, app / path)
+            (tools / "realpython").symlink_to(sys.executable)
+            (tools / "expected").write_text(control.EXPECTED)
+            for tool in ("python3", "tandoor", "axiom"):
+                command = tools / tool
+                command.write_text("""#!/bin/bash
+set -eu
+case "$*" in
+  *control.py*) exec "$AXIOM_HOME/realpython" "$@" ;;
+esac
+echo "private test name" >&2
+case "$*" in
+  *host_parity.py*) test "$PWD" = "$scratch/reference"; stage=reference ;;
+  *inventory.py*) test "$PWD" = "$scratch/native"; stage=inventory ;;
+  *)
+    test "$PWD" = "$scratch/native"
+    test "$TANDOOR_OUT" = "$PWD/build/classes/tandoor"
+    stage=$1
+    echo "private test name"
+    if [[ $stage == select ]]; then
+      mode=$(cat "$AXIOM_HOME/mode")
+      if [[ ${!#} == */edited.txt && $mode != miss ]]; then
+        cat "$AXIOM_HOME/expected" > "${!#}"
+      else
+      case "$mode" in
+        missing) ;;
+        extra) echo "Private#private test name" > "${!#}" ;;
+        failed) exit 1 ;;
+                symlink) ln -s /dev/null "${!#}" ;;
+        empty|miss) touch "${!#}" ;;
+      esac
+      fi
+    fi ;;
+esac
+echo "$stage" >> "$AXIOM_HOME/log"
+""")
+                command.chmod(0o755)
+
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.com",
+                                                "-c", "commit.gpgSign=false", *args], cwd=app, text=True).strip()
+
+            git("init", "-q")
+            git("add", ".")
+            git("commit", "-qm", "fixture")
+            sha = git("rev-parse", "HEAD")
+            env = dict(os.environ, PATH=f"{tools}:{os.environ['PATH']}", RUNNER_TEMP=folder, GITHUB_WORKSPACE=folder,
+                       AXIOM_HOME=str(tools), JAVA_HOME=folder, ANDROID_HOME=folder, TANDOOR_HEAP="3g",
+                       TANDOOR_THREADS="2", TANDOOR_CMDLINE_TOOLS="24.0", PRIVATE_SENTINEL="private")
+            for mode in ("empty", "missing", "extra", "failed", "stale", "miss", "symlink"):
+                with self.subTest(mode=mode):
+                    (tools / "mode").write_text(mode)
+                    (tools / "log").write_text("")
+                    env["GITHUB_SHA"] = "0" * 40 if mode == "stale" else sha
+                    result = subprocess.run(["bash", "-c", SCRIPT], cwd=root, env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, mode in ("empty", "extra"), result.stderr)
+                    self.assertNotIn("private test name", result.stdout + result.stderr)
+                    self.assertFalse(list(root.glob("host-inventory.*")))
+                    stages = (tools / "log").read_text().splitlines()
+                    if mode == "stale":
+                        self.assertFalse(stages)
+                    elif mode == "extra":
+                        self.assertIn("::warning::1 tests selected", result.stdout)
+                    elif mode == "empty":
+                        self.assertEqual(stages, ["gradle", "reference", "test", "inventory", "snapshot", "pack",
+                                                  "prepare-axiom", "inventory", "select", "prepare-axiom", "select"])

@@ -122,6 +122,23 @@ class AxiomInventory(unittest.TestCase):
         capture.symlink_to(ordinary)
         self.run_cli(capture=True)
 
+    def test_every_reported_class_must_still_be_in_its_own_discovery_roots(self):
+        folder = self.xml.parent.parent / "kotlin"
+        (folder / "Other.class").touch()
+        target = folder / "PrivateClass.class"
+        target.unlink()
+        self.run_cli()
+        target.symlink_to(folder / "Other.class")
+        self.run_cli()
+        target.unlink()
+        package = folder / "org/example"
+        package.mkdir(parents=True)
+        (package / "Nested$Test.class").touch()
+        for xml in (self.xml, self.root / "features/home/build/test-results/testAndroidHostTest" / self.xml.name):
+            xml.write_text(XML.replace("PrivateClass", "org.example.Nested$Test"))
+        self.ref.write_text(json.dumps(parity.collect(self.root, "full", self.sha)))
+        self.run_cli(0)
+
     def test_sidecar_and_changed_lock(self):
         sidecar = Path(str(self.manifest) + ".env")
         sidecar.touch()
