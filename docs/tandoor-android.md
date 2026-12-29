@@ -25,8 +25,16 @@ scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results -
 
 On pull requests, `ci-green` requires the native job for changes to the build
 model, lint baselines, Greenlight configuration, Tandoor CI scripts, device
-test runner or native runner configuration. Changes to the preview overlay,
-R8 rules or preview workflow require the preview APK comparison. Changes to
+test runner or native runner configuration. It also runs for Android and JVM
+sources, manifests, resources and tests, including inherited common source
+sets, Compose resources, shared UI and integration tests, Room schemas,
+the Compose stability file and the debug keystore. Both sides of a rename
+count. New source sets select native checks by default. Desktop, iOS, Skia,
+release-only app files, CLI journeys and screenshots stay separate.
+Source changes alone do not run the Gradle model comparison.
+
+Changes to the preview overlay, R8 rules or preview workflow require the
+preview APK comparison. Changes to
 the version catalog, Android app build script, preview comparison script or
 CI selector require both. A selected job that fails, is cancelled or
 gets skipped blocks the merge. Runs started by hand on a branch other than

@@ -29,7 +29,7 @@ class TandoorSelection(unittest.TestCase):
         self.assertEqual(checks(["androidApp/src/preview/res/values/strings.xml"]), (False, True, False))
         self.assertEqual(checks(["androidApp/proguard-rules.pro"]), (False, True, False))
         self.assertEqual(checks([".github/workflows/tandoor-preview.yml"]), (False, True, False))
-        self.assertEqual(checks(["docs/tandoor-android.md", "shared/src/main/Test.kt"]), (False, False, False))
+        self.assertEqual(checks(["docs/tandoor-android.md"]), (False, False, False))
         for name in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml", "scripts/ci/test_tandoor_checks.py",
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True, True))
@@ -45,9 +45,42 @@ class TandoorSelection(unittest.TestCase):
         for path in ("shared/src/commonMain/kotlin/example/plugins/Plugin.kt",
                      "features/home/src/androidMain/kotlin/example/gradle/Config.kt"):
             with self.subTest(path=path):
+                self.assertEqual(checks([path]), (True, False, False))
+
+    def test_native_inputs_without_gradle_comparison(self):
+        for path in ("androidApp/src/main/AndroidManifest.xml", "androidApp/src/debug/res/values/strings.xml",
+                     "androidApp/src/main/assets/data.bin", "androidApp/src/androidTest/kotlin/Login.kt",
+                     "baselineprofile/src/main/kotlin/Profile.kt", "features/home/src/uiTest/kotlin/Home.kt",
+                     "app/src/integrationTest/kotlin/Login.kt", "shared/src/androidDeviceTest/AndroidManifest.xml",
+                     "shared/src/androidHostTest/kotlin/Host.kt", "shared/src/androidMain/res/drawable/icon.xml",
+                     "core-model/src/commonTest/kotlin/Model.kt", "testing/src/commonMain/kotlin/Fixture.kt",
+                     "resources/src/commonMain/composeResources/values/strings.xml",
+                     "fake-frigate/src/main/resources/frame.jpg", "fake-frigate/src/test/kotlin/Server.kt",
+                     "database/schemas/example.Database/1.json", "compose_stability_config.conf",
+                     "androidApp/debug-signing.ks", "new/module/src/intermediateMain/kotlin/Shared.kt"):
+            with self.subTest(path=path):
+                self.assertEqual(checks([path]), (True, False, False))
+
+    def test_isolated_inputs(self):
+        for path in ("desktopApp/src/main/kotlin/App.kt", "iosApp/src/main/App.swift",
+                     "shared/src/iosMain/kotlin/Phone.kt", "shared/src/iosTest/kotlin/Test.kt",
+                     "app/src/desktopTest/kotlin/Login.kt", "kit/src/skiaMain/kotlin/Icon.kt",
+                     "features/home/src/desktopMain/kotlin/Home.kt", "tools/nines/src/main/kotlin/Tool.kt",
+                     "androidApp/src/journeysTest/login.journey.xml", "androidApp/src/screenshotTest/kotlin/Ui.kt",
+                     "androidApp/src/release/generated/baselineProfiles/baseline-prof.txt"):
+            with self.subTest(path=path):
                 self.assertEqual(checks([path]), (False, False, False))
 
-    def test_rename_out_of_preview_on_a_two_commit_checkout(self):
+    def test_renames_on_a_two_commit_checkout(self):
+        for old, new, expected in (
+            ("androidApp/src/preview/old.xml", "elsewhere.xml", ["native=false", "preview=true"]),
+            ("shared/src/commonMain/kotlin/A.kt", "shared/src/iosMain/kotlin/A.kt", ["native=true", "preview=false"]),
+            ("elsewhere.xml", "androidApp/src/main/res/xml/new.xml", ["native=true", "preview=false"]),
+        ):
+            with self.subTest(old=old, new=new):
+                self.assert_rename(old, new, expected)
+
+    def assert_rename(self, source, destination, expected):
         selector = Path(__file__).with_name("tandoor_checks.py").resolve()
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -57,18 +90,19 @@ class TandoorSelection(unittest.TestCase):
                                 "-c", "commit.gpgSign=false", *args], cwd=root, check=True, capture_output=True)
 
             git("init", "-q")
-            old = root / "androidApp/src/preview/old.xml"
-            old.parent.mkdir(parents=True)
+            old = root / source
+            old.parent.mkdir(parents=True, exist_ok=True)
             old.write_text("preview")
             git("add", ".")
             git("commit", "-qm", "base")
-            git("mv", str(old), "elsewhere.xml")
+            (root / destination).parent.mkdir(parents=True, exist_ok=True)
+            git("mv", str(old), destination)
             git("commit", "-qm", "move")
             git("clone", "-q", "--depth=2", root.as_uri(), "checkout")
             result = subprocess.check_output(["python3", "-I", "-B", str(selector)],
                                              cwd=root / "checkout", text=True,
                                              env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"))
-            self.assertEqual(result.splitlines(), ["native=false", "preview=true", "model=false"])
+            self.assertEqual(result.splitlines(), expected + ["model=false"])
 
     def test_dispatched_branch_compares_every_commit_with_main(self):
         selector = Path(__file__).with_name("tandoor_checks.py").resolve()

@@ -15,6 +15,20 @@ def build_logic(path):
     return False
 
 
+def native_source(path):
+    # Source roots can be inherited or shared by several targets. Exclude only
+    # known unrelated trees so a new module or intermediate source set runs CI.
+    if "src" not in path.parts[:-1]:
+        return False
+    if path.parts[0] in ("desktopApp", "iosApp", "tools", "docs", "relay", "server"):
+        return False
+    source_set = path.parts[path.parts.index("src") + 1]
+    if path.parts[0] == "androidApp" and source_set in ("preview", "release", "journeysTest", "screenshotTest"):
+        return False
+    return source_set not in ("desktopMain", "desktopTest", "iosMain", "iosTest",
+                              "iosSimulatorArm64Test", "skiaMain")
+
+
 def checks(paths):
     native = preview = model = False
     for path in paths:
@@ -31,8 +45,9 @@ def checks(paths):
                 or name.endswith((".gradle", ".gradle.kts"))
                 or build_logic(file)):
             model = True
-        if (path.startswith("config/greenlight/")
-                or path in ("androidApp/lint-baseline.xml", "greenlight.toml",
+        if (native_source(file) or path.startswith(("config/greenlight/", "database/schemas/"))
+                or path in ("compose_stability_config.conf", "androidApp/debug-signing.ks",
+                            "androidApp/lint-baseline.xml", "greenlight.toml",
                             ".github/workflows/build-runner.yml",
                             "scripts/ci/apksim-device-tests.py")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
