@@ -143,6 +143,22 @@ jobs:
           git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
           scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
 
+      # Exercise selection on the completed run without changing what runs.
+      - name: Check native device selection consumption
+        continue-on-error: true
+        working-directory: app
+        run: |
+          python3 -B -m unittest scripts.ci.test_tandoor_device_parity scripts.ci.test_tandoor_device_parity_workflow
+          python3 -B scripts/ci/tandoor_device_parity.py check-selection --sha "$GITHUB_SHA"
+
+      - name: Check native device class staging
+        continue-on-error: true
+        timeout-minutes: 5
+        working-directory: app
+        run: |
+          python3 -B -m unittest scripts.ci.test_tandoor_device_stage
+          python3 -B -m scripts.ci.tandoor_device_stage
+
       - name: Export native device digest
         id: device
         if: steps.fresh.outcome == 'success'
