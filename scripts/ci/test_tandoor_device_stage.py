@@ -60,6 +60,15 @@ class DeviceStage(unittest.TestCase):
         self.assertFalse(repo.exists())
         self.assertTrue(Path("build/Old.class").exists())
 
+    def test_duplicate_helpers_are_private_to_each_apk(self):
+        shared = bytecode("shared@androidTest", "demo/HelperKt")
+        app = bytecode("app@androidTest", "demo/HelperKt")
+        self.assertNotEqual(shared.read_bytes(), app.read_bytes())
+        with staging.stage("shared") as first, staging.stage("app") as second:
+            helper = "build/classes/demo/HelperKt.class"
+            self.assertEqual((first / helper).read_bytes(), shared.read_bytes())
+            self.assertEqual((second / helper).read_bytes(), app.read_bytes())
+
     def test_shared_test_apk_and_separate_target(self):
         for suite in ("app", "journeys", "e2e"):
             with staging.stage(suite) as repo:

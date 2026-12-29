@@ -88,7 +88,13 @@ def stage(suite):
     names = ["app", "journeys"] if suite in ("app", "journeys") else [suite]
     module = "androidApp" if suite == "e2e" else names[0]
     tests = runner.strict_compiled_classes(names, native=True)
-    classes = {name: path for name, (_, path) in tests.items()}
+    classes = {}
+    for cls, owners in tests.items():
+        # Exactly one APK was requested, including for app and journeys.
+        path, = owners.values()
+        classes[cls] = path
+    # Engine::at uses the build variant for all dependencies, even the
+    # JVM fixture whose lock section has no variant.
     for name in runtime_modules(lock.read_text(), module):
         for cls, path in production_classes(root / ".tandoor/debug" / name):
             require(cls not in classes)
