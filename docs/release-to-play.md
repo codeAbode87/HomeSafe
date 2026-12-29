@@ -27,8 +27,9 @@ itself needs some one-time setup that its API cannot do for you.
    back to the debug key, and a missing `google-services.json` would ship an app that cannot
    register for push — both silent).
 2. Decodes the upload keystore and the Firebase config onto the runner.
-3. Builds the release twice from the same commit, version and upload key: once with
-   `./gradlew :androidApp:bundleRelease` and once with [Tandoor](tandoor-android.md). The two must
+3. Builds the release twice from the same commit, version and upload key: with
+   [Tandoor](tandoor-android.md) from the tracked `tandoor.xdl` files and `tandoor.lock`, and as a
+   reference with `./gradlew :androidApp:bundleRelease` in a separate checkout. The two must
    have the same contents, version, signer, R8 output and device APKs. **Tandoor's bundle is the
    one that ships.** If they differ, the job fails and nothing is uploaded.
 4. Uploads the `.aab` to the internal track with `status: completed`, along with `mapping.txt`
@@ -143,7 +144,7 @@ repository variable `VERSION_CODE_OFFSET` (Settings → Secrets and variables �
 
 A release's `versionName` is `appVersionBase` (in `gradle.properties`, `1.0` today) plus the
 number of the pull request its commit merged: PR #62 ships as `1.0.62`. The publish job looks the
-PR up from the commit and passes `-PreleasePr`; a push to `main` that came from no PR ships as the
+PR up from the commit and passes `-PreleasePr` to Gradle and the whole name to Tandoor; a push to `main` that came from no PR ships as the
 plain base, with a warning on the run. Local builds are the plain base too (debug adds `-debug`).
 
 Because the PR number is known before the merge, the **App version** workflow
@@ -180,8 +181,9 @@ one that only goes up.
   unavailable"; the job waits a minute and uploads again. If the first try did reach Play before
   failing, the second is refused because that versionCode is taken, and the job goes red although
   the build is on the track: check Play before rerunning.
-- **A debug-signed bundle can never be uploaded.** `-PrequireReleaseSigning=true` makes the
-  build fail rather than fall back to the debug key. Local builds keep the old lenient behaviour.
+- **A debug-signed bundle can never be uploaded.** Tandoor's `release` has no debug key to fall
+  back to, and the job checks the finished bundle's certificate. `-PrequireReleaseSigning=true` makes
+  the Gradle build fail too. Local Gradle builds keep the old lenient behaviour.
 - **Testing a change to the publish job.** It only runs on `push` to `main`, so a PR will not
   exercise it. Either accept the first merge as the test, or temporarily add
   `workflow_dispatch:` to the `on:` block and a matching condition to run it by hand.

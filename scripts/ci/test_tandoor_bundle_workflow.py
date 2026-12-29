@@ -20,14 +20,14 @@ class BundleWorkflow(unittest.TestCase):
         for path in ("scripts/ci/tandoor_bundle_*.py", "scripts/ci/test_tandoor_bundle_*.py",
                      "scripts/ci/tandoor_preview.py", "scripts/ci/tandoor_debug_services.py",
                      "scripts/ci/tandoor_services_mode.py", "androidApp/build.gradle.kts",
-                     "gradle/libs.versions.toml"):
+                     "gradle/libs.versions.toml", "tandoor.lock", "'**/tandoor.xdl'"):
             self.assertIn(f"      - {path}\n", paths)
         self.assertIn("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && "
                       "github.ref_protected", WORKFLOW)
         self.assertIn("github.event_name == 'pull_request' && "
                       "github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("matrix.check != 'release-fixture' && 45 || 120", WORKFLOW)
-        pr = ["release-import", "tracked-model", "release-fixture"]
+        pr = ["tracked-model", "release-fixture"]
         self.assertEqual([json.loads(x) for x in re.findall(r"'(\[.*?\])'", WORKFLOW)],
                          [["debug-lint", "device", *pr], pr])
         self.assertIn("permissions:\n  contents: read\n\njobs:", WORKFLOW)
