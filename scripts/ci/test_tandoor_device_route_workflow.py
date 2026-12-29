@@ -201,7 +201,7 @@ class DeviceRouting(unittest.TestCase):
         self.assertIn("REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}", full)
         self.assertIn("SAME_REPO_PR: ${{ github.event_name == 'pull_request' && "
                       "github.event.pull_request.head.repo.full_name == github.repository }}", full)
-        self.assertIn("path: app\n          fetch-depth: 2", NATIVE)
+        self.assertIn("path: app\n          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}", NATIVE)
         selector = CI.split("  already-tested:\n", 1)[1].split("      - id: tandoor", 1)[0]
         for locale in ("values", "values-es"):
             self.assertIn(f"resources/src/commonMain/composeResources/{locale}\n", selector)
