@@ -280,8 +280,22 @@ To regenerate, work in a disposable clone of the committed change with no
 local credentials. Remove only tracked tandoor.xdl files and tandoor.lock there.
 Run `TANDOOR_STRICT_IMPORT=1 tandoor import --android-only --variant debug` and
 `tandoor check --android-only --variant debug --offline --model .tandoor/gradle.json`.
-Resolve all gaps and classpath order differences. Review generated files for
-machine paths and sensitive values before committing. Never commit .tandoor/.
+Resolve all gaps and classpath order differences. The importer writes
+library versions as references to `gradle/libs.versions.toml`, except in the
+`metro` blocks. Put the reference back there, so one catalog line still moves
+Metro's runtime and compiler together, then repeat the check:
+
+```sh
+git ls-files '*tandoor.xdl' | xargs perl -pi -e \
+  's/metro \{ version "[^"]+"/metro { version :libs.versions.metro/'
+```
+
+Review generated files for machine paths and sensitive values before
+committing. Never commit .tandoor/. Then refresh the
+[benchmark overlay](#refresh-the-benchmark-overlay), whose import restores
+the same reference itself, and `scripts/ci/tandoor_services_overlay.json`.
+Its `derive` function compares the new model with a second import that has a
+synthetic `androidApp/google-services.json`.
 
 The manual Android comparison checks the tracked debug model separately.
 Its Gradle reference builds and the signed comparison import fresh models

@@ -62,7 +62,7 @@ def regenerate(source, engine, head, output):
         with startup.stage("model", "strict import"):
             lock = driver.import_check(project, env, fixture)
             startup.require(driver.local_fields(project, fixture) == fixture)
-            captured = startup.snapshot.capture(project, lock, fixture)
+            captured = startup.snapshot.imported(project, lock, fixture)
             files = overlay.encode(project, env, captured)
             startup.require(set(files) == OUTPUTS and all(files.values()))
             startup.require(all(value and value.encode() not in data

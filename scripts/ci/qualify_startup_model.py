@@ -78,14 +78,14 @@ def qualify(source, engine, head):
         with startup.stage("base", "strict import"):
             lock = driver.import_check(base, env, fixture)
         with startup.stage("base", "tracked model parity"):
-            startup.require(startup.snapshot.capture(base, lock, fixture) == saved)
+            startup.require(startup.snapshot.imported(base, lock, fixture) == saved)
         with startup.stage("model", "controlled Kotlin edit"):
             revision, edited, changed = edit(source, work, head, env)
         with startup.stage("edited", "strict import"):
             fields = prepare(revision, fresh, edited)
             startup.require(fields == fixture)
             independent = driver.import_check(fresh, env, fields)
-            expected = startup.snapshot.capture(fresh, independent, fields)
+            expected = startup.snapshot.imported(fresh, independent, fields)
         with startup.stage("edited", "restore"):
             fields = prepare(revision, restored, edited)
             startup.require(fields == fixture)

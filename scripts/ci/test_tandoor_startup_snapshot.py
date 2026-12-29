@@ -90,6 +90,30 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             snapshot.capture(self.source, LOCK, FIXTURE)
 
+    def test_import_keeps_tracked_metro_reference(self):
+        # The importer writes Metro's version as a literal. Only a module whose tracked file names the
+        # catalog, and only the catalog's own version, goes back to the reference.
+        reference = b"kmpLibrary {\n  metro { version :libs.versions.metro }\n}\n"
+        literal = reference.replace(b":libs.versions.metro", b'"1.6.1"')
+        path = self.source / "features/home/tandoor.xdl"
+        catalog = self.source / "gradle/libs.versions.toml"
+        catalog.parent.mkdir()
+        catalog.write_text('[versions]\nmetro = "1.6.1"\n')
+        other = literal.replace(b"1.6.1", b"1.6.0")
+        for tracked, found, expected in ((reference, literal, reference), (literal, literal, literal),
+                                         (reference, other, other)):
+            with self.subTest(tracked=tracked, found=found):
+                path.write_bytes(tracked)
+                commit(self.source)
+                path.write_bytes(found)
+                saved = snapshot.imported(self.source, LOCK, FIXTURE)
+                self.assertEqual(dict(saved.files)["features/home/tandoor.xdl"], expected)
+                self.assertEqual(path.read_bytes(), expected)
+        path.write_bytes(literal)
+        catalog.write_text("[versions]\n")
+        with self.assertRaises(ValueError):
+            snapshot.imported(self.source, LOCK, FIXTURE)
+
     def test_no_overwrite(self):
         for name in ("tandoor.lock", "local.properties", "features/home/tandoor.xdl", ".tandoor"):
             path = self.target / name

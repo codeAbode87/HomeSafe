@@ -141,7 +141,7 @@ def build_one(driver, source, sha, work, env, dest, side, *, historical, base_fi
         require(driver.prepare(imported) == fixture)
         lock = driver.import_check(imported, env, fixture)
         require(git(imported, env, "rev-parse", "HEAD") == sha.encode())
-        return snapshot.capture(imported, lock, fixture)
+        return snapshot.imported(imported, lock, fixture)
 
     if historical:
         with stage(side, "historical import and check"):

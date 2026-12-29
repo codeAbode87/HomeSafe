@@ -9,6 +9,9 @@ import subprocess
 from typing import NamedTuple
 
 
+METRO = b"metro { version :libs.versions.metro"
+
+
 class Snapshot(NamedTuple):
     files: tuple[tuple[str, bytes], ...]
     lock: bytes
@@ -87,6 +90,26 @@ def capture(project: Path, lock: bytes, fixture: dict) -> Snapshot:
              and re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
              and b"[gaps]" not in lock)
     return Snapshot(tuple((name, _read(project / name)) for name in names), lock, _fixture(fixture))
+
+
+def imported(project: Path, lock: bytes, fixture: dict) -> Snapshot:
+    """Capture an import after restoring the tracked references to Metro's catalog version.
+
+    The importer writes libraries as catalog references, but always writes
+    Metro's own version as a literal. A version other than the catalog's
+    stays literal, so it can't match the tracked model.
+    """
+    for name in _locations(project):
+        tracked = subprocess.check_output(
+            ["git", "--no-replace-objects", "cat-file", "blob", "HEAD:" + name], cwd=project,
+            stderr=subprocess.DEVNULL)
+        if METRO not in tracked:
+            continue
+        version = re.search(rb'^metro = ("[^"\n]+")$', (project / "gradle/libs.versions.toml").read_bytes(), re.M)
+        _require(version)
+        path = project / name
+        path.write_bytes(_read(path).replace(b"metro { version " + version[1], METRO))
+    return capture(project, lock, fixture)
 
 
 def restore(project: Path, snapshot: Snapshot, fixture: dict, driver) -> bytes:
