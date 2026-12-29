@@ -98,9 +98,18 @@ main background keep the Gradle reference run. The [icon check](../scripts/ci/ta
 checks the effective sources against the merge commit and independently
 links them with AAPT2 using the staged debug APK’s resource IDs. Resource
 table entries and binary XML, including inline drawables, must match.
-Changes to the icon verifier or its workflow also exercise this check
-alongside Gradle. A PR changing both Compose assets and Android icons must
-pass both checks before device tests start.
+
+The same route accepts edits to `strings.xml` in the app’s main and shared
+Android resources (default and Spanish) and the app’s default debug
+resources. The [text check](../scripts/ci/tandoor_device_strings.py)
+independently links strings and plurals with AAPT2 and checks the staged
+APK. Unsupported XML and edits to hidden values retain the Gradle reference
+run. Debug overrides the main `app_name` (`HomeSafe`), and the app overrides
+six shared shortcut labels in both languages.
+Each Android check runs for its eligible edits and alongside Gradle
+for changes to its verification code or workflow. A mixed PR
+must also pass the Compose check if it changes Compose assets. All
+applicable checks finish before device tests start.
 
 A PR can also add or edit Kotlin device tests without changing production
 code. The selector accepts up to 64 supported `*Test.kt` files of at most

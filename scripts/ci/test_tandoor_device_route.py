@@ -57,6 +57,69 @@ class DeviceRoute(unittest.TestCase):
                          b"values/strings.xml\n", b"drawable/\xff.jpg"):
             self.assertFalse(route.eligible(change() + change(root + relative)), relative)
 
+    def test_only_supported_android_strings(self):
+        for path in (b"androidApp/src/main/res/values/strings.xml",
+                     b"androidApp/src/main/res/values-es/strings.xml",
+                     b"androidApp/src/debug/res/values/strings.xml",
+                     b"shared/src/androidMain/res/values/strings.xml",
+                     b"shared/src/androidMain/res/values-es/strings.xml"):
+            for added in (True, False):
+                record = change(path, added)
+                self.assertTrue(route.eligible(record), path)
+                self.assertTrue(route.eligible(change() + record), path)
+                self.assertFalse(route.eligible(record.replace(b"100644", b"120000")))
+        for path in (b"androidApp/src/preview/res/values/strings.xml",
+                     b"androidApp/src/release/res/values/strings.xml",
+                     b"androidApp/src/debug/res/values-es/strings.xml",
+                     b"shared/src/androidMain/res/values-fr/strings.xml",
+                     b"shared/src/androidMain/res/values/strings.xml\n",
+                     b"androidApp/src/main/res/values/themes.xml"):
+            self.assertFalse(route.eligible(change() + change(path)), path)
+
+    def test_sparse_and_full_android_string_routes_agree(self):
+        from scripts.ci import test_tandoor_string_link as fixture
+
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(chdir(root))
+        files, inventory = fixture.fixture()
+        self.enterContext(patch.object(fixture.link, "INVENTORY", inventory))
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            "-c", "commit.gpgsign=false", *args], stderr=subprocess.PIPE).strip()
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        for name, data in files.items():
+            path = Path(name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        git("add", ".")
+        git("commit", "-qm", "base")
+        for i, (name, old, new, full) in enumerate((
+            (fixture.SPANISH, b"Hola", b"Saludos", True),
+            (fixture.SHARED, b">one<", b">single<", True),
+            (fixture.SHARED, b"Weather", b"Other", False),
+            (fixture.SPANISH, b"Clima", b"Otro", False),
+            (fixture.MAIN, b"HomeSafe", b"Hidden", False),
+            (fixture.DEBUG, b"HomeSafe Debug", b"Visible", True),
+            (fixture.SPANISH, b"Hola", b"<invalid>", False),
+        )):
+            git("checkout", "-qb", f"pr-{i}", "main")
+            Path(name).write_bytes(files[name].replace(old, new))
+            git("commit", "-qam", "edit")
+            git("checkout", "-qb", f"merge-{i}", "main")
+            git("merge", "--no-ff", "-qm", "merge", f"pr-{i}")
+            head = git("rev-parse", "HEAD")
+            git("sparse-checkout", "set", "--cone", "scripts/ci", *(str(Path(key).parent) for key in files))
+            expected = (full, False, False, full)
+            self.assertEqual(route.decisions(expected=head), expected)
+            git("sparse-checkout", "disable")
+            self.assertEqual(route.decisions(expected=head), expected)
+            if full:
+                Path(name).write_bytes(files[name])
+                self.assertFalse(route.route())
+                git("restore", name)
+
     def test_only_effective_debug_icons(self):
         for path in (b"androidApp/src/debug/res/drawable/ic_launcher_background.xml",
                      b"androidApp/src/main/res/drawable/ic_launcher_foreground.xml",
@@ -131,10 +194,15 @@ class DeviceRoute(unittest.TestCase):
             (assets / "font/regular.ttf", "changed", False, "none"),
             (strings, '<resources><string name="ok">Sí</string></resources>', True, "compose"),
             ("androidApp/src/main/res/drawable/ic_launcher_foreground.xml", "icon", True, "icons"),
-            (assets / "font/regular.ttf", "mixed", True, "both"),
+            (assets / "font/regular.ttf", "mixed", True, "compose+icons"),
+            ("shared/src/androidMain/res/values-es/strings.xml", "text", False, "none"),
+            ("scripts/ci/tandoor_device_strings.py", "text verifier", False, "strings"),
+            ("scripts/ci/test_tandoor_device_strings.py", "text tests", False, "strings"),
+            ("scripts/ci/tandoor_string_link.py", "text linker", False, "strings"),
+            ("scripts/ci/test_tandoor_string_link.py", "link tests", False, "strings"),
             ("scripts/ci/tandoor_device_icons.py", "verifier", False, "icons"),
             ("scripts/ci/test_tandoor_icon_link.py", "link", False, "icons"),
-            (".github/workflows/tandoor-native.yml", "wiring", False, "both"),
+            (".github/workflows/tandoor-native.yml", "wiring", False, "compose+icons+strings"),
             (assets / "unknown/data.txt", "other", False, "none"),
             (assets / "font/regular.ttf", "updated", False, "none"),
             (APP.decode(), "code", True, "none"),
@@ -142,7 +210,7 @@ class DeviceRoute(unittest.TestCase):
             branch = f"pr-{i}"
             git("checkout", "-qb", branch)
             write(path, content)
-            if verify == "both" and full:
+            if verify == "compose+icons" and full:
                 write("androidApp/src/main/res/drawable/ic_launcher_foreground.xml", "also changed")
             git("add", ".")
             git("commit", "-qm", branch)
