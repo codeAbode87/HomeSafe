@@ -116,7 +116,7 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
-          python3 -B -m unittest scripts.ci.test_tandoor_hosts
+          python3 -B -m unittest scripts.ci.test_tandoor_hosts scripts.ci.test_tandoor_host_methods
           tandoor build :androidApp --variant debug --locked --once
           touch "$RUNNER_TEMP/native-host-started"
           echo 'attempted=true' >> "$GITHUB_OUTPUT"

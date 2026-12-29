@@ -117,7 +117,7 @@ def attributes(reader, strings):
     return annotations, code
 
 
-def declared(path, cls):
+def declared(path, cls, *, host=False):
     require(path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_CLASS)
     with path.open("rb") as stream:
         data = stream.read(MAX_CLASS + 1)
@@ -130,8 +130,12 @@ def declared(path, cls):
         access = reader.number()
         require(access & 1 and not access & 0x0600)  # public, concrete class
         require(strings[classes[reader.number()]] == cls.replace(".", "/").encode("ascii"))
-        reader.read(2)  # superclass
-        reader.read(2 * reader.number())  # interfaces
+        superclass = reader.number()
+        interfaces = reader.number()
+        if host:
+            # The host proof only accounts for directly declared methods.
+            require(strings[classes[superclass]] == b"java/lang/Object" and interfaces == 0)
+        reader.read(2 * interfaces)
         for _ in range(reader.number()):  # fields
             reader.read(6)
             fields, _ = attributes(reader, strings)
@@ -154,7 +158,9 @@ def declared(path, cls):
             if TEST in annotations:
                 # JUnit requires a public, non-static, zero-argument void method.
                 require(flags in (0x0001, 0x0011) and code and signature == b"()V")  # public, optionally final
-                require(IGNORE not in annotations and re.fullmatch(rb"[A-Za-z_][A-Za-z_0-9]*", name))
+                # Host Kotlin backtick names can include punctuation and spaces.
+                pattern = rb"[A-Za-z_][A-Za-z_0-9 ',]*" if host else rb"[A-Za-z_][A-Za-z_0-9]*"
+                require(IGNORE not in annotations and re.fullmatch(pattern, name))
                 method = name.decode("ascii")
                 require(method not in methods)
                 methods.add(method)
