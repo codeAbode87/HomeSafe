@@ -181,6 +181,12 @@ profiles. A failed comparison leaves no staged profiles. Using one capture
 checks the merge algorithm. It cannot establish that separate Gradle and
 Tandoor APKs exercise identical code paths on the emulator.
 
-The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
-still runs Gradle to regenerate the committed profiles and opens or updates
-the pull request.
+Pull requests and direct qualification runs leave the profiles on the runner.
+Only the [weekly workflow](../.github/workflows/baseline-profile.yml) on
+protected `main` requests delivery. Its scheduled and manual runs use live
+weather and the optional production Firebase client. The capture job can
+upload only the two validated profile files. A separate job checks the
+artifact digest and current `main` revision before opening or updating the
+profile pull request. The capture job never receives the pull request token.
+See [Baseline Profile regeneration](testing.md#baseline-profile-regeneration)
+for the commit gate, manual override and token setup.
