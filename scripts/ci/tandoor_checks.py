@@ -5,17 +5,23 @@ import subprocess
 
 
 def checks(paths):
-    native = preview = False
+    native = preview = model = False
     for path in paths:
         name = PurePosixPath(path).name
-        if path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
-                    "scripts/ci/test_tandoor_checks.py", "androidApp/build.gradle.kts",
-                    "gradle/libs.versions.toml"):
-            native = preview = True
-        if (name == "tandoor.xdl" or name.endswith(".gradle.kts")
-                or path.startswith("config/greenlight/")
-                or path in ("tandoor.lock", "androidApp/lint-baseline.xml", "greenlight.toml",
-                            ".github/workflows/tandoor-native.yml", ".github/workflows/build-runner.yml",
+        wiring = path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
+                          "scripts/ci/test_tandoor_checks.py")
+        if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml"):
+            preview = True
+        # Gradle configures the whole build before the Android graph is selected.
+        if (wiring or path in (".github/workflows/tandoor-native.yml", "gradlew", "gradlew.bat", "tandoor.lock")
+                or name in ("tandoor.xdl", "gradle.properties", "gradle.lockfile", "versions.properties",
+                            "refreshVersions-extra-rules.txt")
+                or name.endswith((".gradle", ".gradle.kts"))
+                or path.startswith(("gradle/", "buildSrc/", "build-logic/", "build-plugin/", "plugins/"))):
+            model = True
+        if (path.startswith("config/greenlight/")
+                or path in ("androidApp/lint-baseline.xml", "greenlight.toml",
+                            ".github/workflows/build-runner.yml",
                             "scripts/ci/apksim-device-tests.py")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
@@ -23,7 +29,7 @@ def checks(paths):
                 or path.startswith("androidApp/src/preview/")
                 or (path.startswith("scripts/ci/") and name.endswith("tandoor_preview.py"))):
             preview = True
-    return native, preview
+    return native or model, preview, model
 
 
 def base(event):
@@ -37,6 +43,7 @@ if __name__ == "__main__":
     # Include both sides of renames, even beyond GitHub's PR file-list limit.
     diff = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z",
                                     base(os.environ["GITHUB_EVENT_NAME"]), "HEAD", "--"])
-    native, preview = checks(os.fsdecode(name) for name in diff.split(b"\0") if name)
+    native, preview, model = checks(os.fsdecode(name) for name in diff.split(b"\0") if name)
     print(f"native={str(native).lower()}")
     print(f"preview={str(preview).lower()}")
+    print(f"model={str(model).lower()}")

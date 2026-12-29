@@ -3,6 +3,10 @@ name: Tandoor Android debug
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      check-model:
+        type: boolean
+        required: true
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
@@ -112,3 +116,23 @@ jobs:
         with:
           path: ${{ runner.temp }}/tandoor-store/files
           key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # Only CI calls this on model changes. Run Gradle last, outside the native
+      # checkout, with no restored caches, user Gradle settings or inherited tokens.
+      - name: Compare the committed debug model with Gradle
+        if: inputs.check-model
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/tandoor-model.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          git clone --quiet --no-local --no-tags --depth=1 app "$scratch/app"
+          cd "$scratch/app"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          env -i PATH="$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            RUNNER_OS="$RUNNER_OS" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
+            TANDOOR_STRICT_IMPORT=1 "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
+            check --gradle --android-only --variant debug
+          git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'

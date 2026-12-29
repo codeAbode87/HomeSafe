@@ -364,6 +364,7 @@ jobs:
       skip: ${{ steps.decide.outputs.skip }}
       pr: ${{ steps.decide.outputs.pr }}
       native: ${{ steps.tandoor.outputs.native }}
+      model: ${{ steps.tandoor.outputs.model }}
       preview: ${{ steps.tandoor.outputs.preview }}
     steps:
       # Which Tandoor jobs this change needs. A run started by hand on a branch selects them too:
@@ -814,6 +815,8 @@ jobs:
     needs: already-tested
     if: needs.already-tested.outputs.native == 'true'
     uses: ./.github/workflows/tandoor-native.yml
+    with:
+      check-model: ${{ needs.already-tested.outputs.model == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
@@ -851,6 +854,13 @@ jobs:
           fi
           # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
           # selected here: tandoor-native.yml runs there by itself.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            jq -e '.["already-tested"].outputs | .model == "false" or
+              (.model == "true" and .native == "true")' <<< "$NEEDS" >/dev/null || {
+              echo "::error::Missing or inconsistent Tandoor model selection"
+              exit 1
+            }
+          fi
           for kind in native preview; do
             selected=$(jq -r --arg kind "$kind" '.["already-tested"].outputs[$kind] // ""' <<< "$NEEDS")
             result=$(jq -r --arg job "tandoor-$kind" '.[$job].result' <<< "$NEEDS")

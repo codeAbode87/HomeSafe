@@ -33,6 +33,14 @@ gets skipped blocks the merge. Runs started by hand on a branch other than
 `main` follow the same rules against its merge base with `main`, because the
 PR autopilot and dependency updates merge on them. See [the path rules](../scripts/ci/tandoor_checks.py).
 
+Changes to Gradle scripts, properties, build logic, the wrapper, the
+`gradle/` directory, committed XDL or lock files, or the check's own wiring
+also run the strict debug comparison below as the last native step. It uses
+a disposable clone of the tested commit with a fresh Gradle home and no
+inherited tokens. Gradle downloads its wrapper distribution, daemon JDK
+and dependencies as needed. A mismatch fails the native job. Other native
+runs, including the standalone push to `main`, stay Gradle-free.
+
 The native job runs full suites. Keep the existing required Gradle CI jobs
 for Axiom selection and recording, Compose stability, startup comparison
 and publishing. The native workflow does not publish or use release secrets.
