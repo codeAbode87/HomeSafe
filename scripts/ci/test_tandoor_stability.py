@@ -118,6 +118,7 @@ class Stability(unittest.TestCase):
         other = dict(CARD, qualifiedName="example.Other")
         self.assertEqual(check(BASE.replace("STABLE", "UNKNOWN") + BASE, changed, CARD), 0)
         for reference, items in (
+            (BASE.replace("STABLE", "UNKNOWN"), [CARD]),
             (BASE, [changed]), (BASE, [dict(CARD, restartable=False)]),
             (BASE, [dict(CARD, skippable=False)]), (BASE, [CARD, other]),
             (BASE + BASE.replace("Card", "Other"), [CARD]), (BASE.replace("STABLE", "UNSTABLE"), [CARD]),

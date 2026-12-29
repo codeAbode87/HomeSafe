@@ -32,7 +32,11 @@ class StabilityOverlay(unittest.TestCase):
         for module in MODULES:
             model = self.scratch / module / "tandoor.xdl"
             text = model.read_text()
-            self.assertEqual(text.count(native.PLUGIN), 1)
+            self.assertEqual(text.count(f'id "{native.PLUGIN}"'), 1)
+            self.assertEqual(text.count("-Xcompiler-plugin-order="), 1)
+            self.assertIn('  kotlin { compilerArguments ["-Xexpect-actual-classes", '
+                          '"-Xcompiler-plugin-order=com.skydoves.compose.stability.compiler>'
+                          'androidx.compose.compiler.plugins.kotlin"] }', text.splitlines())
             self.assertIn(f"stabilityOutputDir={self.reports / module}", text)
             self.assertIn('"traceAll=false"', text)
             self.assertEqual((model.parent / self.compiler.name).read_bytes(), b"fixture")
@@ -40,6 +44,18 @@ class StabilityOverlay(unittest.TestCase):
             native.overlay(self.scratch, self.reports, self.compiler)
         with self.assertRaisesRegex(ValueError, "disposable"):
             native.overlay(ROOT, self.reports, self.compiler)
+
+    def test_refuse_unexpected_kotlin_options(self):
+        model = self.scratch / MODULES[0] / "tandoor.xdl"
+        model.parent.mkdir()
+        original = (ROOT / MODULES[0] / model.name).read_text()
+        for changed in (original.replace("-Xexpect-actual-classes", "-Xother"),
+                        original + '  kotlin { compilerArguments ["-Xcompiler-plugin-order=a>b"] }\n'):
+            model.write_text(changed)
+            with self.assertRaisesRegex(ValueError, "unexpected KMP"):
+                native.overlay(self.scratch, self.reports, self.compiler)
+            self.assertEqual(model.read_text(), changed)
+            self.assertFalse((model.parent / self.compiler.name).exists())
 
     def test_lock_allows_only_pinned_overlay(self):
         original = (ROOT / "tandoor.lock").read_text()

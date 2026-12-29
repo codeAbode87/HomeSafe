@@ -13,6 +13,9 @@ from zipfile import ZipFile
 from scripts.ci import tandoor_stability as gate
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
+# Analyze @Composable function types before Compose rewrites them to regular
+# function types. Otherwise Skydoves can infer STABLE for an UNKNOWN wrapper.
+ORDER = f"-Xcompiler-plugin-order={PLUGIN}>androidx.compose.compiler.plugins.kotlin"
 COMPILER = "c522f110bb8e9d87a19cfa38a4acc7a3920f40bfad6158abf20ee46f9f7aa460"
 ARTIFACTS = {
     "compose-stability-compiler": ("com/github/skydoves", "0.15.0", COMPILER),
@@ -41,13 +44,16 @@ def overlay(root, reports, compiler):
     if root.resolve() == gate.ROOT or not reports.is_absolute():
         raise ValueError("expected a disposable checkout and absolute report path")
     anchor = '  compose { stabilityFiles ["compose_stability_config.conf"] }'
+    kotlin = '  kotlin { compilerArguments ["-Xexpect-actual-classes"] }'
+    ordered = f'  kotlin {{ compilerArguments ["-Xexpect-actual-classes", "{ORDER}"] }}'
     for module in gate.MODULES:
         model = root / module / "tandoor.xdl"
         if model.resolve() != root.resolve() / module / model.name:
             raise ValueError(f"redirected model {model}")
         text = model.read_text()
         if (not text.startswith("kmpLibrary {\n") or text.splitlines().count(anchor) != 1
-                or "compilerPlugins" in text):
+                or text.splitlines().count(kotlin) != 1 or text.count("compilerArguments") != 1
+                or "-Xcompiler-plugin-order" in text or "compilerPlugins" in text):
             raise ValueError(f"unexpected KMP configuration for {module}")
         target = model.parent / compiler.name
         with target.open("xb") as jar:
@@ -56,7 +62,7 @@ def overlay(root, reports, compiler):
                    "traceAll=false", "traceAllThreshold=2", "strongSkipping=true"]
         plugin = (f'  compilerPlugins [{{ id "{PLUGIN}", jar "{target.name}", '
                   f'options {json.dumps(options)} }}]')
-        model.write_text(text.replace(anchor, anchor + "\n" + plugin))
+        model.write_text(text.replace(kotlin, ordered).replace(anchor, anchor + "\n" + plugin))
 
 
 def verify_lock(original, updated):
