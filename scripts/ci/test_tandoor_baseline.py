@@ -154,7 +154,11 @@ class Qualification(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["timeout"], 2700)
         self.assertNotIn("private", self.logs.getvalue())
 
+    def reference_receipt(self):
+        (self.work / "reference.sha256").write_text(gate.digest(self.work / "qualified.json") + "\n")
+
     def weather_source(self, root):
+        (root / "androidApp").mkdir(parents=True, exist_ok=True)
         path = root / gate.weather.WEATHER_API
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("".join(f'        private const val {k} = "{v}"\n' for k, v in gate.weather.ORIGINS.items()))
@@ -169,13 +173,15 @@ class Qualification(unittest.TestCase):
         body = textwrap.dedent(block.split("          # Capture rechecks", 1)[0])
         fake = self.base / "qualification/bin/python3"
         fake.parent.mkdir(parents=True)
-        fake.write_text('#!/bin/sh\necho "$@"\n')
+        fake.write_text('#!/bin/sh\nif [ "$4" = fixture ]; then echo synthetic > "$5"; fi\necho "$@"\n')
         fake.chmod(0o700)
         for event in ("pull_request", "workflow_dispatch"):
             env = dict(self.env, GITHUB_EVENT_NAME=event, RUNNER_TEMP=str(self.base), RUNNER_OS="Linux")
             result = subprocess.run(["bash", "-c", body], env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            suffix = " --fixture-weather" if event == "pull_request" else ""
+            services = self.base / "qualification/services.json"
+            suffix = f" --fixture-weather --services {services}" if event == "pull_request" else ""
+            services.unlink(missing_ok=True)
             self.assertEqual(result.stdout.splitlines()[-1],
                              f"-B scripts/ci/tandoor_baseline.py assemble {self.base}/baseline-build{suffix}")
 
@@ -205,6 +211,7 @@ class Qualification(unittest.TestCase):
         self.assertEqual(source.read_bytes(), original)
         proof = self.work / "qualified.json"
         qualified = json.loads(proof.read_text())
+        self.reference_receipt()
         api = root / gate.weather.WEATHER_API
         self.assertEqual(qualified["sha"], "a" * 40)
         self.assertEqual(qualified["weather"], gate.digest(api))
@@ -233,6 +240,49 @@ class Qualification(unittest.TestCase):
         launch.return_value.__exit__.assert_called_once()
         self.assertFalse((self.work / "profiles").exists())
         self.assertNotIn("private", self.logs.getvalue())
+
+    def test_services_staged_before_import_and_verified_in_original_and_replay(self):
+        services = self.base / "services.json"
+        gate.firebase.fixture(services)
+        expected = gate.digest(services)
+        pair = {"apk": "target", "testApk": "producer"}
+
+        def snapshot(source, work, env, sha):
+            self.weather_source(work / "app")
+
+        def imported(work, env):
+            self.assertEqual(gate.firebase.evidence(work / "app"), expected)
+            (work / "app/tandoor.lock").write_text("locked")
+
+        self.enterContext(patch.object(gate, "snapshot", snapshot))
+        self.enterContext(patch.object(gate, "import_project", imported))
+        self.enterContext(patch.object(gate, "engine"))
+        self.enterContext(patch.object(gate, "run", return_value="a" * 40))
+        self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
+        for failure in (1, 2, None):
+            work = self.base / f"build-{failure}"
+            checks = []
+
+            def verify(root, xml):
+                self.assertEqual(gate.firebase.evidence(root), expected)
+                checks.append(xml)
+                if len(checks) == failure:
+                    raise ValueError("private")
+
+            with patch.object(gate.firebase, "verify", verify):
+                if failure:
+                    with self.assertRaisesRegex(gate.Blocked, "^Invalid Google Services input or generated resources$"):
+                        gate.assemble(self.source, work, services=services)
+                    self.assertFalse((work / "qualified.json").exists())
+                else:
+                    gate.assemble(self.source, work, services=services)
+                    proof = (work / "qualified.json").read_text()
+                    self.assertEqual(json.loads(proof)["services"], expected)
+                    self.assertNotIn("synthetic-", proof)
+            values = "nonMinifiedRelease/androidApp/generated-res/google-services/values/values.xml"
+            self.assertEqual(checks, [work / "app/.tandoor" / values, work / "replay" / values][:failure])
+        self.assertNotIn("private", self.logs.getvalue())
+        self.assertNotIn("synthetic-", self.logs.getvalue())
 
     def test_clean_replay(self):
         def snapshot(source, work, env, sha):
@@ -352,13 +402,40 @@ class Qualification(unittest.TestCase):
             pair[key] = gate.digest(path)
         self.weather_source(self.work / "app")
         self.enterContext(patch.object(gate.weather, "weather_server", side_effect=AssertionError("live mode")))
-        (self.work / "qualified.json").write_text(json.dumps(dict(lock=gate.digest(lock), pair=pair, weather=None)))
+        proof = dict(sha="a" * 40, lock=gate.digest(lock), pair=pair, **gate.inputs(self.work / "app"))
+        (self.work / "qualified.json").write_text(json.dumps(proof))
+        self.reference_receipt()
         runner = self.enterContext(patch.object(gate, "engine", side_effect=produce))
         self.enterContext(patch.object(gate, "inspect_pair", return_value=pair))
         self.enterContext(patch.object(gate.tandoor_baseline_merge, "cached", return_value=("lib", "plugin")))
         driver = self.enterContext(patch.object(gate.tandoor_baseline_merge, "merge", side_effect=merge))
         self.enterContext(patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"))
         return lock, runner, driver
+
+    def test_missing_reference_changed_sha_or_live_inputs_stop_capture(self):
+        _, runner, _ = self.stage_capture()
+        receipt = self.work / "reference.sha256"
+        receipt.unlink()
+        with self.assertRaisesRegex(gate.Blocked, "Gradle reference"):
+            gate.capture(self.work, "emulator-5554")
+        self.reference_receipt()
+        proof = self.work / "qualified.json"
+        initial = proof.read_bytes()
+        proof.write_text(json.dumps({**json.loads(initial), "sha": "b" * 40}))
+        with self.assertRaisesRegex(gate.Blocked, "Gradle reference"):
+            gate.capture(self.work, "emulator-5554")
+        proof.write_bytes(initial)
+        root = self.work / "app"
+        weather = root / gate.weather.WEATHER_API
+        original = weather.read_bytes()
+        weather.write_bytes(original + b"// different live client")
+        with self.assertRaisesRegex(gate.Blocked, "capture inputs"):
+            gate.capture(self.work, "emulator-5554")
+        weather.write_bytes(original)
+        gate.firebase.fixture(root / "androidApp/google-services.json")
+        with self.assertRaisesRegex(gate.Blocked, "capture inputs"):
+            gate.capture(self.work, "emulator-5554")
+        runner.assert_not_called()
 
     def test_fixture_capture_verifies_weather_before_same_input_merge(self):
         _, runner, driver = self.stage_capture()
@@ -367,7 +444,8 @@ class Qualification(unittest.TestCase):
         client = self.work / "app" / gate.weather.WEATHER_API
         client.write_bytes((self.source / gate.weather.WEATHER_API).read_bytes())
         proof = self.work / "qualified.json"
-        proof.write_text(json.dumps({**json.loads(proof.read_text()), "weather": gate.digest(client)}))
+        proof.write_text(json.dumps({**json.loads(proof.read_text()), **gate.inputs(self.work / "app")}))
+        self.reference_receipt()
         with patch.object(gate.weather, "weather_server") as launch:
             server = launch.return_value.__enter__.return_value
             server.verify.side_effect = lambda: driver.assert_not_called()
