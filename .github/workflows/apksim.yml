@@ -121,6 +121,13 @@ jobs:
             echo "selected=false" >> "$GITHUB_OUTPUT"
             exit 0
           }
+          # Check the merge against its first parent, independently of the cached Axiom baseline.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && ! git diff --quiet --no-renames HEAD^1 HEAD -- \
+              .github/workflows/tandoor-nightly.yml scripts/ci/tandoor_nightly_parity.py \
+              scripts/ci/test_tandoor_nightly_parity.py scripts/ci/test_tandoor_nightly_workflow.py \
+              scripts/ci/test_nightly_reference.py; then
+            everything "Nightly qualification changed or its merge diff is unavailable."
+          fi
           [ -n "$GOLDEN_KEY" ] || everything "There is no record from main yet."
           recorded="${GOLDEN_KEY##*-}"
           git fetch --quiet --no-tags --depth=1 origin "$recorded" ||
