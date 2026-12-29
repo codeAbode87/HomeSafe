@@ -48,11 +48,14 @@ def checks(paths):
         if (native_source(file) or path.startswith(("config/greenlight/", "database/schemas/"))
                 or path in ("compose_stability_config.conf", "androidApp/debug-signing.ks",
                             "androidApp/lint-baseline.xml", "greenlight.toml",
-                            ".github/workflows/build-runner.yml",
+                            ".github/workflows/build-runner.yml", ".github/workflows/tandoor-nightly.yml",
+                            ".github/workflows/device-tests-nightly.yml", "scripts/ci/test_nightly_reference.py",
                             "scripts/ci/apksim-device-tests.py", ".github/workflows/apksim.yml")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
-        if (path in (".github/workflows/tandoor-preview.yml", "androidApp/proguard-rules.pro")
+        if (path in (".github/workflows/tandoor-preview.yml", ".github/workflows/preview-apk.yml",
+                     "scripts/ci/test_tandoor_preview_delivery.py", "androidApp/proguard-rules.pro",
+                     "scripts/ci/preview_notifications.py")
                 or path.startswith("androidApp/src/preview/")
                 or (path.startswith("scripts/ci/") and name.endswith("tandoor_preview.py"))):
             preview = True

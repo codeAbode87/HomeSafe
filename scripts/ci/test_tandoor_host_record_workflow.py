@@ -9,7 +9,7 @@ import unittest
 
 
 WORKFLOW = (Path(__file__).resolve().parents[2] / ".github/workflows/tandoor-host-record.yml").read_text()
-REV = "dc08ddd9d1666485ca886fd19eff4d123602fd49"
+REV = "2f0e06d958e520fa68a50af846f1b04b5dbe5c55"
 MANUAL = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
 
 

@@ -1,0 +1,76 @@
+name: Tandoor synthetic debug Google Services comparison
+
+# The adapter creates synthetic debug inputs in disposable checkouts.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/tandoor-debug-services.yml'
+      - 'scripts/ci/tandoor_debug_services.py'
+      - 'scripts/ci/tandoor_preview.py'
+      - 'scripts/ci/test_tandoor_debug_services.py'
+      - 'scripts/ci/test_tandoor_debug_services_workflow.py'
+      - 'scripts/ci/tandoor_services_*.py'
+      - 'scripts/ci/test_tandoor_services_*.py'
+      - 'scripts/ci/tandoor_services_overlay.json'
+      - '**/*.xdl'
+      - 'tandoor.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          path: tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify revisions and prepare pinned tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
+          test "$(git -C "$GITHUB_WORKSPACE/app" rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+
+      - name: Test adapters and compare synthetic matching and release-only clients
+        working-directory: app
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/debug-services.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          engine="$GITHUB_WORKSPACE/tandoor/engine"
+          isolated() {
+            env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+              HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
+              JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+              GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.daemon=false \
+              TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
+              TANDOOR_DEBUG_SERVICES_ENGINE="$engine" TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+              python3 -B -m "$@"
+          }
+          isolated unittest scripts.ci.test_tandoor_debug_services_workflow scripts.ci.test_tandoor_debug_services \
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_overlay scripts.ci.test_tandoor_services_locked \
+            scripts.ci.test_tandoor_services_unmatched
+          isolated scripts.ci.tandoor_debug_services --engine "$engine" --sha "$GITHUB_SHA"
+          isolated scripts.ci.tandoor_services_unmatched --engine "$engine" --sha "$GITHUB_SHA"

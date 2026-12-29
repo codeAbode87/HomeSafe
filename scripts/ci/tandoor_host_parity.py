@@ -119,6 +119,7 @@ def main(argv=None):
     export.add_argument("--host", type=Path)
     export.add_argument("--out", required=True, type=Path)
     check = commands.add_parser("compare")
+    check.add_argument("--plan", choices=("full", "capture"))
     check.add_argument("--native", required=True, type=Path)
     check.add_argument("--reference", required=True, type=Path)
     for command in (export, check):
@@ -135,7 +136,9 @@ def main(argv=None):
             print(f"Exported {report['passed']} passing host cases ({args.plan})")
         else:
             native = read_json(args.native)
-            missing, extra = compare(native, read_json(args.reference), args.sha)
+            reference = read_json(args.reference)
+            require(args.plan is None or reference["plan"] == args.plan)
+            missing, extra = compare(native, reference, args.sha)
             if missing or extra:
                 print(f"Host parity failed (missing={missing}, extra={extra})", file=sys.stderr)
                 return 1

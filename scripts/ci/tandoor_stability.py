@@ -102,15 +102,71 @@ def report(text):
     return rows
 
 
+def _raise(error):
+    raise error
+
+
+def _inventory(root, *, source):
+    """Walk the source checkout or the dedicated report tree, never through links."""
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"missing or redirected directory {root}")
+    for directory, dirs, files in os.walk(root, onerror=_raise):
+        parent = Path(directory)
+        if source:
+            dirs[:] = [d for d in dirs if d not in {".git", ".gradle", ".tandoor", "build"}]
+        for name in dirs:
+            if (parent / name).is_symlink():
+                raise ValueError(f"redirected directory {parent / name}")
+        for name in files:
+            if source:
+                if name not in ("build.gradle.kts", "build.gradle") and not name.endswith(".stability"):
+                    continue
+            elif name != "stability-info.json":
+                continue
+            path = parent / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+                raise ValueError(f"redirected input {path}")
+            yield path.relative_to(root)
+
+
+def _exact(label, actual, expected):
+    missing = expected - actual
+    if missing:
+        raise FileNotFoundError(f"missing {label}: {sorted(missing)}")
+    if actual - expected:
+        raise ValueError(f"unexpected {label}: {sorted(actual - expected)}")
+
+
+def check_sources(root):
+    """HomeSafe applies the analyzer by catalog alias in each participating module."""
+    baselines, enabled = set(), set()
+    for path in _inventory(root, source=True):
+        if path.suffix == ".stability":
+            baselines.add(path)
+            continue
+        script = (root / path).read_text(encoding="utf-8")
+        script = re.sub(r"/\*.*?\*/|//[^\n]*", "", script, flags=re.S)
+        for match in re.finditer(
+            r'alias\s*\(\s*libs\.plugins\.composeStabilityAnalyzer\s*\)'
+            r"""|\bid\s*(?:\(\s*)?["']com\.github\.skydoves\.compose\.stability\.analyzer["'](?:\s*\))?""", script
+        ):
+            if re.match(r"\s*apply\s*(?:false\b|\(\s*false\s*\))", script[match.end():]):
+                continue
+            enabled.add(path.parent.as_posix())
+    _exact("analyzer module", enabled, set(MODULES))
+    _exact("baseline", baselines, {Path(m) / "stability" / (Path(m).name + ".stability") for m in MODULES})
+
+
 def inputs(root, reports, started):
-    if started.is_symlink() or not started.is_file():
+    check_sources(root)
+    _exact("report", set(_inventory(reports, source=False)),
+           {Path(module) / "stability-info.json" for module in MODULES})
+    if started.is_symlink() or not started.is_file() or started.stat().st_nlink != 1:
         raise ValueError("missing build marker")
     threshold = started.stat().st_mtime_ns
     for module in MODULES:
         reference = root / module / "stability" / (Path(module).name + ".stability")
         current = reports / module / "stability-info.json"
-        if not current.is_file():
-            raise FileNotFoundError(current)
         if current.resolve() != reports.resolve() / module / current.name or current.stat().st_mtime_ns <= threshold:
             raise ValueError(f"{current} is redirected or stale")
         for path, parse, side in ((reference, baseline, "baseline"), (current, report, "current")):
@@ -126,6 +182,11 @@ def compare(rows, comparator, stdlib):
     for path, digest in ((comparator, COMPARATOR), (stdlib, STDLIB)):
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f"unexpected checksum for {path}")
+    rows = list(rows)
+    sides = {tuple(row.split("\t", 2)[:2]) for row in rows}
+    expected = {(module, side) for module in MODULES for side in ("baseline", "current")}
+    if not expected or sides != expected:
+        raise ValueError("incomplete or unexpected stability comparison inputs")
     helper = Path(__file__).with_suffix("") / "Compare.java"
     return subprocess.run(
         ["java", "-Xmx192m", "-cp", os.pathsep.join(map(str, (comparator, stdlib))), str(helper)],

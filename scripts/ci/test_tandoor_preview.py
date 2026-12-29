@@ -4,11 +4,14 @@ Runs completely offline with no real Gradle build, Tandoor binary, Android SDK,
 JDK keytool, keystore access, device launch, or network.
 """
 
-from contextlib import redirect_stdout
+import base64
+from contextlib import contextmanager, redirect_stdout
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -22,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.ci import preview_notifications as notifications  # noqa: E402
 from scripts.ci import tandoor_preview as kp  # noqa: E402
 
 SYNTHETIC_DEBUG_FP = "1122334455667788" * 4
@@ -763,6 +767,12 @@ class GateOrchestrationTests(unittest.TestCase):
             str(kp.PREVIEW_ICON_BG_REL): '<vector><item color="#7B4FD6"/><item color="#2A1458"/></vector>\n',
             str(kp.DEBUG_KEYSTORE_REL): b"public-debug-ks",
             "gradlew": "#!/bin/sh\nexit 0\n",
+            "gradlew.bat": "wrapper",
+            "gradle/wrapper/gradle-wrapper.jar": b"wrapper",
+            "gradle/wrapper/gradle-wrapper.properties": "fixture",
+            "tandoor.lock": "[libraries]\n\n[import]\ndebug\n" + "a" * 32 + "\n\n[import scope]\nandroid\n",
+            "tandoor.xdl": 'project { defaultVariant "debug" }\n',
+            "androidApp/tandoor.xdl": "androidApplication {}\n",
         }
         for rel, content in files.items():
             p = src / rel
@@ -773,7 +783,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 p.write_text(content, encoding="utf-8")
         git = ["git", "-c", "user.name=test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
         subprocess.run([*git, "init", "-q"], cwd=src, check=True)
-        subprocess.run([*git, "add", "-A"], cwd=src, check=True)
+        subprocess.run([*git, "add", "-A", "-f"], cwd=src, check=True)
         subprocess.run([*git, "commit", "-qm", "init"], cwd=src, check=True)
         return src
 
@@ -818,9 +828,10 @@ class GateOrchestrationTests(unittest.TestCase):
             self.assertEqual(seen_import_env["ORG_GRADLE_PROJECT_releasePr"], "357")
             self.assertEqual(gradle_called, [])
 
-    def test_gate_passes_exact_preview_properties_and_runs_apk_parity(self):
+    @contextmanager
+    def preview_gate(self, signer=SYNTHETIC_DEBUG_FP, *, fault=None, after_check=None):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             src = self._make_source_repo(root)
             env = make_fake_sdk(root)
             fake_tandoor = root / "tandoor"
@@ -834,7 +845,13 @@ class GateOrchestrationTests(unittest.TestCase):
             def fake_run_tandoor(proj, kenv, stage, variant, *args, tandoor_bin="tandoor"):
                 recorded["tandoor"].append((stage, variant, args, dict(kenv)))
                 if stage == "import":
+                    recorded["project"] = proj
+                    self.assertFalse((proj / "tandoor.lock").exists())
                     (proj / ".tandoor").mkdir(exist_ok=True)
+                    (proj / ".gradle").mkdir()
+                    (proj / "build").mkdir()
+                    (proj / "build/import-only").touch()
+                    (Path(kenv["GRADLE_USER_HOME"]) / "import-only").touch()
                     model = {
                         "modules": [{
                             "path": ":androidApp",
@@ -849,8 +866,8 @@ class GateOrchestrationTests(unittest.TestCase):
                         }],
                     }
                     (proj / ".tandoor/gradle.json").write_text(json.dumps(model), encoding="utf-8")
-                    (proj / "tandoor.xdl").write_text('project { name "HomeSafe" }\n', encoding="utf-8")
-                    (proj / "tandoor.lock").write_text("[import]\nrelease\nabc\n\n[import scope]\nandroid\n", encoding="utf-8")
+                    (proj / "tandoor.xdl").write_text('project {\n  defaultVariant "release"\n}\n', encoding="utf-8")
+                    (proj / "tandoor.lock").write_text("[import]\nrelease\n" + "b" * 32 + "\n\n[import scope]\nandroid\n")
                     (proj / "androidApp/tandoor.xdl").write_text(
                         'androidApplication {\n'
                         '  debugKeystore "debug-signing.ks"\n'
@@ -871,10 +888,21 @@ class GateOrchestrationTests(unittest.TestCase):
                 if stage == "check":
                     return {"ok": True, "variant": "release", "gaps": [], "order": []}
                 if stage == "build":
+                    recorded["candidate"] = proj
+                    recorded["before_build"] = {
+                        name: (proj / name).read_bytes() for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl")
+                    }
+                    for name in (".tandoor", ".gradle", "build", "androidApp/build", "local.properties",
+                                 "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar"):
+                        self.assertFalse(os.path.lexists(proj / name), name)
+                    self.assertEqual((proj / "gradle/wrapper/gradle-wrapper.properties").read_text(), "fixture")
+                    self.assertEqual(list(Path(kenv["GRADLE_USER_HOME"]).iterdir()), [])
                     out_dir = proj / ".tandoor/release/androidApp"
                     make_r8_dir(out_dir, tandoor_layout=True)
                     apk = out_dir / "androidApp-release.apk"
-                    make_preview_apk(apk)
+                    make_preview_apk(apk, res_xml_line=42)
+                    if fault:
+                        fault(proj, kenv)
                     return {"ok": True, "signed": True, "apk": str(apk.relative_to(proj))}
                 raise AssertionError(stage)
 
@@ -882,6 +910,10 @@ class GateOrchestrationTests(unittest.TestCase):
 
             def fake_run(cwd, renv, args, stage):
                 if str(args[0]) == "./gradlew":
+                    self.assertTrue((cwd / "gradlew").is_file())
+                    if after_check:
+                        after_check(recorded["project"])
+                    recorded["reference"] = cwd
                     recorded["gradle"] = (list(args), dict(renv))
                     out = Path(cwd) / "androidApp/build/outputs"
                     make_r8_dir(out / "mapping/release", tandoor_layout=False)
@@ -889,33 +921,118 @@ class GateOrchestrationTests(unittest.TestCase):
                     return b""
                 return real_run(cwd, renv, args, stage)
 
+            compare = kp.compare_preview_apks
+
             def fake_compare(ref, cand, **kwargs):
                 recorded["compare"] = (ref, cand, kwargs)
-                return {"ok": True, "scope": "static-preview-apk-parity", "credential_free": True, "checks": {}, "unverified_limits": []}
+                tools = make_sdk_tool_responder(ref_apk=ref, cand_apk=cand, ref_signer=signer, cand_signer=signer)
+                with patch.object(kp, "run", side_effect=tools):
+                    return compare(ref, cand, **kwargs)
 
             with (
-                patch.object(kp, "export_debug_keystore_sha256", return_value=SYNTHETIC_DEBUG_FP),
+                patch.object(kp, "export_debug_keystore_sha256", return_value=signer),
                 patch.object(kp, "run_tandoor", side_effect=fake_run_tandoor),
                 patch.object(kp, "run", side_effect=fake_run),
                 patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
-                patch.object(kp, "check_first_frame") as launch,
+                patch.object(kp, "check_container") as container,
+                patch.object(kp, "check_first_frame", wraps=kp.check_first_frame) as launch,
             ):
-                options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
-                static = kp.gate(src, work, **options)
-                launch.assert_not_called()
-                self.assertNotIn("apksim_first_frame", static["checks"])
-                with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
-                    with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
-                        kp.gate(src, root / "mismatch", first_frame=True, **options)
-                launch.assert_not_called()
-                recorded["tandoor"].clear()
-                res = kp.gate(src, root / "launch", first_frame=True, **options)
-                ref, cand, _ = recorded["compare"]
-                self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
-                self.assertTrue(res["checks"]["apksim_first_frame"])
-                self.assertEqual(res["scope"], "preview-apk-parity-and-first-frame")
-                for c in launch.call_args_list:
-                    self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
+                options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env, expected_abis="arm64-v8a")
+                yield root, src, options, recorded, container, launch
+
+    def test_candidate_uses_a_fresh_checkout_and_only_the_checked_model(self):
+        with self.preview_gate() as (root, src, options, recorded, _, _):
+            (src / "untracked").touch()
+            kp.gate(src, root / "work", **options)
+            project, reference, candidate = (recorded[k] for k in ("project", "reference", "candidate"))
+            self.assertEqual(len({project, reference, candidate, src}), 4)
+            self.assertTrue((candidate / ".git").is_dir())
+            revisions = {subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder)
+                         for folder in (src, project, reference, candidate)}
+            self.assertEqual(len(revisions), 1)
+            self.assertFalse((candidate / "untracked").exists())
+            self.assertTrue((project / ".tandoor/gradle.json").is_file())
+            self.assertTrue((project / "build/import-only").is_file())
+            self.assertTrue((reference / "androidApp/build/outputs").is_dir())
+            self.assertTrue(recorded["compare"][1].is_relative_to(candidate))
+            self.assertIn(b"\ndebug\n", (src / "tandoor.lock").read_bytes())
+            self.assertIn(b"\nrelease\n", recorded["before_build"]["tandoor.lock"])
+            for name, data in recorded["before_build"].items():
+                self.assertEqual((project / name).read_bytes(), data)
+                self.assertFalse((candidate / name).samefile(project / name))
+            imported, checked, built = [step[3] for step in recorded["tandoor"]]
+            self.assertIn("--offline", recorded["tandoor"][1][2])
+            for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME"):
+                self.assertNotIn(built[key], (imported[key], checked[key], recorded["gradle"][1][key]))
+            self.assertEqual(built["TANDOOR_STORE"], imported["TANDOOR_STORE"])
+            self.assertEqual(built["TANDOOR_STRICT_IMPORT"], "1")
+
+    def reject_candidate(self, **faults):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256, **faults) as (root, src, options, seen, container, _):
+            dest = root / "output.apk"
+            with self.assertRaises(kp.Blocked):
+                kp.gate(src, root / "work", offline_notifications=True, export_apk=dest, **options)
+            self.assertFalse(dest.exists())
+            self.assertIsNotNone(seen["gradle"])
+            self.assertIsNone(seen["compare"])
+            container.assert_not_called()
+            self.assertEqual("candidate" in seen, "fault" in faults)
+
+    def test_gradle_attempts_are_blocked_even_if_exit_is_ignored(self):
+        for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+            def invoke(project, env):
+                # Never run a real tool, even if the guard was not staged.
+                guard = project.parent / "no-gradle" / name
+                self.assertEqual(shutil.which(name, path=env["PATH"]), str(guard))
+                result = subprocess.run([name], cwd=project, env=env, capture_output=True, timeout=5)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertTrue((guard.parent / "invoked").is_file())
+
+            with self.subTest(command=name):
+                self.reject_candidate(fault=invoke)
+
+    def test_gradle_cache_and_candidate_model_changes_prevent_export(self):
+        self.reject_candidate(fault=lambda project, env: (Path(env["GRADLE_USER_HOME"]) / "cache").touch())
+        for name in ("tandoor.lock", "androidApp/tandoor.xdl", "tandoor.xdl", "extra.xdl",
+                     ".tandoor/gradle.json", ".gradle", "gradlew"):
+            with self.subTest(file=name):
+                self.reject_candidate(fault=lambda project, env: (project / name).write_bytes(b"changed"))
+
+    def test_model_edits_after_offline_check_block_candidate_before_build(self):
+        for name in ("androidApp/tandoor.xdl", "tandoor.lock"):
+            def rewrite(project):
+                path = project / name
+                path.write_bytes(path.read_bytes() + b" ")
+
+            with self.subTest(file=name):
+                self.reject_candidate(after_check=rewrite)
+
+    def test_gate_passes_exact_preview_properties_and_runs_apk_parity(self):
+        with self.preview_gate() as (root, src, options, recorded, container, launch):
+            work = root / "work"
+            static = kp.gate(src, work, **options)
+            launch.assert_not_called()
+            self.assertNotIn("apksim_first_frame", static["checks"])
+            self.assertNotIn("exported_sha256", static["checks"])
+            with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
+                with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
+                    kp.gate(src, root / "mismatch", first_frame=True, **options)
+            launch.assert_not_called()
+            with patch.object(kp, "check_first_frame", side_effect=[None, kp.Blocked("no frame")]):
+                with self.assertRaisesRegex(kp.Blocked, "no frame"):
+                    kp.gate(src, root / "failed-frame", offline_notifications=True, **options)
+            container.assert_not_called()
+            recorded["tandoor"].clear()
+            res = kp.gate(src, root / "launch", offline_notifications=True, **options)
+            ref, cand, _ = recorded["compare"]
+            self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
+            self.assertTrue(res["checks"]["apksim_first_frame"])
+            self.assertTrue(res["checks"]["apksim_offline_notifications"])
+            self.assertEqual(res["scope"], "preview-apk-parity-first-frame-and-offline-notifications")
+            self.assertEqual([(c.args[0], c.kwargs["notifications"]) for c in container.call_args_list],
+                             [(ref, False), (cand, False), (ref, True), (cand, True)])
+            for c in launch.call_args_list:
+                self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
 
             self.assertTrue(res["ok"])
             self.assertEqual([c[0] for c in recorded["tandoor"]], ["import", "check", "build"])
@@ -939,6 +1056,181 @@ class GateOrchestrationTests(unittest.TestCase):
             self.assertEqual(cmp_kwargs["expected_label"], "HomeSafe Preview")
             self.assertEqual(cmp_kwargs["expected_cert_sha256"], SYNTHETIC_DEBUG_FP)
 
+    def test_export_delivers_exact_candidate_only_after_both_runtime_checks(self):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, recorded, container, _):
+            dest = root / "preview.apk"
+
+            def observe(apk, side, env, *, notifications):
+                ref, candidate, _ = recorded["compare"]
+                self.assertEqual(apk, ref if side == "Gradle" else candidate)
+                self.assertFalse(dest.exists())
+
+            container.side_effect = observe
+            report = kp.gate(src, root / "work", export_apk=dest, offline_notifications=True, **options)
+            ref, candidate, _ = recorded["compare"]
+            self.assertEqual([(c.args[1], c.kwargs["notifications"]) for c in container.call_args_list],
+                             [("Gradle", False), ("Tandoor", False), ("Gradle", True), ("Tandoor", True)])
+            self.assertNotEqual(candidate.read_bytes(), ref.read_bytes())
+            self.assertEqual(dest.read_bytes(), candidate.read_bytes())
+            self.assertFalse(dest.is_symlink() or dest.samefile(candidate))
+            self.assertEqual(report["checks"]["exported_sha256"], hashlib.sha256(dest.read_bytes()).hexdigest())
+            self.assertNotIn(str(dest), json.dumps(report))
+
+    def test_export_requires_pr_identity_and_complete_runtime_checks(self):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
+            dest = root / "preview.apk"
+            options.update(offline_notifications=True, export_apk=dest)
+            for change in (dict(release_pr=None), dict(release_pr=0), dict(release_pr=True),
+                           dict(version_code=0), dict(offline_notifications=False),
+                           dict(offline_notifications=False, first_frame=True)):
+                with self.subTest(change=change), self.assertRaises(kp.Blocked):
+                    kp.gate(src, root / "work", **{**options, **change})
+                self.assertFalse(dest.exists())
+            container.assert_not_called()
+
+    def test_export_rejects_unpinned_debug_signer_and_incomplete_parity(self):
+        with self.preview_gate() as (root, src, options, _, container, _):
+            dest = root / "preview.apk"
+            with self.assertRaises(kp.Blocked):
+                kp.gate(src, root / "work", export_apk=dest, offline_notifications=True, **options)
+            self.assertFalse(dest.exists())
+            container.assert_not_called()
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
+            dest = root / "preview.apk"
+            for i, result in enumerate((dict(ok=False, checks={"debug_signing_verified_and_matched": True}),
+                                        dict(ok=True, checks={}), dict(ok=True))):
+                with patch.object(kp, "compare_preview_apks", return_value=result), self.assertRaises(kp.Blocked):
+                    kp.gate(src, root / f"incomplete-{i}", export_apk=dest, offline_notifications=True, **options)
+                self.assertFalse(dest.exists())
+            container.assert_not_called()
+
+    def test_export_rejects_static_mismatch_and_each_runtime_failure(self):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
+            dest = root / "preview.apk"
+            options.update(offline_notifications=True, export_apk=dest)
+            with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
+                with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
+                    kp.gate(src, root / "static", **options)
+            container.assert_not_called()
+            self.assertFalse(dest.exists())
+            for i in range(4):
+                container.side_effect = [None] * i + [kp.Blocked("runtime failure")]
+                with self.subTest(step=i), self.assertRaisesRegex(kp.Blocked, "runtime failure"):
+                    kp.gate(src, root / f"failed-{i}", **options)
+                self.assertFalse(dest.exists())
+
+    def test_export_rejects_candidate_changed_during_verification(self):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, recorded, container, _):
+            dest = root / "preview.apk"
+
+            def changed_after_static(ref, candidate, **options):
+                candidate.write_bytes(b"changed after static verification")
+                return dict(ok=True, checks={"debug_signing_verified_and_matched": True})
+
+            with patch.object(kp, "compare_preview_apks", side_effect=changed_after_static):
+                with self.assertRaises(kp.Blocked):
+                    kp.gate(src, root / "static", export_apk=dest, offline_notifications=True, **options)
+            container.assert_not_called()
+            self.assertFalse(dest.exists())
+
+            def replace_candidate(apk, side, env, *, notifications):
+                if side == "Tandoor" and notifications:
+                    recorded["compare"][1].write_bytes(b"unverified")
+
+            container.side_effect = replace_candidate
+            with self.assertRaises(kp.Blocked):
+                kp.gate(src, root / "work", export_apk=dest, offline_notifications=True, **options)
+            self.assertEqual(container.call_count, 4)
+            self.assertFalse(dest.exists())
+
+    def test_export_rejects_unsafe_destinations(self):
+        with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
+            work = root / "work"
+            existing = root / "existing.apk"
+            existing.write_bytes(b"previous")
+            link = root / "linked.apk"
+            link.symlink_to(existing)
+            dangling = root / "dangling.apk"
+            dangling.symlink_to(root / "absent.apk")
+            alias = root / "alias"
+            alias.symlink_to(work, target_is_directory=True)
+            for dest in (existing, link, dangling, alias / "unsafe.apk", root / "missing/preview.apk",
+                         root / "preview.aab", work / "preview.apk", Path("relative.apk")):
+                with self.subTest(dest=dest), self.assertRaises(kp.Blocked):
+                    kp.gate(src, work, export_apk=dest, offline_notifications=True, **options)
+            self.assertEqual(existing.read_bytes(), b"previous")
+            self.assertTrue(link.is_symlink() and dangling.is_symlink())
+            self.assertFalse((root / "absent.apk").exists())
+            self.assertEqual(list(work.iterdir()), [])
+            container.assert_not_called()
+
+    def test_export_snapshot_rejects_links_and_replaced_identical_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            candidate = root / "candidate.apk"
+            candidate.write_bytes(b"candidate")
+            alias = root / "alias.apk"
+            alias.symlink_to(candidate)
+            with self.assertRaises(kp.Blocked):
+                kp._apk_snapshot(alias)
+            alias.unlink()
+            alias.hardlink_to(candidate)
+            with self.assertRaises(kp.Blocked):
+                kp._apk_snapshot(candidate)
+            alias.unlink()
+            snapshot = kp._apk_snapshot(candidate)
+            alias.write_bytes(candidate.read_bytes())
+            alias.replace(candidate)
+            with self.assertRaises(kp.Blocked):
+                kp._export_candidate(candidate, root / "preview.apk", snapshot)
+            self.assertEqual(set(root.iterdir()), {candidate})
+
+    def test_export_interruption_or_late_destination_never_publishes_partial_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            dest = root / "preview.apk"
+            candidate = root / "candidate.apk"
+            candidate.write_bytes(b"candidate")
+            snapshot = kp._apk_snapshot(candidate)
+
+            def interrupt(source, target, *args, **kwargs):
+                target.write(source.read(2))
+                self.assertFalse(dest.exists())
+                raise KeyboardInterrupt
+
+            with patch.object(kp.shutil, "copyfileobj", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+                kp._export_candidate(candidate, dest, snapshot)
+            self.assertEqual(set(root.iterdir()), {candidate})
+
+            publish = os.link
+
+            def interrupted_publish(*args, **kwargs):
+                publish(*args, **kwargs)
+                self.assertEqual(dest.read_bytes(), candidate.read_bytes())
+                raise KeyboardInterrupt
+
+            with patch.object(kp.os, "link", side_effect=interrupted_publish), self.assertRaises(KeyboardInterrupt):
+                kp._export_candidate(candidate, dest, snapshot)
+            self.assertEqual(set(root.iterdir()), {candidate})
+
+            def race(fd):
+                dest.write_bytes(b"concurrent")
+
+            with patch.object(kp.os, "fsync", side_effect=race), self.assertRaises(kp.Blocked):
+                kp._export_candidate(candidate, dest, snapshot)
+            self.assertEqual(dest.read_bytes(), b"concurrent")
+            self.assertEqual(set(root.iterdir()), {candidate, dest})
+
+    def test_cli_forwards_export_path_and_pr(self):
+        dest = REPO_ROOT / "preview.apk"
+        with patch.object(kp, "gate", return_value={"ok": True}) as gate, redirect_stdout(io.StringIO()):
+            kp.main(["gate", str(REPO_ROOT), "--export-apk", str(dest), "--release-pr", "357",
+                     "--version-code", "42", "--offline-notifications", "--json"])
+        self.assertEqual(gate.call_args.kwargs["export_apk"], dest)
+        self.assertEqual(gate.call_args.kwargs["release_pr"], 357)
+        self.assertEqual(gate.call_args.kwargs["version_code"], 42)
+        self.assertTrue(gate.call_args.kwargs["offline_notifications"])
+
     def test_cli_json_error_reports_redacted_block_and_exits_nonzero(self):
         buf = io.StringIO()
         with patch.object(kp, "gate", side_effect=kp.Blocked("import: gaps=1 order=0 errors={'variant-source-overlay': 1}")):
@@ -951,11 +1243,86 @@ class GateOrchestrationTests(unittest.TestCase):
         self.assertIn("variant-source-overlay", payload["error"])
 
 
+class NotificationTests(unittest.TestCase):
+    def simulate(self, fault=None):
+        alerts = {}
+        sent = {}
+        messages = []
+
+        def command(line):
+            if line == "permission grant POST_NOTIFICATIONS":
+                return "ok"
+            if line == "permission":
+                return "waiting: none; granted: " + ("none" if fault == "permission" else "POST_NOTIFICATIONS")
+            if line == "notifications shell":
+                rows = list(alerts.values())
+                if rows or fault == "baseline":
+                    rows.append({"title": "group", "text": "", "key": "group"})
+                return base64.b64encode(json.dumps(rows).encode()).decode()
+            self.assertTrue(line.startswith("push "))
+            message = json.loads(line[5:])
+            self.assertEqual(set(message), {"data"})
+            data = message["data"]
+            self.assertEqual(data["summary"], "1")
+            messages.append(data)
+            key, when = data["notif_id"], int(data["sent_at"])
+            if fault != "no post" and (fault == "stale" or when > sent.get(key, 0)):
+                sent[key] = when
+                alerts[key] = {"title": data["title"], "text": "" if fault == "body" else data["body"],
+                               "key": data["title"] if fault == "replacement" else key}
+            return "pushed through receiver"
+
+        with patch.object(notifications.time, "sleep"), patch.object(
+                notifications.time, "monotonic", side_effect=range(0, 1000, 5)):
+            notifications.exercise(command)
+        return messages
+
+    def test_linux_launch_requires_isolation_and_reaps_on_failure(self):
+        with (
+            patch.object(notifications.sys, "platform", "linux"),
+            patch.object(notifications.os, "listdir", return_value=["lo", "eth0"]) as interfaces,
+            patch.object(notifications.subprocess, "Popen") as launch,
+        ):
+            with self.assertRaises(RuntimeError):
+                notifications.run("/work/preview.apk")
+            launch.assert_not_called()
+            interfaces.return_value = ["lo"]
+            proc = launch.return_value
+            proc.poll.return_value = None
+            proc.wait.side_effect = [subprocess.TimeoutExpired("private", 5), 0]
+            with patch.object(notifications.time, "monotonic", side_effect=[0, 91]):
+                with self.assertRaises(RuntimeError):
+                    notifications.run("/work/preview.apk")
+            args = launch.call_args.args[0]
+            env = launch.call_args.kwargs["env"]
+            self.assertEqual(args[:8], ["apksim", "--headless", "--fresh", "--no-autofill",
+                                       "--control", "auto", "--control-bind", "127.0.0.1"])
+            self.assertIn("--control-token-file", args)
+            self.assertNotIn("--no-network", args)
+            self.assertEqual(env["APKSIM_HOME"], "/opt/apksim/work")
+            self.assertEqual(env["EGL_PLATFORM"], "surfaceless")
+            self.assertEqual(env["APKSIM_CANVAS_PREVIEW"], "0")
+            proc.terminate.assert_called_once()
+            proc.kill.assert_called_once()
+
+    def test_permission_visible_data_only_alerts(self):
+        first, update, stale, other = self.simulate()
+        self.assertEqual(first["notif_id"], update["notif_id"])
+        self.assertEqual(stale["notif_id"], update["notif_id"])
+        self.assertLess(int(stale["sent_at"]), int(update["sent_at"]))
+        self.assertNotEqual(other["notif_id"], update["notif_id"])
+
+    def test_push_ack_alone_cannot_pass(self):
+        for fault in ("permission", "baseline", "no post", "stale", "body", "replacement"):
+            with self.subTest(fault=fault), self.assertRaises((RuntimeError, TimeoutError)):
+                self.simulate(fault)
+
+
 class FirstFrameTests(unittest.TestCase):
     container = "a" * 64
     frame = b"[apksim] first-frame            4720 ms\n"
 
-    def simulate(self, start, cleanup=0):
+    def simulate(self, start, cleanup=0, *, push=False):
         calls = []
         created = subprocess.CompletedProcess([], 0, stdout=(self.container + "\n").encode())
         removed = subprocess.CompletedProcess([], cleanup)
@@ -968,13 +1335,13 @@ class FirstFrameTests(unittest.TestCase):
             reply = next(responses)
             if isinstance(reply, Exception):
                 raise reply
-            if args[1] == "start":
+            if args[1] == "start" and not push:
                 kwargs["stderr"].write(reply.stderr)
             return reply
 
         with patch.object(kp.subprocess, "run", side_effect=stub):
             try:
-                kp.check_first_frame(Path("/private/app.apk"), "Tandoor", {"TMPDIR": tempfile.gettempdir()})
+                kp.check_container(Path("/private/app.apk"), "Tandoor", {"TMPDIR": tempfile.gettempdir()}, notifications=push)
             finally:
                 self.assertEqual(calls[1:], [
                     ["docker", "start", "--attach", self.container],
@@ -993,6 +1360,23 @@ class FirstFrameTests(unittest.TestCase):
         ])
         workflow = (REPO_ROOT / ".github/workflows/tandoor-preview.yml").read_text()
         self.assertIn('gate "$PWD" --first-frame', workflow)
+
+    def test_offline_container_runs_only_apk_and_trusted_driver(self):
+        create = self.simulate(subprocess.CompletedProcess([], 0, stdout=b"offline notifications passed\n"), push=True)
+        self.assertEqual(create, [
+            "docker", "create", "--network", "none", "--log-driver", "none",
+            "--mount", "type=bind,src=/private/app.apk,dst=/work/preview.apk,readonly",
+            "--mount", f"type=bind,src={Path(notifications.__file__).resolve()},dst=/work/check.py,readonly",
+            "--entrypoint", "python3", "ghcr.io/aglose/apksim:0.104.0", "-I", "-B", "/work/check.py",
+        ])
+        workflow = (REPO_ROOT / ".github/workflows/tandoor-preview.yml").read_text()
+        self.assertIn('gate "$PWD" --first-frame --offline-notifications', workflow)
+        for start in (subprocess.CompletedProcess([], 0, stdout=b"private"),
+                      subprocess.CompletedProcess([], 1, stdout=b"offline notifications passed"),
+                      subprocess.TimeoutExpired("private", 180)):
+            with self.assertRaises(kp.Blocked) as error:
+                self.simulate(start, push=True)
+            self.assertNotIn("private", str(error.exception))
 
     def test_launch_errors_are_redacted_and_always_removed(self):
         for start, message in (
