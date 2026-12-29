@@ -9,7 +9,49 @@ import tempfile
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from scripts.ci import tandoor_preview as preview, tandoor_release as release
+from scripts.ci import tandoor_bundle_model, tandoor_preview as preview, tandoor_release as release
+
+
+WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
+
+
+def clean_checkout(driver, app, target, env, sha):
+    driver.checkout(app, target, env, None)
+    release.require(target.resolve(strict=True) == target)
+    release.require(driver.run(target, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip() == sha)
+    for rel in (*preview.FORBIDDEN_CHECKOUT_ENTRIES, "androidApp/build", "build", ".gradle"):
+        release.require(not os.path.lexists(target / rel))
+    for entry in target.rglob("*"):
+        release.require(not entry.is_symlink())
+        release.require(entry.name.lower() not in {
+            "google-services.json", "local.credentials.properties", "local.properties", "keystore.properties",
+        })
+        if entry.suffix.lower() in {".ks", ".keystore", ".jks", ".p12", ".pfx"}:
+            release.require(entry == target / preview.DEBUG_KEYSTORE_REL)
+
+
+def standalone(work, target, env):
+    # Keep only the Tandoor dependency store warm. An accidental Gradle
+    # subprocess must fail the comparison even if its caller ignores its exit.
+    for name in WRAPPERS:
+        wrapper = target / name
+        release.require(wrapper.is_file() and wrapper.resolve(strict=True) == wrapper)
+        wrapper.unlink()
+    release.require((target / "gradle/wrapper/gradle-wrapper.properties").is_file())
+    guard = work / "no-gradle"
+    guard.mkdir(mode=0o700)
+    signing = dict(env, PATH=str(guard) + os.pathsep + env["PATH"])
+    for key in ("HOME", "TMPDIR", "GRADLE_USER_HOME"):
+        folder = work / ("candidate-" + key.lower())
+        folder.mkdir(mode=0o700)
+        signing[key] = str(folder)
+    signing["JAVA_TOOL_OPTIONS"] = f"-Duser.home={signing['HOME']} -Djava.io.tmpdir={signing['TMPDIR']}"
+    for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+        path = guard / name
+        path.write_text('#!/bin/sh\n: > "${0%/*}/invoked"\nexit 127\n')
+        path.chmod(0o700)
+        release.require(shutil.which(name, path=signing["PATH"]) == str(path))
+    return signing, guard / "invoked"
 
 
 def compare(work, app, engine, driver, verify):
@@ -29,13 +71,8 @@ def compare(work, app, engine, driver, verify):
     sha = os.environ["GITHUB_SHA"]
     release.require(re.fullmatch("[0-9a-f]{40}", sha))
     project, reference = work / "project", work / "reference"
-    driver.checkout(app, project, env, None)
-    for checkout in (app, project):
-        release.require(driver.run(checkout, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip() == sha)
-    for rel in (*preview.FORBIDDEN_CHECKOUT_ENTRIES, "androidApp/build"):
-        entry = project / rel
-        release.require(not entry.exists() and not entry.is_symlink())
-    release.require(not any(project.rglob("google-services.json")))
+    release.require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip() == sha)
+    clean_checkout(driver, app, project, env, sha)
     version = release.representative_version(project)
 
     print("Checking public debug certificate", flush=True)
@@ -48,7 +85,7 @@ def compare(work, app, engine, driver, verify):
 
     print("Checking strict Android release import", flush=True)
     shutil.copytree(project, reference, symlinks=True)
-    lock, original = release.import_release_model(driver, project, env, store, alias, version)
+    _, original = release.import_release_model(driver, project, env, store, alias, version)
 
     print("Building independent Gradle fixture bundle", flush=True)
     gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
@@ -62,10 +99,20 @@ def compare(work, app, engine, driver, verify):
     reference_aab, = (outputs / "bundle/release").glob("*.aab")
     release.require(reference_aab.is_file() and reference_aab.resolve() == reference_aab)
 
-    print("Building locked Tandoor fixture bundle", flush=True)
-    signing = dict(env, **version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
+    print("Staging the verified release model in a clean checkout", flush=True)
+    target = work / "candidate"
+    clean_checkout(driver, app, target, env, sha)
+    release.require((target / preview.DEBUG_KEYSTORE_REL).read_bytes() == store.read_bytes())
+    lock = tandoor_bundle_model.stage(project, target, original)
+    release.require(lock == target / "tandoor.lock" and lock.read_bytes() == original)
+    print("Building locked Tandoor fixture bundle without Gradle", flush=True)
+    signing, attempted = standalone(work, target, env)
+    signing.update(**version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=password)
-    candidate = release.build_candidate(driver, project, signing, lock, original, store)
+    candidate = release.build_candidate(driver, target, signing, lock, original, store)
+    release.require(not os.path.lexists(attempted))
+    release.require(not any(Path(signing["GRADLE_USER_HOME"]).iterdir()))
+    release.require(not any(os.path.lexists(target / name) for name in (*WRAPPERS, ".gradle")))
     print("Verifying public fixture bundle evidence", flush=True)
     verify(driver, reference_aab, candidate, outputs / "mapping/release", candidate.parent, version, env)
 
