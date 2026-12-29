@@ -55,6 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: app
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           ref: ${{ github.sha }}
           persist-credentials: false
 
@@ -84,6 +85,7 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_greenlight scripts.ci.test_tandoor_device_apks scripts.ci.test_tandoor_downloads
           python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
             scripts.ci.test_tandoor_device_route_workflow
+          python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
 
       - name: Install Greenlight
         uses: aglose/greenlight@v0.6.0
@@ -209,10 +211,22 @@ jobs:
         id: full
         working-directory: app
         env:
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}
         run: |
           set -euo pipefail
           python3 -B scripts/ci/tandoor_device_apks.py
+          if [ "$SAME_REPO_PR" = true ]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            resources=$(python3 -I -B scripts/ci/tandoor_device_route.py --resources "$REQUIRE_DEVICE_FULL")
+            case "$resources" in
+              true) python3 -I -B scripts/ci/tandoor_device_resources.py ;;
+              false) ;;
+              *) exit 1 ;;
+            esac
+          elif [ "$REQUIRE_DEVICE_FULL" = true ]; then
+            exit 1
+          fi
           git diff --exit-code HEAD -- tandoor.lock '**/tandoor.xdl' tandoor.xdl
           test ! -e apksim-results && test ! -L apksim-results || exit 1
           touch "$RUNNER_TEMP/tandoor-device-started"

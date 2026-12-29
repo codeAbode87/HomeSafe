@@ -517,7 +517,10 @@ jobs:
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
-          sparse-checkout: scripts/ci
+          sparse-checkout: |
+            scripts/ci
+            resources/src/commonMain/composeResources/values
+            resources/src/commonMain/composeResources/values-es
       - id: tandoor
         if: github.ref != 'refs/heads/main'
         run: python3 -I -B scripts/ci/tandoor_checks.py >> "$GITHUB_OUTPUT"

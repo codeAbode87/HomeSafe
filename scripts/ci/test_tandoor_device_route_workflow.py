@@ -199,6 +199,14 @@ class DeviceRouting(unittest.TestCase):
         self.assertIn("value: ${{ jobs.native.outputs.device-full }}", NATIVE)
         self.assertIn("device-full: ${{ steps.full.outputs.device-full }}", NATIVE)
         self.assertIn("REQUIRE_DEVICE_FULL: ${{ inputs.require-device-full }}", full)
+        self.assertIn("SAME_REPO_PR: ${{ github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository }}", full)
+        self.assertIn("path: app\n          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}", NATIVE)
+        selector = CI.split("  already-tested:\n", 1)[1].split("      - id: tandoor", 1)[0]
+        for locale in ("values", "values-es"):
+            self.assertIn(f"resources/src/commonMain/composeResources/{locale}\n", selector)
+        for module in ("device_resources", "compose_values"):
+            self.assertIn(f"scripts.ci.test_tandoor_{module}", step(NATIVE, "Test CI adapters"))
         self.assertNotIn("continue-on-error", full)
         self.assertNotIn("--selected", full)
         self.assertNotIn("gradlew", full)
@@ -214,6 +222,15 @@ git() {
 python3() {
   case "$*" in
     "-B scripts/ci/tandoor_device_apks.py") touch assembled ;;
+    "-I -B scripts/ci/tandoor_device_route.py --resources $REQUIRE_DEVICE_FULL")
+      test -f assembled || return 1
+      echo "$RESOURCE_ROUTE"
+      ;;
+    "-I -B scripts/ci/tandoor_device_resources.py")
+      test -f assembled && test ! -e ran || return 1
+      touch verified
+      return "$RESOURCE_RESULT"
+      ;;
     "-I -B -c "*) echo 123 ;;
     "-I -B scripts/ci/tandoor_device_full.py")
       test "$TANDOOR_DEVICE_STARTED_NS" = 123 && test -f ran || return 3
@@ -224,7 +241,8 @@ python3() {
   esac
 }
 """
-        for fault in ("none", "tests", "validator", "sha", "stale", "fallback"):
+        for fault in ("none", "tests", "validator", "sha", "stale", "fallback", "fork",
+                      "untrusted", "bad-route", "resource", "wiring", "code-only"):
             with self.subTest(fault=fault), TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 output = root / "outputs"
@@ -242,15 +260,23 @@ exit "$TEST_RESULT"
                 if fault == "stale":
                     (root / "apksim-results").symlink_to("missing")
                 env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA, RUNNER_TEMP=tmp,
-                           GITHUB_OUTPUT=str(output), REQUIRE_DEVICE_FULL="false" if fault == "fallback" else "true",
+                           GITHUB_OUTPUT=str(output), SAME_REPO_PR="false" if fault in ("fork", "untrusted") else "true",
+                           REQUIRE_DEVICE_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
+                           RESOURCE_ROUTE=("bad" if fault == "bad-route" else
+                                           "false" if fault in ("fallback", "code-only") else "true"),
+                           RESOURCE_RESULT="1" if fault == "resource" else "0",
                            REV="b" * 40 if fault == "sha" else SHA, VALIDATION="1" if fault == "validator" else "0",
                            TEST_RESULT="1" if fault == "tests" else "0")
                 result = subprocess.run(["bash", "-e", "-c", hooks + script(full)], cwd=root, env=env,
                                         text=True, capture_output=True)
-                self.assertEqual(result.returncode == 0, fault in ("none", "fallback"), result.stderr)
-                self.assertEqual((root / "ran").exists(), fault != "stale")
-                self.assertEqual((root / "validated").exists(), fault not in ("tests", "stale"))
-                self.assertEqual(output.read_text(), f"device-full={SHA}\n" if fault == "none" else "")
+                publish = fault in ("none", "code-only")
+                self.assertEqual(result.returncode == 0, publish or fault in ("fallback", "wiring", "fork"), result.stderr)
+                self.assertEqual((root / "verified").exists(),
+                                 fault not in ("sha", "bad-route", "fallback", "fork", "untrusted", "code-only"))
+                ran = fault not in ("sha", "stale", "untrusted", "bad-route", "resource")
+                self.assertEqual((root / "ran").exists(), ran)
+                self.assertEqual((root / "validated").exists(), ran and fault != "tests")
+                self.assertEqual(output.read_text(), f"device-full={SHA}\n" if publish else "")
 
     def test_reused_run_owns_only_allowlisted_fresh_diagnostics_even_on_failure(self):
         artifact, = [a for a in NATIVE.split("\n      - ") if "name: apksim-results\n" in a]

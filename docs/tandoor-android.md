@@ -105,9 +105,23 @@ On same-repository pull requests selected for native CI, the
 [device routing check](../scripts/ci/tandoor_device_route.py) compares
 the merge commit with its first parent. A production Kotlin or Java addition
 or edit in a supported Android source set can reuse the full native run.
+The same applies to regular files added or edited under
+`resources/src/commonMain/composeResources/` in these formats.
+
+- `values/` and `values-es/` XML containing supported strings and plurals
+- `drawable/` XML and JPG files, and `font/` TTF files
+- `files/` assets with bin, car, env, json, txt or webp extensions
+
+For resource edits the selector checks the entire tracked tree’s paths
+and modes and reads the values XML from Git. After staging, the
+[resource check](../scripts/ci/tandoor_device_resources.py) verifies
+the APK against the merge commit, including independently encoded values.
+This check also runs when qualifying its CI wiring. A mismatch stops the
+job before the device suites can report success.
+
 Accompanying common or Android host tests and Markdown files under `docs/`
-are allowed. Device test changes, build changes, deletions, renames and
-unknown inputs keep the Gradle and Axiom path.
+are allowed. Device test changes, build changes, deletions, renames,
+unsupported resource layouts and unknown inputs keep the Gradle and Axiom path.
 
 When the full native run replaces Gradle, **Device tests** still audits
 the journey model. The native job launches all suites without selection,
