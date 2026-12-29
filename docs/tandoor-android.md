@@ -238,6 +238,16 @@ comparison scripts, and on manual runs from protected `main`. It compares
 Gradle and Tandoor release AABs and R8 outputs using the public debug key.
 The job has no release credentials and uploads no bundles or reports.
 
+Gradle runs for the strict release import and the independent reference
+build. A fresh checkout of the same commit receives only the imported
+XDL files and `tandoor.lock`. The locked Tandoor build uses the same
+external public `fixture.ks` path recorded during import and can reuse
+the Tandoor dependency store. CI removes `gradlew` and `gradlew.bat`,
+guards those commands and `gradle` on `PATH`, and requires an empty,
+isolated `GRADLE_USER_HOME` and no project `.gradle` directory afterward.
+These checks cover the candidate build with that model and signing path.
+They do not establish offline operation or a Gradle-free import.
+
 A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
 to verify the real upload certificate and production configuration.
 Neither comparison publishes to Play.
