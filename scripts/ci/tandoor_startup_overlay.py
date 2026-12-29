@@ -24,20 +24,22 @@ def require(ok):
         raise ValueError("Invalid or stale benchmark model overlay")
 
 
-def _debug(project, env):
+def _debug(project, env, *, base=False):
     # The benchmark checkout helper removes working-tree models. Read only
     # the reviewed regular blobs from its checked-out revision.
     paths = snapshot._locations(project)
     require(set(OVERRIDES) <= set(paths))
-    require(model.configuration(project, env, "HEAD") == model.CONFIG_SHA256)
-    return {name: model._git(project, env, "cat-file", "blob", "HEAD:" + name) for name in (*paths, LOCK)}
+    config = model.configuration(project, env, "HEAD")
+    require(base is True or config == model.CONFIG_SHA256)
+    debug = {name: model._git(project, env, "cat-file", "blob", "HEAD:" + name) for name in (*paths, LOCK)}
+    return debug, config
 
 
 def _hashes(files):
     return {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
 
 
-def _encode(debug, captured):
+def _encode(debug, config, captured):
     require(isinstance(captured, snapshot.Snapshot) and type(captured.fixture_digest) is bytes
             and len(captured.fixture_digest) == 32)
     require(tuple(name for name, _ in captured.files) == tuple(sorted(set(debug) - {LOCK})))
@@ -66,7 +68,7 @@ def _encode(debug, captured):
             and re.search(rb"^\[import\]\nbenchmarkRelease\n[0-9a-f]{32}\n(?:\n|\Z)", lock, re.M)
             and re.search(rb"^\[import scope\]\nandroid\n(?:\n|\Z)", lock, re.M)
             and b"[gaps]" not in lock)
-    manifest = {"schema": 1, "engine": ENGINE_SHA, "configuration": model.CONFIG_SHA256,
+    manifest = {"schema": 1, "engine": ENGINE_SHA, "configuration": config,
                 "fixture": captured.fixture_digest.hex(), "debug": _hashes(debug),
                 "benchmarkRelease": _hashes(effective)}
     files = {name + ".snapshot": effective[name] for name in (*OVERRIDES, LOCK)}
@@ -76,11 +78,17 @@ def _encode(debug, captured):
 
 def encode(project: Path, env: dict, captured: snapshot.Snapshot) -> dict[str, bytes]:
     """Generate only fixed relative names below ROOT from an independently checked import."""
-    return _encode(_debug(project, env), captured)
+    debug, config = _debug(project, env)
+    return _encode(debug, config, captured)
 
 
-def load(project: Path, env: dict, fixture: dict) -> snapshot.Snapshot:
-    debug = _debug(project, env)
+def load(project: Path, env: dict, fixture: dict, *, base: bool = False) -> snapshot.Snapshot:
+    """The base must match its own committed configuration, computed by the current verifier.
+
+    Both sides still require the current ENGINE_SHA. An engine change needs
+    independent requalification of the old model before comparing revisions.
+    """
+    debug, config = _debug(project, env, base=base)
     root = project / ROOT
     require(root.resolve(strict=True) == root and root.is_dir())
     names = {name + ".snapshot" for name in (*OVERRIDES, LOCK)} | {"manifest.json"}
@@ -104,5 +112,5 @@ def load(project: Path, env: dict, fixture: dict) -> snapshot.Snapshot:
         require([p.name for p in (root / name).parent.iterdir()] == ["tandoor.xdl.snapshot"])
     files = tuple((name, blobs.get(name + ".snapshot", debug[name])) for name in sorted(set(debug) - {LOCK}))
     captured = snapshot.Snapshot(files, blobs[LOCK + ".snapshot"], snapshot._fixture(fixture))
-    require(_encode(debug, captured) == blobs)
+    require(_encode(debug, config, captured) == blobs)
     return captured

@@ -95,10 +95,28 @@ class StartupOverlayTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load()
 
+    def test_base_survives_reviewed_configuration_upgrade_only(self):
+        # The new verifier runs against the prior revision, whose own
+        # canonical manifest is still valid for the prior Gradle scripts.
+        with patch.object(overlay.model, "CONFIG_SHA256", "f" * 64):
+            self.assertEqual(overlay.load(self.project, os.environ, FIXTURE, base=True), self.capture)
+            with self.assertRaises(ValueError):
+                self.load()
+            with self.assertRaises(ValueError):
+                overlay.encode(self.project, os.environ, self.capture)
+        with patch.object(overlay, "ENGINE_SHA", "0" * 40), self.assertRaises(ValueError):
+            overlay.load(self.project, os.environ, FIXTURE, base=True)
+
     def test_stale_configuration(self):
         (self.project / "settings.gradle.kts").write_text("// changed")
         self.commit("settings.gradle.kts")
         with self.assertRaises(ValueError):
+            self.load()
+        with self.assertRaises(ValueError):
+            overlay.load(self.project, os.environ, FIXTURE, base=True)
+        # Updating the reviewed constant alone cannot authorize a stale manifest.
+        updated = overlay.model.configuration(self.project, os.environ, "HEAD")
+        with patch.object(overlay.model, "CONFIG_SHA256", updated), self.assertRaises(ValueError):
             self.load()
 
     def test_unexpected_data_or_redirects(self):
