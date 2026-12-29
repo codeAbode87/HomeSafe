@@ -162,3 +162,20 @@ contain HomeSafe rules.
 The profiles stay on the runner. The weekly [Baseline Profile workflow](../.github/workflows/baseline-profile.yml)
 still runs Gradle to regenerate the committed profiles and opens or updates
 the pull request.
+
+## Preview APK delivery
+
+Add the `preview-apk` label to an open PR in this repository. The
+[preview workflow](../.github/workflows/preview-apk.yml) builds its merge
+commit on labeling, reopening and subsequent pushes. The read-only
+[comparison](../.github/workflows/tandoor-preview.yml) imports the preview
+model, compares the Gradle and Tandoor release APKs signed with the shared
+public debug key, and checks first frames and offline notifications in
+headless apksim. Ordinary comparison jobs verify the exported Tandoor APK
+and discard it privately.
+
+For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
+A separate publisher without a checkout checks its SHA-256 and confirms
+the PR is still open, labeled and at the same head before replacing the
+`preview-pr<N>` prerelease. The tag points to that PR head. This workflow
+uses no Play signing credentials and does not publish to Play.
