@@ -197,6 +197,7 @@ test "$HOME" = "$(dirname "$PWD")/home"
         script = textwrap.dedent(gate.split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
         needs = {
             "already-tested": {"result": "success", "outputs": outputs},
+            "android-ui": {"result": "success", "outputs": {}},
             "tandoor-native": {"result": native_result}, "tandoor-preview": {"result": preview_result},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
