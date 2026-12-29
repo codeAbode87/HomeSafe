@@ -52,7 +52,7 @@ class StartupInputsTest(unittest.TestCase):
                      "scripts/ci/test_tandoor_startup_server.py", "tandoor.version", "shared/tandoor.xdl", "tandoor.lock",
                      "buildSrc/src/main/Plugin.kt", "build-logic/settings.gradle.kts", "gradle.properties",
                      "gradle/wrapper/gradle-wrapper.jar", "androidApp/src/main/AndroidManifest.xml",
-                     "gradle/libs.versions.toml", "androidApp/build.gradle.kts", "compose_stability_config.conf",
+                     "gradle/libs.versions.toml", "app/build.gradle.kts", "compose_stability_config.conf",
                      "scripts/ci/test_tandoor_startup.py", "scripts/ci/test_tandoor_startup_workflow.py"):
             with self.subTest(path=path):
                 self.commit(path)
@@ -82,7 +82,7 @@ class StartupInputsTest(unittest.TestCase):
     def test_production_changes_still_run_even_alongside_tests(self):
         for i, path in enumerate(("app/src/commonMain/Test.kt", "shared/src/skiaMain/Shader.kt",
                                   "app/src/androidMain/assets/src/commonTest/file", "fake-frigate/src/main/Server.kt",
-                                  "androidApp/build.gradle.kts", "scripts/ci/startup-perf.py",
+                                  "app/build.gradle.kts", "scripts/ci/startup-perf.py",
                                   "features/home/src/unknown/File.kt", "app/src/commonTestFixtures/Inputs.kt")):
             with self.subTest(path=path):
                 self.commit(path, f"app/src/commonTest/Test{i}.kt")

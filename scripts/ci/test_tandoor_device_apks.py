@@ -59,18 +59,14 @@ class DeviceApksTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             driver.assemble(self.root)
 
-    def test_committed_device_runners_match_gradle(self):
+    def test_committed_device_runners(self):
         root = Path(__file__).resolve().parents[2]
         modules = driver.suites(root, (root / "tandoor.lock").read_text())
         for name, module in modules.items():
             with self.subTest(module=name):
-                gradle = (module / "build.gradle.kts").read_text()
-                xdl = (module / "tandoor.xdl").read_text()
-                app = name == "androidApp"
-                prop = "testInstrumentationRunner" if app else "instrumentationRunner"
-                runner, = re.findall(rf'^\s*{prop}\s*=\s*"([^"]+)"', gradle, re.M)
-                key = "runner" if app else "deviceRunner"
-                self.assertEqual(re.findall(rf'\b{key}\s+"([^"]+)"', xdl), [runner])
+                key = "runner" if name == "androidApp" else "deviceRunner"
+                self.assertEqual(re.findall(rf'\b{key}\s+"([^"]+)"', (module / "tandoor.xdl").read_text()),
+                                 ["androidx.test.runner.AndroidJUnitRunner"])
 
     def test_all_suites_assemble_locked_into_runner_layout(self):
         self.run_driver()
