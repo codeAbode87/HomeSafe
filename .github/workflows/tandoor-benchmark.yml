@@ -100,9 +100,8 @@ jobs:
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/benchmark"
-          env -i PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
-            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
-            bash -euo pipefail -s -- "$scratch" "$GITHUB_SHA" "$APKSIM_IMAGE" <<'STARTUP'
+          # Keep the script off stdin. Gradle may consume all remaining input.
+          cat > "$scratch/startup.sh" <<'STARTUP'
           scratch=$1
           git clone --quiet --no-local --no-tags --depth=1 app "$scratch/fixture"
           cd "$scratch/fixture"
@@ -121,8 +120,18 @@ jobs:
           scripts/ci/go2rtc-testsrc.sh build/startup-perf > "$scratch/camera.log" 2>&1
           scripts/ci/startup-perf.py "$3" build/qualified/gradle.apk build/qualified/tandoor.apk \
             > "$scratch/launch.log" 2>&1
+          touch "$scratch/launch-complete"
+          STARTUP
+          env -i PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            bash -euo pipefail "$scratch/startup.sh" "$scratch" "$GITHUB_SHA" "$APKSIM_IMAGE" </dev/null
+
+          # Check completion and the measurements independently of the child exit code.
+          test -f "$scratch/launch-complete"
+          cd "$scratch/fixture"
           # Emit only the three gated medians. Never print a raw record or exception.
-          python3 -I -B - <<'SUMMARY'
+          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
+            python3 -I -B - <<'SUMMARY'
           import json
           from pathlib import Path
           from statistics import median
@@ -158,7 +167,6 @@ jobs:
                   print(f"Batch {batch} {label} n={len(samples)} median ms",
                         *(f"{key}={value}" for key, value in zip(metrics, medians)))
           SUMMARY
-          STARTUP
 
       - name: Remove local APKs and fixture logs
         if: always()

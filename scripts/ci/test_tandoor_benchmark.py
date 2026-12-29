@@ -102,6 +102,58 @@ test "$5" = "${HOME%/home}/apks"
         self.assertIn("if: always()", WORKFLOW)
         subprocess.run(["bash", "-n"], input=body, text=True, timeout=5, check=True)
 
+    def test_launch_step_requires_complete_measurements_after_gradle_reads_stdin(self):
+        body = script("Compare Gradle and Tandoor cold launches with fake Frigate")
+        rows = [{"batch": 1, "build": side, "run": i, "launch.wall": 100 + i,
+                 "launch.cpu": 20 + i, "pixel": 200 + i, "notes": "hidden"}
+                for side in ("base", "head") for i in range(15)]
+        data = "".join(json.dumps(row) + "\n" for row in rows)
+        for mode in ("complete", "missing", "empty", "malformed", "failed", "early"):
+            with self.subTest(mode=mode), TemporaryDirectory() as temp:
+                root = Path(temp)
+                scratch = root / "benchmark"
+                fixture = scratch / "fixture"
+                tools = scratch / "bin"
+                for folder in (tools, scratch / "home", scratch / "tmp", scratch / "apks"):
+                    folder.mkdir(parents=True)
+
+                def stub(path, contents):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("#!/bin/bash\nset -eu\n" + contents + "\n")
+                    path.chmod(0o700)
+
+                stub(tools / "git", 'if test "$1" = rev-parse; then echo abc; fi')
+                stub(tools / "adb", "exit 1")
+                stub(tools / "curl", "exit 0")
+                stub(fixture / "gradlew", 'test -z "${UNTRUSTED_INPUT-}"\ncat >/dev/null')
+                stub(fixture / "fake-frigate/build/install/fake-frigate/bin/fake-frigate", "exit 0")
+                stub(fixture / "scripts/ci/go2rtc-testsrc.sh", "exit 0")
+                (fixture / "samples").write_text({"empty": "", "malformed": "hidden"}.get(mode, data))
+                launch = 'echo hidden\ntouch launched\n'
+                if mode != "missing":
+                    launch += 'cp samples build/startup-perf/runs.jsonl\n'
+                if mode == "failed":
+                    launch += 'exit 1'
+                stub(fixture / "scripts/ci/startup-perf.py", launch)
+                step = body
+                if mode == "early":
+                    # Even valid rows cannot substitute for a completed launch gate.
+                    step = step.replace("./gradlew ", "cp samples build/startup-perf/runs.jsonl\nexit 0\n./gradlew ", 1)
+                env = dict(PATH=str(tools) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(root),
+                           GITHUB_SHA="abc", JAVA_HOME="/jdk", ANDROID_HOME="/sdk",
+                           APKSIM_IMAGE="stub", UNTRUSTED_INPUT="must be dropped")
+                result = subprocess.run(["bash", "-c", step], env=env, cwd=root, text=True,
+                                        capture_output=True, timeout=5)
+                self.assertNotIn("hidden", result.stdout + result.stderr)
+                self.assertEqual((fixture / "launched").exists(), mode != "early", result.stderr)
+                self.assertEqual(result.returncode == 0, mode == "complete", result.stderr)
+                if mode == "complete":
+                    self.assertEqual(result.stdout.splitlines(), [
+                        f"Batch 1 {label} n=15 median ms launch.wall=107 launch.cpu=27 pixel=207"
+                        for label in ("Gradle", "Tandoor")])
+                else:
+                    self.assertEqual(result.stdout, "")
+
     def test_summary_emits_only_complete_numeric_medians(self):
         body = script("Compare Gradle and Tandoor cold launches with fake Frigate")
         code = body.split("<<'SUMMARY'\n", 1)[1].split("\nSUMMARY", 1)[0]
