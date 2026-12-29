@@ -213,9 +213,8 @@ the same launcher. CI removes its private runtime after the comparison, includin
 The native gate bypasses the Actions APK cache. A build failure stops the comparison.
 The separate `tandoor-benchmark.yml` workflow compares Gradle and Tandoor builds of one commit.
 
-Fork PRs and manual CI runs outside `main` keep Gradle for both APKs. Manual branch runs use
-the merge base with `main`. Gradle can reuse a previously cached APK keyed by its inputs
-(`scripts/ci/startup-inputs.py --apk`) and the build script. Both APKs run on the same runner.
+Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge
+base with `main`. Both APKs run on the same runner.
 
 The medians land in the job summary. The `startup-perf` artifact contains the raw runs
 (`runs.jsonl`), the app's logs and, for failed runs, the screen and logcat.

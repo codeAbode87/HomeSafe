@@ -27,11 +27,7 @@ def executable(path, text):
 
 
 class StartupWorkflow(unittest.TestCase):
-    def test_main_and_same_repository_pr_use_pair_without_gradle_apk_caches(self):
-        self.assertIn("NATIVE_PAIR: ${{ (github.event_name == 'pull_request' && "
-                      "github.event.pull_request.head.repo.full_name == github.repository) || "
-                      "((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
-                      "github.ref == 'refs/heads/main') }}", " ".join(JOB.split()))
+    def test_every_event_uses_the_tandoor_pair_without_gradle(self):
         self.assertIn("EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && "
                       "github.event.pull_request.base.sha || github.event.before }}", JOB)
         self.assertNotIn("already-tested.outputs.skip", JOB)
@@ -40,17 +36,14 @@ class StartupWorkflow(unittest.TestCase):
         self.assertEqual(pin, overlay.ENGINE_SHA)
         self.assertIn(f"ENGINE_SHA: {pin}\n", (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text())
         steps = JOB.split("\n      - ")[1:]
-        gradle = [s for s in steps if any(x in s for x in ("cache/restore@", "cache/save@", "setup-gradle@",
-                                                          "startup-build.sh ", "Keep this benchmark APK\n"))]
-        self.assertEqual(7, len(gradle))
-        for step in gradle:
-            self.assertIn("if: env.NATIVE_PAIR != 'true' &&", step)
+        for gradle in ("setup-gradle@", "actions/cache", "gradlew", "startup-build.sh"):
+            self.assertNotIn(gradle, JOB)
         engine = next(s for s in steps if "repository: aglose/tandoor" in s)
         self.assertIn("persist-credentials: false", engine)
         self.assertIn("ref: ${{ env.ENGINE_SHA }}", engine)
         pair = next(s for s in steps if "Build both benchmark APKs with pinned Tandoor" in s)
         for step in (engine, pair):
-            self.assertIn("if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'", step)
+            self.assertIn("if: steps.base.outputs.build == 'true'", step)
             self.assertNotIn("secrets.", step)
             self.assertNotIn("*android-gradle", step)
         self.assertIn('NINES_APK="$PWD/build/startup-perf/head.apk" scripts/journeys.sh smoke', JOB)
@@ -99,13 +92,13 @@ class StartupWorkflow(unittest.TestCase):
         self.git("-c", "user.name=CI", "-c", "user.email=ci@example.org", "commit", "-qm", "fixture", cwd=cwd)
         return self.git("rev-parse", "HEAD", cwd=cwd)
 
-    def route(self, event, native, base=None, *, ref=None, fail=False, head=None):
+    def route(self, event, base=None, *, ref=None, fail=False, head=None):
         for path in ("output", "env"):
             (self.root / path).unlink(missing_ok=True)
         if not ref:
             ref = "refs/pull/123/merge" if event == "pull_request" else "refs/heads/main"
         env = dict(self.env, EVENT_BASE_SHA=self.base if base is None else base, GITHUB_EVENT_NAME=event,
-                   GITHUB_REF=ref, NATIVE_PAIR=native, GITHUB_SHA=head or self.git("rev-parse", "HEAD"))
+                   GITHUB_REF=ref, GITHUB_SHA=head or self.git("rev-parse", "HEAD"))
         result = subprocess.run(["bash", "-e", "-c", shell("Check there is a base")], cwd=self.app,
                                 capture_output=True, text=True, env=env)
         output = self.root / "output"
@@ -114,40 +107,42 @@ class StartupWorkflow(unittest.TestCase):
             self.assertFalse(output.exists() and "build=true" in output.read_text())
             return
         self.assertEqual(result.returncode, 0, result.stderr)
-        return output.read_text(), (self.root / "env").read_text()
+        env = self.root / "env"
+        return output.read_text(), env.read_text() if env.exists() else ""
 
     def test_pr_skips_docs_but_main_push_and_manual_run_both_build(self):
         docs = self.commit(self.app / "README.md")
-        self.assertIn("build=false", self.route("pull_request", "true")[0])
+        self.assertIn("build=false", self.route("pull_request")[0])
         for event in ("push", "workflow_dispatch"):
-            self.assertEqual(self.route(event, "true")[0].splitlines(), ["build=true", "compare=true"])
+            self.assertEqual(self.route(event)[0].splitlines(), ["build=true", "compare=true"])
         self.commit(self.app / "runtime.kt")
         self.git("update-ref", "refs/remotes/origin/main", docs)
-        for event, native, ref, expected in (
-                ("pull_request", "true", None, self.base),
-                ("pull_request", "false", None, self.base),
-                ("push", "true", None, self.base),
-                ("workflow_dispatch", "true", None, docs),
-                ("workflow_dispatch", "false", "refs/heads/topic", docs)):
-            with self.subTest(event=event, native=native):
-                outputs, env = self.route(event, native, ref=ref)
+        for event, ref, expected in (
+                ("pull_request", None, self.base),
+                ("push", None, self.base),
+                ("workflow_dispatch", None, docs),
+                ("workflow_dispatch", "refs/heads/topic", docs)):
+            with self.subTest(event=event, ref=ref):
+                outputs, env = self.route(event, ref=ref)
                 self.assertEqual(outputs.splitlines(), ["build=true", "compare=true"])
                 self.assertIn("BASE_SHA=" + expected, env.splitlines())
-                for side in ("BASE_APK", "HEAD_APK"):
-                    self.assertEqual(f"{side}=" in env, native == "false")
+        # A branch with nothing of its own has nothing to compare, but main never skips.
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertEqual(self.route("workflow_dispatch", ref="refs/heads/topic")[0].splitlines(),
+                         ["compare=false", "build=false"])
 
     def test_native_rejects_invalid_identical_and_unrelated_bases(self):
         # A root commit cannot supply the parent required by manual main.
-        self.route("workflow_dispatch", "true", fail=True)
+        self.route("workflow_dispatch", fail=True)
         head = self.commit(self.app / "runtime.kt")
         unrelated = self.git("-c", "user.name=CI", "-c", "user.email=ci@example.org",
                              "commit-tree", "HEAD^{tree}", "-m", "unrelated")
         for event in ("pull_request", "push"):
             for base in ("", "HEAD^", "0" * 40, "f" * 40, head, unrelated):
                 with self.subTest(event=event, base=base):
-                    self.route(event, "true", base, fail=True)
+                    self.route(event, base, fail=True)
         for event in ("pull_request", "push", "workflow_dispatch"):
-            self.route(event, "true", fail=True, head=self.base)
+            self.route(event, fail=True, head=self.base)
         # Inject bad manual parent resolutions without replacing the ancestry
         # checks or the HEAD lookup with a stub.
         self.env["REAL_GIT"] = shutil.which("git")
@@ -157,7 +152,7 @@ class StartupWorkflow(unittest.TestCase):
 esac""")
         for parent in ("invalid", head, unrelated):
             self.env["PARENT"] = parent
-            self.route("workflow_dispatch", "true", fail=True)
+            self.route("workflow_dispatch", fail=True)
 
     def test_go2rtc_uses_only_verified_ffmpeg_directory(self):
         step = shell("Start the fake Frigate and go2rtc test patterns")
@@ -205,7 +200,7 @@ exit "$STATUS" """)
         for step in ("Sign in and navigate", "Compare cold launches"):
             for status in (0, 23):
                 result = subprocess.run(["bash", "-e", "-c", shell(step)], cwd=self.app,
-                                        env=dict(self.env, NATIVE_PAIR="true", APKSIM_IMAGE="fake", STATUS=str(status)),
+                                        env=dict(self.env, APKSIM_IMAGE="fake", STATUS=str(status)),
                                         text=True, capture_output=True)
                 self.assertEqual(result.returncode, status, result.stderr)
         self.assertFalse((self.root / "gradle-ran").exists())

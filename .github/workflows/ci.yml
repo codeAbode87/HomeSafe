@@ -354,7 +354,6 @@ jobs:
     env:
       # The release tandoor-native.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      NATIVE_PAIR: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
       ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -373,50 +372,35 @@ jobs:
               BASE_SHA=$(git merge-base origin/main HEAD || true)
             fi
           fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ] &&
+             [ -n "$BASE_SHA" ] && [ "$BASE_SHA" = "$GITHUB_SHA" ]; then
+            echo "::notice::This branch has nothing main doesn't, so there is nothing to compare."
+            echo "compare=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Validate before the PR input filter so bad history cannot skip either gate.
-          if [ "$NATIVE_PAIR" = true ]; then
-            if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ] ||
-               [ "$BASE_SHA" = "$GITHUB_SHA" ] || [ "$(git cat-file -t "$BASE_SHA" 2>/dev/null)" != commit ] ||
-               ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
-              echo "::error::The native startup comparison requires the event head and a distinct ancestor as base."
-              exit 1
-            fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ] ||
+             [ "$BASE_SHA" = "$GITHUB_SHA" ] || [ "$(git cat-file -t "$BASE_SHA" 2>/dev/null)" != commit ] ||
+             ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+            echo "::error::The startup comparison requires the event head and a distinct ancestor as base."
+            exit 1
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
-          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
-              echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
-              echo "compare=false" >> "$GITHUB_OUTPUT"
-              echo "build=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            # Never reuse a timing verdict across the two build engines.
-            if [ "$NATIVE_PAIR" != true ]; then
-              HEAD_APK=$(python3 scripts/ci/startup-inputs.py --apk HEAD)
-              BASE_APK=$(python3 scripts/ci/startup-inputs.py --apk "$BASE_SHA")
-              echo "HEAD_APK=$HEAD_APK" >> "$GITHUB_ENV"
-              echo "BASE_APK=$BASE_APK" >> "$GITHUB_ENV"
-            fi
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "compare=true" >> "$GITHUB_OUTPUT"
-          elif [ "$NATIVE_PAIR" = true ]; then
-            echo "::error::The native startup base commit is unavailable."
-            exit 1
-          else
-            echo "::notice::No base commit to compare against ($BASE_SHA); nothing to gate."
-            echo "build=false" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
+            echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
             echo "compare=false" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "compare=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         if: steps.base.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Pull apksim's image in the background
         if: steps.base.outputs.compare == 'true'
@@ -425,7 +409,7 @@ jobs:
       # Build the same benchmarkRelease variant from both commits with one engine.
       # Keep the second checkout outside the app before cloning either revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        if: steps.base.outputs.build == 'true'
         with:
           repository: aglose/tandoor
           ref: ${{ env.ENGINE_SHA }}
@@ -434,7 +418,7 @@ jobs:
 
       - name: Build both benchmark APKs with pinned Tandoor
         id: native-pair
-        if: env.NATIVE_PAIR == 'true' && steps.base.outputs.build == 'true'
+        if: steps.base.outputs.build == 'true'
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
@@ -483,38 +467,9 @@ jobs:
               --runtime "$runtime"
           test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
 
-      # Only the Gradle fallback can reuse a benchmark APK from an earlier run.
-      - name: This APK, if an earlier push already built it
-        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
-        uses: actions/cache/restore@v6
-        with:
-          path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
-
-      - name: Build the benchmark APK and the fake Frigate
-        id: head
-        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true'
-        env:
-          # Eager KMP checks resolve iOS and desktop libraries in Android-only builds.
-          # Keep them lazy here, leaving the iOS jobs and local builds at Kotlin's default.
-          GRADLE_OPTS: -Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false
-          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
-          HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
-        run: |
-          if [ -f build/startup-perf/kept/benchmark.apk ]; then
-            echo "::notice::Nothing this APK is made of has changed since it was last built, so it isn't built again."
-            mv build/startup-perf/kept/benchmark.apk build/startup-perf/head.apk
-            ./gradlew :fake-frigate:installDist --stacktrace
-            exit 0
-          fi
-          scripts/ci/startup-build.sh . build/startup-perf/head.apk :fake-frigate:installDist
-          echo "built=true" >> "$GITHUB_OUTPUT"
-
-      - name: Check for changes to the optimized journey on same-repository pull requests
+      - name: Check for changes to the optimized journey on pull requests
         id: journey
-        if: >-
-          steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
-          && github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
         run: |
           smoke=$(python3 scripts/ci/startup-inputs.py --smoke "$BASE_SHA")
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
@@ -533,41 +488,6 @@ jobs:
           name: optimized-journey
           path: build/nines/smoke
           if-no-files-found: ignore
-
-      # The fallback key includes the test login recipe as well as the APK inputs.
-      - name: Restore a cached Gradle base APK if available
-        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.BASE_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
-
-      - name: Build the base branch
-        env:
-          HOMESAFE_CACHE_URL: ${{ vars.HOMESAFE_CACHE_URL }}
-          HOMESAFE_CACHE_PASSWORD: ${{ secrets.HOMESAFE_CACHE_READER }}
-        if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
-        run: |
-          if [ -f build/startup-perf/kept/benchmark.apk ]; then
-            echo "Using the cached Gradle APK for $BASE_SHA."
-            mv build/startup-perf/kept/benchmark.apk build/startup-perf/base.apk
-            exit 0
-          fi
-          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
-          scripts/ci/startup-build.sh "$RUNNER_TEMP/base" build/startup-perf/base.apk
-
-      # Keep the Gradle APK for subsequent pushes to this fork PR.
-      - name: Keep this benchmark APK
-        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && github.event_name == 'pull_request'
-        run: |
-          mkdir -p build/startup-perf/kept
-          cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
-      - name: Save it for later pushes and for the runs this commit is the base of
-        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && github.event_name == 'pull_request'
-        uses: actions/cache/save@v6
-        with:
-          path: build/startup-perf/kept
-          key: benchmark-apk-${{ env.HEAD_APK }}-${{ hashFiles('scripts/ci/startup-build.sh') }}
 
       - name: Start the fake Frigate and go2rtc test patterns
         if: steps.base.outputs.compare == 'true'
@@ -593,8 +513,6 @@ jobs:
         id: compare
         if: steps.base.outputs.compare == 'true'
         run: |
-          # The builds' daemons would otherwise compete with the launches being timed.
-          if [ "$NATIVE_PAIR" != true ]; then ./gradlew --stop > /dev/null; fi
           docker pull --quiet "$APKSIM_IMAGE"
           scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
 

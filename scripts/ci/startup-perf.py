@@ -5,7 +5,7 @@
     scripts/ci/startup-perf.py IMAGE BASE.apk HEAD.apk [--runs 15] [--out build/startup-perf]
 
 IMAGE is apksim's published image. Both APKs are benchmarkRelease builds with the fake Frigate's
-test sign-in compiled in (scripts/ci/startup-build.sh), and lie inside the repository, which the
+test sign-in compiled in (ci/benchmarkRelease), and lie inside the repository, which the
 containers see at /work. The fake must already serve http://localhost:8971, and go2rtc the test
 patterns on 1984 (scripts/ci/go2rtc-testsrc.sh). Needs adb.
 
