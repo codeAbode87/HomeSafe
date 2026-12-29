@@ -77,6 +77,38 @@ class NightlyLintWorkflow(unittest.TestCase):
         return subprocess.run(["bash", "-c", shell(name)], cwd=self.app, text=True, capture_output=True,
                               env=dict(self.env, **env))
 
+    def test_only_native_downloads_restored_before_private_inputs(self):
+        native = (WORKFLOWS / "tandoor-native.yml").read_text()
+        action = "actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25"
+        key = "homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}"
+        self.assertIn(action, native)
+        self.assertIn(key, native)
+        for workflow, lock in ((NIGHT, "tandoor.lock"), (PR, "app/tandoor.lock")):
+            self.assertEqual(workflow.count("actions/cache"), 1)
+            self.assertNotIn("restore-keys", workflow)
+            self.assertNotIn("fail-on-cache-miss", workflow)
+            self.assertIn("path: ${{ runner.temp }}/tandoor-store/files\n          key: "
+                          + key.replace("app/tandoor.lock", lock) + "\n", workflow)
+            self.assertLess(workflow.index("Reserve fresh download staging"), workflow.index(action))
+            self.assertLess(workflow.index(action), workflow.index("scripts.ci.tandoor_nightly_lint --engine"))
+            guard = workflow.split("- name: Reserve fresh download staging", 1)[1].split("      - uses:", 1)[0]
+            self.assertEqual(textwrap.dedent(guard.split("        run: |\n")[1]).strip(),
+                             shell("Reserve fresh").replace("tandoor.lock", lock).strip())
+        self.assertLess(NIGHT.index(action), NIGHT.index("secrets.GOOGLE_SERVICES_JSON"))
+
+    def test_download_staging_requires_lock_and_fresh_directory(self):
+        lock = self.app / "tandoor.lock"
+        stage = self.root / "tandoor-store"
+        self.assertNotEqual(self.invoke("Reserve fresh").returncode, 0)
+        lock.write_text("lock")
+        stage.symlink_to("missing")
+        self.assertNotEqual(self.invoke("Reserve fresh").returncode, 0)
+        stage.unlink()
+        self.assertEqual(self.invoke("Reserve fresh").returncode, 0)
+        self.assertEqual(stage.stat().st_mode & 0o777, 0o700)
+        self.assertFalse((stage / "files").exists())
+        self.assertNotEqual(self.invoke("Reserve fresh").returncode, 0)
+
     def test_config_optional_private_and_never_overwritten(self):
         step = "Write google-services.json"
         self.assertEqual(self.invoke(step, GOOGLE_SERVICES_JSON="").returncode, 0)
@@ -112,7 +144,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         binary.write_text("""#!/bin/bash
 set -eu
 test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${ORG_GRADLE_PROJECT_fake-}"
-test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s"
+test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --downloads $(dirname "$(dirname "$HOME")")/tandoor-store/files"
 test "$TMPDIR" = "$(dirname "$HOME")/tmp"
 test -d "$TMPDIR"
 test "$(command -v greenlight)" = "$(dirname "$(dirname "$HOME")")/greenlight"
@@ -133,7 +165,7 @@ exit 17
         wrapper = """#!/bin/bash
 set -eu
 test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${NATIVE_ONLY-}${GRADLE_USER_HOME-}"
-test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --native-only"
+test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --downloads $(dirname "$(dirname "$HOME")")/tandoor-store/files --native-only"
 test "$TANDOOR_STRICT_IMPORT" = 1
 test -d "$TMPDIR"
 test ! -e androidApp/build
