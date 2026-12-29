@@ -79,7 +79,7 @@ jobs:
             GRADLE_USER_HOME="$scratch/gradle" TANDOOR_STORE="$scratch/store" TANDOOR_CMDLINE_TOOLS=24.0 \
             TANDOOR_STRICT_IMPORT=1 TANDOOR_THREADS=2 APKSIM_IMAGE="$APKSIM_IMAGE" \
             python3 -B -m scripts.ci.tandoor_journeys
-          python3 -I -B scripts/ci/tandoor_benchmark_smoke.py
+          python3 -I -B scripts/ci/tandoor_server_port.py
           nohup env -i RUNNER_TRACKING_ID="$RUNNER_TRACKING_ID" PATH="$PATH" HOME="$scratch/home" "$JAVA_HOME/bin/java" \
             -cp "$(cat "$scratch/tmp/server.classpath")" com.meticulouscreations.homesafe.fakefrigate.MainKt \
             --port 8971 --host :: --advertise localhost </dev/null > "$scratch/server.log" 2>&1 &

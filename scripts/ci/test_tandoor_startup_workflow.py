@@ -34,7 +34,6 @@ class StartupWorkflow(unittest.TestCase):
         self.assertIn("fetch-depth: 0", JOB)
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
         self.assertEqual(pin, tandoor_startup.ENGINE_SHA)
-        self.assertIn(f"ENGINE_SHA: {pin}\n", (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text())
         steps = JOB.split("\n      - ")[1:]
         for gradle in ("setup-gradle@", "actions/cache", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)

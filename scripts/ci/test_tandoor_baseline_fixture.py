@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -40,7 +41,7 @@ class BaselineFixture(unittest.TestCase):
 
     def test_validate_in_server_clone_before_launch(self):
         run = WORKFLOW.split("<<'RUN'\n", 1)[1]
-        script = run[:run.index("python3 -I -B app/scripts/ci/tandoor_benchmark_smoke.py")] + 'printf "%s" "$cp_server"\n'
+        script = run[:run.index("python3 -I -B app/scripts/ci/tandoor_server_port.py")] + 'printf "%s" "$cp_server"\n'
         with tempfile.TemporaryDirectory() as tmp:
             scratch = Path(tmp).resolve() / "qualification"
             validator = scratch / "server/scripts/ci/tandoor_benchmark_server.py"
@@ -65,7 +66,7 @@ sys.exit(value == "invalid")
 
     def test_real_validator_accepts_locked_jar_and_rejects_wrong_store(self):
         run = WORKFLOW.split("<<'RUN'\n", 1)[1]
-        script = run.split("python3 -I -B app/scripts/ci/tandoor_benchmark_smoke.py", 1)[0]
+        script = run.split("python3 -I -B app/scripts/ci/tandoor_server_port.py", 1)[0]
         script += 'printf "%s" "$cp_server"\n'
         with tempfile.TemporaryDirectory(prefix="server path ") as tmp:
             scratch = Path(tmp).resolve() / "qualification"
@@ -94,6 +95,36 @@ sys.exit(value == "invalid")
                                         env=dict(PATH=os.environ["PATH"], RUNNER_TEMP=str(scratch.parent)))
                 self.assertEqual(result.returncode == 0, good)
                 self.assertEqual(result.stdout, os.pathsep.join(cp) if good else "")
+
+    def test_validator_rejects_other_reports_and_incomplete_jars(self):
+        main = "com/meticulouscreations/homesafe/fakefrigate/MainKt.class"
+        clip = "fake-frigate/two-seconds.mp4"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = root / "fake-frigate/src/main/resources" / clip
+            jar = root / ".tandoor/main/fake-frigate/fake-frigate.jar"
+            dep = root / "store/files/lib.jar"
+            joined = root / "store/files/a:b.jar"
+            for path in (source, jar, dep, joined):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"clip")
+            good = dict(ok=True, module=":fake-frigate", jar=str(jar), runtimeClasspath=[str(jar), str(dep)])
+            files = {main: "class", clip: "clip"}
+            env = dict(TANDOOR_STORE=str(root / "store"), GRADLE_USER_HOME=str(root / "gradle"))
+            for report, entries, valid in (
+                (good, files, True), (dict(good, ok=False), files, False), (dict(good, module=":other"), files, False),
+                *((dict(good, runtimeClasspath=cp), files, False) for cp in
+                  ([str(jar)], [str(dep), str(jar)], [str(jar), "lib.jar"], [str(jar), str(joined)])),
+                (good, {main: "class"}, False), (good, {clip: "clip"}, False), (good, {main: "class", clip: "test"}, False),
+            ):
+                with self.subTest(report=report, entries=entries):
+                    with ZipFile(jar, "w") as z:
+                        for name, data in entries.items():
+                            z.writestr(name, data)
+                    result = subprocess.run([sys.executable, "-I", "-B", Path(__file__).with_name("tandoor_benchmark_server.py")],
+                                            cwd=root, env=env, input=json.dumps(report), text=True, capture_output=True)
+                    self.assertEqual(result.returncode == 0, valid)
+                    self.assertEqual(bool(result.stdout), valid)
 
     def test_require_both_services_before_and_after_headless_capture(self):
         run = WORKFLOW.split("<<'RUN'\n", 1)[1].split("\n          RUN\n", 1)[0]

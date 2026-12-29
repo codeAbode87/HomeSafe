@@ -200,7 +200,6 @@ changes trigger the sign-in smoke test.
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.
 The native gate bypasses the Actions APK cache. A build failure stops the comparison.
-The separate `tandoor-benchmark.yml` workflow compares Gradle and Tandoor builds of one commit.
 
 Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge
 base with `main`. Both APKs run on the same runner.

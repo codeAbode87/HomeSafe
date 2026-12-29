@@ -93,9 +93,12 @@ class PayloadTests(unittest.TestCase):
         self.apks["apk"].symlink_to(self.apks["testApk"])
         self.blocked()
 
-    def test_missing_abi(self):
-        write(self.apks["apk"], [("classes.dex", make_dex([MAIN, WEATHER, INNER])), *LIBS[:-1]])
-        self.blocked("native libraries")
+    def test_missing_unknown_empty_or_too_many_libraries(self):
+        dex = ("classes.dex", make_dex([MAIN, WEATHER, INNER]))
+        for libs in (LIBS[:-1], LIBS + [("lib/other/libx.so", b"elf")], [(LIBS[0][0], b""), *LIBS[1:]],
+                     LIBS + [(f"lib/x86/extra{i}.so", b"elf") for i in range(1021)]):
+            write(self.apks["apk"], [dex, *libs])
+            self.blocked("native libraries")
 
     def test_invalid_archive_and_missing_path_are_redacted(self):
         self.apks["apk"].write_bytes(b"not a ZIP")
