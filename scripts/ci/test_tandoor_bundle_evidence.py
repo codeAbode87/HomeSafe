@@ -1,9 +1,11 @@
-"""Synthetic fixture signatures and static diagnostics, without keys or a JVM."""
+"""Synthetic fixture signatures, static diagnostics and split checks, without keys or a JVM."""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -36,7 +38,11 @@ class BundleEvidence(unittest.TestCase):
             path.parent.mkdir()
             bundle(path)
         self.result = dict(ok=True, scope="static-aab-diagnostics-only", authorizes_qualification=False,
-                           external_r8_checked=True, findings=[], summary={"baseline_profile_present": True})
+                           external_r8_checked=True, findings=[], summary={"baseline_profile_present": True,
+                                                                    "abis": ["arm64-v8a", "x86_64"]})
+        self.split = Mock(return_value={"devices": 2, "apks": 6})
+        self.enterContext(patch.dict(sys.modules, homesafe_splits=SimpleNamespace(compare_splits=self.split)))
+        self.enterContext(patch.dict(os.environ, TANDOOR_BUNDLETOOL="/tools/bundletool.jar"))
         self.driver = Mock()
         self.driver.SIG_SF_RE = re.compile(r"META-INF/([^/]+)\.SF")
         self.driver.SIG_BLOCK_RE = re.compile(r"META-INF/([^/]+)\.(RSA|DSA|EC)")
@@ -55,7 +61,7 @@ class BundleEvidence(unittest.TestCase):
         self.assertEqual(logs.getvalue().splitlines(), ["fixture." + stage, *categories])
         self.assertEqual(str(caught.exception), f"Public bundle fixture failed during {stage}")
 
-    def test_pinned_debug_signers_and_static_only_diagnostics(self):
+    def test_pinned_debug_signers_static_diagnostics_and_splits(self):
         self.verify()
         self.assertEqual(self.tools.call_count, 4)
         for invocation, (apk, tool, flags) in zip(self.tools.call_args_list, [
@@ -76,6 +82,10 @@ class BundleEvidence(unittest.TestCase):
             self.reference, self.candidate, reference_r8=self.grad, candidate_r8=self.native,
             expected_package="com.meticulouscreations.homesafe", expected_version_code=42,
             expected_version_name="1.0.8", allow_unsigned=False)
+        self.split.assert_called_once_with(
+            self.reference, self.candidate, bundletool=Path("/tools/bundletool.jar"),
+            expected_package="com.meticulouscreations.homesafe", expected_version_code=42,
+            expected_abis=["arm64-v8a", "x86_64"], env=self.env)
         self.driver.qualify.assert_not_called()
         self.driver.verify_aab_signing.assert_not_called()
 
@@ -87,6 +97,7 @@ class BundleEvidence(unittest.TestCase):
             self.driver.parse_keytool_signers.side_effect = [valid, invalid]
             self.reject("signer.tandoor")
         self.driver.diagnose_aabs.assert_not_called()
+        self.split.assert_not_called()
 
     def test_tool_failure_policy_warning_and_ambiguous_block(self):
         self.tools.side_effect = subprocess.CalledProcessError(1, "private path")
@@ -99,6 +110,7 @@ class BundleEvidence(unittest.TestCase):
             bundle(self.reference, blocks)
             self.reject("signer.gradle")
         self.driver.diagnose_aabs.assert_not_called()
+        self.split.assert_not_called()
 
     def test_reject_incomplete_or_qualifying_diagnostics(self):
         for changes in (dict(ok=1), dict(scope="static-aab-qualification"), dict(authorizes_qualification=0),
@@ -109,6 +121,43 @@ class BundleEvidence(unittest.TestCase):
             self.reject("static")
         self.driver.diagnose_aabs.side_effect = RuntimeError("private diagnostic")
         self.reject("static")
+
+        self.split.assert_not_called()
+
+    def test_requires_both_device_abis_and_forwards_the_full_inventory(self):
+        summary = self.result["summary"]
+        del summary["abis"]
+        self.reject("static")
+        for invalid in (None, "arm64-v8a", [1], [""], [], ["arm64-v8a"], ["x86_64"],
+                        ["arm64-v8a", "x86_64", "x86_64"]):
+            summary["abis"] = invalid
+            self.reject("static")
+        self.split.assert_not_called()
+        summary["abis"] = ["arm64-v8a", "armeabi-v7a", "x86_64"]
+        self.verify()
+        self.assertEqual(self.split.call_args.kwargs["expected_abis"], summary["abis"])
+
+    def test_missing_tool_incomplete_split_reports_and_tool_failure_are_redacted(self):
+        with patch.dict(os.environ):
+            del os.environ["TANDOOR_BUNDLETOOL"]
+            self.reject("splits")
+        self.split.assert_not_called()
+        for invalid in (None, {}, {"devices": 1, "apks": 8}, {"devices": 2, "apks": 3},
+                        {"devices": 2, "apks": "6"}, {"devices": 2, "apks": 6, "private": "detail"}):
+            self.split.return_value = invalid
+            self.reject("splits")
+        self.split.side_effect = RuntimeError("private tool output")
+        self.reject("splits")
+
+    def test_split_comparison_cannot_change_either_bundle(self):
+        for path in (self.reference, self.candidate):
+            def mutate(*args, **kwargs):
+                path.write_bytes(b"private replacement")
+                return {"devices": 2, "apks": 6}
+
+            self.split.side_effect = mutate
+            self.reject("splits")
+            bundle(path)
 
     def test_only_fixed_deduplicated_finding_labels_are_logged(self):
         findings = [{"category": category, "message": "private filename"}
@@ -123,6 +172,7 @@ class BundleEvidence(unittest.TestCase):
 
         self.driver.diagnose_aabs.side_effect = replace
         self.reject("static")
+        self.split.assert_not_called()
         self.candidate.unlink()
         self.candidate.symlink_to(self.reference)
         self.reject("inputs")

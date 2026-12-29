@@ -1,14 +1,17 @@
 """Verify public debug-signed release fixtures. Never authorize a release."""
 import hashlib
 import hmac
+import os
 from pathlib import Path
 import subprocess
 from zipfile import ZipFile
 
 if __package__:
     from .tandoor_preview import PUBLIC_DEBUG_CERT_SHA256
+    from .tandoor_release import valid_split_report
 else:
     from tandoor_preview import PUBLIC_DEBUG_CERT_SHA256
+    from tandoor_release import valid_split_report
 
 
 # Categories emitted by the pinned engine's diagnose_aabs. Only literals
@@ -88,6 +91,20 @@ def verify(driver, reference_aab, candidate_aab, reference_r8, candidate_r8, ver
         require(result["ok"] is True and result["scope"] == "static-aab-diagnostics-only"
                 and result["authorizes_qualification"] is False and result["external_r8_checked"] is True
                 and result["findings"] == [] and result["summary"]["baseline_profile_present"] is True)
+        abis = result["summary"]["abis"]
+        require(type(abis) is list and all(type(abi) is str and abi.strip() for abi in abis)
+                and abis == sorted(set(abis)) and {"arm64-v8a", "x86_64"} <= set(abis))
+        require(tuple(map(digest, bundles)) == before)
+        stage = "splits"
+        # The pinned driver verifies bundletool's digest and signs generated
+        # APKs with one disposable identity. Both device ABIs are mandatory here.
+        from homesafe_splits import compare_splits
+        report = compare_splits(
+            reference_aab, candidate_aab, bundletool=Path(os.environ["TANDOOR_BUNDLETOOL"]),
+            expected_package="com.meticulouscreations.homesafe", expected_version_code=version.code,
+            expected_abis=abis, env=env,
+        )
+        require(valid_split_report(report))
         require(tuple(map(digest, bundles)) == before)
     except Exception:
         # Tool output, archive entry names, R8 diagnostics and paths are private.
