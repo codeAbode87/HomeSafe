@@ -25,17 +25,71 @@ scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results -
 
 On pull requests, `ci-green` requires the native job for changes to the build
 model, lint baselines, Greenlight configuration, Tandoor CI scripts, device
-test runner or native runner configuration. Changes to the preview overlay,
-R8 rules or preview workflow require the preview APK comparison. Changes to
-the version catalog, Android app build script, preview comparison script or
-CI selector require both. A selected job that fails, is cancelled or
-gets skipped blocks the merge. Runs started by hand on a branch other than
+test runner or native runner configuration. It also runs for Android and JVM
+sources, manifests, resources and tests, including inherited common source
+sets, Compose resources, shared UI and integration tests, Room schemas,
+the Compose stability file and the debug keystore. Both sides of a rename
+count. New source sets select native checks by default. Desktop, iOS, Skia,
+release-only app files, CLI journeys and screenshots stay separate.
+Source changes alone do not run the Gradle model comparison.
+
+Changes to the preview overlay, R8 rules or preview workflow require the
+preview APK comparison. Changes to the version catalog, Android app build
+script, preview comparison script or CI selector require both. A selected
+required job that fails, is cancelled or gets skipped blocks the merge.
+Runs started by hand on a branch other than
 `main` follow the same rules against its merge base with `main`, because the
 PR autopilot and dependency updates merge on them. See [the path rules](../scripts/ci/tandoor_checks.py).
+
+Changes to Gradle scripts, properties, build logic, the wrapper, the
+`gradle/` directory, committed XDL or lock files, or the check's own wiring
+also run the strict debug comparison below as the last native step. It uses
+a disposable clone of the tested commit with a fresh Gradle home and no
+inherited tokens. Gradle downloads its wrapper distribution, daemon JDK
+and dependencies as needed. A mismatch fails the native job. Other native
+runs, including the standalone push to `main`, stay Gradle-free.
 
 The native job runs full suites. Keep the existing required Gradle CI jobs
 for Axiom selection and recording, Compose stability, startup comparison
 and publishing. The native workflow does not publish or use release secrets.
+
+## Host test parity
+
+On pull requests that select native CI and run the full Gradle unit suite,
+**Host test parity (shadow)** compares the passing cases for the same merge
+commit. Changes to the comparison scripts, `ci.yml` or `tandoor-native.yml`
+request a full run. Ordinary changes keep Axiom selection. The comparison
+skips selected runs because Axiomatic v0.14.0 reports requested IDs, which
+can differ from the cases executed.
+
+Each native PR run exports a digest, and a full reference run on that PR
+exports a second one. These additional artifacts contain the commit, plan,
+format version, counts and hashed module, class and test identities. They
+expire after three days. The comparison checks repeated cases as well as
+missing and extra cases. Missing evidence or a mismatch fails the separate
+shadow job and adds a warning to the run summary. The workflow allows
+that job to fail so the PR autopilot, `ci-green` and publishing gates stay
+independent of that job. Pushes and manual runs do not export these digests.
+
+## Device test parity
+
+**Device test parity (shadow)** runs separately on pull requests selected
+for native CI, including changes to the apksim workflow. Both producers use
+the same merge commit. The Gradle job exports results while the compiled
+classes and Axiom record are still available. When Axiom selects tests,
+the exporter reconstructs the class or method filters the runner actually
+used. The comparison checks that scope against the full native run and
+reports how many native cases were outside it. If selection fell back to
+running everything, the comparison checks every suite.
+
+Both paths run every installed-app E2E. The native runner isolates those
+tests in fresh JVMs, so the comparison reports them separately. It checks
+case identities, repeated cases and retry differences. Missing or skipped
+results cannot establish parity. The existing apksim reports stay in place.
+The shadow job downloads only the two three-day device digests containing
+suite names, run metadata, hashed identifiers and retry counts. It warns
+on failure without gating the merge. Nightly, main and manual runs keep
+their existing behavior.
 
 ## Updating the model
 
