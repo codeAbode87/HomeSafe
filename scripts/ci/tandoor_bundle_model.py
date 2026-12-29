@@ -55,6 +55,15 @@ def regular(path):
     require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= 8 << 20)
 
 
+PORTABLE_STORE = b'storeFile { env "RELEASE_STORE_FILE" }'
+
+
+def portable(target: Path) -> bool:
+    """Recheck the staged application before moving its public fixture."""
+    require(target.is_absolute() and (target / "androidApp").resolve(strict=True) == target / "androidApp")
+    return PORTABLE_STORE in read(target, "androidApp/tandoor.xdl")
+
+
 def read(root, name):
     path = root / name
     regular(path)
@@ -66,16 +75,19 @@ def read(root, name):
     checked = data
     if name == "androidApp/tandoor.xdl":
         require(data.startswith(b"androidApplication {"))
-        # The importer can retain the absolute path of the public fixture
-        # outside both sibling checkouts. Never transfer the store itself.
+        # Only the exact release binding allows relocation. A legacy import
+        # stays bound to the original public fixture in the sibling directory.
         store = root.parent / "fixture.ks"
-        field = b'storeFile "' + bytes(store) + b'"'
-        if b'storeFile' in data:
-            require(data.count(b'storeFile') == data.count(field) == 1)
-            regular(store)
-            checked = checked.replace(field, b"")
+        regular(store)
+        literal = b'storeFile "' + bytes(store) + b'"'
+        require(data.count(b"storeFile") == 1)
+        field = PORTABLE_STORE if PORTABLE_STORE in data else literal
+        require(re.search(rb"(?m)^ *release: \{\n +" + re.escape(field) + rb"$", data))
+        checked = checked.replace(field, b"")
         for exclusion in (b"{AL2.0,LGPL2.1}", b"INDEX.LIST", b"io.netty.versions.properties"):
             checked = checked.replace(b'"/META-INF/' + exclusion + b'"', b'""')
+    elif name.endswith(".xdl"):
+        require(b"storeFile" not in data)
     if name == "shared/tandoor.xdl":
         checked = checked.replace(b'"../database/schemas"', b'""')
     require(not re.search(rb"""(?:^|[\s"'=,\[(])(?:/|[a-z]:[\\/]|\\\\|~/)|file:/|\.\.[/\\]""",

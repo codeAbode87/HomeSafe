@@ -240,9 +240,13 @@ The job has no release credentials and uploads no bundles or reports.
 
 Gradle runs for the strict release import and the independent reference
 build. A fresh checkout of the same commit receives only the imported
-XDL files and `tandoor.lock`. The locked Tandoor build uses the same
-external public `fixture.ks` path recorded during import and can reuse
-the Tandoor dependency store. CI removes `gradlew` and `gradlew.bat`,
+XDL files and `tandoor.lock`. Older engine pins record the public
+`fixture.ks` path literally, so the store stays there. When the importer
+writes `storeFile { env "RELEASE_STORE_FILE" }`, CI moves the fixture
+after staging and points that variable at its new location for the locked
+build. Both paths can reuse the Tandoor dependency store.
+
+CI removes `gradlew` and `gradlew.bat`,
 guards those commands and `gradle` on `PATH`, and requires an empty,
 isolated `GRADLE_USER_HOME` and no project `.gradle` directory afterward.
 These checks cover the candidate build with that model and signing path.
