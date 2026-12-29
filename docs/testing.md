@@ -117,7 +117,7 @@ hand) live in `:testing`, which only test source sets depend on.
 | iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
-| Real Android lint (nightly on CI) | `./gradlew :androidApp:lintDebug` |
+| Real Android lint (nightly on CI) | `tandoor lint :androidApp --variant debug --locked` or `./gradlew :androidApp:lintDebug` |
 
 The full iOS run compiles each module’s tests with the same access to internal declarations as a
 standalone run. The native linker includes those test libraries in one executable alongside the

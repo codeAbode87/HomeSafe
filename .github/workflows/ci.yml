@@ -7,10 +7,8 @@ name: CI
 #
 # greenlight (github.com/aglose/greenlight, greenlight.toml) runs detekt's rules, ktlint,
 # compose-rules and Android lint's checks in one pass over the sources, with the libraries' types
-# from a cached model, in seconds and with no compilation. Gradle's own lint
-# (`:androidApp:lintDebug`, 10-13 minutes) no longer runs on pull requests: it runs every night
-# on main as a cross-check (android-lint-nightly.yml), and lintVital still runs in the release
-# build.
+# from a cached model, in seconds and with no compilation. Android's own lint
+# runs on Tandoor in tandoor-native.yml and every night on main (android-lint-nightly.yml).
 
 # workflow_dispatch is how the "Dependency updates" workflow starts a run: on a Dependabot branch
 # after it has pushed a commit there, and on main after it has merged one. Both of those are done

@@ -140,14 +140,16 @@ tracked baselines for you.
 ## Nightly Android lint
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
-Gradle's full debug lint once and gates its XML report with Greenlight
-on the schedule and in the default manual `parity` mode.
-Tandoor then checks a private copy of the same revision against that report.
+locked Tandoor lint on `main` every night and gates its reports on
+HomeSafe's Greenlight baselines, without Gradle. Start it by hand with
+`parity` after a Tandoor or lint upgrade. That mode first runs Gradle's full
+debug lint and gates its XML report with Greenlight. Tandoor then checks a
+private copy of the same revision against that report.
 The comparison checks each module, duplicate findings and the number of
 suppressed findings at each severity. It uses the tracked debug model and
 applies the verified overlay only for a matching debug services client.
 After the findings match, Greenlight v0.6.0 checks the same native reports
-against HomeSafe’s baselines. The nightly job reuses the executable from
+against HomeSafe’s baselines. The `parity` mode reuses the executable from
 its Gradle gate. The PR comparison installs that version without running
 an extra check on the checkout. Raw native reports and Greenlight
 diagnostics stay private. Greenlight reports new warnings without failing
@@ -162,15 +164,11 @@ run. Neither lint workflow saves this cache or reuses compiled outputs.
 
 In these lint workflows, only HomeSafe's main branch receives the optional
 services configuration.
-For a standalone run, choose `native-only` when dispatching Nightly Android
-lint. This runs locked Tandoor lint and the same Greenlight baseline gate
-without Gradle setup, a Gradle comparison or report uploads. A successful
-standalone run leaves Gradle parity unverified.
 
 The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
 the same adapter without credentials. Its unit tests use synthetic clients.
 Run either workflow by hand to investigate a failure. Only scheduled runs
-open or update issues. The nightly artifact retains the original Gradle
+open or update issues. The `parity` artifact retains the original Gradle
 reports for 14 days. Neither workflow changes Play release behavior.
 
 ## Host tests
