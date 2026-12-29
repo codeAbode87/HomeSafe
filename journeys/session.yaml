@@ -11,6 +11,8 @@ scene:
     fresh: true
     options: ["--no-network"]
   start:
+    # Answer only the LAN permission before sign-in. apksim still blocks external traffic.
+    - device: permission grant ACCESS_LOCAL_NETWORK
     - wait: {present: {id: sign_in_password}, timeout_ms: 30000}
 start: signed_out
 nodes:

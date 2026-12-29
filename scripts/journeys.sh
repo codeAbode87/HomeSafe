@@ -32,6 +32,7 @@ export NINES_JOBS="${NINES_JOBS:-3}"
 
 case "${1:-}" in
   audit)
+    python3 -m unittest scripts.ci.test_journey_sign_in
     nines check journeys/session.yaml
     nines inventory --config "$NINES_INVENTORY_CONFIG" --out "$NINES_INVENTORY" --check
     nines audit "$NINES_MODEL" --inventory "$NINES_INVENTORY" --strict
