@@ -50,6 +50,8 @@ class BundleFixtureTest(unittest.TestCase):
         self.portable = False
         self.built_store = None
         self.verify = Mock()
+        self.stage_services = Mock(side_effect=self.write_services)
+        self.verify_services = Mock(side_effect=self.check_services)
         self.driver = SimpleNamespace(
             __file__=str(self.engine / "tests/homesafe_release.py"),
             sanitized_env=lambda work, base_env: dict(base_env, TANDOOR_STRICT_IMPORT="1",
@@ -70,7 +72,21 @@ class BundleFixtureTest(unittest.TestCase):
         if dest.name == "candidate" and self.extra:
             (dest / self.extra).touch()
 
+    def write_services(self, root):
+        self.assertIn(root.name, ("project", "candidate"))
+        self.assertEqual(root.name, self.checkouts[-1])
+        with (root / "androidApp/google-services.json").open("xb") as services:
+            services.write(b"synthetic")
+
+    def check_services(self, reference, candidate):
+        self.assertEqual(self.stages, ["import", "check", "reference", "build"])
+        self.assertEqual(reference, self.project.parent / "reference")
+        self.assertEqual(candidate, self.project.parent / "candidate")
+        for root in (reference, candidate):
+            self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
+
     def stage(self, project, candidate, original):
+        self.assertEqual((candidate / "androidApp/google-services.json").read_bytes(), b"synthetic")
         self.assertEqual(project, self.project)
         self.assertEqual(candidate, project.parent / "candidate")
         self.assertEqual(self.checkouts, ["project", "candidate"])
@@ -92,6 +108,7 @@ class BundleFixtureTest(unittest.TestCase):
         self.stages.append(stage)
         self.assertEqual(stage, "reference")
         self.assertEqual(root, self.project.parent / "reference")
+        self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
         self.assertTrue((root / "gradlew").exists())
         self.assertEqual(command[0], "./gradlew")
         self.assertEqual(env["GRADLE_USER_HOME"], self.import_env["GRADLE_USER_HOME"])
@@ -111,6 +128,7 @@ class BundleFixtureTest(unittest.TestCase):
         self.stages.append(stage)
         if self.failure and stage == self.failure[0]:
             raise self.driver.Blocked(*self.failure[1:])
+        self.assertEqual((root / "androidApp/google-services.json").read_bytes(), b"synthetic")
         self.assertEqual(variant, "release")
         self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "1")
         self.assertEqual(env["ORG_GRADLE_PROJECT_versionCode"], "8")
@@ -179,6 +197,8 @@ class BundleFixtureTest(unittest.TestCase):
         self.checkouts.clear()
         logs = StringIO()
         with patch.dict(os.environ, env, clear=True), patch.dict(sys.modules, modules), \
+                patch.object(fixture.tandoor_bundle_services, "stage", self.stage_services), \
+                patch.object(fixture.tandoor_bundle_services, "verify", self.verify_services), \
                 patch.object(sys, "path", sys.path.copy()), patch.object(Path, "cwd", return_value=self.app), \
                 patch.object(fixture.tandoor_bundle_model, "stage", side_effect=self.stage), \
                 patch.object(fixture.tandoor_bundle_model, "portable", return_value=self.portable) as portable, \
@@ -234,8 +254,30 @@ class BundleFixtureTest(unittest.TestCase):
             self.assertEqual((version.code, version.name), (8, "2.0.7"))
             self.assertNotIn("RELEASE_STORE_FILE", env)
         self.verify.side_effect = verify
-        self.assertIn("Keeping the literal public signing fixture path", self.invoke())
+        log = self.invoke()
+        self.assertIn("Keeping the literal public signing fixture path", log)
+        self.assertIn("passed with synthetic Firebase configuration", log)
+        self.assertEqual([call.args[0] for call in self.stage_services.call_args_list],
+                         [self.project, self.project.parent / "candidate"])
+        self.verify_services.assert_called_once()
+        self.assertFalse((self.app / "androidApp/google-services.json").exists())
         self.verify.assert_called_once()
+
+    def test_failed_synthetic_staging_blocks_import(self):
+        self.stage_services.side_effect = ValueError("private")
+        self.invoke(fail=True)
+        self.assertEqual(self.stages, [])
+        self.verify_services.assert_not_called()
+        self.verify.assert_not_called()
+
+    def test_google_services_mismatch_is_redacted_and_blocks_success(self):
+        self.verify_services.side_effect = ValueError("private")
+        log = self.invoke(fail=True)
+        self.assertEqual(self.stages, ["import", "check", "reference", "build"])
+        self.assertIn("Verifying synthetic release Google Services resources", log)
+        self.assertNotIn("comparison passed", log)
+        self.verify_services.assert_called_once()
+        self.verify.assert_not_called()
 
     def test_portable_store_is_moved_and_reverified_before_candidate(self):
         self.portable = True
