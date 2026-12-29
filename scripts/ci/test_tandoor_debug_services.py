@@ -76,6 +76,7 @@ class DebugServices(unittest.TestCase):
         self.assertEqual(args, ("build", "debug", ":androidApp", "--once", "--locked"))
         self.assertEqual(project, work / "locked")
         self.assertNotIn("UNRELATED_ENV", env)
+        self.assertEqual((env["RUNNER_OS"], env["TANDOOR_THREADS"], env["TANDOOR_HEAP"]), ("Linux", "2", "3g"))
         self.assertEqual(env["TANDOOR_STORE"], str(work / "store"))
         self.assertEqual(env["TANDOOR_CACHE"], "off")
         self.assertIn("googleServices {}", (project / "androidApp/tandoor.xdl").read_text())
@@ -110,7 +111,7 @@ class DebugServices(unittest.TestCase):
         stream = io.StringIO()
         with (chdir(self.app), patch.object(subprocess, "check_output", side_effect=rev),
               patch.object(services.importlib, "import_module") as load,
-              patch.dict(os.environ, UNRELATED_ENV="private"),
+              patch.dict(os.environ, UNRELATED_ENV="private", RUNNER_OS="Linux", TANDOOR_HEAP="12g"),
               redirect_stderr(stream), redirect_stdout(stream)):
             load.return_value.__file__ = str(self.engine / "tests/homesafe.py")
             load.return_value.gate = self.gate

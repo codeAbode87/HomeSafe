@@ -1,0 +1,233 @@
+"""Exercise the native device route with raw Git records and actual merges."""
+from contextlib import chdir
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from scripts.ci import tandoor_device_route as route
+from unittest.mock import patch
+
+
+APP = b"app/src/commonMain/kotlin/example/Screen.kt"
+
+
+def change(path=APP, added=False):
+    header = b"000000 100644 " + b"0" * 40 if added else b"100644 100644 " + b"a" * 40
+    return b":" + header + b" " + b"b" * 40 + (b" A\0" if added else b" M\0") + path + b"\0"
+
+
+class DeviceRoute(unittest.TestCase):
+    def test_allowed_merges_need_production_code(self):
+        other = (change(b"docs/path/feature.md", True) + change(b"core-data/src/commonTest/kotlin/Test.kt")
+                 + change(b"features/home/src/androidHostTest/java/Host.java", True))
+        self.assertFalse(route.eligible(other))
+        for path in (APP, b"features/car3d/src/androidMain/kotlin/ui/X.kt", b"androidApp/src/main/java/X.java"):
+            for added in (True, False):
+                self.assertTrue(route.eligible(other + change(path, added)))
+
+    def test_no_ambiguous_or_unapproved_paths(self):
+        for path in (b"app/src/androidDeviceTest/kotlin/T.kt", b"app/src/uiTest/kotlin/T.kt",
+                     b"androidApp/src/androidTest/java/T.java", b"androidApp/src/release/kotlin/Main.kt",
+                     b"app/src/commonMain/kotlin/Example.kts", b"app/src/commonMain/kotlin/a\nMain.kt",
+                     b"app/src/commonMain/kotlin/\xff.kt", b"features/new/src/commonMain/kotlin/Main.kt",
+                     b"fake-frigate/src/main/kotlin/T.kt", b"features/new/build.gradle.kts", b"tandoor.lock",
+                     b"scripts/ci/route.py", b".github/workflows/ci.yml", b"docs/infra.sh"):
+            self.assertFalse(route.eligible(change() + change(path)), path)
+        for diff in (b"", change()[:-1], change() + b"extra\0", change().replace(b" M\0", b" D\0"),
+                     change().replace(b"100644", b"120000"), change().replace(b"100644", b"100755")):
+            self.assertFalse(route.eligible(diff))
+
+    def test_known_resource_additions_and_edits_only(self):
+        root = route.RESOURCE_ROOT + b"/"
+        for relative in (b"values/strings.xml", b"values-es/today.xml", b"files/car/body.car",
+                         b"files/movement/a/b/x.json", b"files/car/day.env", b"files/car/image.webp",
+                         b"files/movement/Notice.txt", b"files/car/shadow.bin", b"drawable/compose-multiplatform.xml",
+                         b"drawable/backyard.jpg", b"font/medium.ttf"):
+            for added in (True, False):
+                record = change(root + relative, added)
+                self.assertTrue(route.eligible(record), relative)
+                self.assertTrue(route.eligible(change() + record), relative)
+                self.assertFalse(route.eligible(record.replace(b"100644", b"120000")))
+        for relative in (b"values-fr/messages.xml", b"values-en/strings.xml", b"values-es/words.json",
+                         b"drawable-night/logo.xml", b"font/f.ttf.zip", b"drawable/sub/app.xml",
+                         b"files/.secret.txt", b"files/../file.txt", b"files/item.kt", b"font/f.otf",
+                         b"values/strings.xml\n", b"drawable/\xff.jpg"):
+            self.assertFalse(route.eligible(change() + change(root + relative)), relative)
+
+    def test_limit_xml_blobs_before_requesting_contents(self):
+        oid = b"b" * 40
+        entry = b"100644 blob " + oid + b"\t" + route.RESOURCE_ROOT + b"/values/x.xml\0"
+        for count, size in ((1, 0), (1, 4194305), (5, 4194304)):
+            with patch.object(route, "git", side_effect=[
+                entry * count, (oid + b" blob %d\n" % size) * count
+            ]) as git:
+                self.assertFalse(route.resources_supported("HEAD"))
+                self.assertEqual(git.call_count, 2)
+
+    def test_sparse_resource_merges_check_unchanged_tree_and_qualify_wiring(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=root, check=True, capture_output=True)
+
+        def write(path, data):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text(data)
+
+        def expect(full, verify):
+            def cli(*args):
+                return subprocess.run([sys.executable, "-I", "-B", route.__file__, *args], cwd=root,
+                                      text=True, capture_output=True)
+            flag = str(full).lower()
+            self.assertEqual(cli().stdout, f"device-full={flag}\n")
+            check = cli("--resources", flag)
+            self.assertEqual(check.returncode, 0, check.stderr)
+            self.assertEqual(check.stdout, f"{str(verify).lower()}\n")
+            if not full:
+                self.assertNotEqual(cli("--resources", "true").returncode, 0)
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        assets = Path(route.RESOURCE_ROOT.decode())
+        strings = assets / "values-es/strings.xml"
+        write(strings, '<resources><string name="ok">Sí</string></resources>')
+        write(assets / "font/regular.ttf", "font")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        for i, (path, content, full, verify) in enumerate((
+            (assets / "files/car/body.car", "edited", True, True),
+            ("scripts/ci/tandoor_device_resources.py", "qualification", False, True),
+            (strings, "<resources><array/></resources>", False, False),
+            (assets / "font/regular.ttf", "changed", False, False),
+            (strings, '<resources><string name="ok">Sí</string></resources>', True, True),
+            (assets / "unknown/data.txt", "other", False, False),
+            (assets / "font/regular.ttf", "updated", False, False),
+            (APP.decode(), "code", True, False),
+        )):
+            branch = f"pr-{i}"
+            git("checkout", "-qb", branch)
+            write(path, content)
+            git("add", ".")
+            git("commit", "-qm", branch)
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "-qm", "merge", branch)
+            git("sparse-checkout", "set", "--cone", "scripts/ci", str(assets / "values"), str(assets / "values-es"))
+            self.assertFalse((root / assets / "font/regular.ttf").exists())
+            expect(full, verify)
+            git("sparse-checkout", "disable")
+
+    def test_device_test_count_and_class_must_be_unambiguous(self):
+        record = change(b"app/src/androidDeviceTest/kotlin/com/meticulouscreations/homesafe/ExampleTest.kt")
+        case = ("app", "com.meticulouscreations.homesafe.ExampleTest", ("example",))
+        with patch.object(route, "read_test", return_value=case) as read:
+            self.assertFalse(route.eligible(record * 65))
+            read.assert_not_called()
+            self.assertFalse(route.eligible(record + record.replace(b"app/src/", b"shared/src/")))
+            proof = []
+            self.assertTrue(route.eligible(record + change(), proof))
+            self.assertEqual(proof, [case])
+
+    def test_test_only_sparse_route_rechecks_git_source_and_revision(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        directory = Path("app/src/androidDeviceTest/kotlin")
+        path = root / directory / "com/meticulouscreations/homesafe/integration/ExampleTest.kt"
+        source = """package com.meticulouscreations.homesafe.integration
+
+import org.junit.Test
+
+class ExampleTest {
+    @Test
+    fun example() {}
+}
+"""
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            "-c", "commit.gpgsign=false", *args], cwd=root, text=True).strip()
+
+        def merge(name, file, content):
+            git("checkout", "-qb", name)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(content)
+            git("add", ".")
+            git("commit", "-qm", name)
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "-qm", "merge", name)
+            return git("rev-parse", "HEAD")
+
+        def expect(allowed):
+            self.assertEqual(subprocess.check_output(
+                [sys.executable, "-I", "-B", route.__file__], cwd=root, text=True),
+                f"device-full={str(allowed).lower()}\n")
+
+        def proof(sha):
+            with patch.dict(os.environ, GITHUB_SHA=sha), chdir(root):
+                return route.changed_tests()
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        git("commit", "--allow-empty", "-qm", "base")
+        first = merge("add", path, source)
+        git("sparse-checkout", "set", "--cone", "scripts/ci", str(directory))
+        expect(True)
+        expected = ("journeys", "com.meticulouscreations.homesafe.integration.ExampleTest", ("example",))
+        self.assertEqual(proof(first), [expected])
+        path.write_text(source.replace("example()", "stale()"))
+        expect(False)
+        with self.assertRaises(ValueError):
+            proof(first)
+        path.write_text(source)
+        git("sparse-checkout", "disable")
+        second = merge("modify", path, source.replace("example()", "nextTest()"))
+        expect(True)
+        self.assertEqual(proof(second), [(*expected[:2], ("nextTest",))])
+        with self.assertRaises(ValueError):
+            proof(first)
+        production = merge("code", root / APP.decode(), "code")
+        expect(True)
+        self.assertEqual(proof(production), [])
+        invalid = merge("helper", path, source.replace("@Test", ""))
+        expect(False)
+        with self.assertRaises(ValueError):
+            proof(invalid)
+
+    def test_git_first_parent_and_missing_history(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            "-c", "commit.gpgsign=false", *args], cwd=root)
+
+        def expect(cwd, value):
+            completed = subprocess.run([sys.executable, "-I", "-B", route.__file__], cwd=cwd,
+                                       text=True, capture_output=True, check=True)
+            self.assertEqual(completed.stdout, f"device-full={value}\n")
+            self.assertEqual(completed.stderr, "")
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        path = root / APP.decode()
+        path.parent.mkdir(parents=True)
+        path.write_text("one")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("checkout", "-qb", "pr")
+        path.write_text("two")
+        git("commit", "-qam", "feature")
+        expect(root, "false")
+        git("checkout", "-q", "main")
+        (root / "infra").touch()
+        git("add", "infra")
+        git("commit", "-qm", "infra")
+        git("merge", "--no-ff", "-qm", "merge", "pr")
+        expect(root, "true")
+        for depth, expected in (("1", "false"), ("2", "true")):
+            git("clone", "-q", "--no-local", "--depth", depth, ".", depth)
+            expect(root / depth, expected)
+        git("checkout", "-qb", "rename")
+        git("mv", APP.decode(), str(path.with_name("Other.kt")))
+        git("commit", "-qm", "rename")
+        git("checkout", "-q", "main")
+        git("merge", "--no-ff", "-qm", "merge rename", "rename")
+        expect(root, "false")
