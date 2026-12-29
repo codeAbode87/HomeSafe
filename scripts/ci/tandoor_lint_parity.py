@@ -24,12 +24,9 @@ def regular(path):
     return path.is_file() and path.resolve(strict=True) == path and path.stat().st_nlink == 1
 
 
-def compare(reference, project, report, lint):
-    """Compare original reports, including duplicates and per-severity baseline counts."""
+def native_evidence(project, report, lint):
+    """Require all native XML, located findings and applied baseline counts."""
     try:
-        gradle = reference / REFERENCE
-        if not regular(gradle):
-            raise ValueError
         modules = {":" + name for name in tandoor_greenlight.MODULES}
         paths = lint.lint_paths(project, report, modules)
         if not all(regular(path) for path in paths):
@@ -37,17 +34,29 @@ def compare(reference, project, report, lint):
         # Run the same structural checks as native CI. The merged document
         # drops baseline accounting, so compare the original files instead.
         tandoor_greenlight.collect(project, report)
-        expected = lint.findings(reference, [gradle])
         actual = lint.findings(project, paths)
     except INVALID:
         raise ValueError("Incomplete or invalid lint evidence") from None
-    if expected != actual:
-        raise ValueError("Lint findings or baseline counts differ")
     counts = {"modules": len(paths), "active": 0, "baseline_errors": 0,
               "baseline_warnings": 0, "baseline_hints": 0}
     for key, count in actual.items():
         field = f"baseline_{key[2]}s" if key[0] == "LintBaseline" else "active"
         counts[field] += count
+    return actual, counts
+
+
+def compare(reference, project, report, lint):
+    """Compare original reports, including duplicates and per-severity baseline counts."""
+    actual, counts = native_evidence(project, report, lint)
+    try:
+        gradle = reference / REFERENCE
+        if not regular(gradle):
+            raise ValueError
+        expected = lint.findings(reference, [gradle])
+    except INVALID:
+        raise ValueError("Incomplete or invalid lint evidence") from None
+    if expected != actual:
+        raise ValueError("Lint findings or baseline counts differ")
     return counts
 
 

@@ -1,4 +1,4 @@
-"""Compare one locked debug lint run with Gradle and gate that same run in Greenlight."""
+"""Gate locked debug lint in Greenlight, requiring exact Gradle parity unless --native-only."""
 import argparse
 import hashlib
 import json
@@ -14,6 +14,7 @@ from scripts.ci.tandoor_services_mode import classify
 
 
 SERVICES = "androidApp/google-services.json"
+WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
 OVERLAY = {"tandoor.lock", "androidApp/tandoor.xdl"}
 
 
@@ -28,13 +29,16 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").digest()
 
 
-def snapshot(root, env, sha, *, overlay=False):
-    """Only the validated debug overlay may differ from committed tracked inputs."""
+def snapshot(root, env, sha, *, overlay=False, standalone=False):
+    """Allow only validated debug overlay changes and deliberate wrapper removal."""
     def git(*args):
         return parity.run(root, env, "git", *args, capture=True)
 
     require(git("rev-parse", "HEAD").strip() == sha.encode())
     exclusions = [f":(exclude){name}" for name in OVERLAY] if overlay else []
+    if standalone:
+        exclusions.extend(f":(exclude){name}" for name in WRAPPERS)
+        check_standalone(root, env)
     git("diff", "--quiet", sha, "--", ".", *exclusions)
     paths = (*parity.PROTECTED, "*.xdl", "**/tandoor.lock")
     require(not git("ls-files", "--others", "-z", "--", *paths))
@@ -48,10 +52,38 @@ def snapshot(root, env, sha, *, overlay=False):
     return result
 
 
+def check_standalone(project, env):
+    gradle = Path(env["GRADLE_USER_HOME"])
+    require(gradle.resolve(strict=True) == gradle and not any(gradle.iterdir()))
+    require(not os.path.lexists(Path(env["HOME"]) / ".gradle"))
+    require(not os.path.lexists(project.parent / "guard/invoked"))
+    for name in (*WRAPPERS, ".gradle", "androidApp/build", "build"):
+        require(not os.path.lexists(project / name))
+
+
+def isolate(project, env):
+    # Only the disposable clone loses its wrappers. Keep wrapper properties
+    # because they are part of the strict import's tracked Gradle inputs.
+    for name in WRAPPERS:
+        path = project / name
+        require(parity.regular(path))
+        path.unlink()
+    Path(env["GRADLE_USER_HOME"]).mkdir(mode=0o700)
+    guard = project.parent / "guard"
+    guard.mkdir(mode=0o700)
+    for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+        tool = guard / name
+        tool.write_text('#!/bin/sh\n: > "${0%/*}/invoked"\nexit 127\n')
+        tool.chmod(0o700)
+    env["PATH"] = str(guard) + os.pathsep + env["PATH"]
+    check_standalone(project, env)
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--sha", required=True)
+    parser.add_argument("--native-only", action="store_true", help="validate native reports without a Gradle run")
     args = parser.parse_args(argv)
     stage = "setup"
     try:
@@ -64,13 +96,13 @@ def main(argv=None):
             stage = "committed inputs"
             project, env = parity.checkout(source, scratch, "locked", args.sha)
             original = snapshot(source, env, args.sha)
-            reference = digest(source / parity.REFERENCE)
+            reference = None if args.native_only else digest(source / parity.REFERENCE)
             stage = "debug model staging"
             mode = stage_locked(source, project)
             require(mode == classify(source))
             overlay = mode == "debug"
             effective = snapshot(project, env, args.sha, overlay=overlay)
-            # An unmatched client remains solely in Gradle's checkout. The
+            # An unmatched client remains solely in the source checkout. The
             # pinned overlay validates both model digests before any writes.
             expected = dict(original)
             if overlay:
@@ -81,6 +113,10 @@ def main(argv=None):
                 expected.pop(SERVICES, None)
             require(effective == expected)
 
+            if args.native_only:
+                stage = "Gradle isolation"
+                isolate(project, env)
+
             stage = "locked debug lint"
             raw = parity.run(project, env, "tandoor", "lint", ":androidApp", "--variant", "debug",
                              "--locked", "--once", "--json", capture=True)
@@ -88,8 +124,9 @@ def main(argv=None):
 
             def unchanged():
                 require(original == snapshot(source, env, args.sha))
-                require(reference == digest(source / parity.REFERENCE))
-                require(effective == snapshot(project, env, args.sha, overlay=overlay))
+                if not args.native_only:
+                    require(reference == digest(source / parity.REFERENCE))
+                require(effective == snapshot(project, env, args.sha, overlay=overlay, standalone=args.native_only))
 
             def reports():
                 return {name: digest(project / ".tandoor/debug" / name / "lint/results.xml")
@@ -97,9 +134,14 @@ def main(argv=None):
 
             stage = "input preservation"
             unchanged()
-            stage = "finding and baseline comparison"
+            stage = "native findings and baseline accounting"
             evidence = reports()
-            counts = parity.compare(source, project, report, lint)
+            if args.native_only:
+                _, counts = parity.native_evidence(project, report, lint)
+                counts["mode"] = "native-only"
+            else:
+                stage = "finding and baseline comparison"
+                counts = parity.compare(source, project, report, lint)
             stage = "Greenlight import"
             merged = parity.tandoor_greenlight.collect(project, report)
             require(reports() == evidence)
@@ -109,7 +151,8 @@ def main(argv=None):
             require(reports() == evidence)
     except Exception:
         # Never forward a diagnostic, module path, fixture, config or raw XML.
-        print(f"Nightly lint comparison failed during {stage}", file=sys.stderr)
+        label = "native lint" if args.native_only else "lint comparison"
+        print(f"Nightly {label} failed during {stage}", file=sys.stderr)
         return 1
     print(json.dumps(counts, sort_keys=True))
     return 0
