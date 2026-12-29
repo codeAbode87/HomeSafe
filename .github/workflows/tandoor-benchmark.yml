@@ -6,6 +6,11 @@ on:
     paths:
       - '.github/workflows/tandoor-benchmark.yml'
       - 'scripts/ci/test_tandoor_benchmark.py'
+      - 'scripts/ci/tandoor_benchmark_server.py'
+      - 'fake-frigate/src/main/**'
+      - 'fake-frigate/build.gradle.kts'
+      - 'fake-frigate/tandoor.xdl'
+      - 'tandoor.lock'
       - 'scripts/ci/startup-build.sh'
       - 'scripts/ci/startup-perf.py'
       - 'scripts/ci/go2rtc-testsrc.sh'
@@ -24,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
-      ENGINE_SHA: 2c09ccd2e65023678dd97c72a38784756e2cce1b
+      ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -100,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/benchmark"
-          # Keep the script off stdin. Gradle may consume all remaining input.
+          # Keep the script off stdin even if a child reads to EOF.
           cat > "$scratch/startup.sh" <<'STARTUP'
           scratch=$1
           git clone --quiet --no-local --no-tags --depth=1 app "$scratch/fixture"
@@ -109,21 +114,29 @@ jobs:
           command -v adb >/dev/null
           mkdir -m 700 build build/startup-perf
           mv "$scratch/apks" build/qualified
-          ./gradlew --no-daemon --no-build-cache --max-workers=2 :fake-frigate:installDist \
-            > "$scratch/server-build.log" 2>&1
-          fake-frigate/build/install/fake-frigate/bin/fake-frigate --port 8971 --host :: --advertise localhost \
+          timeout --kill-after=10s 10m "$scratch/bin/tandoor" build :fake-frigate \
+            --runtime-classpath --locked --json --once \
+            > "$scratch/server.json" 2> "$scratch/server-build.log"
+          git diff --quiet "$2" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+          cp_server=$(python3 -I -B scripts/ci/tandoor_benchmark_server.py \
+            < "$scratch/server.json" 2>> "$scratch/server-build.log")
+          "$JAVA_HOME/bin/java" -cp "$cp_server" com.meticulouscreations.homesafe.fakefrigate.MainKt \
+            --port 8971 --host :: --advertise localhost \
             > "$scratch/server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
             --max-time 3 --retry-max-time 60 http://localhost:8971/api/version >/dev/null
+          kill -0 "$server"
           scripts/ci/go2rtc-testsrc.sh build/startup-perf > "$scratch/camera.log" 2>&1
           scripts/ci/startup-perf.py "$3" build/qualified/gradle.apk build/qualified/tandoor.apk \
             > "$scratch/launch.log" 2>&1
+          kill -0 "$server"
           touch "$scratch/launch-complete"
           STARTUP
           env -i PATH="$ANDROID_HOME/platform-tools:$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" GRADLE_USER_HOME="$scratch/gradle" \
+            TANDOOR_STORE="$scratch/store" TANDOOR_THREADS=2 TANDOOR_STRICT_IMPORT=1 \
             bash -euo pipefail "$scratch/startup.sh" "$scratch" "$GITHUB_SHA" "$APKSIM_IMAGE" </dev/null
 
           # Check completion and the measurements independently of the child exit code.

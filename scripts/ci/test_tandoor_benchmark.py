@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import textwrap
 import unittest
+from zipfile import ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -89,7 +90,10 @@ test "$5" = "${HOME%/home}/apks"
         self.assertIn("env -i ", body)
         self.assertIn('test "$(git rev-parse HEAD)" = "$2"', body)
         self.assertIn('mv "$scratch/apks" build/qualified', body)
-        self.assertIn(':fake-frigate:installDist', body)
+        self.assertNotIn("installDist", body)
+        self.assertNotIn("gradlew", body)
+        self.assertIn("scripts/ci/tandoor_benchmark_server.py", WORKFLOW)
+        self.assertLess(body.index('mv "$scratch/apks"'), body.index("build :fake-frigate"))
         self.assertIn('PATH="$ANDROID_HOME/platform-tools:$PATH"', body)
         self.assertLess(body.index("mkdir -m 700 build build/startup-perf"),
                         body.index("scripts/ci/go2rtc-testsrc.sh build/startup-perf"))
@@ -102,13 +106,15 @@ test "$5" = "${HOME%/home}/apks"
         self.assertIn("if: always()", WORKFLOW)
         subprocess.run(["bash", "-n"], input=body, text=True, timeout=5, check=True)
 
-    def test_launch_step_requires_complete_measurements_after_gradle_reads_stdin(self):
+    def test_launch_step_requires_complete_measurements_after_child_reads_stdin(self):
         body = script("Compare Gradle and Tandoor cold launches with fake Frigate")
         rows = [{"batch": 1, "build": side, "run": i, "launch.wall": 100 + i,
                  "launch.cpu": 20 + i, "pixel": 200 + i, "notes": "hidden"}
                 for side in ("base", "head") for i in range(15)]
         data = "".join(json.dumps(row) + "\n" for row in rows)
-        for mode in ("complete", "missing", "empty", "malformed", "failed", "early"):
+        for mode in ("complete", "missing", "empty", "malformed", "failed", "early",
+                     "build-failed", "malformed-report", "oversized", "wrong-module", "relative",
+                     "outside", "separator", "missing-clip", "different-clip", "swapped", "stale"):
             with self.subTest(mode=mode), TemporaryDirectory() as temp:
                 root = Path(temp)
                 scratch = root / "benchmark"
@@ -124,9 +130,58 @@ test "$5" = "${HOME%/home}/apks"
 
                 stub(tools / "git", 'if test "$1" = rev-parse; then echo abc; fi')
                 stub(tools / "adb", "exit 1")
-                stub(tools / "curl", "exit 0")
-                stub(fixture / "gradlew", 'test -z "${UNTRUSTED_INPUT-}"\ncat >/dev/null')
-                stub(fixture / "fake-frigate/build/install/fake-frigate/bin/fake-frigate", "exit 0")
+                stub(tools / "timeout", 'test "$1 $2" = "--kill-after=10s 10m"\nshift 2\nexec "$@"')
+                stub(tools / "curl", """for i in {1..100}; do
+  test ! -f ready || exit 0
+  sleep 0.01
+done
+exit 1""")
+                server = Path("scripts/ci/tandoor_benchmark_server.py")
+                (fixture / server).parent.mkdir(parents=True)
+                (fixture / server).write_bytes((ROOT / server).read_bytes())
+                jar = fixture.resolve() / ".tandoor/main/fake-frigate/fake-frigate.jar"
+                jar.parent.mkdir(parents=True)
+                clip = "fake-frigate/two-seconds.mp4"
+                resource = fixture / "fake-frigate/src/main/resources" / clip
+                resource.parent.mkdir(parents=True)
+                resource.write_bytes(b"clip")
+                with ZipFile(jar, "w") as archive:
+                    archive.writestr("com/meticulouscreations/homesafe/fakefrigate/MainKt.class", "stub")
+                    if mode != "missing-clip":
+                        archive.writestr(clip, "test" if mode == "different-clip" else "clip")
+                dep = scratch.resolve() / "store/files/test/dependency with spaces.jar"
+                dep.parent.mkdir(parents=True)
+                dep.touch()
+                paths = [str(jar), str(dep)]
+                report = dict(ok=mode != "stale", module=":other" if mode == "wrong-module" else ":fake-frigate",
+                              jar=str(jar), runtimeClasspath=paths)
+                if mode == "relative":
+                    paths[1] = "relative.jar"
+                if mode == "swapped":
+                    paths.reverse()
+                if mode in ("outside", "separator"):
+                    bad = fixture / "outside.jar" if mode == "outside" else dep.with_name("a:b.jar")
+                    bad.touch()
+                    paths[1] = str(bad.resolve())
+                (fixture / "report").write_text({"malformed-report": "hidden", "oversized": " " * 1048576
+                                                + json.dumps(report)}.get(mode, json.dumps(report)))
+                stub(tools / "tandoor", """test -z "${UNTRUSTED_INPUT-}"
+test "$*" = "build :fake-frigate --runtime-classpath --locked --json --once"
+test -d build/qualified
+cat >/dev/null
+echo hidden >&2
+cat report
+""" + ("exit 1" if mode == "build-failed" else ""))
+                stub(scratch / "jdk/bin/java", """echo hidden
+touch started
+test "$#" = 9
+test "$1" = -cp
+test "$2" = "$(pwd -P)/.tandoor/main/fake-frigate/fake-frigate.jar:$(cd "$TANDOOR_STORE" && pwd -P)/files/test/dependency with spaces.jar"
+test "$3" = com.meticulouscreations.homesafe.fakefrigate.MainKt
+shift 3
+test "$*" = "--port 8971 --host :: --advertise localhost"
+touch ready
+exec sleep 20""")
                 stub(fixture / "scripts/ci/go2rtc-testsrc.sh", "exit 0")
                 (fixture / "samples").write_text({"empty": "", "malformed": "hidden"}.get(mode, data))
                 launch = 'echo hidden\ntouch launched\n'
@@ -138,14 +193,16 @@ test "$5" = "${HOME%/home}/apks"
                 step = body
                 if mode == "early":
                     # Even valid rows cannot substitute for a completed launch gate.
-                    step = step.replace("./gradlew ", "cp samples build/startup-perf/runs.jsonl\nexit 0\n./gradlew ", 1)
+                    step = step.replace("timeout --", "cp samples build/startup-perf/runs.jsonl\nexit 0\ntimeout --", 1)
                 env = dict(PATH=str(tools) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(root),
-                           GITHUB_SHA="abc", JAVA_HOME="/jdk", ANDROID_HOME="/sdk",
+                           GITHUB_SHA="abc", JAVA_HOME=str(scratch / "jdk"), ANDROID_HOME="/sdk",
                            APKSIM_IMAGE="stub", UNTRUSTED_INPUT="must be dropped")
                 result = subprocess.run(["bash", "-c", step], env=env, cwd=root, text=True,
                                         capture_output=True, timeout=5)
                 self.assertNotIn("hidden", result.stdout + result.stderr)
-                self.assertEqual((fixture / "launched").exists(), mode != "early", result.stderr)
+                expected = mode in ("complete", "missing", "empty", "malformed", "failed")
+                self.assertEqual((fixture / "started").exists(), expected, result.stderr)
+                self.assertEqual((fixture / "launched").exists(), expected, result.stderr)
                 self.assertEqual(result.returncode == 0, mode == "complete", result.stderr)
                 if mode == "complete":
                     self.assertEqual(result.stdout.splitlines(), [
