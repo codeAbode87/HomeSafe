@@ -3,6 +3,7 @@
 After clean locked device assembly, use the directory yielded by stage(suite)
 as --repo for the duration of the Axiom call. Use separate snapshots per suite.
 Independent APKs can define different bytecode for the same class name.
+Classes go under build/classes. Packaged resources retain their source paths.
 This helper neither selects nor runs tests.
 """
 from contextlib import contextmanager
@@ -19,7 +20,7 @@ from scripts.ci.tandoor_device_parity import collect, digest, inventory, runner
 
 def require(condition):
     if not condition:
-        raise ValueError("Invalid or incomplete native device class inputs")
+        raise ValueError("Invalid or incomplete native device inputs")
 
 
 def runtime_modules(lock, module):
@@ -81,6 +82,67 @@ def production_classes(base):
     require(found)
 
 
+def resource_files(root, name, tested):
+    # AxiomCanonicalHasher.RepoWalk recognizes packaged inputs by source path.
+    # DynamicAtoms also looks up Java resources and schemas by path suffix.
+    require(name.lower() != "build")
+    candidates = (root / name, root / "features" / name)
+    require(not any(path.is_symlink() for path in candidates))
+    module, = [path for path in candidates if path.is_dir()]
+    model = module / "tandoor.xdl"
+    require(module.resolve(strict=True) == module and model.is_file() and not model.is_symlink())
+
+    def directory(path):
+        require(not path.is_symlink())
+        if not path.exists():
+            return False
+        require(path.is_dir())
+        return True
+
+    def files(path):
+        for child in path.iterdir():
+            require(not child.is_symlink())
+            if child.is_dir():
+                require(child.name.lower() not in {"build", ".gradle", ".tandoor", ".kiln"})
+                yield from files(child)
+            else:
+                require(child.is_file() and child.suffix.lower() not in {".class", ".dex", ".apk", ".aar", ".jar"})
+                yield child
+
+    # shared's device tests use ../database/schemas as a resource directory.
+    if directory(module / "schemas"):
+        yield from files(module / "schemas")
+    src = module / "src"
+    if not directory(src):
+        return
+    sets = ["main"] if name == "fake-frigate" else ["main", "debug", "commonMain", "androidMain"]
+    if tested:
+        sets.extend(["commonTest", "androidDeviceTest", "androidTest", "androidTestDebug",
+                     "uiTest", "integrationTest", "journeysTest"])
+    for source_set in sets:
+        base = src / source_set
+        if not directory(base):
+            continue
+        manifest = base / "AndroidManifest.xml"
+        require(not manifest.is_symlink())
+        if manifest.exists():
+            require(manifest.is_file())
+            yield manifest
+        for kind in ("assets", "res", "resources", "composeResources", "jniLibs"):
+            if directory(base / kind):
+                yield from files(base / kind)
+        # Service descriptors below resources/ are already included above.
+        meta = base / "META-INF"
+        if directory(meta) and directory(meta / "services"):
+            yield from files(meta / "services")
+
+
+def copy_input(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with source.open("rb") as src, target.open("xb") as dst:
+        shutil.copyfileobj(src, dst)
+
+
 @contextmanager
 def stage(suite):
     root = Path.cwd()
@@ -97,7 +159,8 @@ def stage(suite):
         classes[cls] = path
     # Engine::at uses the build variant for all dependencies, even the
     # JVM fixture whose lock section has no variant.
-    for name in runtime_modules(lock.read_text(), module):
+    modules = runtime_modules(lock.read_text(), module)
+    for name in modules:
         for cls, path in production_classes(root / ".tandoor/debug" / name):
             require(cls not in classes)
             classes[cls] = path
@@ -109,10 +172,10 @@ def stage(suite):
             require(all(parts))
             relative = Path(*parts).with_suffix(".class")
             require(source.is_relative_to(root) and source.parts[-len(parts):] == relative.parts)
-            target = repo / "build/classes" / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with source.open("rb") as src, target.open("xb") as dst:
-                shutil.copyfileobj(src, dst)
+            copy_input(source, repo / "build/classes" / relative)
+        for name in modules:
+            for source in resource_files(root, name, tested=name == module):
+                copy_input(source, repo / source.relative_to(root))
         yield repo
 
 

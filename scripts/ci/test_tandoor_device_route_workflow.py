@@ -105,9 +105,12 @@ class DeviceRouting(unittest.TestCase):
             self.assertNotIn(word, audit)
 
     def test_nothing_tests_android_with_gradle_and_play_waits_for_tandoor(self):
-        for name in ("testAndroidHostTest", "assembleAndroidDeviceTest", "aglose/axiomatic@"):
+        for name in ("testAndroidHostTest", "assembleAndroidDeviceTest"):
             self.assertNotIn(name, CI)
             self.assertNotIn(name, NATIVE)
+        # Axiom may record a second run, but only after the full one is done, never to narrow it.
+        self.assertNotIn("aglose/axiomatic@", CI)
+        self.assertLess(NATIVE.index("scripts/ci/tandoor_device_full.py"), NATIVE.index("aglose/axiomatic@"))
         native = CI.split("\n  tandoor-native:\n", 1)[1].split("\n  tandoor-preview:", 1)[0]
         self.assertIn("if: needs.already-tested.outputs.native == 'true' || (github.ref == 'refs/heads/main' && "
                       "needs.already-tested.outputs.skip != 'true')\n", native)
