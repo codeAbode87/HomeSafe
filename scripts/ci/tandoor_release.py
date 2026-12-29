@@ -1,7 +1,8 @@
 """Build the release bundle from the tracked Tandoor model and require it to match Gradle's.
 
-Gradle only builds the reference, in its own checkout. The protected manual comparison stops there. CI's publish job runs the same
-comparison and stages the Tandoor bundle for Play only after it passes.
+Gradle only builds the reference, in its own checkout. The protected manual comparison
+stops there. CI's publish job runs the same comparison and stages the Tandoor bundle
+for Play only after it passes.
 """
 import base64
 from datetime import datetime

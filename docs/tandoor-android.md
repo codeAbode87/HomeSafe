@@ -327,7 +327,8 @@ for the commit gate, manual override and token setup.
 The [Android comparison](../.github/workflows/tandoor.yml) runs
 `release-fixture` on same-repository PRs that touch the comparison
 workflows, scripts, Google Services helpers, Android app build script,
-version catalog, XDL files or `tandoor.lock`. It also runs manually from protected `main`. It compares
+version catalog, XDL files or `tandoor.lock`. It also runs manually from
+protected `main`. It compares
 Gradle and Tandoor release AABs and R8 outputs using the public debug key.
 The job has no release credentials and uploads no bundles or reports.
 

@@ -144,8 +144,8 @@ repository variable `VERSION_CODE_OFFSET` (Settings â†’ Secrets and variables â†
 
 A release's `versionName` is `appVersionBase` (in `gradle.properties`, `1.0` today) plus the
 number of the pull request its commit merged: PR #62 ships as `1.0.62`. The publish job looks the
-PR up from the commit and passes `-PreleasePr` to Gradle and the whole name to Tandoor; a push to `main` that came from no PR ships as the
-plain base, with a warning on the run. Local builds are the plain base too (debug adds `-debug`).
+PR up from the commit and passes `-PreleasePr` to Gradle and the whole name to Tandoor; a push to
+`main` that came from no PR ships as the plain base, with a warning on the run. Local builds are the plain base too (debug adds `-debug`).
 
 Because the PR number is known before the merge, the **App version** workflow
 ([`.github/workflows/pr-app-version.yml`](../.github/workflows/pr-app-version.yml)) writes it into
