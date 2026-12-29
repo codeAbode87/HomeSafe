@@ -1,6 +1,6 @@
-"""Build the release bundle with Gradle and Tandoor and require them to match.
+"""Build the release bundle from the tracked Tandoor model and require it to match Gradle's.
 
-The protected manual comparison stops there. CI's publish job runs the same
+Gradle only builds the reference, in its own checkout. The protected manual comparison stops there. CI's publish job runs the same
 comparison and stages the Tandoor bundle for Play only after it passes.
 """
 import base64
@@ -73,11 +73,10 @@ class ReleaseVersion:
         require(base and base == base.strip())
         self.code = code
         self.name = base if pr is None else f"{base}.{pr}"
-        props = {"versionCode": str(code)}
-        if pr is not None:
-            props["releasePr"] = str(pr)
-        self.env = {f"ORG_GRADLE_PROJECT_{key}": value for key, value in props.items()}
-        self.flags = [f"-P{key}={value}" for key, value in props.items()]
+        # Gradle joins the base and the PR number itself. The Tandoor model takes
+        # the whole name as appVersionBase, so never give Gradle this environment.
+        self.env = {"ORG_GRADLE_PROJECT_versionCode": str(code), "ORG_GRADLE_PROJECT_appVersionBase": self.name}
+        self.flags = [f"-PversionCode={code}"] + ([] if pr is None else [f"-PreleasePr={pr}"])
 
 
 def representative_version(project):
@@ -145,62 +144,89 @@ def version_preflight():
         print("version=" + json.dumps(inputs, separators=(",", ":")), file=output)
 
 
-def check_release_signing(model_file, store, alias, version):
-    # A release variant can still select debug signing. Check both the named
-    # configuration used for XDL and the effective selection reported by AGP.
-    code = "model.signing.variant"
+def checkout_model(driver, app, project, env, sha):
+    """Clone the commit with its tracked model, which driver.checkout removes for Gradle."""
+    driver.run(app, env, ["git", "clone", "--quiet", "--local", "--shared", "--", str(app), str(project)], "clone")
+    require(driver.run(project, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip() == sha)
+    require(not driver.run(project, env, ["git", "status", "--porcelain", "--ignored"], "checkout").strip())
+
+
+RELEASE_SIGNING = {
+    'signing["release"].storeFile.env': "ANDROID_KEYSTORE_FILE",
+    'signing["release"].storePassword.env': "ANDROID_KEYSTORE_PASSWORD",
+    'signing["release"].keyAlias.env': "ANDROID_KEY_ALIAS",
+    'signing["release"].keyPassword.env': "ANDROID_KEY_PASSWORD",
+}
+
+
+def check_release_model(driver, project, env):
+    """Refuse a model that could sign with another key, go without Firebase or ignore the version."""
+    code = "model.report"
     try:
-        model = json.loads(model_file.read_bytes())
-        app, = (module for module in model["modules"] if module["path"] == ":androidApp")
-        require(app["variant"] == "release")
-        code = "model.signing.config"
-        android = app["android"]
-        release, = (item for item in android["buildTypes"] if item["name"] == "release")
-        require(release["signing"] == "release")
-        code = "model.signing.store"
-        signing = app["effective"]["signing"]
-        require(android["keys"]["release"] == signing["file"] == str(store))
-        code = "model.signing.alias"
-        require(signing["alias"] == alias)
-        code = "model.signing.version"
-        for values in (android, app["effective"]):
-            require(type(values["versionCode"]) is int and values["versionCode"] == version.code)
-            require(values["versionName"] == version.name)
-    except (OSError, ValueError, KeyError, TypeError):
+        report = driver.tandoor(project, env, "show", "release", ":androidApp")
+        require(report["path"] == ":androidApp" and report["kind"] == "androidApplication")
+        values = {item["path"]: item["value"] for item in report["values"]}
+        require(len(values) == len(report["values"]))
+        code = "model.signing"
+        require(values['buildTypes["release"].signing'] == ":release")
+        require({k: v for k, v in values.items() if k.startswith('signing["release"]')} == RELEASE_SIGNING)
+        code = "model.services"
+        require("googleServices" in values)
+        require(":release" not in [v for k, v in values.items() if k.startswith("googleServices.optionalIn")])
+        code = "model.version"
+        require(values["versionCode.property"] == "versionCode" and values["versionName.property"] == "appVersionBase")
+    except Exception:
         print(code, flush=True)
         raise ValueError("comparison blocked") from None
 
 
-def import_release_model(driver, project, env, store, alias, version):
-    # Import only needs the signing configuration and alias. Keep the actual
-    # passwords out of Gradle model extraction and offline checks.
-    model = dict(env, **version.env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
-                 ANDROID_KEYSTORE_PASSWORD="model-only", ANDROID_KEY_PASSWORD="model-only",
-                 RELEASE_KEY_ALIAS=alias, RELEASE_STORE_FILE=str(store),
-                 ORG_GRADLE_PROJECT_requireReleaseSigning="true")
-    driver.tandoor(project, model, "import", "release", "--android-only")
-    check_release_signing(project / ".tandoor/gradle.json", store, alias, version)
-    print("Checking release lock and Android-only scope", flush=True)
-    lock = project / "tandoor.lock"
-    require((project / "tandoor.xdl").is_file())
-    original = lock.read_bytes()
-    require(b"[import scope]\nandroid\n" in original and not (project / ".tandoor/import-pending").exists())
-    print("Verifying offline release model", flush=True)
-    driver.tandoor(project, model, "check", "release", "--android-only", "--offline",
-                "--model", ".tandoor/gradle.json")
-    require(lock.read_bytes() == original)
-    return lock, original
+def model_files(project):
+    files = [project / "tandoor.lock", *project.rglob("tandoor.xdl")]
+    require(project / "tandoor.xdl" in files and not any(path.is_symlink() for path in files))
+    return {path: path.read_bytes() for path in files}
 
 
-def build_candidate(driver, project, signing, lock, original, store):
-    code = "candidate.build"
+WRAPPERS = ("gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar")
+
+
+def without_gradle(work, project, env):
+    # Keep only the Tandoor dependency store warm. An accidental Gradle
+    # subprocess must fail the build even if its caller ignores its exit.
+    for name in WRAPPERS:
+        wrapper = project / name
+        require(wrapper.is_file() and wrapper.resolve(strict=True) == wrapper)
+        wrapper.unlink()
+    guard = work / "no-gradle"
+    guard.mkdir(mode=0o700)
+    env = dict(env, PATH=str(guard) + os.pathsep + env["PATH"])
+    for key in ("HOME", "TMPDIR", "GRADLE_USER_HOME"):
+        folder = work / ("candidate-" + key.lower())
+        folder.mkdir(mode=0o700)
+        env[key] = str(folder)
+    env["JAVA_TOOL_OPTIONS"] = f"-Duser.home={env['HOME']} -Djava.io.tmpdir={env['TMPDIR']}"
+    for name in ("gradle", "gradle.bat", "gradlew", "gradlew.bat"):
+        path = guard / name
+        path.write_text('#!/bin/sh\n: > "${0%/*}/invoked"\nexit 127\n')
+        path.chmod(0o700)
+        require(shutil.which(name, path=env["PATH"]) == str(path))
+    return env
+
+
+def build_candidate(driver, work, project, signing, store):
+    code = "candidate.model"
     try:
-        report = driver.tandoor(project, signing, "build", "release", ":androidApp",
+        original = model_files(project)
+        env = without_gradle(work, project, signing)
+        code = "candidate.build"
+        report = driver.tandoor(project, env, "build", "release", ":androidApp",
                                 "--bundle", "--once", "--locked")
         code = "candidate.signed"
         require(report.get("signed") is True)
         code = "candidate.lock"
-        require(lock.read_bytes() == original)
+        require(model_files(project) == original)
+        code = "candidate.gradle"
+        require(not os.path.lexists(work / "no-gradle/invoked") and not any(Path(env["GRADLE_USER_HOME"]).iterdir()))
+        require(not any(os.path.lexists(project / name) for name in (*WRAPPERS, ".gradle")))
         code = "candidate.output"
         candidate = (project / report["bundle"]).resolve(strict=True)
         require(candidate.is_file() and candidate.is_relative_to(project.resolve()))
@@ -212,6 +238,19 @@ def build_candidate(driver, project, signing, lock, original, store):
         if code == "candidate.build" and isinstance(error, driver.Blocked):
             report_build_failure(error)
         raise
+
+
+def build_reference(driver, reference, signing, version):
+    """Gradle's own build of the same commit. Returns its bundle and R8 reports."""
+    driver.run(reference, signing, [
+        "./gradlew", "--no-daemon", "--no-scan", "--no-build-cache", "--no-configuration-cache",
+        "-Dorg.gradle.isolated-projects=false", "-Dorg.gradle.unsafe.isolated-projects=false",
+        "-PrequireReleaseSigning=true", *version.flags, ":androidApp:bundleRelease",
+    ], "reference")
+    outputs = reference / "androidApp/build/outputs"
+    bundle, = (outputs / "bundle/release").glob("*.aab")
+    require(bundle.is_file() and bundle.resolve() == bundle)
+    return bundle, outputs / "mapping/release"
 
 
 # qualify() stops at the first mismatch and raises Blocked with a message,
@@ -239,34 +278,6 @@ VERIFICATION = (
 )
 
 
-def model_failure(error):
-    """Reduce the pinned driver's import/check summary to fixed labels."""
-    detail = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ""
-    for stage in ("import", "check"):
-        if not detail.startswith(stage + ": "):
-            continue
-        body = detail[len(stage) + 2:]
-        if re.fullmatch(r"no valid JSON report \(exit=-?[0-9]+\)", body):
-            return [f"{stage}.invalid-report"]
-        if body == "executable not found":
-            return [f"{stage}.missing-executable"]
-        if body == "incomplete comparison":
-            return [f"{stage}.incomplete-comparison"]
-        labels = [f"{stage}.blocked"]
-        summary = re.fullmatch(
-            r"gaps=([0-9]+) order=([0-9]+) errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?", body)
-        if summary:
-            for kind, count in (("gaps", summary[1]), ("order", summary[2])):
-                if count.strip("0"):
-                    labels.append(f"{stage}.{kind}")
-            for kind, allowed, counter in (("error", ERRORS, summary[3]), ("step", STEPS, summary[4])):
-                entries = (counter or "").split(", ")
-                labels += [f"{stage}.{kind}.{label}" for label in allowed
-                           if any(re.fullmatch(rf"'{label}': [1-9][0-9]*", entry) for entry in entries)]
-        return labels
-    return ["model.blocked"]
-
-
 def verification_category(error):
     if len(error.args) == 1 and type(error.args[0]) is str:
         detail = error.args[0]
@@ -283,6 +294,21 @@ def valid_split_report(report):
     return (type(report) is dict and set(report) == {"devices", "apks"}
             and type(report.get("devices")) is int and report["devices"] == 2
             and type(report.get("apks")) is int and report["apks"] >= 4)
+
+
+def verify_candidate(driver, candidate, pin, package, version, env):
+    """Check the finished bundle's signer and identity without relying on Gradle's."""
+    code = "candidate.signer"
+    try:
+        driver.verify_aab_signing(candidate, env, pin, "candidate")
+        code = "candidate.identity"
+        identity = driver.inspect_aab(candidate, "candidate")["identity"]
+        require(type(identity["version_code"]) is int)
+        require((identity["package"], identity["version_code"], identity["version_name"])
+                == (package, version.code, version.name))
+    except Exception:
+        print(code, flush=True)
+        raise ValueError("comparison blocked") from None
 
 
 def verify_bundles(driver, reference, candidate, **options):
@@ -350,6 +376,8 @@ def build_verified(work, workspace, version_of):
     require(shutil.which("tandoor", path=env["PATH"]) == str(engine / "target/release/tandoor"))
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
+    require(driver.run(engine, env, ["git", "rev-parse", "HEAD"], "engine").decode().strip()
+            == (app / "tandoor.version").read_text().strip())
 
     version = version_of(app)
     print("Checking upload certificate", flush=True)
@@ -372,32 +400,26 @@ def build_verified(work, workspace, version_of):
     require(any(client["client_info"].get("android_client_info", {}).get("package_name") == package
                 for client in json.loads(services.read_bytes())["client"]))
 
-    print("Checking strict Android release import", flush=True)
+    print("Checking the tracked release model", flush=True)
     project, reference = work / "project", work / "reference"
-    driver.checkout(app, project, env, services)
-    shutil.copytree(project, reference, symlinks=True)
-    lock, original = import_release_model(driver, project, env, store, alias, version)
+    checkout_model(driver, app, project, env, os.environ["GITHUB_SHA"])
+    check_release_model(driver, project, env)
+    shutil.copyfile(services, project / "androidApp/google-services.json")
 
+    signing = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
+                   ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=key_password)
     print("Building Gradle reference", flush=True)
-    gradle = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
-                  ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=key_password)
-    driver.run(reference, gradle, [
-        "./gradlew", "--no-daemon", "--no-scan", "--no-build-cache", "--no-configuration-cache",
-        "-Dorg.gradle.isolated-projects=false", "-Dorg.gradle.unsafe.isolated-projects=false",
-        "-PrequireReleaseSigning=true", *version.flags, ":androidApp:bundleRelease",
-    ], "reference")
-    outputs = reference / "androidApp/build/outputs"
-    reference_aab, = (outputs / "bundle/release").glob("*.aab")
+    driver.checkout(app, reference, env, services)
+    reference_aab, reference_r8 = build_reference(driver, reference, signing, version)
 
-    print("Building locked Tandoor candidate", flush=True)
-    signing = dict(env, **version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
-                   RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
-    candidate = build_candidate(driver, project, signing, lock, original, store)
+    print("Building locked Tandoor candidate from the tracked model", flush=True)
+    candidate = build_candidate(driver, work, project, dict(signing, **version.env), store)
+    verify_candidate(driver, candidate, pin, package, version, env)
     print("Verifying both signers, payloads, profiles, R8 reports and device splits", flush=True)
     verify_bundles(
         driver, reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
         expected_version_code=version.code, expected_version_name=version.name,
-        reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
+        reference_r8=reference_r8, candidate_r8=candidate.parent, env=env,
     )
     return candidate
 
