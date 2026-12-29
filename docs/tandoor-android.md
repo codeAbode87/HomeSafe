@@ -91,6 +91,28 @@ suite names, run metadata, hashed identifiers and retry counts. It warns
 on failure without gating the merge. Nightly, main and manual runs keep
 their existing behavior.
 
+## Nightly device qualification
+
+For pull requests changing the qualification workflow, adapter or tests,
+the existing Gradle device job runs every suite even with a cached Axiom
+record. It checks the merge commit against its first parent. This gives
+the shadow comparison a full Gradle reference without a second Gradle
+build. The native side of that comparison still isolates installed-app
+E2Es.
+
+On same-repository pull requests touching those files, or by manual
+dispatch, `tandoor-nightly.yml` separately assembles the locked Tandoor
+APKs once and runs them twice on the pinned apksim image. The full run
+shards journeys. The `--one-process` run includes journeys in the app
+suite and runs each suite in one JVM so earlier tests can expose leaks.
+Both modes run installed-app E2Es together. A test that fails in one
+process and passes alone still fails the one-process run.
+
+This checks the two native modes against each other. It does not directly
+compare one-process execution with Gradle or establish behavior on a
+physical device. The scheduled Gradle nightly runs and main's Axiom
+recording stay unchanged.
+
 ## Updating the model
 
 After changing the Gradle build, check for drift with

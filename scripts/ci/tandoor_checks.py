@@ -48,7 +48,8 @@ def checks(paths):
         if (native_source(file) or path.startswith(("config/greenlight/", "database/schemas/"))
                 or path in ("compose_stability_config.conf", "androidApp/debug-signing.ks",
                             "androidApp/lint-baseline.xml", "greenlight.toml",
-                            ".github/workflows/build-runner.yml",
+                            ".github/workflows/build-runner.yml", ".github/workflows/tandoor-nightly.yml",
+                            "scripts/ci/test_nightly_reference.py",
                             "scripts/ci/apksim-device-tests.py", ".github/workflows/apksim.yml")
                 or (path.startswith("scripts/ci/") and "tandoor" in name and name.endswith(".py"))):
             native = True
