@@ -18,9 +18,9 @@ described in [updating the model](#updating-the-model).
 `release` requires `androidApp/google-services.json` and the upload key in
 `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`. It never falls back to the debug key. The other build
-types use the public debug key and can go without Google Services. The
-published release, preview and baseline profile jobs still import their own
-models in clean copies.
+types use the public debug key and can go without Google Services. The weekly
+Baseline Profile is generated from this model's `nonMinifiedRelease`. The
+published release and preview jobs still import their own models in clean copies.
 
 With Greenlight v0.6.0 and Docker installed, run the remaining checks from
 a checkout without Gradle APK outputs. The adapter stages APKs under build/
@@ -287,13 +287,16 @@ workflow’s optional Firebase client when configured. A supplied client must
 decode and validate for both builds. Other manual runs omit Firebase.
 The job removes private inputs and outputs even when qualification fails.
 
-In a separate copy, the [adapter](../scripts/ci/tandoor_baseline.py)
-uses Gradle to import and check a fresh `nonMinifiedRelease` model with
-synthetic sign-in details. Tandoor builds the profile producer and target
-APKs and checks both against a clean offline rebuild.
+In a separate copy of the commit, the [adapter](../scripts/ci/tandoor_baseline.py)
+builds the profile producer and target APKs from the tracked model's
+`nonMinifiedRelease` with synthetic sign-in details. The lock is enforced, the
+Gradle wrapper is removed and the job fails if anything creates a Gradle home.
+It checks both APKs against a clean offline rebuild and requires the XDL files
+and lock to stay unchanged through capture.
 
 Before starting the emulator, an [independent Gradle build](../scripts/ci/tandoor_baseline_reference.py)
-uses the same commit, weather mode and Firebase input. The comparison checks manifest
+uses the same commit, weather mode and Firebase input in its own copy. It first
+compares the tracked model with Gradle's. The APK comparison then checks manifest
 flags, the inventory of non-synthetic HomeSafe classes defined in the APKs
 and the app’s native libraries. These checks do not establish runtime
 equivalence.
