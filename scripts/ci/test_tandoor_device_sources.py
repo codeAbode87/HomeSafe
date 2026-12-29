@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import unittest
 
-from scripts.ci.tandoor_device_sources import parse
+from scripts.ci.tandoor_device_sources import PARAMETER_ARITY, parse
 
 
 PACKAGE = "com.meticulouscreations.homesafe"
@@ -86,6 +86,43 @@ class DeviceSources(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse(PATH, with_literal(value))
 
+    def test_only_audited_inner_app_generators(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(PARAMETER_ARITY, {
+            PACKAGE + ".integration.AppHandoffJourneyTest": 1,
+            PACKAGE + ".integration.AppReplacementJourneyTest": 2,
+        })
+        for cls, arity in PARAMETER_ARITY.items():
+            path = "app/src/androidDeviceTest/kotlin/" + cls.replace(".", "/") + ".kt"
+            source = (root / path).read_text()
+            suite, actual, methods = parse(path, source.encode())
+            self.assertEqual((suite, actual), ("journeys", cls))
+            self.assertTrue(methods == tuple(re.findall(r"@Test\s+fun (\w+)\(\)", source)))
+            name = cls.rsplit(".", 1)[1]
+            ordinary = SOURCE.replace(PACKAGE, PACKAGE + ".integration").replace("ExampleTest", name)
+            with self.assertRaises(ValueError):
+                parse(path, ordinary.encode())
+            with self.assertRaises(ValueError):
+                parse(path.replace("app/", "shared/"), source.encode())
+            changes = [
+                ("org.junit.runners.Parameterized", "other.Parameterized"),
+                ("org.junit.runner.RunWith", "other.RunWith"),
+                ("kotlin.test.Test", "org.junit.Test"),
+                ("ui.screens.InnerApp", "ui.other.InnerApp"),
+                ("@RunWith(Parameterized::class)", "@RunWith(AndroidJUnit4::class)"),
+                ("@RunWith(", "/*\n@RunWith("),
+                ("private val", "val"),
+                ("@JvmStatic", ""),
+                ('name = "{0}', 'name = "{index}'),
+                ("InnerApp.entries", "InnerApp.entries.drop(1)"),
+                ("InnerApp.entries.toList()", "InnerApp.entries.reversed()") if arity == 1
+                else ("arrayOf(from, to)", "arrayOf(to, from)"),
+            ]
+            for old, new in changes:
+                self.assertIn(old, source)
+                with self.subTest(arity=arity, old=old), self.assertRaises(ValueError):
+                    parse(path, source.replace(old, new).encode())
+
     def test_real_inventory_supported_suites(self):
         root = Path(__file__).resolve().parents[2]
         covered = set()
@@ -96,7 +133,7 @@ class DeviceSources(unittest.TestCase):
                 try:
                     suite, cls, methods = parse(path.relative_to(root).as_posix(), data)
                 except ValueError:
-                    continue  # Parameterized and unsupported test files stay on Gradle.
+                    continue  # Unsupported test files stay on Gradle.
                 self.assertTrue(cls.rsplit(".", 1)[1] == path.stem)
                 self.assertTrue(methods == tuple(re.findall(r"@Test\s+fun\s+(\w+)\s*\(\s*\)", data.decode())))
                 covered.add(suite)

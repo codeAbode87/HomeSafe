@@ -1,4 +1,4 @@
-"""Recognize only ordinary, unparameterized Kotlin test declarations for native evidence."""
+"""Recognize ordinary Kotlin tests and the two audited InnerApp generators for native evidence."""
 import json
 import re
 
@@ -20,6 +20,46 @@ _TEST = re.compile(rf"@Test\s+fun\s+({_ID})\s*\(\s*\)\s*(?:\{{|=(?!=))")
 _LIFECYCLE = re.compile(r"@(?:(Before|After)\s+fun\s+|get:(Rule)\s+val\s+)")
 _RUNNER = "@RunWith(AndroidJUnit4::class)"
 _CLASS_ANNOTATIONS = {_RUNNER, "@OptIn(ExperimentalTestApi::class)", '@Suppress("")'}
+
+_JOURNEYS = _PACKAGE + ".integration."
+PARAMETER_ARITY = {
+    _JOURNEYS + "AppHandoffJourneyTest": 1,
+    _JOURNEYS + "AppReplacementJourneyTest": 2,
+}
+# Match the literal name template and generator before masking string values.
+# Any change to the parameter contract requires rechecking the expected IDs.
+_COMMON_IMPORTS = {
+    "androidx.compose.ui.test.hasTestTag", "org.junit.runner.RunWith", "org.junit.runners.Parameterized",
+    "kotlin.test.Test", _PACKAGE + ".ui.screens.InnerApp", _PACKAGE + ".navigation.ShellCommand",
+    _PACKAGE + ".navigation.ShellCommands", _PACKAGE + ".navigation.TopLevelRoute",
+}
+_EXTRA_IMPORTS = {
+    1: {"androidx.compose.ui.test.hasText"} | {
+        _PACKAGE + ".navigation." + name
+        for name in ("MomentDeepLink", "MomentDeepLinks", "PackageDeepLink", "PackageDeepLinks")
+    },
+    2: {"kotlin.test.assertEquals"},
+}
+_GENERATORS = {
+    1: """@RunWith(Parameterized::class)
+class AppHandoffJourneyTest(private val app: InnerApp) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun apps() = InnerApp.entries.toList()
+    }
+""",
+    2: """@RunWith(Parameterized::class)
+class AppReplacementJourneyTest(private val from: InnerApp, private val to: InnerApp) {
+    companion object {
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0} to {1}")
+        fun switches() = InnerApp.entries.flatMap { from ->
+            InnerApp.entries.filterNot { it == from }.map { to -> arrayOf(from, to) }
+        }
+    }
+""",
+}
 
 
 def _require(condition):
@@ -67,6 +107,15 @@ def parse(path: str, data: bytes) -> tuple[str, str, tuple[str, ...]]:
     except UnicodeDecodeError:
         raise ValueError("Invalid device test source") from None
     _require(not re.search(r"[\x00-\x08\x0b-\x1f\x7f\u2028\u2029]", source))
+    cls = f"{package}.{name}"
+    arity = PARAMETER_ARITY.get(cls)
+    if _JOURNEYS + name in PARAMETER_ARITY:
+        _require(arity and suite == "journeys")
+        prefix, declaration, rest = source.partition(_GENERATORS[arity])
+        _require(declaration and prefix.endswith("\n"))
+        # Mask the prefix independently. A generator inside a comment or raw
+        # string cannot stand in for the actual class declaration.
+        source = _LEXEME.sub(_mask, prefix) + f"class {name} {{\n" + rest
     # Android Notification.when is a Java field whose name Kotlin reserves.
     code = _LEXEME.sub(_mask, source.replace(".`when`", ".when"))
     header, opening, body = code.partition("{")
@@ -84,6 +133,9 @@ def parse(path: str, data: bytes) -> tuple[str, str, tuple[str, ...]]:
             _require(symbol not in imports)
             imports[symbol] = line[7:]
     _require(imports.get("Test") in {"kotlin.test.Test", "org.junit.Test"})
+    if arity:
+        _require(not annotations and set(imports.values()) == _COMMON_IMPORTS | _EXTRA_IMPORTS[arity])
+        _require(not re.search(r"\b(?:companion|constructor|object)\b", body))
     if _RUNNER in annotations:
         _require(imports.get("RunWith") == "org.junit.runner.RunWith"
                  and imports.get("AndroidJUnit4") == "androidx.test.ext.junit.runners.AndroidJUnit4")
@@ -106,6 +158,7 @@ def parse(path: str, data: bytes) -> tuple[str, str, tuple[str, ...]]:
             if test:
                 methods.append(test[1])
             else:
+                _require(not arity)
                 other = _LIFECYCLE.match(body, token.start())
                 _require(other)
                 symbol = other[1] or other[2]
@@ -120,4 +173,4 @@ def parse(path: str, data: bytes) -> tuple[str, str, tuple[str, ...]]:
         else:
             stack.append(char)
     _require(not stack and methods and len(set(methods)) == len(methods))
-    return suite, f"{package}.{name}", tuple(methods)
+    return suite, cls, tuple(methods)
