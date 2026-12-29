@@ -79,6 +79,13 @@ skips Gradle setup and compilation. The parallel Tandoor job runs every
 locked Android host test and the fake server tests. `ci-green` requires
 the independent selector to agree and that full job to succeed.
 
+The native job checks each locked module's JUnit XML against the host test
+report, then compares compiled JUnit test methods with the executed cases.
+A missing method, an unexpected case or different totals fails the job.
+This check covers tests that reached the compiler. A source omitted from
+the build could be missing from both inventories. The independent Gradle
+comparison below still matters. Axiom capture keeps its own report checks.
+
 Other eligible pull requests keep Axiom selection. A changed build model,
 a missing golden store or a failed selector triggers a full Gradle run.
 Pushes and manual runs on `main` still capture a new Gradle baseline.
