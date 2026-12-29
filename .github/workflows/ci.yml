@@ -588,7 +588,7 @@ jobs:
     env:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      NATIVE_PAIR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+      NATIVE_PAIR: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
       ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -605,6 +605,15 @@ jobs:
               BASE_SHA=$(git rev-parse --quiet --verify 'HEAD^' || true)
             else
               BASE_SHA=$(git merge-base origin/main HEAD || true)
+            fi
+          fi
+          # Validate before the PR input filter so bad history cannot skip either gate.
+          if [ "$NATIVE_PAIR" = true ]; then
+            if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ] ||
+               [ "$BASE_SHA" = "$GITHUB_SHA" ] || [ "$(git cat-file -t "$BASE_SHA" 2>/dev/null)" != commit ] ||
+               ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+              echo "::error::The native startup comparison requires the event head and a distinct ancestor as base."
+              exit 1
             fi
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
@@ -624,6 +633,9 @@ jobs:
             fi
             echo "build=true" >> "$GITHUB_OUTPUT"
             echo "compare=true" >> "$GITHUB_OUTPUT"
+          elif [ "$NATIVE_PAIR" = true ]; then
+            echo "::error::The native startup base commit is unavailable."
+            exit 1
           else
             echo "::notice::No base commit to compare against ($BASE_SHA); nothing to gate."
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -712,10 +724,7 @@ jobs:
               --runtime "$runtime"
           test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
 
-      # R8 takes three or four minutes and most of this job. A push that changed nothing the APK is
-      # made of (a review fix in a test, the fake Frigate, a script) takes the one an earlier push
-      # of its pull request built, or main's. The launches are compared either way. Main always
-      # builds its own: that run is where the Gradle cache comes from.
+      # Only the Gradle fallback can reuse a benchmark APK from an earlier run.
       - name: This APK, if an earlier push already built it
         if: env.NATIVE_PAIR != 'true' && steps.base.outputs.build == 'true' && github.event_name == 'pull_request'
         uses: actions/cache/restore@v6
@@ -761,11 +770,8 @@ jobs:
           path: build/nines/smoke
           if-no-files-found: ignore
 
-      # The base's APK is the same whichever run builds it, and the base of most runs is a commit
-      # that main's own run has already built as its head ("Keep this benchmark APK" below). The key
-      # covers this checkout's build script including the test login: a different recipe requires a
-      # fresh build of the base.
-      - name: The base's benchmark APK, if main's run kept it
+      # The fallback key includes the test login recipe as well as the APK inputs.
+      - name: Restore a cached Gradle base APK if available
         if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         uses: actions/cache/restore@v6
         with:
@@ -779,23 +785,21 @@ jobs:
         if: env.NATIVE_PAIR != 'true' && steps.base.outputs.compare == 'true'
         run: |
           if [ -f build/startup-perf/kept/benchmark.apk ]; then
-            echo "Using the APK main's run built from $BASE_SHA."
+            echo "Using the cached Gradle APK for $BASE_SHA."
             mv build/startup-perf/kept/benchmark.apk build/startup-perf/base.apk
             exit 0
           fi
           git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
           scripts/ci/startup-build.sh "$RUNNER_TEMP/base" build/startup-perf/base.apk
 
-      # Saved here rather than when the job ends, so that a run cancelled by the next merge or push
-      # has still left its APK behind. GitHub gives main's to every run and a pull request's to that
-      # pull request alone.
+      # Keep the Gradle APK for subsequent pushes to this fork PR.
       - name: Keep this benchmark APK
-        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && github.event_name == 'pull_request'
         run: |
           mkdir -p build/startup-perf/kept
           cp build/startup-perf/head.apk build/startup-perf/kept/benchmark.apk
       - name: Save it for later pushes and for the runs this commit is the base of
-        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+        if: env.NATIVE_PAIR != 'true' && steps.head.outputs.built == 'true' && github.event_name == 'pull_request'
         uses: actions/cache/save@v6
         with:
           path: build/startup-perf/kept
@@ -836,12 +840,19 @@ jobs:
           scripts/ci/go2rtc-testsrc.sh build/startup-perf
 
       - name: Compare cold launches
+        id: compare
         if: steps.base.outputs.compare == 'true'
         run: |
           # The builds' daemons would otherwise compete with the launches being timed.
           if [ "$NATIVE_PAIR" != true ]; then ./gradlew --stop > /dev/null; fi
           docker pull --quiet "$APKSIM_IMAGE"
           scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk
+
+      - name: Require both startup checks before publishing
+        if: github.ref == 'refs/heads/main' && (steps.native-pair.outcome != 'success' || steps.smoke.outcome != 'success' || steps.compare.outcome != 'success')
+        run: |
+          echo "::error::Main requires a native APK pair, an optimized sign-in journey and a cold-launch comparison."
+          exit 1
 
       - name: Remove the locked startup server runtime
         if: always() && steps.native-pair.outputs.cleanup == 'true'
