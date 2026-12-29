@@ -23,7 +23,7 @@ def native_source(path):
     if path.parts[0] in ("desktopApp", "iosApp", "tools", "docs", "relay", "server"):
         return False
     source_set = path.parts[path.parts.index("src") + 1]
-    if path.parts[0] == "androidApp" and source_set in ("preview", "release", "journeysTest", "screenshotTest"):
+    if path.parts[0] == "androidApp" and source_set in ("preview", "release", "journeysTest"):
         return False
     return source_set not in ("desktopMain", "desktopTest", "iosMain", "iosTest",
                               "iosSimulatorArm64Test", "skiaMain")
@@ -36,10 +36,9 @@ def checks(paths):
         name = file.name
         wiring = path in (".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py",
                           "scripts/ci/test_tandoor_checks.py")
-        if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml",
-                              "tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
+        if wiring or path in ("gradle/libs.versions.toml", "tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
             preview = True
-        # Gradle configures the whole build before the Android graph is selected.
+        # Gradle configures the whole build before the shared modules are compared.
         if (wiring or path in (".github/workflows/tandoor-native.yml", "scripts/ci/tandoor_model.sh", "gradlew", "gradlew.bat", "tandoor.lock")
                 or name in ("tandoor.xdl", "gradle.properties", "gradle.lockfile", "versions.properties",
                             "refreshVersions-extra-rules.txt")
