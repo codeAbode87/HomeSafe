@@ -29,6 +29,8 @@ class NativeRecordingWorkflow(unittest.TestCase):
         full = step(NATIVE, "Run every device suite with Tandoor APKs")
         self.assertLess(NATIVE.index(full), NATIVE.index(DECIDE))
         self.assertLess(NATIVE.index("Export native device digest"), NATIVE.index(DECIDE))
+        self.assertIn("ref: ${{ github.sha }}", NATIVE)
+        self.assertIn("working-directory: app", RECORD)
         self.assertNotIn("--record", full)
         self.assertNotIn("--selected", RECORD)
         self.assertNotIn("continue-on-error", RECORD)
@@ -45,6 +47,10 @@ class NativeRecordingWorkflow(unittest.TestCase):
         self.tool("git", """
 [[ "$*" == "diff --quiet --no-renames HEAD^1 HEAD -- "* ]]
 [[ "$*" == *"scripts/ci/tandoor_device_snapshot.py"* ]]
+for adapter in control execution; do
+    [[ "$*" == *"scripts/ci/tandoor_device_${adapter}.py"* ]]
+    [[ "$*" == *"scripts/ci/test_tandoor_device_${adapter}.py"* ]]
+done
 exit "$DIFF"
 """)
         for event, diff, success, enabled in (("pull_request", 0, True, False), ("pull_request", 1, True, True),
@@ -55,11 +61,13 @@ exit "$DIFF"
             self.assertEqual(run.returncode == 0, success, run.stderr)
             self.assertEqual(output.read_text(), "enabled=true\n" if enabled else "")
 
-    def test_record_and_probe_failures_block_and_cleanup(self):
+    def test_record_probe_and_control_failures_block_and_cleanup(self):
         self.tool("axiom", 'echo "axiom $VERSION"')
         self.tool("python3", """
 case "$*" in
-  "-B -m unittest "*) exit 0 ;;
+  "-B -m unittest "*)
+    [[ "$*" == *scripts.ci.test_tandoor_device_control* && "$*" == *scripts.ci.test_tandoor_device_execution* ]]
+    test ! -f fail-tests ;;
   "-c "*) echo 123 ;;
   "-B scripts/ci/apksim-device-tests.py "*)
     [[ -z "${GITHUB_STEP_SUMMARY-}${APKSIM_INSTRUMENT-}" ]]
@@ -72,21 +80,28 @@ case "$*" in
   "-B -m scripts.ci.tandoor_device_snapshot "*)
     [[ "$4" == --scratch && -d "$5/recording" && -d "$5/results" ]]
     [[ "$6" == --sha && "$7" == "$GITHUB_SHA" && "$8" == --started-ns && "$9" == 123 ]]
-    touch probed
+    touch probed "$5/probed"
     test ! -f fail-probe ;;
+  "-B -m scripts.ci.tandoor_device_control "*)
+    [[ "$4" == --scratch && -f "$5/probed" && -d "$5/recording" && -d "$5/results" ]]
+    [[ "$6" == --sha && "$7" == "$GITHUB_SHA" && "$8" == --started-ns && "$9" == 123 ]]
+    touch controlled "$5/edited"
+    test ! -f fail-control ;;
   *) exit 12 ;;
 esac
 """)
-        for mode in ("wrong-version", "fail-record", "fail-probe", "success"):
+        for mode in ("wrong-version", "fail-tests", "fail-record", "fail-probe", "fail-control", "success"):
             with self.subTest(mode=mode):
                 (self.root / mode).touch()
                 run = run_script(RECORD, self.root, **self.env, VERSION="0.13.0" if mode == "wrong-version" else "0.14.0",
                                  APKSIM_INSTRUMENT="forbidden", GITHUB_STEP_SUMMARY="forbidden")
                 self.assertEqual(run.returncode == 0, mode == "success", run.stderr)
-                self.assertEqual((self.root / "probed").exists(), mode in ("success", "fail-probe"))
+                self.assertEqual((self.root / "probed").exists(), mode in ("success", "fail-probe", "fail-control"))
+                self.assertEqual((self.root / "controlled").exists(), mode in ("success", "fail-control"))
                 if mode == "fail-record":
                     self.assertIn("0 reports, 0 witness files", run.stdout)
                 self.assertNotIn("PRIVATE-DATA", run.stdout + run.stderr)
                 self.assertFalse(list(self.root.glob(".snapshot.*")))
                 (self.root / mode).unlink()
                 (self.root / "probed").unlink(missing_ok=True)
+                (self.root / "controlled").unlink(missing_ok=True)
