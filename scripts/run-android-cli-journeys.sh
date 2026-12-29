@@ -46,7 +46,7 @@ fi
 # nothing but localhost (`--no-network`, macOS-only; on CI the container shares the runner's
 # network, which has no route to the household's server).
 start_apksim() {
-  local name="$1" args=(--headless --fresh --soft-keyboard --adb "$APKSIM_ADB_PORT")
+  local name="$1" reply args=(--headless --fresh --soft-keyboard --adb "$APKSIM_ADB_PORT")
   [ "$(uname)" = Darwin ] && args+=(--no-network)
   # shellcheck disable=SC2086 # APKSIM is a command line
   $APKSIM "${args[@]}" "$APK" > "$OUT/$name.apksim.log" 2>&1 &
@@ -58,7 +58,16 @@ start_apksim() {
       return 1
     fi
     adb connect "$ANDROID_SERIAL" > /dev/null 2>&1
-    [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && return 0
+    if [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ]; then
+      # The fake Frigate needs local network access. Headless apksim has no
+      # permission dialog to answer when the journey taps Connect.
+      if reply="$(adb shell apksim permission grant ACCESS_LOCAL_NETWORK)" &&
+         [ "${reply%$'\r'}" = ok ]; then
+        return 0
+      fi
+      echo "$name: apksim could not grant local network access"
+      return 1
+    fi
     sleep 1
   done
   echo "$name: apksim's adb device never came up; see $OUT/$name.apksim.log"
@@ -107,7 +116,7 @@ for journey in ${JOURNEYS[@]}; do
   # not to find out why.
   if [ -n "$APKSIM" ]; then
     if ! start_apksim "$name"; then
-      echo "FAIL  $name (apksim didn't start)"
+      echo "FAIL  $name (apksim setup failed)"
       printf '%s\tfail\t0\t%s\t0\n' "$name" "$(grep -c '<action>' "$journey")" >> "$OUT/summary.tsv"
       failed=1
       stop_apksim

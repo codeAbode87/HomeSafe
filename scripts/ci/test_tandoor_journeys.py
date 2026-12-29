@@ -125,3 +125,56 @@ class Workflow(unittest.TestCase):
         self.assertIn(f'apk="$PWD/{journeys.APK}"', agent)
         self.assertIn("-v $apk:/work/androidApp-debug.apk:ro", agent)
         self.assertIn("path: app/build/journeys/**", agent)
+
+
+class JourneyPermissions(unittest.TestCase):
+    def test_each_fresh_simulator_requires_a_local_network_grant_before_sign_in(self):
+        runner = Path(__file__).resolve().parents[1] / "run-android-cli-journeys.sh"
+        # Exercise the complete runner with shell stand-ins, including cleanup
+        # on failure. No simulator, device, Android CLI or agent is used.
+        script = r"""
+android() { mkdir -p "$(dirname "$SKILL")"; touch "$SKILL"; }
+simulator() { while [ ! -e quit ]; do sleep 0.01; done; }
+adb() {
+  echo "$*" >> events
+  case "$*" in
+    'shell getprop sys.boot_completed') echo 1 ;;
+    'shell apksim permission grant ACCESS_LOCAL_NETWORK')
+      [ "$ANDROID_SERIAL" = localhost:15037 ] || return 1
+      printf '%s\r\n' "$REPLY_TEXT"
+      return "$REPLY_STATUS" ;;
+    'shell apksim quit') touch quit ;;
+    'disconnect '*) rm -f quit ;;
+    'shell pidof '*) echo 10 ;;
+  esac
+}
+claude() { echo agent >> events; echo '### Action: Connect ✅' > "$result"; }
+# Avoid the real device's five-second startup delay.
+sleep() { command sleep 0.02; }
+source "$RUNNER" example.journey.xml example.journey.xml
+"""
+        for simulator, reply, status, success in (
+            ("simulator", "ok", 0, True),
+            ("simulator", "unknown command", 0, False),
+            ("simulator", "ok", 1, False),
+            ("", "", 0, True),
+        ):
+            with self.subTest(simulator=simulator, reply=reply, status=status), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "example.journey.xml").write_text("<action>Connect</action>\n")
+                result = subprocess.run(["bash", "-c", script], cwd=root, capture_output=True, text=True,
+                                        timeout=10, env=dict(PATH="/usr/bin:/bin", RUNNER=str(runner),
+                                                             APKSIM=simulator, REPLY_TEXT=reply,
+                                                             REPLY_STATUS=str(status)))
+                self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
+                events = (root / "events").read_text().splitlines()
+                if simulator:
+                    expected = ["shell getprop sys.boot_completed",
+                                "shell apksim permission grant ACCESS_LOCAL_NETWORK"]
+                    if success:
+                        expected.append("agent")
+                    expected.append("shell apksim quit")
+                    self.assertEqual([e for e in events if e == "agent" or e.startswith("shell ")], expected * 2)
+                else:
+                    self.assertEqual(events.count("agent"), 2)
+                    self.assertFalse(any("permission" in e for e in events))
