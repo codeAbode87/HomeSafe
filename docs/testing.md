@@ -20,7 +20,7 @@ On the JVM (`./gradlew desktopTest`, CI's **Desktop app** workflow) the journeys
 under `app/build/journeys/`; see [desktop.md](desktop.md).
 
 Alongside these, previews and screenshots show what a change looks like rather than asserting on it:
-the Layoutlib screenshot tests in `:androidApp` and the before/after gallery in each pull request. See [ui-previews.md](ui-previews.md).
+the previews Layoutlib draws and the before/after gallery in each pull request. See [ui-previews.md](ui-previews.md).
 
 ## The fake Frigate (`:fake-frigate`)
 

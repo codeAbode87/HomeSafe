@@ -182,7 +182,7 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 integration journeys against a fake Frigate (`:fake-frigate`), end-to-end tests, and the Android
 CLI journeys.
 
-To see a UI change rather than test it, `scripts/render-ui-previews.sh build/ui-previews/local` draws
+To see a UI change rather than test it, `scripts/preview --all build/ui-previews/local` draws
 the previews through Layoutlib, and every branch's pull request gets a before/after gallery of the previews it
 changed; see [docs/ui-previews.md](docs/ui-previews.md).
 

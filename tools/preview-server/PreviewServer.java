@@ -192,6 +192,9 @@ public class PreviewServer {
                     parameters.put(pair.substring(0, eq), pair.substring(eq + 1));
                 }
             }
+            // Without arguments the renderer looks them up itself and draws every @Preview on the function,
+            // so a second one (in Spanish, say) would be saved over this one. This is the default.
+            if (parameters.isEmpty()) parameters.put("showBackground", "false");
             String base = f[0] + "_" + f[2];
             int n = seen.merge(base, 1, Integer::sum);
             read.add(new Preview(n == 1 ? base : base + "_" + n, f[0], f[1], f[2], f[3], parameters));
@@ -251,7 +254,18 @@ public class PreviewServer {
             List<?> classes = (List<?>) error.getClass().getMethod(getter).invoke(error);
             if (!classes.isEmpty()) text.append("\n  ").append(getter.substring(3)).append(": ").append(classes);
         }
+        // Nothing above says why: the failure was the renderer's own, and only its stack trace does.
+        if (text.indexOf("\n") < 0) {
+            Object stack = error.getClass().getMethod("getStackTrace").invoke(error);
+            if (stack != null) text.append("\n    ").append(firstLines(causes(stack.toString()), 12).replace("\n", "\n    "));
+        }
         return text.toString();
+    }
+
+    /** A stack trace from its last cause on. */
+    private static String causes(String stack) {
+        int cause = stack.lastIndexOf("Caused by: ");
+        return cause < 0 ? stack : stack.substring(cause);
     }
 
     private static String firstLines(String text, int n) {

@@ -37,8 +37,8 @@ scripts/preview --all                              # everything, before you fini
   catch a shared component you changed elsewhere.
 - **A preview that throws** prints its exception with your file and line; the script exits non-zero.
 - **If `scripts/preview` itself breaks** (it leans on screenshot-engine internals, so an AGP or engine upgrade can
-  do that), fall back to `scripts/render-ui-previews.sh build/ui-previews/local --only <words>`, ~15 s a round,
-  and say so. It's also what CI runs.
+  do that), fall back to `PREVIEWS=<words> ./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite`, ~15 s a
+  round, and say so. CI runs `scripts/render-ui-previews.sh`, which builds with Tandoor.
 - **Layoutlib draws one frame.** Animations show their first frame, and nothing is clicked or scrolled.
 - **Whole-app flows** are drawn by the JVM journeys (`./gradlew :app:desktopTest --tests '*JourneyTest*'`): every
   step leaves a PNG under `app/build/journeys/<journey>/`. `DesktopLayoutJourneyTest` and `DesktopAppLayoutTest` draw

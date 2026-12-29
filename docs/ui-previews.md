@@ -7,7 +7,7 @@ journey leaves a PNG under `app/build/journeys/` (`./gradlew :app:desktopTest`; 
 
 | What | Command | Draws | Output |
 |---|---|---|---|
-| **Screenshot tests** (Layoutlib) | `./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` | every `@Preview` in `:shared`, the features and `:app`, as Android draws them | `androidApp/src/screenshotTestDefaultDebug/reference/**/*.png` |
+| **Every preview**, as CI draws them | `scripts/render-ui-previews.sh OUT_DIR` | every `@Preview` in `:shared`, the features and `:app`, as Android draws them | `OUT_DIR/android/*.png` |
 
 While iterating, use the preview server instead:
 
@@ -20,7 +20,9 @@ scripts/preview --all                    # the whole catalogue, warm
 It keeps Layoutlib loaded between calls, so after an edit a preview costs Gradle compiling what changed plus
 about a second (see [The preview server](#the-preview-server)).
 
-`scripts/render-ui-previews.sh OUT_DIR` runs the screenshot suite and collects the PNGs in `OUT_DIR/android`. Add
+`scripts/render-ui-previews.sh OUT_DIR` builds the debug app with [Tandoor](tandoor-android.md) and draws it with the
+same server, without Gradle. It needs the pinned Tandoor on `PATH`, `TANDOOR_CMDLINE_TOOLS=24.0`, `JAVA_HOME` (21) and
+`ANDROID_HOME`; "Build Tandoor" in `.github/workflows/ui-previews.yml` shows how to build it. Add
 `--only finance,HomeFeed` to draw only the previews whose module, function or name contains one of those words,
 which is much quicker than drawing them all. `scripts/render-ui-previews.sh --list` prints every preview.
 
@@ -31,11 +33,11 @@ A preview is a no-argument `@Preview` composable in `shared/src/commonMain` or a
 fixtures, as the screen UI tests do. See `ui/screens/HomePreviews.kt`.
 
 - Android Studio draws it in the editor.
-- Layoutlib draws it too, with nothing to register. `:androidApp:generatePreviewTests` reads every `@Preview` in
-  the `commonMain` and `androidMain` sources of `:shared`, `features/*` and `:app`, and writes a `@PreviewTest`
-  wrapper for each into `androidApp/build/generated/previewTests/`, with the preview's own `@Preview` arguments.
-  The wrapper calls the preview by reflection, so keep previews private, as compose-rules wants.
-- The generator reads source, so a preview must be a top-level function, and its `@Preview` arguments literals or
+- Layoutlib draws it too, with nothing to register. `scripts/ci/tandoor_previews.py` reads every `@Preview` in
+  the `commonMain` and `androidMain` sources of `:shared`, `features/*` and `:app`, with its arguments.
+  `:androidApp:generatePreviewTests` does the same for Gradle, and also writes the `@PreviewTest` wrappers its
+  screenshot suite needs. Previews are called by reflection, so keep them private, as compose-rules wants.
+- Both read source, so a preview must be a top-level function, and its `@Preview` arguments literals or
   a `const val` of the same file. Anything else fails the build and names the file.
 
 Give screen previews a phone's size, `@Preview(widthDp = 412, heightDp = 915)`. Without a size, a preview is drawn
@@ -47,6 +49,14 @@ as big as its content. Wrap component previews in
 **Compose Preview Screenshot Testing**
 ([docs](https://developer.android.com/studio/preview/compose-screenshot-testing)) is Google's host-side tool. It
 draws through Layoutlib, the renderer behind Android Studio's preview pane, so it's Android-exact.
+
+CI runs that tool's renderer directly: `scripts/ci/tandoor_previews.py` gives it the classes, resources and locked
+libraries of Tandoor's debug build. The renderer's own jars are pinned by checksum in
+`config/ui-previews-renderer.txt`, in class path order; after changing the engine version in
+`androidApp/build.gradle.kts`, update them too. On 29 December 2026 all 367 previews matched the Gradle suite's
+pixel for pixel, on one Mac. The Gradle suite is still there to check a new renderer version against:
+`./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` writes its images to
+`androidApp/src/screenshotTestDefaultDebug/reference/`. About that suite:
 
 - It only looks at `@PreviewTest` functions in an Android module's `screenshotTest` source set. It doesn't
   support Kotlin Multiplatform common code, hence the generated wrappers in `:androidApp`.
@@ -89,14 +99,15 @@ server on 127.0.0.1. Measured on the dev Mac: no edit ~1 s; an edit in `:finance
   preview (~10 s).
 - **It leans on internals:** the engine's `RendererInput` and the renderer's `RenderEnvironmentBootstrapper`, from
   screenshot engine `0.0.1-alpha16`. A screenshot engine or AGP upgrade may change them. If `scripts/preview`
-  breaks after one, `scripts/render-ui-previews.sh --only` still works, at ~15 s a round.
+  breaks after one, `./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` with `PREVIEWS=<words>` set
+  still works, at ~15 s a round.
 
 ## In pull requests
 
 The **UI previews** workflow (`.github/workflows/ui-previews.yml`) runs on every push to a branch other than `main`.
 It isn't part of `ci-green`.
 
-1. It draws the branch with `scripts/render-ui-previews.sh`, then the merge base with the same script. The merge
+1. It builds the pinned Tandoor and draws the branch with `scripts/render-ui-previews.sh`, then the merge base with the same script. The merge
    base's pictures are kept in the Actions cache under its commit, so a later push to the branch draws only the branch.
 2. `scripts/ui_previews.py` compares the two runs file by file and lays out a gallery.
 3. The gallery goes to `refs/previews/<branch>-<digest of its name>` as one parentless commit, force-pushed each time. It's outside
