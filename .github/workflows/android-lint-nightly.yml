@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 90
     env:
       NATIVE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'native-only' }}
-      ENGINE_SHA: d86ccf243cb91dc4f3b0b82cc0794bcde4b4ffc5
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     permissions:
       contents: read
       issues: write

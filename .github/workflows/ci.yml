@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 944833eb9a56f0065c3f29e63f03687d5acecbd1
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -477,7 +477,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -596,7 +596,7 @@ jobs:
       # The release apksim.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       NATIVE_PAIR: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
-      ENGINE_SHA: abe4ca5dfb54c0f145f731c92070fe6e40c8bce3
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1177,7 +1177,7 @@ jobs:
             *) echo "::error::Missing or invalid unit test plan"; exit 1 ;;
           esac
           # Every selected job must succeed. Only a deliberate skip is allowed. On main nothing is
-          # selected here: tandoor-native.yml runs there by itself.
+          # selected here: tandoor-native.yml runs there every night.
           if [ "$GITHUB_REF" != refs/heads/main ]; then
             jq -e '.["already-tested"].outputs | .model == "false" or
               (.model == "true" and .native == "true")' <<< "$NEEDS" >/dev/null || {

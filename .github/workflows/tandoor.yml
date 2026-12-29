@@ -41,9 +41,7 @@ jobs:
           ${{ fromJSON(github.event_name == 'workflow_dispatch' &&
               '["debug-lint","device","release-import","committed-debug","release-fixture"]' || '["release-import","committed-debug","release-fixture"]') }}
     env:
-      ENGINE_SHA: >-
-        ${{ matrix.check == 'release-fixture' &&
-            '32dac23654f6b31a1e519fa0d0d4820c295af6e1' || '2c09ccd2e65023678dd97c72a38784756e2cce1b' }}
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

@@ -20,8 +20,13 @@ on:
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
+  # Pull requests run this before they merge (ci.yml). main runs it every night, and when the lock
+  # changes, so that the saved downloads match it.
+  schedule:
+    - cron: '37 8 * * *'
   push:
     branches: [main]
+    paths: [tandoor.lock]
 
 permissions:
   contents: read
@@ -62,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 2c09ccd2e65023678dd97c72a38784756e2cce1b
+          ref: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
           path: tandoor
           persist-credentials: false
 
@@ -75,7 +80,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2c09ccd2e65023678dd97c72a38784756e2cce1b
+          test "$(git rev-parse HEAD)" = 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
@@ -328,7 +333,7 @@ jobs:
           retention-days: 3
 
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/tandoor-store/files
           key: ${{ steps.downloads.outputs.cache-primary-key }}

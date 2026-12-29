@@ -13,7 +13,7 @@ else:
 
 
 ROOT = "ci/benchmarkRelease"
-ENGINE_SHA = "abe4ca5dfb54c0f145f731c92070fe6e40c8bce3"
+ENGINE_SHA = "2f0e06d958e520fa68a50af846f1b04b5dbe5c55"
 OVERRIDES = ("tandoor.xdl", "androidApp/tandoor.xdl", "baselineprofile/tandoor.xdl")
 LOCK = "tandoor.lock"
 LIMIT = 8 << 20

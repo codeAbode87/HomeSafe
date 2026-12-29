@@ -39,7 +39,7 @@ class StabilityWorkflowTest(unittest.TestCase):
     def test_coverage_tests_precede_fresh_comparison(self):
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
-        self.assertIn("ENGINE_SHA: 944833eb9a56f0065c3f29e63f03687d5acecbd1", WORKFLOW)
+        self.assertRegex(WORKFLOW, r"ENGINE_SHA: [0-9a-f]{40}\n")
         job = " ".join(WORKFLOW.replace("\\\n", " ").split())
         tests = job.index('STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest '
                           'scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native '

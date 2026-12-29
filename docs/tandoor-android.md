@@ -47,7 +47,8 @@ also run the strict debug comparison below as the last native step. It uses
 a disposable clone of the tested commit with a fresh Gradle home and no
 inherited tokens. Gradle downloads its wrapper distribution, daemon JDK
 and dependencies as needed. A mismatch fails the native job. Other native
-runs, including the standalone push to `main`, stay Gradle-free.
+runs stay Gradle-free. That includes the standalone run on `main`, which starts every
+night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
 secrets. Gradle still supports Axiom selection and recording and the local
@@ -427,7 +428,7 @@ They do not establish offline operation or a Gradle-free import.
 
 After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
 to generate split APKs from both bundles with one disposable signing key.
-Tandoor `32dac236` compares split inventories, signatures, launchers and
+The pinned Tandoor compares split inventories, signatures, launchers and
 native libraries for arm64-v8a on API 36 and x86_64 on API 34, both at
 480 dpi in English. This local comparison neither installs the APKs nor
 tests Play delivery or Play App Signing.
