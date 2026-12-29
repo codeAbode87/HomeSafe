@@ -1,5 +1,6 @@
 """Exercise the nightly bridge with committed model files, synthetic services and fake lint."""
 from contextlib import chdir, redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -45,6 +46,7 @@ class NightlyLint(unittest.TestCase):
             return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.com",
                                             "-c", "commit.gpgsign=false", *args], cwd=self.source, text=True).strip()
 
+        self.git = git
         git("init", "-q", "--object-format=sha1")
         git("add", "-f", ".")
         git("commit", "-qm", "synthetic model")
@@ -64,6 +66,16 @@ assert sys.argv[sys.argv.index("--variant") + 1] == "debug"
 assert {{"--locked", "--once", "--json"}} <= set(sys.argv)
 assert "GOOGLE_SERVICES_JSON" not in os.environ
 assert not Path({str(parity.REFERENCE)!r}).exists()
+store = Path(os.environ["TANDOOR_STORE"])
+assert store == Path.cwd().parent / "store"
+assert not any("Private-cache" in value for value in [*sys.argv, *os.environ.values()])
+if fault == "warm":
+    cached = [p for p in store.rglob("*") if p.is_file()]
+    assert len(cached) == 1 and cached[0].name == "fixture.jar"
+    assert cached[0].read_bytes() == b"fixture"
+    cached[0].write_bytes(b"changed in the private clone")
+elif fault == "cold":
+    assert not any(p.is_file() for p in store.rglob("*"))
 native_only = (tools / "native-only").exists()
 for name in {WRAPPERS!r}:
     assert Path(name).exists() != native_only
@@ -153,8 +165,11 @@ if fault.startswith("gate-change:"):
 """)
         gate.chmod(0o700)
 
-    def invoke(self, fault="", *, debug=False, success=False, ran=True, sha=None, native=False):
+    def invoke(self, fault="", *, debug=False, success=False, ran=True, sha=None, native=False,
+               downloads=None, seeded=0):
         args = ["--engine", ENGINE, "--sha", sha or self.sha]
+        if downloads is not None:
+            args.extend(["--downloads", str(downloads)])
         mode = self.tools / "native-only"
         mode.unlink(missing_ok=True)
         if native:
@@ -207,6 +222,69 @@ if fault.startswith("gate-change:"):
             if native:
                 counts["mode"] = "native-only"
             self.assertEqual(json.loads(stdout.getvalue()), counts)
+            self.assertEqual(stderr.getvalue(), "" if downloads is None else f"Verified cached downloads: {seeded}\n")
+
+    def test_verified_downloads_are_copied_without_importing_shared_state(self):
+        cache = self.root / "Private-cache"
+        digest = hashlib.sha256(b"fixture").hexdigest()
+        with (self.source / "tandoor.lock").open("a") as lock:
+            lock.write(f"\nlibrary example:fixture:1 fixture.jar {digest} central\n")
+        self.git("commit", "-qam", "synthetic library")
+        self.sha = self.git("rev-parse", "HEAD")
+        self.invoke("cold", downloads=cache, success=True)
+        self.assertFalse(cache.exists())
+        jar = cache / digest / "fixture.jar"
+        jar.parent.mkdir(parents=True)
+        jar.write_bytes(b"tampered")
+        stale = cache / "host.json"
+        stale.write_bytes(b"Private stale evidence")
+        self.invoke("cold", downloads=cache, native=True, success=True)
+        self.assertEqual(jar.read_bytes(), b"tampered")
+        jar.write_bytes(b"fixture")
+        self.invoke("warm", downloads=cache, seeded=1, success=True)
+        self.reference.unlink()
+        self.invoke("warm", downloads=cache, seeded=1, native=True, success=True)
+        self.assertEqual(jar.read_bytes(), b"fixture")
+        self.assertEqual(stale.read_bytes(), b"Private stale evidence")
+        self.assertEqual({p for p in cache.rglob("*") if p.is_file()}, {jar, stale})
+
+    def test_seeding_uses_the_staged_debug_lock_and_never_weakens_parity(self):
+        self.config.write_text(json.dumps(synthetic_config()))
+        original = (self.source / "tandoor.lock").read_bytes()
+        cache = self.root / "Private-cache"
+        seen = []
+
+        def seed(lock, restored, dest):
+            self.assertEqual(restored, cache)
+            self.assertNotEqual(lock.read_bytes(), original)
+            self.assertEqual(dest, lock.parent.parent / "store/files")
+            self.assertFalse(dest.exists())
+            self.assertFalse(list(dest.parent.iterdir()))
+            seen.append(lock)
+            return 0
+
+        with patch.object(nightly.tandoor_downloads, "seed", side_effect=seed):
+            self.invoke("count", debug=True, downloads=cache)
+            self.invoke(debug=True, downloads=cache, native=True, success=True)
+        self.assertEqual(len(seen), 2)
+
+    def test_download_root_and_destination_must_be_independent_and_fresh(self):
+        link = self.root / "Private-cache"
+        link.symlink_to(self.root)
+        for path in (Path("relative"), self.source / "files", self.root, link / "files", self.tmp):
+            with self.subTest(path=path):
+                self.invoke(downloads=path, native=True, ran=False)
+        folder = self.root / "locked"
+        project = folder / "app"
+        project.mkdir(parents=True)
+        store = folder / "store"
+        cache = self.root / "cache"
+        for dest in (cache, store):
+            dest.mkdir()
+            with self.assertRaises((OSError, ValueError)):
+                nightly.seed_downloads(self.source, project, {"TANDOOR_STORE": str(dest)}, cache)
+        with patch.object(nightly.tandoor_downloads, "seed", side_effect=ValueError("Private cache")):
+            self.invoke(downloads=cache, native=True, ran=False)
 
     def test_native_only_without_gradle_in_all_services_modes(self):
         self.reference.unlink()
