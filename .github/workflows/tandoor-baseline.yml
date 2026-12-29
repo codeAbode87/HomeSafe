@@ -9,6 +9,7 @@ on:
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
       - 'scripts/ci/tandoor_benchmark_server.py'
+      - 'scripts/ci/tandoor_benchmark_smoke.py'
       - 'fake-frigate/src/main/**'
       - 'fake-frigate/tandoor.xdl'
       - 'tandoor.lock'
@@ -149,6 +150,7 @@ jobs:
                 < "$scratch/server.json" 2>> "$scratch/server-build.log"
           )
           test -n "$cp_server"
+          python3 -I -B app/scripts/ci/tandoor_benchmark_smoke.py
           "$JAVA_HOME/bin/java" -cp "$cp_server" com.meticulouscreations.homesafe.fakefrigate.MainKt \
             --port 8971 --host 127.0.0.1 --advertise 10.0.2.2 > "$scratch/server.log" 2>&1 &
           server=$!
@@ -177,8 +179,14 @@ jobs:
               "http://127.0.0.1:1984/api/stream.mp4?src=$name" || test "$?" = 28
             test -s "$scratch/$name.mp4"
           done
+          # Bash reports success for a multi-PID kill if even one process is alive.
+          check_services() {
+            kill -0 "$server"
+            kill -0 "$cameras"
+          }
+          check_services
           bash tandoor/engine/tests/headless.sh bash "$scratch/capture.sh"
-          kill -0 "$server" "$cameras"
+          check_services
           RUN
           cat > "$scratch/capture.sh" <<'CAPTURE'
           set -euo pipefail
