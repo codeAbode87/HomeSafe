@@ -356,9 +356,15 @@ def validate_profiles(output, report):
         hashes.add(digest(path))
         require(path.stat().st_nlink == 1, "Linked profile output")
     require(len(hashes) == 1, "Baseline and startup profiles differ")
-    rules = (output / "baseline-prof.txt").read_text(encoding="utf-8").splitlines()
-    require(all(type(row["rules"]) is int and row["rules"] == len(rules) for row in rows)
-            and len(rules) == len(set(rules))
+    count = validate_rules((output / "baseline-prof.txt").read_bytes())
+    require(all(type(row["rules"]) is int and row["rules"] == count for row in rows),
+            "Invalid HomeSafe profile")
+    return hashes.pop()
+
+
+def validate_rules(data):
+    rules = data.decode("utf-8").splitlines()
+    require(b"\x00" not in data and len(rules) == len(set(rules))
             and all(re.fullmatch(r"H?S?P?L[^;\s]+;(?:->\S+)?", line) for line in rules),
             "Invalid HomeSafe profile")
     # Require the actual entry points. Class loads or background weather
@@ -368,6 +374,7 @@ def validate_profiles(output, report):
     require(any(re.fullmatch(r"[HSP]+Lcom/meticulouscreations/homesafe/weather/ui/WeatherAppKt;->WeatherApp\("
                              r"[^()]*Landroidx/compose/runtime/Composer;I+\)V", line) for line in rules),
             "Missing HomeSafe weather UI method")
+    return len(rules)
 
 
 def verified_reference(work, env):
@@ -401,7 +408,9 @@ def capture(work, serial):
     fixture = proof["weather"]
     lock = work / "app/tandoor.lock"
     output = work / "capture"
-    require(not output.exists() and not (work / "profiles").exists(), "Stale profile output")
+    require(not any(os.path.lexists(work / name) for name in ("capture", "profiles", "completed.json")),
+            "Stale profile output")
+    qualified = digest(work / "qualified.json")
     with weather.weather_server() if fixture else nullcontext() as server:
         report = engine(work, env, "device-test", ":baselineprofile", "--locked", "--offline", "--device", serial,
                         "--only", GENERATOR, "--profile-output", str(output), "--keep-profile-inputs")
@@ -424,8 +433,14 @@ def capture(work, serial):
     for path in dated:
         path.unlink()
     inputs.rmdir()
-    validate_profiles(output, report)
+    checksum = validate_profiles(output, report)
+    require(verified_reference(work, env) == proof and digest(work / "qualified.json") == qualified,
+            "Qualification changed during profile merge")
     output.rename(work / "profiles")
+    receipt = dict(qualified=qualified, profiles={name: checksum for name in PROFILES})
+    with (work / "completed.json").open("x") as file:
+        os.fchmod(file.fileno(), 0o600)
+        json.dump(receipt, file, sort_keys=True)
     print("Verified AndroidX merge for baseline and startup profile rules", sorted(row["rules"] for row in report["profiles"]))
 
 
