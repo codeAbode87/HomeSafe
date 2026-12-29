@@ -40,6 +40,8 @@ def reaches_benchmark(path):
 
 
 def reaches_smoke(path):
+    if path in (b"scripts/ci/startup-ffmpeg.sh", b"scripts/ci/test_tandoor_startup_ffmpeg.py"):
+        return True
     return (
         path.startswith(b"journeys/") and path.endswith(b".yaml")
         or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
