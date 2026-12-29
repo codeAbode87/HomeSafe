@@ -18,12 +18,6 @@ else:
     from tandoor_baseline_payload import compare
 
 
-def check_head(source, env, sha):
-    gate.require(re.fullmatch("[0-9a-f]{40}", sha)
-                 and gate.run(source, env, "git", "rev-parse", "HEAD").strip() == sha,
-                 "Unexpected baseline revision")
-
-
 def evidence(root, fixture_weather):
     fixture = gate.weather_evidence(root)
     gate.require((fixture is not None) == fixture_weather, "Weather mode mismatch")
@@ -34,13 +28,13 @@ def evidence(root, fixture_weather):
     return fixture, gate.digest(root / gate.weather.WEATHER_API)
 
 
-def qualified(work, native, fixture_weather):
+def qualified(work, native, fixture_weather, sha):
     proof = work / "qualified.json"
     stamp = gate.digest(proof)
     root = work / "app"
     weather = evidence(root, fixture_weather)
     gate.require(json.loads(proof.read_text()) == dict(
-        lock=gate.digest(root / "tandoor.lock"), weather=weather[0],
+        sha=sha, lock=gate.digest(root / "tandoor.lock"), weather=weather[0],
         pair={key: gate.digest(path) for key, path in native.items()}), "Changed qualified pair")
     return stamp, weather
 
@@ -73,12 +67,12 @@ def verify(source, work, sha, fixture_weather=False):
                  and not any(os.path.lexists(work / name) for name in ("profiles", "capture", "replay")),
                  "Expected an uncaptured session after replay cleanup")
     env = gate.environment(work)
-    check_head(source, env, sha)
+    gate.require(gate.revision(source, env) == sha, "Unexpected baseline revision")
     native = gate.apk_paths(work, env)
-    proof = qualified(work, native, fixture_weather)
+    proof = qualified(work, native, fixture_weather, sha)
     with tempfile.TemporaryDirectory(dir=work, prefix="reference-") as temp:
         reference = Path(temp)
-        gate.snapshot(source, reference, env)
+        gate.snapshot(source, reference, env, sha)
         root = reference / "app"
         if fixture_weather:
             gate.weather.stage(root)
@@ -92,11 +86,11 @@ def verify(source, work, sha, fixture_weather=False):
         paths, metadata = gradle_pair(root, started)
         hashes = gate.inspect_pair(work, env, {key: str(p) for key, p in paths.items()}, paths=paths)
         counts = compare(paths, native)
-        check_head(source, env, sha)
+        gate.require(gate.revision(source, env) == sha, "Unexpected baseline revision")
         gate.require(evidence(root, fixture_weather) == proof[1]
                      and gradle_pair(root, started) == (paths, metadata)
                      and {key: gate.digest(p) for key, p in paths.items()} == hashes
-                     and qualified(work, gate.apk_paths(work, env), fixture_weather) == proof,
+                     and qualified(work, gate.apk_paths(work, env), fixture_weather, sha) == proof,
                      "Baseline comparison inputs changed")
     return counts
 

@@ -31,7 +31,7 @@ class Reference(unittest.TestCase):
         self.enterContext(patch.object(reference.time, "time_ns", return_value=2_000_000_000))
         self.env = gate.environment(self.work)
         self.native = gate.apk_paths(self.work, self.env)
-        self.snapshot(self.source, self.work, self.env)
+        self.snapshot(self.source, self.work, self.env, SHA)
         self.enterContext(patch.object(gate, "KEY_SHA", gate.digest(self.root / gate.KEY)))
         for path in self.native.values():
             path.parent.mkdir(parents=True)
@@ -46,7 +46,8 @@ class Reference(unittest.TestCase):
         self.compare = self.enterContext(patch.object(reference, "compare"))
         self.origin = SHA
 
-    def snapshot(self, source, work, env):
+    def snapshot(self, source, work, env, sha):
+        self.assertEqual(sha, SHA)
         self.assertEqual(source, self.source)
         self.assertEqual(env, self.env)
         root = work / "app"
@@ -59,7 +60,7 @@ class Reference(unittest.TestCase):
             file.write_bytes(data)
 
     def write_proof(self):
-        self.proof.write_text(json.dumps(dict(lock=gate.digest(self.lock), weather=gate.weather_evidence(self.root),
+        self.proof.write_text(json.dumps(dict(sha=SHA, lock=gate.digest(self.lock), weather=gate.weather_evidence(self.root),
                                               pair={key: gate.digest(p) for key, p in self.native.items()})))
 
     def tool(self, cwd, env, name, *args):
@@ -130,6 +131,15 @@ class Reference(unittest.TestCase):
             with self.assertRaises(gate.Blocked):
                 reference.verify(self.source, self.work, SHA)
             path.write_bytes(original)
+        self.build.assert_not_called()
+
+    def test_matching_apks_do_not_qualify_a_different_or_missing_revision(self):
+        proof = json.loads(self.proof.read_text())
+        proof.pop("sha")
+        for stale in (proof, dict(proof, sha="b" * 40)):
+            self.proof.write_text(json.dumps(stale))
+            with self.assertRaisesRegex(gate.Blocked, "Changed qualified pair"):
+                reference.verify(self.source, self.work, SHA)
         self.build.assert_not_called()
 
     def test_gradle_output_metadata_is_authoritative(self):

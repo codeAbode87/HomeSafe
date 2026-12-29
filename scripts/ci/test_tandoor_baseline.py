@@ -46,7 +46,7 @@ class Qualification(unittest.TestCase):
         (self.source / "keystore.properties").write_text("private")
         self.work.mkdir()
         with patch.object(gate, "KEY_SHA", gate.digest(key)):
-            gate.snapshot(self.source, self.work, self.env)
+            gate.snapshot(self.source, self.work, self.env, gate.revision(self.source, self.env))
         app = self.work / "app"
         self.assertFalse((app / "keystore.properties").exists())
         self.assertFalse((app / "tandoor.xdl").exists())
@@ -61,7 +61,7 @@ class Qualification(unittest.TestCase):
         other = self.base / "other"
         other.mkdir()
         with self.assertRaises(gate.Blocked):
-            gate.snapshot(self.source, other, self.env)
+            gate.snapshot(self.source, other, self.env, gate.revision(self.source, self.env))
 
     def test_linux_mirror_in_isolated_environment(self):
         with patch.dict(os.environ, RUNNER_OS="Linux", HOMESAFE_CACHE_PASSWORD="private"):
@@ -200,12 +200,13 @@ class Qualification(unittest.TestCase):
             return pair
 
         with patch.object(gate, "snapshot", snapshot), patch.object(gate, "import_project", imported), \
-                patch.object(gate, "engine"), patch.object(gate, "inspect_pair", inspect):
+                patch.object(gate, "engine"), patch.object(gate, "inspect_pair", inspect), patch.object(gate, "run", return_value="a" * 40):
             gate.assemble(self.source, self.work, fixture_weather=True)
         self.assertEqual(source.read_bytes(), original)
         proof = self.work / "qualified.json"
         qualified = json.loads(proof.read_text())
         api = root / gate.weather.WEATHER_API
+        self.assertEqual(qualified["sha"], "a" * 40)
         self.assertEqual(qualified["weather"], gate.digest(api))
         self.enterContext(patch.object(gate, "run", side_effect=lambda *args: "34" if args[-1].endswith("sdk") else "1"))
         launch = self.enterContext(patch.object(gate.weather, "weather_server"))
@@ -234,7 +235,8 @@ class Qualification(unittest.TestCase):
         self.assertNotIn("private", self.logs.getvalue())
 
     def test_clean_replay(self):
-        def snapshot(source, work, env):
+        def snapshot(source, work, env, sha):
+            self.assertEqual(sha, "a" * 40)
             self.weather_source(work / "app")
             (work / "app/tandoor.lock").write_text("original")
 
@@ -242,7 +244,9 @@ class Qualification(unittest.TestCase):
         self.enterContext(patch.object(gate, "import_project"))
         calls = self.enterContext(patch.object(gate, "engine"))
         pair = {"apk": "target", "testApk": "generator"}
-        for case in ("apk", "testApk", "lock", "ok"):
+        git = self.enterContext(patch.object(gate, "run"))
+        for case in ("apk", "testApk", "lock", "sha", "ok"):
+            git.side_effect = ["a" * 40, ("b" if case == "sha" else "a") * 40]
             work = self.base / case
             results = [pair, {**pair, case: "other"} if case in pair else pair]
 
