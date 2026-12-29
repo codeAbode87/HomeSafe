@@ -126,8 +126,29 @@ class DeviceParity(unittest.TestCase):
         counts = parity.compare(native, report, SHA)
         self.assertEqual((counts["reference_retried"], counts["retry_diff"]), (1, 1))
         write("app-rerun", [("Privateapp", "first",
-                             '<properties><property name="apksim.retried" value="2"/></properties>')])
+                             '<properties><property name="apksim.retried" value="2"/>'
+                             '<property name="apksim.shared_failure" value="assertion"/></properties>')])
         self.assertEqual(parity.compare(self.export(), report, SHA)["retry_diff"], 1)
+
+    def test_internal_retry_requires_paired_evidence_on_initial_and_rerun(self):
+        attempts = '<property name="apksim.retried" value="2"/>'
+        failure = '<property name="apksim.shared_failure" value="assertion"/>'
+        for rerun in (False, True):
+            name = "app-rerun" if rerun else "app"
+            if rerun:
+                self.rows["app"] = [("Privateapp", "first", "<failure>assertion</failure>")]
+                self.save()
+            for properties in (attempts, failure, attempts * 2 + failure, attempts + failure * 2,
+                               attempts + '<property name="apksim.shared_failure"/>',
+                               attempts + failure.replace("assertion", "apksim exited (1)")):
+                with self.subTest(name=name, properties=properties):
+                    write(name, [("Privateapp", "first", f"<properties>{properties}</properties>")])
+                    with self.assertRaises(ValueError):
+                        self.export()
+            write(name, [("Privateapp", "first", f"<properties>{attempts}{failure}</properties>")])
+            report = self.export()
+            self.assertEqual(report["reports"]["app"][0][2:], [0, 2] if rerun else [2, None])
+            self.assertNotIn("assertion", json.dumps(report))
 
     def test_process_death_cannot_be_reclassified_as_an_assertion_flake(self):
         for message in ("apksim exited (1)", "timed out after 30 s", "not run: process died"):

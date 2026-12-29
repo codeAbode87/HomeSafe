@@ -86,13 +86,18 @@ def read_suite(path):
         # Match instrument.py's died(): an isolated retry cannot prove
         # that a crashed or timed-out invocation actually completed.
         messages = [text for node in case.findall("failure") for text in (node.get("message", ""), node.text or "")]
-        messages.extend(prop.get("value", "") for prop in
-                        case.findall("./properties/property[@name='apksim.shared_failure']"))
-        require(not any(msg.startswith(("apksim ", "not run:", "timed out ")) for msg in messages))
+        # instrument.py emits the retry count and first failure together.
+        # The message can be empty, but its property must still be present.
         attempts = case.findall("./properties/property[@name='apksim.retried']")
-        require(len(attempts) <= 1)
-        retries = int(attempts[0].get("value")) if attempts else 0
-        require(not attempts or retries > 0)
+        shared = case.findall("./properties/property[@name='apksim.shared_failure']")
+        require(len(attempts) == len(shared) <= 1)
+        retries = 0
+        if attempts:
+            value = attempts[0].get("value", "")
+            require(re.fullmatch("[1-9][0-9]*", value) and "value" in shared[0].attrib)
+            retries = int(value)
+            messages.append(shared[0].attrib["value"])
+        require(not any(msg.startswith(("apksim ", "not run:", "timed out ")) for msg in messages))
         rows.append((cls, cls + "#" + method, case.find("failure") is not None, retries))
     require(rows and suite.get("tests") == str(len(rows)))
     require(suite.get("failures") == str(sum(row[2] for row in rows)))
