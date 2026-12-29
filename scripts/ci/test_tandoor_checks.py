@@ -148,47 +148,58 @@ class TandoorSelection(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")
 
-    def test_model_step_checks_only_the_committed_checkout(self):
-        workflows = Path(__file__).resolve().parents[2] / ".github/workflows"
-        ci = (workflows / "ci.yml").read_text()
+    def test_model_step_checks_every_variant_of_the_committed_checkout(self):
+        root = Path(__file__).resolve().parents[2]
+        ci = (root / ".github/workflows/ci.yml").read_text()
         self.assertIn("model: ${{ steps.tandoor.outputs.model }}", ci)
         self.assertIn("check-model: ${{ needs.already-tested.outputs.model == 'true' }}", ci)
-        native = (workflows / "tandoor-native.yml").read_text()
-        step = native.split("      - name: Compare the committed debug model with Gradle\n", 1)[1]
+        native = (root / ".github/workflows/tandoor-native.yml").read_text()
+        step = native.split("      - name: Compare the tracked model with Gradle\n", 1)[1]
         self.assertTrue(step.startswith("        if: inputs.check-model\n"))
-        script = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0])
+        for text in (step, (root / ".github/workflows/tandoor.yml").read_text()):
+            self.assertIn('scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" ', text)
         with TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            app = root / "app"
+            temp = Path(folder).resolve()
+            app = temp / "app"
+            (app / "androidApp").mkdir(parents=True)
+            for name in ("tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl"):
+                (app / name).write_text("committed")
             subprocess.run(["git", "init", "-q", str(app)], check=True)
-            (app / "tandoor.lock").write_text("committed")
             subprocess.run(["git", "add", "."], cwd=app, check=True)
             subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
                             "-c", "commit.gpgSign=false", "commit", "-qm", "base"], cwd=app, check=True)
             sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=app, text=True).strip()
-            subprocess.run(["git", "checkout", "--detach", "-q", sha], cwd=app, check=True)
             (app / "tandoor.lock").write_text("dirty")
-            tool = root / "tandoor/engine/target/release/tandoor"
-            tool.parent.mkdir(parents=True)
-            temp = root / "temp"
-            temp.mkdir()
-            env = dict(os.environ, GITHUB_SHA=sha, GITHUB_WORKSPACE=str(root), RUNNER_TEMP=str(temp),
-                       RUNNER_OS="Linux", ANDROID_HOME="/sdk", JAVA_HOME="/jdk", TANDOOR_STORE="cached",
-                       GH_TOKEN="sentinel", GRADLE_USER_HOME="cached")
-            for command in ("true", "exit 3", "echo drift > tandoor.lock"):
-                tool.write_text("""#!/bin/bash
+            tool = temp / "tandoor"
+            env = dict(os.environ, ANDROID_HOME="/sdk", JAVA_HOME="/jdk", TANDOOR_STORE="cached",
+                       GH_TOKEN="sentinel", GRADLE_USER_HOME="cached", ANDROID_KEYSTORE_FILE="private")
+            for number, (command, failed) in enumerate((("true", ""), ('test "$5" != preview', " preview"),
+                                                        ("exit 3", " debug preview benchmarkRelease nonMinifiedRelease release"),
+                                                        ("echo drift > tandoor.lock", None))):
+                scratch = temp / f"scratch{number}"
+                tool.write_text(f"""#!/bin/bash
 set -eu
-test "$*" = 'check --gradle --android-only --variant debug'
-test "$TANDOOR_STRICT_IMPORT" = 1
-test "$(cat tandoor.lock)" = committed
-test -z "${GH_TOKEN-}${TANDOOR_STORE-}"
-test "$GRADLE_USER_HOME" = "$(dirname "$PWD")/gradle"
-test "$HOME" = "$(dirname "$PWD")/home"
+echo "$5" >> "{temp}/ran{number}"
+test "${{*:1:4}}" = 'check --gradle --android-only --variant'
+test "$TANDOOR_STRICT_IMPORT$ORG_GRADLE_PROJECT_previewType" = 1true
+test -z "${{GH_TOKEN-}}${{TANDOOR_STORE-}}"
+test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
+if [ "$5" = release ]; then
+  test "$ANDROID_KEYSTORE_FILE" = "$PWD/androidApp/debug-signing.ks"
+  test -f androidApp/google-services.json
+else
+  test -z "${{ANDROID_KEYSTORE_FILE-}}"
+  test ! -e androidApp/google-services.json
+fi
 """ + command + "\n")
                 tool.chmod(0o755)
-                result = subprocess.run(["bash", "-c", script], cwd=root, env=env, capture_output=True, timeout=15)
-                self.assertEqual(result.returncode, {"true": 0, "exit 3": 3}.get(command, 1), result.stderr)
-                self.assertEqual(list(temp.iterdir()), [])
+                result = subprocess.run([root / "scripts/ci/tandoor_model.sh", tool, sha, scratch],
+                                        cwd=app, env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual((temp / f"ran{number}").read_text().split(),
+                                 ["debug", "preview", "benchmarkRelease", "nonMinifiedRelease", "release"])
+                self.assertEqual(result.returncode, int(failed != ""), result.stderr)
+                if failed:
+                    self.assertIn(f"differs from Gradle for:{failed}\n", result.stderr)
                 self.assertEqual((app / "tandoor.lock").read_text(), "dirty")
 
     def gate(self, native_result="success", preview_result="success", ref="refs/pull/1/merge",

@@ -39,7 +39,7 @@ def checks(paths):
         if wiring or path in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml"):
             preview = True
         # Gradle configures the whole build before the Android graph is selected.
-        if (wiring or path in (".github/workflows/tandoor-native.yml", "gradlew", "gradlew.bat", "tandoor.lock")
+        if (wiring or path in (".github/workflows/tandoor-native.yml", "scripts/ci/tandoor_model.sh", "gradlew", "gradlew.bat", "tandoor.lock")
                 or name in ("tandoor.xdl", "gradle.properties", "gradle.lockfile", "versions.properties",
                             "refreshVersions-extra-rules.txt")
                 or name.endswith((".gradle", ".gradle.kts"))
