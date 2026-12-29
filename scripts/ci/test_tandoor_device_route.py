@@ -193,6 +193,84 @@ class ExampleTest {
         with self.assertRaises(ValueError):
             proof(invalid)
 
+    def test_parameterized_routes_require_the_merge_enum_even_when_unchanged(self):
+        root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        checkout = Path(__file__).resolve().parents[2]
+        enum = root / route.INNER_APP
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                                            "-c", "commit.gpgsign=false", *args], cwd=root, text=True).strip()
+
+        git("init", "--quiet", "-b", "main", "--object-format=sha1")
+        enum.parent.mkdir(parents=True)
+        original = "package com.meticulouscreations.homesafe.ui.screens\n\nenum class InnerApp { FIRST, SECOND }\n"
+        enum.write_text(original)
+        git("add", ".")
+        git("commit", "-qm", "enum")
+        base = git("rev-parse", "HEAD")
+        git("checkout", "-qb", "pr")
+        tests = []
+        for cls in sorted(route.PARAMETER_ARITY):
+            name = "app/src/androidDeviceTest/kotlin/" + cls.replace(".", "/") + ".kt"
+            data = (checkout / name).read_bytes()
+            tests.append(route.parse(name, data))
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        git("add", ".")
+        git("commit", "-qm", "journeys")
+        git("checkout", "-q", "main")
+        git("merge", "--no-ff", "-qm", "merge", "pr")
+        head = git("rev-parse", "HEAD")
+        git("sparse-checkout", "set", "--cone", "app/src/androidDeviceTest/kotlin", str(Path(route.INNER_APP).parent))
+        with chdir(root), patch.dict(os.environ, GITHUB_SHA=head):
+            self.assertTrue(route.route())
+            self.assertEqual(route.changed_tests(), tests)
+            self.assertEqual(route.inner_apps(), ("FIRST", "SECOND"))
+            with patch.dict(os.environ, GITHUB_SHA=base):
+                self.assertFalse(route.route())
+                with self.assertRaises(ValueError):
+                    route.inner_apps()
+            enum.write_text(original.replace("FIRST", "THIRD"))
+            self.assertFalse(route.route())
+            with self.assertRaises(ValueError):
+                route.changed_tests()
+            enum.unlink()
+            self.assertFalse(route.route())
+            (root / "copy.kt").write_text(original)
+            enum.symlink_to(root / "copy.kt")
+            self.assertFalse(route.route())
+            enum.unlink()
+            enum.write_text(" " * 4096 + original)
+            with self.assertRaises(ValueError):
+                route.inner_apps()
+
+    def test_only_simple_unique_inner_app_entries(self):
+        sha = "a" * 40
+        entry = b"100644 blob " + b"b" * 40 + b"\t" + route.INNER_APP.encode() + b"\0"
+        with patch.dict(os.environ, GITHUB_SHA=sha), patch.object(route, "checked_source") as read:
+            def declaration(entries):
+                return b"package com.meticulouscreations.homesafe.ui.screens\nenum class InnerApp { " + entries + b" }"
+
+            def names(blob=entry):
+                with patch.object(route, "git", side_effect=[sha.encode(), blob]):
+                    return route.inner_apps()
+
+            valid = tuple("APP_" + str(i) for i in range(16))
+            read.return_value = declaration(", ".join(valid).encode())
+            self.assertEqual(names(), valid)
+            for bad in (b"", entry * 2, entry.replace(b"100644", b"120000"), entry.replace(b"100644", b"100755")):
+                with self.assertRaises(ValueError):
+                    names(bad)
+            for bad in (b"A", b"A, A", b"A, B, A", b"A, lowercase", b"A, 1B", b"A, B()", b"A, B; fun f() {}",
+                        b"A, /* skip */ B", b"A, B, ", b"A, B\xff", ", ".join((*valid, "LAST")).encode()):
+                read.return_value = declaration(bad)
+                with self.assertRaises(ValueError):
+                    names()
+            read.return_value = declaration(b"A, B").replace(b"ui.screens", b"ui.other")
+            with self.assertRaises(ValueError):
+                names()
+
     def test_git_first_parent_and_missing_history(self):
         root = Path(self.enterContext(TemporaryDirectory())).resolve()
 

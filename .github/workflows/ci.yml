@@ -414,6 +414,7 @@ jobs:
             core-data/src/androidDeviceTest/kotlin
             core-model/src/androidDeviceTest/kotlin
             shared/src/androidDeviceTest/kotlin
+            shared/src/commonMain/kotlin/com/meticulouscreations/homesafe/ui/screens
             features/atlas/src/androidDeviceTest/kotlin
             features/car3d/src/androidDeviceTest/kotlin
             features/finance/src/androidDeviceTest/kotlin

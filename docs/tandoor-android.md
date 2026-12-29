@@ -99,6 +99,14 @@ commit’s file contents. Before the native run counts, the validator repeats
 that check and requires each changed test class and its methods to match
 the compiled JUnit methods and the expected suite’s XML results.
 
+For edits to `AppHandoffJourneyTest`, each test method must run once for
+each `InnerApp` entry. For `AppReplacementJourneyTest`, it must run for
+each ordered pair of distinct entries. Both routing and final validation
+check the enum against the same merge commit. Only a simple declaration
+with 2–16 unique uppercase entries is supported. A missing or unsupported
+enum keeps these test edits on Gradle and Axiom. Changes to the checked-out
+enum after routing prevent the native job from supplying proof.
+
 Accompanying common or Android host tests and Markdown files under `docs/`
 are allowed. Device helper edits, unsupported test declarations, build
 changes, deletions, renames, unsupported resource layouts and unknown
