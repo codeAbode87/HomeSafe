@@ -105,12 +105,27 @@ def compare(work, app, engine, driver, verify):
     release.require((target / preview.DEBUG_KEYSTORE_REL).read_bytes() == store.read_bytes())
     lock = tandoor_bundle_model.stage(project, target, original)
     release.require(lock == target / "tandoor.lock" and lock.read_bytes() == original)
+    # Prove a portable import can sign after its original store disappears.
+    # Older engines still require the literal, independently checked path.
+    portable = tandoor_bundle_model.portable(target)
+    release.require(type(portable) is bool)
+    if portable:
+        print("Relocating the environment-bound public signing fixture", flush=True)
+        directory = work / "candidate-signing"
+        directory.mkdir(mode=0o700)
+        release.require(store.resolve(strict=True) == store and store.is_file() and store.stat().st_nlink == 1)
+        store = store.rename(directory / "fixture.ks")
+        store.chmod(0o600)
+        release.require(not os.path.lexists(work / "fixture.ks"))
+        release.require(preview.export_debug_keystore_sha256(store, env) == preview.PUBLIC_DEBUG_CERT_SHA256)
+    else:
+        print("Keeping the literal public signing fixture path for this engine", flush=True)
     print("Building locked Tandoor fixture bundle without Gradle", flush=True)
     signing, attempted = standalone(work, target, env)
     signing.update(**version.env, RELEASE_STORE_FILE=str(store), RELEASE_KEY_ALIAS=alias,
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=password)
     candidate = release.build_candidate(driver, target, signing, lock, original, store)
-    release.require(not os.path.lexists(attempted))
+    release.require(not os.path.lexists(attempted) and not os.path.lexists(work / "fixture.ks"))
     release.require(not any(Path(signing["GRADLE_USER_HOME"]).iterdir()))
     release.require(not any(os.path.lexists(target / name) for name in (*WRAPPERS, ".gradle")))
     print("Verifying public fixture bundle evidence", flush=True)
