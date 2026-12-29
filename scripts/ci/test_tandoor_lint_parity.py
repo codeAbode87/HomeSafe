@@ -69,6 +69,22 @@ class LockedLintParity(unittest.TestCase):
             "modules": 17, "active": 2, "baseline_errors": 3, "baseline_warnings": 4, "baseline_hints": 1,
         })
 
+    def test_native_evidence_counts_every_module_without_gradle(self):
+        self.gradle.unlink()
+        actual, counts = parity.native_evidence(self.app, self.report, self.lint)
+        self.assertEqual(counts, dict(modules=17, active=2, baseline_errors=3,
+                                      baseline_warnings=4, baseline_hints=1))
+        self.assertEqual(actual, self.lint.findings(self.app, list(self.outputs.values())))
+        self.reject()  # The default parity path still requires the Gradle report.
+        for body in ("<broken", "<issues/>", '<issues><issue id="LintBaseline" severity="Hint" '
+                     'message="Private invalid counters"/></issues>'):
+            with self.subTest(body=body):
+                self.outputs["androidApp"].write_text(body)
+                self.lib.write_text("<issues>" + self.issue + "</issues>")
+                with self.assertRaises(ValueError) as caught:
+                    parity.native_evidence(self.app, self.report, self.lint)
+                self.assertNotIn("Private", str(caught.exception))
+
     def test_require_full_lint_and_clean_modules(self):
         rows = self.report["reports"]
         clean = [i for i, row in enumerate(rows) if row["module"] not in (":app", ":androidApp")]
