@@ -52,7 +52,8 @@ runs, including the standalone push to `main`, stay Gradle-free.
 The native workflow runs full suites without publishing or using release
 secrets. The separate [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci)
 uses pinned Tandoor on same-repository PR comparisons and on every push
-or manual CI run on `main`. Gradle supplies the Android models. Tandoor
+or manual CI run on `main`. Gradle supplies the Android models. Eligible
+Kotlin-only edits reuse the verified base model within that pair. Tandoor
 builds both `benchmarkRelease` APKs and the fake Frigate server. A missing
 or invalid base fails the native gate. Fork PRs and manual CI runs outside
 `main` retain Gradle builds. Release signing and Play publishing stay in

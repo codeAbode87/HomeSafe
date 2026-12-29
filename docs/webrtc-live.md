@@ -190,8 +190,16 @@ test on the head APK, and compares launches. Play internal testing still require
 to succeed. The benchmark uses the public debug signer and fake login. Release signing and
 publication remain separate.
 
-[`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) imports and checks each revision’s
-Android model with Gradle in a separate checkout. Tandoor builds each APK from its fresh lock.
+[`tandoor_startup.py`](../scripts/ci/tandoor_startup.py) imports the base Android model
+from Gradle and checks it before the first build. When only existing production Kotlin
+files in [approved source sets](../scripts/ci/tandoor_startup_model.py) changed and the
+reviewed build configuration still matches, the head checkout restores the verified
+model and lock from memory. Other changes and uncertain diffs get a second Gradle import.
+A failed restore stops the comparison. The job reports which route succeeded.
+
+Both builds require strict import mode. Each uses its own clean checkout, checks the
+fake login and public debug signer, and builds and inspects its own locked APK.
+The snapshot lasts only for this comparison.
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.

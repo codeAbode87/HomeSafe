@@ -11,34 +11,55 @@ from zipfile import ZipFile
 ADAPTER = Path(__file__).resolve().with_name("tandoor_startup.py")
 
 # Exercise the CLI, its engine import, the real Git revision selection and APK
-# inventory. The fake driver only replaces the build and SDK inspection.
-DRIVER = """
+# inventory. Pin the synthetic configuration and use the real routing and
+# snapshot logic with a stand-in for the benchmark driver.
+DRIVER = r"""
 from pathlib import Path
 import subprocess
 from zipfile import ZipFile
 
+import tandoor_startup_model as model
+
+SOURCE = "app/src/commonMain/kotlin/Fixture.kt"
 VARIANT = "benchmarkRelease"
+LOCK = b"[import]\nbenchmarkRelease\n" + b"a" * 32 + b"\n\n[import scope]\nandroid\n\n"
 ROOT = Path(__file__).resolve().parents[2]
 FAULT = (ROOT / "fault").read_text()
 
 def environment(work, source):
     assert "ORG_GRADLE_PROJECT_untrusted" not in source
-    return dict(source)
+    model.CONFIG_SHA256 = model.configuration(Path.cwd(), source, "HEAD^")
+    return dict(source, TANDOOR_STRICT_IMPORT="0" if FAULT == "strict" else "1")
 
 def checkout(source, dest, env, services):
     assert services is None
     subprocess.run(["git", "clone", "-q", "--local", "--", source, dest], check=True, env=env)
 
+    for path in ("tandoor.xdl", "androidApp/tandoor.xdl", "tandoor.lock"):
+        (dest / path).unlink()
+
 def prepare(project):
     assert not (project / "private-untracked").exists()
-    name = (project / "revision").read_text()
+    name = (project / SOURCE).read_text()
     return {"TEST_SERVER_URL": "different" if FAULT == "fixture" and name == "head" else "synthetic"}
 
 def import_check(project, env, constants):
     assert constants == prepare(project)
-    lock = (project / "revision").read_bytes()
-    (project / "tandoor.lock").write_bytes(lock)
-    return lock
+    name = (project / SOURCE).read_text()
+    with (ROOT / "imports").open("a") as trace:
+        print(name, file=trace)
+    (project / "tandoor.xdl").write_text("base model")
+    (project / "androidApp/tandoor.xdl").write_text("app model")
+    (project / "local.properties").write_text("TEST_SERVER_URL=synthetic\n")
+    (project / "tandoor.lock").write_bytes(LOCK)
+    if FAULT == "capture":
+        (project / "tandoor.xdl").unlink()
+    return LOCK
+
+def local_fields(project, fixture):
+    if FAULT == "restore":
+        raise ValueError("private-failure-detail")
+    return fixture
 
 def regular(path):
     assert path.resolve(strict=True) == path
@@ -47,13 +68,18 @@ def regular(path):
 def tandoor(project, env, *args):
     assert args == ("build", VARIANT, ":androidApp", "--once", "--locked")
     assert Path(env["PATH"].split(":")[0]) == ROOT / "engine/target/release"
-    name = (project / "revision").read_text()
-    assert (project / "tandoor.lock").read_text() == name
+    name = (project / SOURCE).read_text()
+    assert (project / "tandoor.lock").read_bytes() == LOCK
+    assert (project / "tandoor.xdl").read_text() == "base model"
+    assert (project / "androidApp/tandoor.xdl").read_text() == "app model"
+    assert not (project / ".tandoor").exists()
+    with (ROOT / "builds").open("a") as trace:
+        print(name, file=trace)
     folder = project / ".tandoor" / VARIANT / "androidApp"
     folder.mkdir(parents=True)
     apk = folder / "androidApp-benchmarkRelease.apk"
     fault = FAULT if name == "head" else ""
-    if fault == "lock":
+    if fault == "lock" or (FAULT == "base-lock" and name == "base"):
         (project / "tandoor.lock").write_text("changed")
     if fault == "path":
         apk = project / apk.name
@@ -107,6 +133,12 @@ class StartupPair(unittest.TestCase):
                         JAVA_HOME="/fake/jdk", ANDROID_HOME="/fake/sdk", GIT_CONFIG_NOSYSTEM="1",
                         ORG_GRADLE_PROJECT_untrusted="excluded")
         self.git("init", "-q")
+        self.kotlin = self.app / "app/src/commonMain/kotlin/Fixture.kt"
+        self.kotlin.parent.mkdir(parents=True)
+        (self.app / "androidApp").mkdir()
+        for path in ("tandoor.xdl", "androidApp/tandoor.xdl", "tandoor.lock", "build.gradle.kts"):
+            (self.app / path).write_text("tracked")
+        self.git("add", ".")
         self.base = self.commit("base")
         self.head = self.commit("head")
 
@@ -115,8 +147,8 @@ class StartupPair(unittest.TestCase):
                                         *args], cwd=self.app, env=self.env, text=True).strip()
 
     def commit(self, label):
-        (self.app / "revision").write_text(label)
-        self.git("add", "revision")
+        self.kotlin.write_text(label)
+        self.git("add", str(self.kotlin))
         self.git("commit", "-qm", label)
         return self.git("rev-parse", "HEAD")
 
@@ -128,11 +160,15 @@ class StartupPair(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result)
         self.assertNotIn("private-failure-detail", result.stdout + result.stderr)
         self.assertNotIn(str(self.root), result.stdout + result.stderr)
+        return result
 
     def test_inspects_both_committed_revisions_and_stages_the_right_apks(self):
         (self.app / "private-untracked").write_text("excluded")
-        (self.app / "revision").write_text("dirty")
-        self.invoke(success=True)
+        self.kotlin.write_text("dirty")
+        result = self.invoke(success=True)
+        self.assertIn("Reused the verified base benchmark model", result.stdout)
+        self.assertEqual((self.engine / "imports").read_text().splitlines(), ["base"])
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
         self.assertCountEqual((self.engine / "inspected").read_text().splitlines(), ["base", "head"])
         self.assertEqual({p.name for p in self.output.iterdir()}, {"base.apk", "head.apk"})
         for name in ("base", "head"):
@@ -140,8 +176,27 @@ class StartupPair(unittest.TestCase):
             self.assertFalse(apk.is_symlink())
             with ZipFile(apk) as z:
                 self.assertEqual(z.read("revision").decode(), name)
-        self.assertEqual((self.app / "revision").read_text(), "dirty")
+        self.assertEqual(self.kotlin.read_text(), "dirty")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
+
+    def test_mixed_diff_requires_both_imports(self):
+        (self.app / "build.gradle.kts").write_text("changed")
+        self.git("commit", "-qam", "build changes")
+        result = self.invoke(success=True, head=self.git("rev-parse", "HEAD"))
+        self.assertIn("Imported both benchmark models independently", result.stdout)
+        for trace in ("imports", "builds", "inspected"):
+            self.assertEqual((self.engine / trace).read_text().splitlines(), ["base", "head"])
+
+    def test_strict_and_invalid_model_never_build_head_or_retry(self):
+        for fault in ("strict", "capture", "restore", "base-lock"):
+            with self.subTest(fault=fault):
+                self.invoke(fault=fault)
+                self.assertFalse(self.output.exists())
+                for trace, expected in (("imports", [] if fault == "strict" else ["base"]),
+                                        ("builds", ["base"] if fault in ("restore", "base-lock") else [])):
+                    path = self.engine / trace
+                    self.assertEqual(path.read_text().splitlines() if path.exists() else [], expected)
+                    path.unlink(missing_ok=True)
 
     def test_rejects_wrong_or_unavailable_revisions(self):
         unrelated = self.git("commit-tree", self.git("rev-parse", "HEAD^{tree}"), "-m", "unrelated root")

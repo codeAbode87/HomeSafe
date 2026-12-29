@@ -47,6 +47,9 @@ def reaches_smoke(path):
                     b"scripts/ci/startup-inputs.py", WORKFLOW, b"scripts/ci/tandoor_startup.py",
                     b"scripts/ci/tandoor_startup_server.py", b"scripts/ci/tandoor_benchmark_server.py",
                     b"scripts/ci/test_tandoor_startup_server.py",
+                    b"scripts/ci/tandoor_startup_model.py", b"scripts/ci/tandoor_startup_snapshot.py",
+                    b"scripts/ci/test_tandoor_startup_model.py", b"scripts/ci/test_tandoor_startup_snapshot.py",
+                    b"scripts/ci/qualify_startup_model.py", b"scripts/ci/test_tandoor_startup_qualification.py",
                     b"scripts/ci/test_tandoor_startup.py", b"scripts/ci/test_tandoor_startup_workflow.py")
     )
 
