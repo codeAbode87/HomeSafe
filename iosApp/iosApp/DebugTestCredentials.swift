@@ -2,9 +2,8 @@
 import Foundation
 import Shared
 
-/// Reads the same gitignored `local.credentials.properties` file the Android debug build uses
-/// (see androidApp/build.gradle.kts) so there's one place to edit test credentials for the
-/// whole KMP project. The Simulator runs as a normal macOS process, so it can read the repo
+/// Reads the gitignored `local.credentials.properties` file at the repo root (test.serverUrl,
+/// test.username, test.password). The Simulator runs as a normal macOS process, so it can read the repo
 /// on disk directly — no Xcode build-setting or Info.plist plumbing needed. This file itself
 /// never contains a secret: it only knows how to find and parse the gitignored one, and only
 /// compiles into DEBUG builds, so it's absent entirely from release/TestFlight archives.

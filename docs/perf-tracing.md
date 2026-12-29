@@ -185,7 +185,8 @@ call, written through AndroidX Tracing 2.0. Each span carries `metro.graph`, `me
 `metro.binding_kind` and more as arguments. It is how "is DI slow?" gets a number instead of an
 opinion.
 
-Setup here (`app/build.gradle.kts`, `di/AndroidAppGraph.kt`, `HomeSafeApplication.kt`):
+The Gradle build of the app had it behind `-Phomesafe.tracing=true`. Tandoor's Metro settings have no such option, so
+it is off now; the graph (`di/AndroidAppGraph.kt`, `HomeSafeApplication.kt`) is still ready for it:
 
 ```kotlin
 // build.gradle.kts of the module that declares the root graph
@@ -307,12 +308,11 @@ latch, behind a RenderThread busy compiling shaders) before optimising any code 
 
 ## Re-running
 
-```bash
-ANDROID_HOME=/Users/aglose/Library/Android/sdk ./gradlew :androidApp:assembleBenchmarkRelease -PbenchmarkAppIdSuffix=.benchmark -Phomesafe.tracing=true
-```
+In `androidApp/tandoor.xdl`, set `IN_PROCESS_TRACING` to `true` and add `applicationIdSuffix ".benchmark"` to
+`benchmarkRelease`, so it installs beside the real app. Don't commit that.
 
 ```bash
-android install --apks=androidApp/build/outputs/apk/benchmarkRelease/androidApp-benchmarkRelease.apk
+scripts/tandoor run :androidApp --variant benchmarkRelease
 ```
 
 ```bash

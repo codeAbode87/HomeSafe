@@ -25,7 +25,8 @@ This is a Kotlin Multiplatform project targeting Android, iOS and the desktop (a
 
 Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
 
-- Android app: `./gradlew :androidApp:assembleDebug`
+- Android app: `scripts/tandoor run :androidApp` builds the debug app, installs it and opens it; see
+  [docs/tandoor-android.md](docs/tandoor-android.md)
 - Desktop app: `./gradlew :desktopApp:run`, or `./gradlew :desktopApp:packageDmg` on a Mac for an
   installable `.dmg`. CI's **Desktop app** workflow builds one on every pull request; see
   [docs/desktop.md](docs/desktop.md) for installing it.
@@ -169,14 +170,11 @@ door opens the Doors page, a Tesla the cars' map. A row with nothing in it isn't
 
 ### Running tests
 
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
-
-- Unit tests, every module: `./gradlew testAndroidHostTest` (on the Android host)
+- Unit tests, every module: `scripts/tandoor test --variant debug --locked` (on the Android host)
 - Style and static checks: `greenlight check` (detekt, ktlint, compose-rules, lint; see docs/testing.md)
 - iOS tests: `./gradlew :app:iosSimulatorArm64AllTest` (unit and Compose UI in one executable)
-- On a connected device (CI runs these on apksim, see docs/testing.md): `./gradlew connectedAndroidDeviceTest` (unit, Compose UI and, in `:app`,
-  integration journeys) and `./gradlew :androidApp:connectedDebugAndroidTest` (end to end on the
-  real `MainActivity`)
+- On a connected device, one module at a time: `scripts/tandoor device-test :home --variant debug --locked` (CI runs
+  them all on apksim, see docs/testing.md)
 
 [docs/testing.md](docs/testing.md) describes the layers: screen-level Compose UI tests, whole-app
 integration journeys against a fake Frigate (`:fake-frigate`), end-to-end tests, and the Android

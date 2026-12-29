@@ -39,9 +39,8 @@ scripts/preview --all                              # everything, before you fini
 - **A compile error, or a preview that throws,** is printed with your file and line; the script exits non-zero.
 - **You changed a Gradle file or a dependency:** the build won't see it until the Tandoor model is updated
   (`docs/tandoor-android.md`, "Updating the model").
-- **If `scripts/preview` itself breaks** (it leans on screenshot-engine internals, so an AGP or engine upgrade can
-  do that), fall back to `PREVIEWS=<words> ./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite`, ~15 s a
-  round, and say so. `scripts/tandoor --with scripts/render-ui-previews.sh OUT_DIR` draws as CI does.
+- **If `scripts/preview` itself breaks** (it leans on screenshot-engine internals, so an engine upgrade can do that),
+  say so, and try `scripts/tandoor --with scripts/render-ui-previews.sh OUT_DIR --only <words>`, which starts afresh as CI does.
 - **Layoutlib draws one frame.** Animations show their first frame, and nothing is clicked or scrolled.
 - **Whole-app flows** are drawn by the JVM journeys (`./gradlew :app:desktopTest --tests '*JourneyTest*'`): every
   step leaves a PNG under `app/build/journeys/<journey>/`. `DesktopLayoutJourneyTest` and `DesktopAppLayoutTest` draw

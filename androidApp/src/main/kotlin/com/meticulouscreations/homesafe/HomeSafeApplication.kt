@@ -17,8 +17,8 @@ import com.meticulouscreations.homesafe.fitness.live.LiveWorkoutPresenter
  * because the application is created before any of that code can run.
  *
  * Also owns the process's Tracing 2.0 driver ([AbstractTraceDriver.Factory] is how the library's
- * profiler receiver finds it). In a `-Phomesafe.tracing=true` build it writes the app graph's
- * binding sections and the app's own to `perfetto_traces/` in the app's no-backup directory;
+ * profiler receiver finds it). In a build with `IN_PROCESS_TRACING` it writes the app's
+ * sections to `perfetto_traces/` in the app's no-backup directory;
  * otherwise nothing makes it and every trace call goes to the library's no-op stub. See
  * docs/perf-tracing.md.
  */

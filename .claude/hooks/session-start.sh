@@ -99,7 +99,7 @@ if missing=$(blocked api.foojay.io cdn.azul.com dl.google.com); then
 elif [ -z "${ANDROID_HOME:-}" ]; then
   note "Gradle: can't build without the Android SDK"
 elif timeout 900 ./gradlew help --quiet >>"$LOG" 2>&1; then
-  note "Gradle: ready (./gradlew testAndroidHostTest; greenlight check for style and lint)"
+  note "Gradle: ready for the desktop app and the shared modules (./gradlew desktopTest); scripts/tandoor builds the Android app"
 else
   note "Gradle: './gradlew help' failed (see $LOG)"
 fi

@@ -87,7 +87,7 @@ class MainActivity : FragmentActivity() {
         val appGraph = graphHolder.graph
         graphHolder.activities.attach(this)
         // BuildConfig.TEST_USERNAME etc. are always empty in release builds (see
-        // androidApp/build.gradle.kts), so this is null there. Gated on the value rather than
+        // androidApp/tandoor.xdl), so this is null there. Gated on the value rather than
         // BuildConfig.DEBUG so the benchmarkRelease variant — release bytecode, not debuggable —
         // can still sign itself in for the Macrobenchmark journeys.
         val debugAutofillCredentials = if (BuildConfig.TEST_USERNAME.isNotBlank()) {

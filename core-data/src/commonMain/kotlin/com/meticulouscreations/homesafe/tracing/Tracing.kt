@@ -8,7 +8,7 @@ const val TRACE_CATEGORY = "com.meticulouscreations.homesafe"
 
 /**
  * Runs [block] inside a trace section called [name]. On Android it is a Tracing 2.0 section,
- * written to the app's in-process Perfetto file when the build traces (`-Phomesafe.tracing=true`)
+ * written to the app's in-process Perfetto file when the build traces (`IN_PROCESS_TRACING`)
  * and a no-op otherwise; iOS has no Tracing 2.0, so there it only runs [block].
  *
  * For a stretch of work on one thread whose cost a system trace can't name: a teardown, a

@@ -10,7 +10,7 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 
-/** The app under test: `targetAppId` from baselineprofile/build.gradle.kts, which follows -PbenchmarkAppIdSuffix. */
+/** The app under test: `targetAppId` from baselineprofile/tandoor.xdl. */
 val PACKAGE_NAME: String = InstrumentationRegistry.getArguments().getString("targetAppId") ?: "com.meticulouscreations.homesafe"
 
 /** The app's one Activity, by class name: the namespace's, whatever the variant's application id. */
@@ -24,12 +24,12 @@ private const val UI_TIMEOUT_MS = 5_000L
 
 /**
  * Gets from the sign-in form to the Home tab. The benchmarkRelease variant carries the local
- * test credentials behind the "Autofill test credentials" button (see androidApp/build.gradle.kts),
+ * test credentials behind the "Autofill test credentials" button (see androidApp/tandoor.xdl),
  * so this is two taps; it then waits for the camera list, which is when Home reports fully drawn.
  */
 fun MacrobenchmarkScope.signInToHome() {
     val autofill = findScrollingDown("Autofill test credentials")
-        ?: error("Sign-in form without the autofill button: build the benchmarkRelease variant with local.credentials.properties present")
+        ?: error("Sign-in form without the autofill button: build it with TEST_SERVER_URL, TEST_USERNAME and TEST_PASSWORD in local.properties")
     autofill.click()
     findScrollingDown("Connect")?.click()
         ?: error("No Connect button")

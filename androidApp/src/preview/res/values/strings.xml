@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Preview builds (-PpreviewBuild=true) install beside release (applicationId ...homesafe.preview), so the launcher label tells them apart. -->
+<!-- Preview builds install beside release (applicationId ...homesafe.preview), so the launcher label tells them apart. -->
 <resources>
     <string name="app_name">HomeSafe Preview</string>
 </resources>

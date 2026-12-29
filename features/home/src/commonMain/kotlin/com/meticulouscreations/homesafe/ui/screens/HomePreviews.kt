@@ -31,11 +31,7 @@ import com.meticulouscreations.homesafe.ui.theme.FrigateTheme
 import com.meticulouscreations.homesafe.viewmodel.CameraTile
 
 /*
- * The Home tab, drawn from fixtures. These are the previews every renderer shares: Android
- * Studio draws them in the editor, `./gradlew :shared:renderPreviews` draws them on the JVM, and
- * :androidApp's screenshot tests draw them through Layoutlib (see docs/ui-previews.md). They are
- * public for that last one, its @PreviewTest functions living in another module; a preview only
- * the JVM renderer and Studio need stays private, as compose-rules prefers.
+ * The Home tab, drawn from fixtures through Layoutlib (see docs/ui-previews.md).
  *
  * No tile has a stream, so no player is composed; the cards show their placeholder and the
  * badge says what it says before a player has reported anything.

@@ -28,8 +28,8 @@ scripts/journeys.sh build                                     # that APK and the
 ```
 
 It reads the committed `tandoor.xdl` files and `tandoor.lock`, not the Gradle files: after changing a
-dependency or another Gradle setting, [update them](docs/tandoor-android.md#updating-the-model) first.
-Desktop and iOS still build with Gradle.
+dependency or another setting, [update them](docs/tandoor-android.md#updating-the-model) first. Gradle
+doesn't know `:androidApp`. It builds desktop and iOS, so the shared modules have both kinds of build file.
 
 ## Wide windows and the desktop
 

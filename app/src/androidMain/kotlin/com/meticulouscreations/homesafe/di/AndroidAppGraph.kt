@@ -9,9 +9,8 @@ import dev.zacsweers.metro.createGraphFactory
 
 /**
  * [AppGraph] on Android. Its factory takes the Tracing 2.0 [Tracer] because Metro's runtime
- * tracing (`-Phomesafe.tracing=true`, see app/build.gradle.kts) writes every binding the graph
- * creates through it, starting with the graph's own construction; without that flag the tracer
- * is unused by generated code.
+ * tracing (docs/perf-tracing.md) writes every binding the graph creates through it, starting with
+ * the graph's own construction. No build turns that on now, so generated code doesn't use it.
  */
 @DependencyGraph(AppScope::class)
 interface AndroidAppGraph : AppGraph {
