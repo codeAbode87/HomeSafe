@@ -66,7 +66,14 @@ def overlay(root, reports, compiler):
 
 
 def verify_lock(original, updated):
-    """Only local compiler pins and their module declaration hashes may change."""
+    """Verify a disposable relock for the local compiler overlay."""
+    # The JVM proof covers the entire imported lock. Relocking must drop
+    # it, while keeping the actual runtime and all classpath orders intact.
+    proof = r"\n\[jvmApplication :fake-frigate\]\n[a-f0-9]{32}\n(?=\n\[)"
+    original, removed = re.subn(proof, "", original)
+    if (removed != 1 or "[jvmApplication " in original or "[jvmApplication " in updated
+            or original.count("\n[runtime :fake-frigate]\n") != 1):
+        raise ValueError("unexpected JVM runtime proof")
     modules = {":" + Path(module).name for module in gate.MODULES}
     for name in modules:
         pin = f"\n[plugin {name} {PLUGIN}]\n{COMPILER}\n"
