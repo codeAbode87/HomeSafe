@@ -73,6 +73,19 @@ class DeviceSources(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "^(Unsupported|Invalid) device test source$"):
                 parse(PATH, data)
 
+    def test_single_line_raw_json_is_one_token(self):
+        def with_literal(value):
+            return SOURCE.replace("example() {}", "example() { val data = " + value + " }").encode()
+
+        for value in ('"""{"label":"Example"}"""', '"""{"rows":[{"latitude":47.5,"name":"}"}]}"""'):
+            self.assertEqual(parse(PATH, with_literal(value))[2], ("example",))
+        for value in ('"""{"label":"$name"}"""', '"""{"label":"${name}"}"""',
+                      '"""{"label":"@Test fun fake() {}"}"""', '"""{"n":\n1}"""',
+                      '""""{"n":1}"""', '"""{"n":1}""""', '"""{"n":1}', '"""not JSON"""',
+                      '"""{"n":invalid}"""', '"""{"n":1}""" @Test fun fake() {}'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                parse(PATH, with_literal(value))
+
     def test_real_inventory_supported_suites(self):
         root = Path(__file__).resolve().parents[2]
         covered = set()
@@ -83,7 +96,7 @@ class DeviceSources(unittest.TestCase):
                 try:
                     suite, cls, methods = parse(path.relative_to(root).as_posix(), data)
                 except ValueError:
-                    continue  # Parameterized and raw-string test files stay on Gradle.
+                    continue  # Parameterized and unsupported test files stay on Gradle.
                 self.assertTrue(cls.rsplit(".", 1)[1] == path.stem)
                 self.assertTrue(methods == tuple(re.findall(r"@Test\s+fun\s+(\w+)\s*\(\s*\)", data.decode())))
                 covered.add(suite)

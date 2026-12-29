@@ -1,4 +1,5 @@
 """Recognize only ordinary, unparameterized Kotlin test declarations for native evidence."""
+import json
 import re
 
 
@@ -10,9 +11,9 @@ SOURCE_PATH = re.compile(
     rf"/kotlin/(com/meticulouscreations/homesafe(?:/{_ID})*)/({_ID}Test)\.kt"
 )
 # Consume each string or comment as one token. An unmatched opener, nested
-# comment or raw string leaves the change with Gradle and Axiom.
+# comment or unsupported raw string leaves the change with Gradle and Axiom.
 _LEXEME = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|"{3}|"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])'|/\*|\*/|["'`]""",
+    r"""//[^\n]*|/\*.*?\*/|"{3}[^\n]*?"{3}|"{3}|"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])'|/\*|\*/|["'`]""",
     re.S,
 )
 _TEST = re.compile(rf"@Test\s+fun\s+({_ID})\s*\(\s*\)\s*(?:\{{|=(?!=))")
@@ -31,7 +32,19 @@ def _mask(match):
     if token.startswith(("//", "/*")):
         _require(token != "/*" and "/*" not in token[2:] and "@Test" not in token)
         return " " + "\n" * token.count("\n")
-    _require(len(token) >= 2 and token[0] in ("'", '"') and token != '"""')
+    if token.startswith('"""'):
+        # Only single-line JSON objects, with neither Kotlin interpolation
+        # nor extra quotes that could shift the closing delimiter.
+        payload = token[3:-3]
+        _require(payload.startswith("{") and payload.endswith("}")
+                 and not match.string.startswith('"', match.end())
+                 and not any(c in payload for c in ("$", "@", "\\")))
+        try:
+            _require(isinstance(json.loads(payload), dict))
+        except (ValueError, RecursionError):
+            raise ValueError("Unsupported device test source") from None
+        return '""'
+    _require(len(token) >= 2 and token[0] in ("'", '"'))
     # Only simple templates. Nested string literals can change where a Kotlin
     # template ends and expose tokens that are still inside the string.
     _require("${" not in re.sub(r"\$\{[a-zA-Z0-9_. *()]+\}", "", token))
