@@ -66,7 +66,8 @@ command still uses Gradle.
 Nines starts the fake on the runner through `fake-frigate/build/install/fake-frigate/bin/fake-frigate`.
 Keep the private runtime under `RUNNER_TEMP` until both plans finish. The headless apksim container uses
 host networking to reach the fake and mounts the APK read-only alongside a writable screenshot directory.
-The workflow uploads the two reports as `model-journeys`.
+Scheduled and manual runs upload both reports as `model-journeys`. Same-repository PRs that change the
+workflow or its preparation scripts run `session` without reading or updating the nightly coverage baseline.
 
 On main, startup-perf runs `smoke` on the optimized benchmark APK before Play. Pull requests from this repository
 also run it when the journey model or its test harness changes. Set `NINES_APK` to an
