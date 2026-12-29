@@ -1,0 +1,110 @@
+"""Exercise the nightly workflow with synthetic config and offline stand-ins."""
+import base64
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
+NIGHT = (WORKFLOWS / "android-lint-nightly.yml").read_text()
+PR = (WORKFLOWS / "tandoor-lint-parity.yml").read_text()
+
+
+def shell(name):
+    step = NIGHT.split("- name: " + name, 1)[1].split("\n      - ", 1)[0]
+    return textwrap.dedent(step.split("        run: |\n", 1)[1])
+
+
+class NightlyLintWorkflow(unittest.TestCase):
+    def test_pin_permissions_order_and_artifact(self):
+        pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", PR).group(1)
+        self.assertIn(f"ENGINE_SHA: {pin}\n", NIGHT)
+        self.assertEqual(NIGHT.count("persist-credentials: false"), 2)
+        self.assertEqual(NIGHT.count("secrets."), 1)
+        self.assertIn("github.repository == 'codeAbode87/HomeSafe' && github.ref == 'refs/heads/main'", NIGHT)
+        self.assertNotIn("pull_request", NIGHT)
+        self.assertNotIn("continue-on-error", NIGHT)
+        order = ('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', 'cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"',
+                 'test "$(git rev-parse HEAD)" = "$ENGINE_SHA"', "python3 tests/install_sdk.py",
+                 "cargo build --target-dir target --locked --release -j 2 -p tandoor", "secrets.GOOGLE_SERVICES_JSON",
+                 "id: lint", "id: gate", "id: parity", "Remove private inputs", "upload-artifact", "Report in an issue")
+        positions = [NIGHT.index(item) for item in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(NIGHT.count("run: ./gradlew :androidApp:lintDebug"), 1)
+        self.assertIn("!cancelled() && steps.lint.outcome != 'skipped'", NIGHT)
+        self.assertIn("--imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml", NIGHT)
+        self.assertIn("if: failure() && github.event_name == 'schedule'", NIGHT)
+        self.assertIn("name: lint-reports\n          path: androidApp/build/reports/lint-results-debug.*\n"
+                      "          retention-days: 14", NIGHT)
+        self.assertEqual(NIGHT.count("upload-artifact"), 1)
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.app = self.root / "app"
+        (self.app / "androidApp").mkdir(parents=True)
+        self.services = self.app / "androidApp/google-services.json"
+        self.scratch = self.root / "nightly-lint"
+        self.env = dict(PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
+                        JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
+
+    def invoke(self, name, **env):
+        return subprocess.run(["bash", "-c", shell(name)], cwd=self.app, text=True, capture_output=True,
+                              env=dict(self.env, **env))
+
+    def test_config_optional_private_and_never_overwritten(self):
+        step = "Write google-services.json"
+        self.assertEqual(self.invoke(step, GOOGLE_SERVICES_JSON="").returncode, 0)
+        self.assertFalse(self.services.exists())
+        value = base64.b64encode(b"synthetic-only").decode()
+        result = self.invoke(step, GOOGLE_SERVICES_JSON=value)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.services.read_bytes(), b"synthetic-only")
+        self.assertEqual(self.services.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(value, result.stdout + result.stderr)
+        self.assertNotEqual(self.invoke(step, GOOGLE_SERVICES_JSON="eA==").returncode, 0)
+        self.assertEqual(self.services.read_bytes(), b"synthetic-only")
+        self.services.unlink()
+        self.assertNotEqual(self.invoke(step, GOOGLE_SERVICES_JSON="!").returncode, 0)
+
+    def test_compare_without_inherited_tokens_and_cleanup_after_failure(self):
+        binary = self.scratch / "tandoor/engine/target/release/python3"
+        binary.parent.mkdir(parents=True)
+        self.services.write_text("synthetic")
+        binary.write_text("""#!/bin/bash
+set -eu
+test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${ORG_GRADLE_PROJECT_fake-}"
+test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s"
+test "$TMPDIR" = "$(dirname "$HOME")/tmp"
+test -d "$TMPDIR"
+test -s androidApp/google-services.json
+exit 17
+""" % self.env["GITHUB_SHA"])
+        binary.chmod(0o700)
+        result = self.invoke("Compare locked", GOOGLE_SERVICES_JSON="unused", GH_TOKEN="unused",
+                             ORG_GRADLE_PROJECT_fake="unused")
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertIn("Remove private inputs and scratch files\n        if: always()", NIGHT)
+        self.assertEqual(self.invoke("Remove private").returncode, 0)
+        self.assertFalse(self.services.exists())
+        self.assertFalse(self.scratch.exists())
+
+    def test_issue_distinguishes_parity_failures_from_findings(self):
+        gh = self.root / "gh"
+        gh.write_text('#!/bin/sh\necho "$*" >> calls\n')
+        gh.chmod(0o700)
+        for lint, gate, parity, findings, expected in (
+                ("success", "success", "failure", "0", "Tandoor comparison failed"),
+                ("success", "failure", "skipped", "4", "lint found what greenlight let through"),
+                ("failure", "failure", "skipped", "", "workflow failed")):
+            result = self.invoke("Report in an issue", LINT=lint, GATE=gate, PARITY=parity,
+                                 FINDINGS=findings, RUN_URL="offline")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = self.app / "calls"
+            self.assertIn("issue create --title Nightly Android lint: " + expected, calls.read_text())
+            calls.unlink()
