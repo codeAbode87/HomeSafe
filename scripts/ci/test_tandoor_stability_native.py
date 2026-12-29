@@ -1,14 +1,19 @@
 """Exercise the disposable stability overlay without network or Android builds."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability_native as native
+from scripts.ci.tandoor_debug_services import synthetic_config
 from scripts.ci.tandoor_stability import MODULES, ROOT
 
 
@@ -59,14 +64,25 @@ class StabilityOverlay(unittest.TestCase):
 
     def test_lock_allows_only_pinned_overlay(self):
         original = (ROOT / "tandoor.lock").read_text()
-        updated = original
+        proof = re.search(r"\n\[jvmApplication :fake-frigate\]\n[^\n]+\n", original).group()
+        updated = original.replace(proof, "")
         for module in MODULES:
             name = ":" + Path(module).name
             updated = re.sub(rf"^({name}(?:@test)?) [a-f0-9]{{16}}$", r"\1 aaaaaaaaaaaaaaaa",
                              updated, flags=re.MULTILINE)
             updated += f"\n[plugin {name} {native.PLUGIN}]\n{native.COMPILER}\n"
         native.verify_lock(original, updated)
-        for broken in (updated.replace(native.COMPILER, "0" * 64, 1),
+        runtime = re.search(r"\[runtime :fake-frigate\]\n(.+?)\n\n", original, re.S).group(1)
+        reordered = "\n".join(reversed(runtime.splitlines()))
+        for bad in (original.replace(proof, ""), original.replace(proof, proof * 2),
+                    original.replace(proof, "\n[jvmApplication :fake-frigate]\ninvalid\n")):
+            with self.assertRaises(ValueError):
+                native.verify_lock(bad, updated)
+        for broken in (updated + proof, updated + proof.replace(":fake-frigate", ":other"),
+                       updated.replace("[runtime :fake-frigate]", "[runtime :other]"),
+                       updated.replace("[runtime :fake-frigate]\n" + runtime,
+                                       "[runtime :fake-frigate]\n" + reordered),
+                       updated.replace(native.COMPILER, "0" * 64, 1),
                        updated.replace("[import]\ndebug", "[import]\nrelease"),
                        updated.replace("library ", "library changed:", 1),
                        updated.replace("[runtime :app debug]", "[runtime :app debug]\n:other"),
@@ -89,29 +105,227 @@ class StabilityOverlay(unittest.TestCase):
                     native.clone(ROOT, self.scratch, sha)
             self.assertIn("--no-local", run.call_args.args[0])
 
+    def test_output_directory_is_independent_and_new(self):
+        output = self.tmp / "output"
+        alias = self.tmp / "alias"
+        alias.symlink_to(self.tmp)
+        self.assertEqual(native.prepare_output(alias / output.name), output)
+        self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+        broken = self.tmp / "broken"
+        broken.symlink_to(self.tmp / "missing")
+        for path in (Path("relative"), output, ROOT / "test-output", broken):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                native.prepare_output(path)
+
+    @patch.object(native.artifacts, "export_apk")
     @patch.object(native.subprocess, "run")
-    def test_strict_flag_and_lock_preserved(self, run):
+    def test_strict_flag_and_lock_preserved(self, run, export):
         (self.scratch / "tandoor.lock").write_bytes(b"fixture")
-        apk = self.scratch / ".tandoor/debug/androidApp/app.apk"
+        apk = self.scratch / native.artifacts.APK
         apk.parent.mkdir(parents=True)
-        with ZipFile(apk, "w") as archive:
-            archive.writestr("AndroidManifest.xml", "manifest")
-            archive.writestr("classes.dex", "dex")
-            archive.writestr("META-INF/CERT.RSA", "signature")
-            archive.writestr("META-INF/other.version", "version")
-        report = dict(ok=True, warnings=[], apk=str(apk))
-        run.return_value.stdout = json.dumps(report)
-        env = {"TANDOOR_STRICT_IMPORT": "1"}
-        result = native.build(self.scratch, env, b"fixture", instrumented=False)
+        report = dict(ok=True, signed=True, warnings=[], apk=str(apk))
+        env = {"TANDOOR_STRICT_IMPORT": ""}
+
+        def execute(*args, **kwargs):
+            with ZipFile(apk, "w") as archive:
+                archive.writestr("AndroidManifest.xml", "manifest")
+                archive.writestr("classes.dex", "dex")
+                archive.writestr("META-INF/CERT.RSA", "signature")
+                archive.writestr("META-INF/other.version", "version")
+            return subprocess.CompletedProcess(args, 0, json.dumps(report))
+
+        run.side_effect = execute
+        result = native.build(self.scratch, env, b"fixture", instrumented=False, output=self.tmp)
         self.assertEqual(set(result), {"classes.dex", "AndroidManifest.xml", "META-INF/other.version"})
         self.assertIn("--locked", run.call_args.args[0])
         self.assertEqual(run.call_args.kwargs["env"]["TANDOOR_STRICT_IMPORT"], "1")
+        self.assertEqual(env["TANDOOR_STRICT_IMPORT"], "")
+        export.assert_called_once_with(self.scratch, apk, self.tmp, run.call_args.kwargs["env"])
+        with self.assertRaisesRegex(ValueError, "pre-existing"):
+            native.build(self.scratch, env, b"fixture", instrumented=False)
+        apk.unlink()
         with self.assertRaisesRegex(ValueError, "lock changed"):
             native.build(self.scratch, env, b"other", instrumented=False)
+        apk.unlink()
+        report["signed"] = False
+        with self.assertRaisesRegex(ValueError, "build failed"):
+            native.build(self.scratch, env, b"fixture", instrumented=False, output=self.tmp)
+        apk.unlink()
+        report["signed"] = True
         report["warnings"] = [{"message": "compiler plugin inputs differ since the comparison"}]
-        run.return_value.stdout = json.dumps(report)
         with self.assertRaisesRegex(ValueError, "import comparison"):
             native.build(self.scratch, env, b"fixture", instrumented=False)
+        native.build(self.scratch, env, b"fixture", instrumented=True, output=self.tmp)
+        self.assertEqual(run.call_args.kwargs["env"], env)
+        export.assert_called_once()
         run.side_effect = subprocess.CalledProcessError(1, ["tandoor"])
         with self.assertRaises(subprocess.CalledProcessError):
             native.build(self.scratch, env, b"fixture", instrumented=True)
+
+    def test_export_order_and_failure_boundaries(self):
+        original = (ROOT / "tandoor.lock").read_bytes()
+        lock = self.scratch / "tandoor.lock"
+        lock.write_bytes(original)
+        events = []
+
+        def clone(source, checkout, sha):
+            self.assertEqual(checkout, checkout.resolve())
+            checkout.mkdir()
+            (checkout / "tandoor.lock").write_bytes(lock.read_bytes())
+
+        def build(checkout, env, expected, *, instrumented, output=None):
+            if not instrumented:
+                (output / "original").touch()
+            else:
+                self.assertIsNone(output)
+            return {}
+
+        def inputs(root, reports, marker):
+            yield "row"
+            events.append("validated")
+
+        def export(reports, output):
+            self.assertEqual(reports, reports.resolve())
+            (output / "reports").mkdir()
+            events.append("reports")
+
+        def compare(rows, comparator, stdlib):
+            self.assertEqual(rows, ["row"])
+            events.append("compare")
+            return 1
+
+        def run(name):
+            return native.main(["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / name)])
+
+        with (patch.object(native.gate, "ROOT", self.scratch), patch.object(native, "clone", clone),
+              patch.object(native, "artifact"), patch.object(native, "build", build),
+              patch.object(native, "overlay"), patch.object(native.subprocess, "run"),
+              patch.object(native, "verify_lock"), patch.object(native.gate, "compare", compare),
+              patch.object(native.artifacts, "export_reports", export)):
+            with patch.object(native.gate, "inputs", inputs):
+                self.assertEqual(run("failed"), 1)
+                self.assertEqual(events, ["validated", "reports", "compare"])
+                self.assertTrue((self.tmp / "failed/original").is_file())
+                self.assertTrue((self.tmp / "failed/reports").is_dir())
+            with patch.object(native.gate, "inputs", side_effect=ValueError("invalid report")):
+                with self.assertRaisesRegex(ValueError, "invalid report"):
+                    run("invalid")
+                self.assertTrue((self.tmp / "invalid/original").is_file())
+                self.assertFalse((self.tmp / "invalid/reports").exists())
+            lock.write_bytes(original.replace(b"[jvmApplication :fake-frigate]", b"[other]"))
+            with self.assertRaisesRegex(ValueError, "JVM runtime proof"):
+                run("missing-proof")
+            self.assertFalse((self.tmp / "missing-proof/original").exists())
+
+    def test_private_delivery_uses_a_separate_unconfigured_analysis_tree(self):
+        names = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "*.xdl", "tandoor.lock", "*/tandoor.lock"], cwd=ROOT
+        ).decode().split("\0")
+        files = {name: (ROOT / name).read_bytes() for name in names if name}
+        source = self.tmp / "services"
+        config = Path("androidApp/google-services.json")
+        (source / "androidApp").mkdir(parents=True)
+        sample = synthetic_config()
+        release_only = dict(sample, client=sample["client"][:1])
+        events = []
+
+        def clone(root, checkout, sha):
+            for name, contents in files.items():
+                path = checkout / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(contents)
+            events.append(("clone", checkout))
+
+        def build(checkout, env, expected, *, instrumented, output=None):
+            self.assertEqual(expected, (checkout / "tandoor.lock").read_bytes())
+            self.assertNotIn("PRIVATE_TEST", env)
+            self.assertNotIn("PRIVATE_TEST", os.environ)
+            self.assertEqual(env["TANDOOR_CACHE"], "off")
+            print("private diagnostic")
+            if instrumented:
+                self.assertIsNone(output)
+                self.assertFalse(events[0][1].exists())
+                self.assertNotEqual(events[0][1], checkout)
+                self.assertFalse((checkout / config).exists())
+                self.assertEqual(expected, files["tandoor.lock"])
+                events.append(("analysis", checkout))
+            else:
+                self.assertEqual((checkout / config).exists(), mode in ("debug", "failure"))
+                self.assertEqual(expected != files["tandoor.lock"], mode in ("debug", "failure"))
+                (output / "original").touch()
+                events.append(("delivery", checkout))
+            return None  # Trying to compare payloads across these builds would fail.
+
+        with (patch.object(native, "clone", clone), patch.object(native, "artifact"),
+              patch.object(native, "build", build), patch.object(native, "verify_lock"),
+              patch.object(native.subprocess, "run"), patch.object(native.gate, "inputs", return_value=["row"]),
+              patch.object(native.gate, "compare", return_value=0), patch.object(native.artifacts, "export_reports"),
+              patch.object(native, "overlay") as overlay, patch.dict(os.environ, PRIVATE_TEST="private diagnostic")):
+            for mode, content in (("absent", None), ("unmatched", release_only), ("debug", sample),
+                                  ("invalid", {}), ("failure", sample)):
+                with self.subTest(mode=mode):
+                    events.clear()
+                    output = self.tmp / mode
+                    if content is not None:
+                        (source / config).write_text(json.dumps(content))
+                    if mode == "failure":
+                        overlay.side_effect = RuntimeError("private diagnostic")
+                    log = io.StringIO()
+                    with redirect_stderr(log), redirect_stdout(log):
+                        code = native.main(["--sha", "a" * 40, "--jars", str(self.tmp),
+                                            "--services-root", str(source), "--output", str(output)])
+                    self.assertNotIn("private diagnostic", log.getvalue())
+                    self.assertEqual(os.environ["PRIVATE_TEST"], "private diagnostic")
+                    self.assertEqual(code, int(mode in ("invalid", "failure")))
+                    self.assertEqual((output / "original").exists(), mode != "invalid")
+                    if mode == "invalid":
+                        self.assertEqual([e for e, _ in events], ["clone"])
+                    elif mode == "failure":
+                        self.assertEqual([e for e, _ in events], ["clone", "delivery", "clone"])
+                    else:
+                        self.assertEqual([e for e, _ in events], ["clone", "delivery", "clone", "analysis"])
+                    self.assertFalse(any(path.exists() for _, path in events))
+                    if content is not None:
+                        self.assertEqual((source / config).read_text(), json.dumps(content))
+
+    def test_private_delivery_requires_separate_output(self):
+        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--services-root", str(self.scratch)]
+        with patch.object(native, "run") as run, redirect_stderr(io.StringIO()):
+            self.assertEqual(native.main(args), 1)
+            self.assertEqual(native.main([*args, "--output", str(self.scratch / "inside")]), 1)
+            run.assert_not_called()
+
+    def test_no_tracked_configuration_in_either_clone(self):
+        with patch.object(native, "clone"):
+            for name in (*native.FORBIDDEN_CHECKOUT_ENTRIES, "androidApp/src/debug/google-services.json"):
+                path = self.scratch / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unexpected tracked"):
+                    native.checked_clone(self.scratch, "a" * 40)
+                path.unlink()
+
+    def test_private_child_environment_and_streams(self):
+        script = """
+import os, subprocess, sys
+from scripts.ci.tandoor_stability_native import private_process
+before = os.environ.copy()
+try:
+    with private_process():
+        assert os.environ.get("PRIVATE_TEST") is None
+        assert os.environ.get("JAVA_TOOL_OPTIONS") != before["JAVA_TOOL_OPTIONS"]
+        assert os.environ["HOME"] != before["HOME"]
+        print("private diagnostic")
+        subprocess.run([sys.executable, "-c", "import os; os.write(1, b'private'); os.write(2, b'private')"],
+                       check=True)
+        raise ValueError
+except ValueError:
+    pass
+assert os.environ == before
+print("restored")
+"""
+        result = subprocess.run([sys.executable, "-B", "-c", script], cwd=ROOT, capture_output=True, text=True,
+                                env={"HOME": str(self.tmp), "PATH": os.environ["PATH"], "PRIVATE_TEST": "fixture",
+                                     "JAVA_TOOL_OPTIONS": "fixture", "PYTHONDONTWRITEBYTECODE": "1"}, check=True)
+        self.assertEqual(result.stdout, "restored\n")
+        self.assertEqual(result.stderr, "")

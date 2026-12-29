@@ -1,6 +1,7 @@
 """Small fixtures for the native lint handoff. No Android SDK or Gradle required."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -44,6 +45,9 @@ class GreenlightGate(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.report))
             self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
                                             "--require-imports", "--import-lint"])
+            self.assertIsNone(kwargs["env"])
+            self.assertIsNone(kwargs["stdout"])
+            self.assertIsNone(kwargs["stderr"])
             issues = ET.parse(self.root / command[-1]).getroot()
             self.assertEqual([e.get("id") for e in issues], ["UnsafeOptInUsageError"])
             self.assertEqual(issues[0][0].attrib, {"file": "app/src/A.kt", "line": "42"})
@@ -51,6 +55,96 @@ class GreenlightGate(unittest.TestCase):
 
         with patch.object(subprocess, "run", side_effect=run), self.assertRaises(subprocess.CalledProcessError):
             lint.gate(self.root)
+
+    def test_quiet_report_is_private_and_removed_after_success_or_failure(self):
+        merged = lint.collect(self.root, self.report)
+        output = self.root / ".tandoor"
+        env = {"PATH": "/isolated/bin"}
+
+        def check(command, **kwargs):
+            self.assertEqual(kwargs, dict(cwd=self.root, env=env, check=True,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
+                                            "--require-imports", "--import-lint"])
+            report = self.root / command[-1]
+            self.assertEqual(report.parent.parent, output)
+            self.assertEqual(report.resolve(), report)
+            self.assertEqual(report.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(report.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(ET.tostring(ET.parse(report).getroot()), ET.tostring(merged))
+            if failed:
+                raise subprocess.CalledProcessError(1, command)
+
+        for failed in (False, True):
+            with patch.object(subprocess, "run", side_effect=check) as run:
+                if failed:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        lint.gate_report(self.root, merged, env=env, quiet=True)
+                else:
+                    lint.gate_report(self.root, merged, env=env, quiet=True)
+                run.assert_called_once()
+            self.assertEqual(list(output.iterdir()), [output / "debug"])
+
+    @unittest.skipUnless(shutil.which("greenlight"), "Greenlight is not installed")
+    def test_real_quiet_import_policy_and_cleanup(self):
+        source = self.root / "app/src/main/java/com/example/Fixture.kt"
+        source.parent.mkdir(parents=True)
+        source.write_text("package com.example\nclass Fixture\n")
+        config = self.root / "greenlight.toml"
+        config.write_text("[lint]\nmin-sdk = 33\n")
+        env = {"PATH": str(Path(shutil.which("greenlight")).parent), "HOME": str(self.root)}
+        output = self.root / ".tandoor"
+
+        def check():
+            try:
+                lint.gate_report(self.root, merged, env=env, quiet=True)
+            finally:
+                self.assertEqual(list(output.iterdir()), [output / "debug"])
+
+        merged = lint.collect(self.root, self.report)
+        check()
+        self.lib.write_text(f'<issues><issue id="NewApi" severity="Warning" message="Fixture warning">'
+                            f'<location file="{source}" line="2" column="1"/></issue></issues>')
+        merged = lint.collect(self.root, self.report)
+        check()  # Greenlight 0.6.0 permits imported warnings.
+        # collect() blocks errors upstream. Exercise the importer directly too.
+        merged[0].set("severity", "Error")
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            check()
+        self.assertEqual(error.exception.returncode, 1)
+        merged = ET.Element("issues", format="6")
+        config.write_text("[lint\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            check()
+
+    def test_rejects_redirected_directory_before_running_tools(self):
+        merged = lint.collect(self.root, self.report)
+        directory = self.root / ".tandoor"
+        moved = directory.rename(self.root / "moved")
+        directory.symlink_to(moved, target_is_directory=True)
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                lint.gate_report(self.root, merged)
+            with self.assertRaises(ValueError):
+                lint.gate(self.root)
+            run.assert_not_called()
+        self.assertEqual(list(moved.iterdir()), [moved / "debug"])
+
+    def test_quiet_mode_never_inherits_environment(self):
+        merged = lint.collect(self.root, self.report)
+        with patch.object(subprocess, "run") as run:
+            for env in (None, {}, {"PATH": ""}):
+                with self.assertRaises(ValueError):
+                    lint.gate_report(self.root, merged, env=env, quiet=True)
+            run.assert_not_called()
+
+    def test_serialization_failure_cleans_private_directory(self):
+        output = self.root / ".tandoor"
+        with patch.object(ET.ElementTree, "write", side_effect=OSError), patch.object(subprocess, "run") as run:
+            with self.assertRaises(OSError):
+                lint.gate_report(self.root, lint.collect(self.root, self.report))
+            run.assert_not_called()
+        self.assertEqual(list(output.iterdir()), [output / "debug"])
 
     def test_rejects_incomplete_or_duplicate_modules_and_cross_module_paths(self):
         rows = self.report["reports"]

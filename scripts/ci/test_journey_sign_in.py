@@ -27,6 +27,65 @@ class JourneySignInTest(unittest.TestCase):
                     perform(device, model.scene.start[0], model, {}, {})
                     send.assert_called_once_with("permission grant ACCESS_LOCAL_NETWORK")
 
+    def test_session_focus_survives_keyboard_resize_on_both_sign_ins(self):
+        model = load_model(str(ROOT / "journeys/session.yaml"))
+        edges = {edge.id: edge for edge in model.edges}
+        self.assertEqual((edges["lose_process"].src, edges["lose_process"].dst), ("settings", "locked"))
+        self.assertEqual(edges["lose_process"].do[0].args["command"], "process-death")
+        for edge, start, username, password in (
+            ("submit_with_keyboard", "signed_out", "admin", "correct-horse"),
+            ("switch_accounts", "locked", "viewer", "just-looking"),
+        ):
+            with self.subTest(edge=edge):
+                plan = edges[edge]
+                self.assertEqual((plan.src, plan.dst), (start, "home"))
+                self.assertEqual(plan.do[-1].args["timeout_ms"], 30000)
+                self.assertEqual(plan.do[-1].args["present"].id, "home_feed")
+                fields = ("sign_in_server_url", "sign_in_username", "sign_in_password", "sign_in_connect")
+                device = ApksimDevice()
+                focus = None
+                keyboard = False
+                events = []
+
+                def layout():
+                    if focus == "sign_in_connect":
+                        return screen("home_feed")
+                    # A tap sampled before the keyboard opened would now hit a different field.
+                    top = 0 if keyboard else 200
+                    return Screen("MainActivity", [UiNode(0, "View", rid, "cv",
+                                  (0, top + n * 100, 100, top + (n + 1) * 100))
+                                  for n, rid in enumerate(fields)])
+
+                def send(command):
+                    nonlocal focus, keyboard
+                    verb, _, value = command.partition(" ")
+                    if verb == "tap":
+                        point = tuple(map(int, value.split()))
+                        focus = next(n.rid for n in layout().nodes if n.centre() == point)
+                        events.append(("tap", focus))
+                    elif verb == "keyboard":
+                        keyboard = value in ("soft on", "show")
+                        events.append((value, focus))
+                    elif verb == "type":
+                        events.append(("type", focus, value, keyboard))
+                    else:
+                        self.assertEqual(verb, "key")
+                    return "ok"
+
+                with patch.object(device, "_send", side_effect=send), patch.object(device, "screen", side_effect=layout), \
+                        patch("nines.runner._sleep"):
+                    for action in plan.do:
+                        perform(device, action, model, {}, {})
+                prefix = []
+                if start == "signed_out":
+                    prefix = [("tap", fields[0]), ("type", fields[0], "http://localhost:8971", False)]
+                self.assertEqual(events, prefix + [
+                    ("tap", fields[1]), ("type", fields[1], username, False),
+                    ("tap", fields[2]), ("soft on", fields[2]), ("show", fields[2]),
+                    ("type", fields[2], password, True), ("hide", fields[2]), ("soft off", fields[2]),
+                    ("tap", fields[3]),
+                ])
+
     def test_sign_in_waits_past_the_loading_shell(self):
         model = load_model(str(ROOT / "journeys/nines.yaml"))
         reconnect = next(edge for edge in model.edges if edge.id == "sign_in.connect")

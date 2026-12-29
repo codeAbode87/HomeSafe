@@ -1,0 +1,208 @@
+# Qualify both nightly modes on one locked build. Only the nightly caller requests reports.
+name: Tandoor nightly device qualification
+
+on:
+  workflow_call:
+    inputs:
+      report:
+        type: boolean
+        default: false
+    outputs:
+      sharded:
+        value: ${{ jobs.qualify.outputs.sharded }}
+      single:
+        value: ${{ jobs.qualify.outputs.single }}
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/device-tests-nightly.yml'
+      - 'scripts/ci/test_tandoor_nightly_report.py'
+      - '.github/workflows/tandoor-nightly.yml'
+      - 'scripts/ci/tandoor_nightly_parity.py'
+      - 'scripts/ci/test_tandoor_nightly_parity.py'
+      - 'scripts/ci/test_tandoor_nightly_workflow.py'
+      - 'scripts/ci/test_nightly_reference.py'
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      sharded: ${{ steps.device.outputs.sharded || 'failure' }}
+      single: ${{ steps.device.outputs.single || 'failure' }}
+    env:
+      ENGINE_SHA: 2f0e06d958e520fa68a50af846f1b04b5dbe5c55
+      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify checkouts and test the nightly adapters
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          python3 -B -m unittest scripts.ci.test_tandoor_device_apks \
+            scripts.ci.test_tandoor_nightly_parity scripts.ci.test_tandoor_nightly_workflow scripts.ci.test_nightly_reference \
+            scripts.ci.test_tandoor_nightly_report
+
+      - name: Prepare pinned tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+          cargo build --target-dir target --locked --release -j 2 -p tandoor
+          docker pull --quiet "$APKSIM_IMAGE"
+
+      - name: Assemble once and compare both nightly runs
+        id: device
+        env:
+          REPORT: ${{ inputs.report && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        working-directory: app
+        run: |
+          set -Eeuo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/nightly.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          phase="checking locked inputs"
+          trap 'echo "::error::Nightly qualification failed while $phase" >&2' ERR
+          mkdir "$scratch/home" "$scratch/tmp"
+          check_model() {
+            git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
+            git ls-files --others -- tandoor.lock tandoor.xdl '**/tandoor.xdl' > "$scratch/extra"
+            test ! -s "$scratch/extra"
+          }
+          staged_apks() {
+            python3 -B - <<'PY'
+          import hashlib
+          from pathlib import Path
+          from scripts.ci.tandoor_device_apks import suites
+
+          root = Path.cwd()
+          modules = suites(root, (root / "tandoor.lock").read_text())
+          app = modules.pop("androidApp") / "build/outputs/apk"
+          expected = {app / "debug/androidApp-debug.apk", app / "androidTest/debug/androidApp-debug-androidTest.apk"}
+          for name, module in modules.items():
+              expected.add(module / f"build/outputs/apk/androidTest/{name}-androidTest.apk")
+          if set(root.glob("**/build/outputs/apk/**/*.apk")) != expected:
+              raise SystemExit("Unexpected staged APK inventory")
+          for apk in sorted(expected):
+              if apk.resolve() != apk or not apk.is_file() or not apk.stat().st_size:
+                  raise SystemExit("Invalid staged APK")
+              digest = hashlib.sha256()
+              with apk.open("rb") as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              print(digest.hexdigest(), apk)
+          PY
+          }
+          check_model
+          phase="assembling device APKs"
+          env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
+            HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
+            JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            python3 -B scripts/ci/tandoor_device_apks.py > "$scratch/build.log" 2>&1
+          phase="checking assembled inputs"
+          check_model
+          staged_apks > "$scratch/original"
+          test -s "$scratch/original"
+
+          # Keep raw logs on this runner. Include both runs even if
+          # tests fail, but never start another mode with changed inputs.
+          status=0
+          run_suite() {
+            local out="$1" key="$2" outcome=success
+            shift 2
+            phase="preparing $out"
+            mkdir "$out"
+            echo "Running $out"
+            env -i PATH="$PATH" HOME="$scratch/home" \
+              scripts/ci/apksim-device-tests.py "$APKSIM_IMAGE" "$out" "$@" \
+              > "$scratch/$out.log" 2>&1 || {
+                echo "::error::Device run failed in $out"
+                outcome=failure
+              }
+            phase="checking inputs after $out"
+            check_model
+            staged_apks > "$scratch/current"
+            cmp -s "$scratch/original" "$scratch/current"
+            # apksim may exit successfully after a retry. Validate each mode
+            # independently so a flake fails that mode and the other still runs.
+            python3 -B - "$out" > "$scratch/$out.check" 2>&1 <<'PY' || outcome=failure
+          from pathlib import Path
+          import sys
+          from scripts.ci.tandoor_nightly_parity import collect, inventory
+
+          folder = Path(sys.argv[1])
+          single = folder.name == "one-process"
+          collect(folder, set(inventory()) - ({"journeys"} if single else set()), single)
+          PY
+            echo "$key=$outcome" >> "$GITHUB_OUTPUT"
+            if [[ "$outcome" != success ]]; then status=1; fi
+            if [[ "$REPORT" == true ]]; then
+              # Preserve failure diagnostics, including reruns. Stage only known
+              # report files outside the mounted checkout, never raw device logs.
+              python3 -B - "$out" <<'PY'
+          from pathlib import Path
+          import os
+          import shutil
+          import sys
+          from scripts.ci.tandoor_nightly_parity import inventory
+
+          source = Path(sys.argv[1])
+          dest = Path(os.environ["RUNNER_TEMP"]) / ("reports-" + source.name)
+          dest.mkdir()
+          files = {"results.json", "summary.md"}
+          for suite in inventory():
+              files.update((f"{suite}.xml", f"{suite}-rerun.xml"))
+          for name in files:
+              path = source / name
+              if path.parent == source and path.is_file() and path.resolve() == path.absolute() and path.stat().st_nlink == 1:
+                  shutil.copyfile(path, dest / path.name)
+          PY
+              echo "${key}_reports=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          run_suite sharded sharded
+          run_suite one-process single --one-process
+          phase="comparing device results"
+          python3 -B scripts/ci/tandoor_nightly_parity.py --sharded sharded --one-process one-process
+          exit "$status"
+
+      - uses: actions/upload-artifact@v7
+        if: >-
+          !cancelled() && inputs.report && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          steps.device.outputs.sharded_reports == 'true'
+        with:
+          name: apksim-results
+          path: ${{ runner.temp }}/reports-sharded/
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v7
+        if: >-
+          !cancelled() && inputs.report && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+          steps.device.outputs.single_reports == 'true'
+        with:
+          name: apksim-results-one-process
+          path: ${{ runner.temp }}/reports-one-process/
+          if-no-files-found: error
+          retention-days: 7
