@@ -44,6 +44,9 @@ class GreenlightGate(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.report))
             self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
                                             "--require-imports", "--import-lint"])
+            self.assertIsNone(kwargs["env"])
+            self.assertIsNone(kwargs["stdout"])
+            self.assertIsNone(kwargs["stderr"])
             issues = ET.parse(self.root / command[-1]).getroot()
             self.assertEqual([e.get("id") for e in issues], ["UnsafeOptInUsageError"])
             self.assertEqual(issues[0][0].attrib, {"file": "app/src/A.kt", "line": "42"})
@@ -51,6 +54,64 @@ class GreenlightGate(unittest.TestCase):
 
         with patch.object(subprocess, "run", side_effect=run), self.assertRaises(subprocess.CalledProcessError):
             lint.gate(self.root)
+
+    def test_quiet_report_is_private_and_removed_after_success_or_failure(self):
+        merged = lint.collect(self.root, self.report)
+        output = self.root / ".tandoor"
+        env = {"PATH": "/isolated/bin"}
+
+        def check(command, **kwargs):
+            self.assertEqual(kwargs, dict(cwd=self.root, env=env, check=True,
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
+                                            "--require-imports", "--import-lint"])
+            report = self.root / command[-1]
+            self.assertEqual(report.parent.parent, output)
+            self.assertEqual(report.resolve(), report)
+            self.assertEqual(report.parent.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(report.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(ET.tostring(ET.parse(report).getroot()), ET.tostring(merged))
+            if failed:
+                raise subprocess.CalledProcessError(1, command)
+
+        for failed in (False, True):
+            with patch.object(subprocess, "run", side_effect=check) as run:
+                if failed:
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        lint.gate_report(self.root, merged, env=env, quiet=True)
+                else:
+                    lint.gate_report(self.root, merged, env=env, quiet=True)
+                run.assert_called_once()
+            self.assertEqual(list(output.iterdir()), [output / "debug"])
+
+    def test_rejects_redirected_directory_before_running_tools(self):
+        merged = lint.collect(self.root, self.report)
+        directory = self.root / ".tandoor"
+        moved = directory.rename(self.root / "moved")
+        directory.symlink_to(moved, target_is_directory=True)
+        with patch.object(subprocess, "run") as run:
+            with self.assertRaises(ValueError):
+                lint.gate_report(self.root, merged)
+            with self.assertRaises(ValueError):
+                lint.gate(self.root)
+            run.assert_not_called()
+        self.assertEqual(list(moved.iterdir()), [moved / "debug"])
+
+    def test_quiet_mode_never_inherits_environment(self):
+        merged = lint.collect(self.root, self.report)
+        with patch.object(subprocess, "run") as run:
+            for env in (None, {}, {"PATH": ""}):
+                with self.assertRaises(ValueError):
+                    lint.gate_report(self.root, merged, env=env, quiet=True)
+            run.assert_not_called()
+
+    def test_serialization_failure_cleans_private_directory(self):
+        output = self.root / ".tandoor"
+        with patch.object(ET.ElementTree, "write", side_effect=OSError), patch.object(subprocess, "run") as run:
+            with self.assertRaises(OSError):
+                lint.gate_report(self.root, lint.collect(self.root, self.report))
+            run.assert_not_called()
+        self.assertEqual(list(output.iterdir()), [output / "debug"])
 
     def test_rejects_incomplete_or_duplicate_modules_and_cross_module_paths(self):
         rows = self.report["reports"]
