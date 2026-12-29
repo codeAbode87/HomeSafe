@@ -13,10 +13,10 @@ When `main` didn't move between a pull request's CI run and its merge, the code 
 exactly what that run tested. `ci-green` records the tree (git's hash of every file) it passed on
 as a `ci-green tree` status on the pull request's head. `main`'s run compares it with its own (the
 `already-tested` job, [`scripts/ci/already-tested.sh`](../scripts/ci/already-tested.sh)), and on a
-match it skips the cold-launch comparison and iOS. The Gradle and relay jobs still run, and so do the
-device tests, because a pull request runs only those its change reaches ([testing.md](testing.md)), and
-the benchmark APK build that later pull requests compare against. Any difference, or anything that can't be read, runs
-everything as before.
+match it skips iOS. The Gradle, relay and device jobs still run. Every CI run on `main`
+also requires the [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci) to
+build the benchmark pair, exercise optimized sign-in and compare launches before Play
+publication. If the trees differ or the check cannot read them, iOS runs too.
 
 Nothing here is automatic on a fresh repo — the six secrets below have to exist first, and Play
 itself needs some one-time setup that its API cannot do for you.

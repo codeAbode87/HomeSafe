@@ -50,18 +50,68 @@ and dependencies as needed. A mismatch fails the native job. Other native
 runs, including the standalone push to `main`, stay Gradle-free.
 
 The native workflow runs full suites without publishing or using release
-secrets. The separate [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci)
-uses pinned Tandoor on same-repository PR comparisons and on every push
-or manual CI run on `main`. Gradle supplies the Android models. Eligible
-Kotlin-only edits reuse the verified base model within that pair. Tandoor
-builds both `benchmarkRelease` APKs and the fake Frigate server. A missing
-or invalid base fails the native gate. Fork PRs and manual CI runs outside
-`main` retain Gradle builds. Release signing and Play publishing stay in
-the existing release job.
+secrets. Gradle still supports Axiom selection and recording and the local
+Compose stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the
+locked Tandoor debug build for its required Compose stability gate.
 
-Gradle still supports Axiom selection and recording and the local Compose
-stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the locked
-Tandoor debug build for its required Compose stability gate.
+## Cold-launch benchmark model
+
+The [cold-launch gate](webrtc-live.md#cold-launch-regression-gate-ci) uses
+pinned Tandoor on same-repository PR comparisons and on every push or
+manual CI run on `main`. Each revision supplies its own debug XDL plus
+the [tracked benchmark overlay](../ci/benchmarkRelease). The overlay replaces
+the root, `androidApp` and `baselineprofile` XDL and the lock. Its manifest
+binds the complete model to that revision's debug inputs, reviewed Gradle
+configuration, public test fixture and Tandoor pin. Both `benchmarkRelease`
+APKs build with the lock enforced, Gradle wrappers removed and an empty
+Gradle home. Tandoor also builds the fake Frigate server.
+
+The head must have an overlay for the current engine pin. Both timed APKs
+use that engine. Two base cases require an independent strict Gradle import
+in a separate checkout.
+
+- If full Git history proves the base predates the overlay, the import
+  supplies its model.
+- When upgrading Tandoor, the base overlay must match its own revision’s
+  `startup-perf` workflow pin and inputs exactly. The current engine must
+  reproduce every base XDL file, lock and fixture digest from the import.
+  Any difference blocks the upgrade.
+
+A missing or invalid base or a deleted or stale model fails the gate. Fork PRs
+and manual CI runs outside `main` retain Gradle builds. Release signing
+and Play publishing stay in the existing release job.
+
+On same-repository PRs, [model input changes](../scripts/ci/startup-inputs.py)
+including the overlay, engine pin, loader or regeneration scripts trigger
+the sign-in smoke test and [qualification](../scripts/ci/qualify_startup_model.py).
+Qualification compares every XDL file and the lock against a fresh strict
+import, edits Kotlin in a disposable clone and repeats the import. Restoring
+the tracked model must reproduce that second model and both imports' local
+fixture properties. The normal launch comparison uses the actual revisions.
+
+### Refresh the benchmark overlay
+
+Commit the intended inputs first. For Gradle configuration changes, review
+configuration-time reads before updating `CONFIG_SHA256` in
+[`tandoor_startup_model.py`](../scripts/ci/tandoor_startup_model.py).
+Use clean HomeSafe and Tandoor checkouts, including untracked files.
+Check out the [pinned Tandoor revision](../scripts/ci/tandoor_startup_overlay.py)
+with its binary built at `engine/target/release/tandoor`. Set `JAVA_HOME`
+and `ANDROID_HOME`. From HomeSafe, use absolute paths without symlinks
+and a new output directory outside both repositories.
+
+```sh
+python3 -I -B scripts/ci/regenerate_startup_model.py \
+  --engine /absolute/tandoor --head "$(git rev-parse HEAD)" \
+  --output /absolute/new-output
+diff -ru ci/benchmarkRelease /absolute/new-output
+```
+
+Import online. An offline import with the pinned engine can record `?`
+instead of each library's repository, and generation rejects that lock.
+Review the differences, copy only the generated files into
+`ci/benchmarkRelease/` and commit them for CI qualification.
+Keep local properties and Gradle extraction files out of the overlay.
 
 ## Local Compose stability
 

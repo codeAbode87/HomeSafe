@@ -235,6 +235,34 @@ VERIFICATION = (
 )
 
 
+def model_failure(error):
+    """Reduce the pinned driver's import/check summary to fixed labels."""
+    detail = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ""
+    for stage in ("import", "check"):
+        if not detail.startswith(stage + ": "):
+            continue
+        body = detail[len(stage) + 2:]
+        if re.fullmatch(r"no valid JSON report \(exit=-?[0-9]+\)", body):
+            return [f"{stage}.invalid-report"]
+        if body == "executable not found":
+            return [f"{stage}.missing-executable"]
+        if body == "incomplete comparison":
+            return [f"{stage}.incomplete-comparison"]
+        labels = [f"{stage}.blocked"]
+        summary = re.fullmatch(
+            r"gaps=([0-9]+) order=([0-9]+) errors=\{([^{}\r\n]*)\}(?: failed=\{([^{}\r\n]*)\})?", body)
+        if summary:
+            for kind, count in (("gaps", summary[1]), ("order", summary[2])):
+                if count.strip("0"):
+                    labels.append(f"{stage}.{kind}")
+            for kind, allowed, counter in (("error", ERRORS, summary[3]), ("step", STEPS, summary[4])):
+                entries = (counter or "").split(", ")
+                labels += [f"{stage}.{kind}.{label}" for label in allowed
+                           if any(re.fullmatch(rf"'{label}': [1-9][0-9]*", entry) for entry in entries)]
+        return labels
+    return ["model.blocked"]
+
+
 def verification_category(error):
     if len(error.args) == 1 and type(error.args[0]) is str:
         detail = error.args[0]

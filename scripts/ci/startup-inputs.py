@@ -3,6 +3,7 @@
 
     startup-inputs.py <base>       false if the complete diff from <base> cannot change either
                                    benchmark APK, so there is nothing to compare; otherwise true
+    startup-inputs.py --model <base> <head>  whether to qualify the tracked benchmark model
     startup-inputs.py --smoke <base>  whether the optimized sign-in journey or its harness changed
     startup-inputs.py --apk <rev>  a hash of every file of <rev> that can reach its benchmark APK:
                                    commits with the same hash build the same APK, given the same
@@ -32,35 +33,46 @@ WORKFLOW = b".github/workflows/ci.yml"
 
 
 def reaches_benchmark(path):
-    return (
+    return reaches_model(path) or (
         path not in (b"README.md", b"AGENTS.md", b"CLAUDE.md")
         and not path.startswith((b"docs/", b"relay/"))
         and not NON_BENCHMARK_SOURCE.match(path)
     )
 
 
-def reaches_smoke(path):
-    if path in (b"scripts/ci/startup-ffmpeg.sh", b"scripts/ci/test_tandoor_startup_ffmpeg.py"):
-        return True
+def reaches_model(path):
+    # Include every configuration input reviewed in tandoor_startup_model.configuration,
+    # the debug model the overlay extends, and the workflow pin and fixture.
+    parts = path.split(b"/")
     return (
-        path.startswith(b"journeys/") and path.endswith(b".yaml")
-        or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
-        or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-build.sh",
-                    b"scripts/ci/startup-inputs.py", WORKFLOW, b"scripts/ci/tandoor_startup.py",
-                    b"scripts/ci/tandoor_startup_server.py", b"scripts/ci/tandoor_benchmark_server.py",
-                    b"scripts/ci/test_tandoor_startup_server.py",
-                    b"scripts/ci/tandoor_startup_model.py", b"scripts/ci/tandoor_startup_snapshot.py",
-                    b"scripts/ci/test_tandoor_startup_model.py", b"scripts/ci/test_tandoor_startup_snapshot.py",
-                    b"scripts/ci/qualify_startup_model.py", b"scripts/ci/test_tandoor_startup_qualification.py",
-                    b"scripts/ci/test_tandoor_startup.py", b"scripts/ci/test_tandoor_startup_workflow.py")
+        path == WORKFLOW or path.startswith(b"ci/benchmarkRelease/")
+        or parts[-1] in (b"gradlew", b"gradlew.bat", b"gradle.properties", b".gitattributes",
+                         b"compose_stability_config.conf", b"tandoor.lock", b"tandoor.xdl",
+                         b"AndroidManifest.xml", b"debug-signing.ks", b"google-services.json")
+        or path.endswith((b".gradle", b".kts", b".versions.toml"))
+        or any(part in (b"gradle", b"buildSrc", b"build-logic") for part in parts)
+        or path.startswith((b"scripts/ci/tandoor_startup", b"scripts/ci/test_tandoor_startup"))
+        or path in (b"scripts/ci/qualify_startup_model.py", b"scripts/ci/regenerate_startup_model.py",
+                    b"scripts/ci/startup-inputs.py",
+                    b"scripts/ci/startup-build.sh", b"scripts/ci/test_startup_inputs.py")
     )
 
 
-def needs_benchmark(base, matches=reaches_benchmark):
+def reaches_smoke(path):
+    return (
+        reaches_model(path)
+        or path.startswith(b"journeys/") and path.endswith(b".yaml")
+        or path.startswith((b"tools/nines/src/", b"scripts/ci/nines-bin/", b"fake-frigate/src/main/"))
+        or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-ffmpeg.sh",
+                    b"scripts/ci/tandoor_benchmark_server.py")
+    )
+
+
+def needs_benchmark(base, matches=reaches_benchmark, head="HEAD", *, strict=False):
     # Compare the actual merge tree. A rename out of production code must count as a deletion.
     diff = subprocess.run(
-        ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"],
-        stdout=subprocess.PIPE,
+        ["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"],
+        stdout=subprocess.PIPE, check=strict,
     )
     if diff.returncode:
         return True
@@ -82,6 +94,8 @@ def apk_inputs(rev):
 if __name__ == "__main__":
     if sys.argv[1] == "--apk":
         print(apk_inputs(sys.argv[2]))
+    elif sys.argv[1] == "--model":
+        print("true" if needs_benchmark(sys.argv[2], reaches_model, sys.argv[3], strict=True) else "false")
     elif sys.argv[1] == "--smoke":
         print("true" if needs_benchmark(sys.argv[2], reaches_smoke) else "false")
     else:
