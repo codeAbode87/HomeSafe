@@ -246,8 +246,16 @@ and keep the live weather endpoints.
 In a separate copy, the [adapter](../scripts/ci/tandoor_baseline.py)
 uses Gradle to import and check a fresh `nonMinifiedRelease` model with
 synthetic sign-in details. Tandoor builds the profile producer and target
-APKs, checks both against a clean offline rebuild, then runs the generator
-on a fresh headless API 34 emulator. It verifies that the lock and APKs
+APKs and checks both against a clean offline rebuild.
+
+Before starting the emulator, an [independent Gradle build](../scripts/ci/tandoor_baseline_reference.py)
+uses the same commit and weather mode. The comparison checks manifest
+flags, the inventory of non-synthetic HomeSafe classes defined in the APKs
+and the app’s native libraries. These checks do not establish runtime
+equivalence.
+
+The job runs the Tandoor-built generator and target on a fresh headless
+API 34 emulator. It verifies that the lock and APKs
 stay unchanged and that both `baseline-prof.txt` and `startup-prof.txt`
 are byte-identical, as the generator includes the full journey in startup.
 Both must include the activity startup and weather UI entry points.

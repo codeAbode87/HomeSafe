@@ -79,12 +79,18 @@ def run(cwd, env, *args):
     return result.stdout.decode()
 
 
-def snapshot(source, work, env):
+def revision(source, env):
+    sha = run(source, env, "git", "rev-parse", "HEAD").strip()
+    require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid baseline revision")
+    return sha
+
+
+def snapshot(source, work, env, sha):
     root = work / "app"
     root.mkdir()
     # No untracked inputs, Git configuration, existing locks or generated XDL.
     archive = work / "source.tar"
-    subprocess.run(["git", "archive", "--format=tar", "-o", archive, "HEAD"],
+    subprocess.run(["git", "archive", "--format=tar", "-o", archive, sha],
                    cwd=source, env=env, check=True, stderr=subprocess.DEVNULL)
     with tarfile.open(archive) as tar:
         for entry in tar:
@@ -241,10 +247,12 @@ def apk_paths(work, env):
             for key, module in (("apk", "androidApp"), ("testApk", "baselineprofile"))}
 
 
-def inspect_pair(work, env, report):
+def inspect_pair(work, env, report, *, paths=None):
     tools = Path(env["ANDROID_HOME"]) / "build-tools/36.0.0"
     hashes = {}
-    for key, apk in apk_paths(work, env).items():
+    expected = apk_paths(work, env) if paths is None else paths
+    for key in ("apk", "testApk"):
+        apk = expected[key]
         package = APP if key == "apk" else TEST
         require(report[key] == str(apk), "Unexpected APK path")
         hashes[key] = digest(apk)
@@ -284,7 +292,8 @@ def assemble(source, work, *, fixture_weather=False):
     for name in ("tmp", "home"):
         (work / name).mkdir()
     env = environment(work)
-    snapshot(source, work, env)
+    sha = revision(source, env)
+    snapshot(source, work, env, sha)
     root = work / "app"
     if fixture_weather:
         try:
@@ -304,7 +313,8 @@ def assemble(source, work, *, fixture_weather=False):
     rebuilt = inspect_pair(work, clean, engine(work, clean, *args, "--locked", "--offline"))
     require(original == rebuilt and digest(lock) == locked, "Clean replay changed APKs or lock")
     require(weather_evidence(root) == fixture, "Weather changed during qualification")
-    (work / "qualified.json").write_text(json.dumps({"lock": locked, "pair": original, "weather": fixture}))
+    require(revision(source, env) == sha, "Baseline revision changed during qualification")
+    (work / "qualified.json").write_text(json.dumps({"sha": sha, "lock": locked, "pair": original, "weather": fixture}))
     print("Signed APKs matched a clean locked offline build", original)
 
 

@@ -9,6 +9,8 @@ on:
       - 'scripts/ci/test_tandoor_baseline*.py'
       - 'baselineprofile/**'
       - 'features/weather/src/commonMain/**/WeatherApis.kt'
+      - 'scripts/ci/tandoor_benchmark_native.py'
+      - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/tandoor_benchmark_server.py'
       - 'scripts/ci/tandoor_benchmark_smoke.py'
       - 'fake-frigate/src/main/**'
@@ -65,6 +67,7 @@ jobs:
           cd app
           test -s scripts/ci/test_tandoor_baseline.py
           test -s scripts/ci/test_tandoor_baseline_weather.py
+          test -s scripts/ci/test_tandoor_baseline_reference_workflow.py
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
             python3 -B - <<'PY'
           import unittest
@@ -141,6 +144,12 @@ jobs:
             python3 -B scripts/ci/tandoor_baseline.py assemble "$RUNNER_TEMP/baseline-build" "$@"
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
+          df -h "$scratch"
+          # Use the same weather mode for both builds before starting the emulator.
+          echo "Comparing qualification APKs with an independent Gradle build"
+          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
+            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
+            python3 -B scripts/ci/tandoor_baseline_reference.py "$RUNNER_TEMP/baseline-build" --sha "$GITHUB_SHA" "$@"
           df -h "$scratch"
 
       # Keep the emulator, servers and producer in a single step with local-only logs.
