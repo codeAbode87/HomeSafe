@@ -54,7 +54,7 @@ class DeviceParity(unittest.TestCase):
             base = Path(module, "build/classes", part, "android/deviceTest")
         path = base / (cls.replace(".", "/") + ".class")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"Private bytecode first second")
+        path.write_bytes(b"\xca\xfe\xba\xbePrivate bytecode first second")
         return path
 
     def save(self):
@@ -254,7 +254,7 @@ class DeviceParity(unittest.TestCase):
             original.write_bytes(b"")
             with self.assertRaises(ValueError):
                 self.export(plan)
-            original.write_bytes(b"restored")
+            original.write_bytes(b"\xca\xfe\xba\xberestored")
             original.rename("old.class")
             with self.assertRaises(ValueError):
                 self.export(plan)

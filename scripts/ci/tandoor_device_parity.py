@@ -12,7 +12,6 @@ import hashlib
 import importlib.util
 import io
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -45,46 +44,8 @@ def inventory():
 
 
 def class_inventory(names, native):
-    # compiled_classes silently overwrites duplicate names. Walk the compiler
-    # roots first so a class must identify exactly one file in exactly one suite.
-    root = Path.cwd().resolve()
-    classes = {}
-
-    def failed(error):
-        raise error
-
-    for name in names:
-        if name == "journeys":
-            continue
-        module = "androidApp" if name == "e2e" else name
-        if native:
-            base = root / ".tandoor/debug" / (module + "@androidTest")
-            folders = [base / part for part in ("kotlin", "javac")]
-        elif name == "e2e":
-            folders = (root / module).glob("build/intermediates/*/debugAndroidTest/*/classes")
-        else:
-            base = root / module if (root / module / "build").is_dir() else root / "features" / module
-            folders = base.glob("build/classes/*/android/deviceTest")
-        for folder in folders:
-            require(not folder.is_symlink())
-            if native and not folder.exists():
-                continue  # A Kotlin-only module may have no javac output.
-            require(folder.resolve(strict=True) == folder and folder.is_dir())
-            for directory, children, files in os.walk(folder, onerror=failed):
-                require(not any((Path(directory) / child).is_symlink() for child in children))
-                for file in files:
-                    if not file.endswith(".class"):
-                        continue
-                    path = Path(directory) / file
-                    require(not path.is_symlink() and path.is_file() and path.stat().st_size)
-                    cls = ".".join(path.relative_to(folder).with_suffix("").parts)
-                    require(cls not in classes)
-                    journey = name == "app" and cls.startswith(runner.JOURNEYS + ".")
-                    classes[cls] = "journeys" if journey else name
-    require(set(classes.values()) == set(names))
-    if not native:
-        require(classes == {cls: suite for cls, (suite, _) in runner.compiled_classes(names).items()})
-    return {digest(cls): suite for cls, suite in classes.items()}
+    classes = runner.strict_compiled_classes(names, native)
+    return {digest(cls): suite for cls, (suite, _) in classes.items()}
 
 
 def filters(names, results):
