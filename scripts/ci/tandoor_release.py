@@ -26,7 +26,8 @@ def decode(name):
 # Only emit our own labels in a fixed order, never exception text or counts.
 ERRORS = (
     "cli", "android-scope", "hot-reload", "compose", "room", "metro", "multiplatform",
-    "processor", "gradle-task", "sources", "signing", "plugin", "classpath", "lock",
+    "processor", "gradle-task", "sources", "signing", "signing-store", "signing-entry",
+    "signing-certificate", "signing-operation", "plugin", "classpath", "lock",
     "strict-import", "gradle", "repository", "dependency", "variant", "other",
 )
 STEPS = (
@@ -75,6 +76,55 @@ def build_candidate(driver, project, signing, lock, original, store):
         if code == "candidate.build" and isinstance(error, driver.Blocked):
             report_build_failure(error)
         raise
+
+
+# qualify() stops at the first mismatch and raises Blocked with a message,
+# sometimes containing counts. Only the fixed labels below may be emitted.
+# Specific checks precede shared terms like DEX and payload.
+VERIFICATION = (
+    ("signer", ("signer", "certificate", "fingerprint", "keytool", "jar signature", "signed jar",
+                "signature block", "meta-inf/manifest.mf", "unsigned manifest", "strong digest")),
+    ("identity", ("identity", "aab package", "versioncode", "versionname", "expected package")),
+    ("manifest", ("manifest",)),
+    ("profile", ("baseline profile", "baseline.prof")),
+    ("r8", ("r8 ", "r8.json", "proguard.map", "configuration.txt", "seeds.txt")),
+    ("dex", (" dex", "class definition")),
+    ("resources", ("resource table", "resource package", "resources.pb")),
+    ("bundle-config", ("bundleconfig.pb",)),
+    ("modules", ("module inventory", "base module")),
+    ("native", ("native ", "native.pb", " abi")),
+    ("assets", ("assets.pb",)),
+    ("services", ("service loader",)),
+    ("dependencies", ("dependencies.pb",)),
+    ("app-metadata", ("app-metadata.properties",)),
+    ("compression", ("zip compression",)),
+    ("payload", ("payload", "zip archive", "zip entries", "missing reference aab", "missing candidate aab")),
+)
+
+
+def verification_category(error):
+    if len(error.args) == 1 and type(error.args[0]) is str:
+        detail = error.args[0]
+        if detail.isascii() and detail.isprintable():
+            detail = detail.lower()
+            for label, markers in VERIFICATION:
+                if any(marker in detail for marker in markers):
+                    return label
+    return "other"
+
+
+def verify_bundles(driver, reference, candidate, **options):
+    try:
+        result = driver.qualify(reference, candidate, **options)
+    except Exception as error:
+        label = verification_category(error) if isinstance(error, driver.Blocked) else "other"
+        print(f"verification.{label}", flush=True)
+        raise
+    if not (type(result) is dict and result.get("ok") is True
+            and type(result.get("checks")) is dict
+            and result["checks"].get("signing_verified_and_pinned") is True):
+        print("verification.invalid-report", flush=True)
+        raise ValueError("comparison blocked")
 
 
 def compare(work):
@@ -157,11 +207,10 @@ def compare(work):
                    RELEASE_STORE_PASSWORD=password, RELEASE_KEY_PASSWORD=key_password)
     candidate = build_candidate(driver, project, signing, lock, original, store)
     print("Verifying both signers, payloads, profiles and R8 reports", flush=True)
-    result = driver.qualify(
-        reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
+    verify_bundles(
+        driver, reference_aab, candidate, expected_cert_sha256=pin, expected_package=package,
         reference_r8=outputs / "mapping/release", candidate_r8=candidate.parent, env=env,
     )
-    require(result["ok"] is True and result["checks"]["signing_verified_and_pinned"] is True)
 
 
 if __name__ == "__main__":
