@@ -522,6 +522,11 @@ jobs:
             scripts/ci
             resources/src/commonMain/composeResources/values
             resources/src/commonMain/composeResources/values-es
+            androidApp/src/main/res/values
+            androidApp/src/main/res/values-es
+            androidApp/src/debug/res/values
+            shared/src/androidMain/res/values
+            shared/src/androidMain/res/values-es
             androidApp/src/androidTest/kotlin
             app/src/androidDeviceTest/kotlin
             core-data/src/androidDeviceTest/kotlin
