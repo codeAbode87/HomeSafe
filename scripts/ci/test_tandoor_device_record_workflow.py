@@ -141,6 +141,7 @@ esac
             self.assertIn("continue-on-error: true", block)
         self.assertIn("steps.recording.outcome == 'success' || steps.baseline.outputs.cache-hit == 'true'", REPLAY)
         self.assertIn("continue-on-error: ${{ steps.recording.outcome != 'success' }}", REPLAY)
+        self.assertIn("RECORDED: ${{ steps.recording.outcome == 'success' }}", REPLAY)
         self.assertIn("steps.replay.outcome == 'failure'", NATIVE)
         self.assertIn("if: always()", step(NATIVE, "Remove temporary device baseline"))
 
@@ -150,23 +151,42 @@ esac
         self.tool("python3", """
 case "$*" in
   "-B -m scripts.ci.tandoor_device_cache replay "*)
-    [[ "$5" == --cache && "$7" == --sha && "$8" == "$BASE_SHA" && "$9" == --out ]]
-    if [[ "$CACHE_HIT" == true ]]; then
-        test "$6" = "$GITHUB_WORKSPACE/native-device-cache"
+    test "$5" = --cache
+    test "$7" = --sha
+    test "$9" = --out
+    test ! -e "${10}"
+    if test "$6" = "$GITHUB_WORKSPACE/native-device-cache"; then
+        test "$CACHE_HIT" = true
         test "$8" = "$PARENT"
+        test "${10##*/}" = plan
+        if test -f incompatible; then
+            # A stale partial plan must never be consumed by the fallback.
+            mkdir "${10}"
+            touch "${10}/stale"
+            exit 2
+        fi
+        if test -f corrupt; then exit 1; fi
     else
         test "$6" = "$RUNNER_TEMP/native-device-local"
         test "$8" = "$GITHUB_SHA"
+        if test "$CACHE_HIT" = true; then
+            test "$RECORDED" = true
+            test "${10##*/}" = local-plan
+            test -f "${10%/*}/plan/stale"
+            touch retried
+        fi
+        if test -f fail-local; then exit 2; fi
     fi
-    test ! -e "${10}"
-    if test -f incompatible; then exit 2; fi
-    if test -f corrupt; then exit 1; fi
     mkdir "${10}"
     touch "${10}/selected.txt" "${10}/suites.tsv" ;;
   "-B scripts/ci/apksim-device-tests.py "*)
     [[ -z "${GITHUB_STEP_SUMMARY-}${APKSIM_INSTRUMENT-}" ]]
     [[ "$4" == "$PWD"/.replay.*/results && "$5" == --isolate-e2e && "$6" == --selected ]]
-    [[ "$7" == "${4%/results}/plan/selected.txt" && "$8" == --suites && "$9" == "${4%/results}/plan/suites.tsv" ]]
+    plan="${4%/results}/plan"
+    if test -f retried; then plan="${4%/results}/local-plan"; fi
+    test "$7" = "$plan/selected.txt"
+    test "$8" = --suites
+    test "$9" = "$plan/suites.tsv"
     test -f "$7" && test -f "$9"
     echo PRIVATE-DATA >&2
     mkdir "$4"
@@ -174,24 +194,36 @@ case "$*" in
     test ! -f fail-selected ;;
   "-B -m scripts.ci.tandoor_device_replay "*)
     [[ "$4" == --plan && -f "$5/selected.txt" && "$6" == --results && -d "$7" ]]
-    [[ "$7" == "${5%/plan}/results" && "$8" == --sha && "$9" == "$GITHUB_SHA" ]]
+    test "$7" = "${5%/*}/results"
+    test "$8" = --sha
+    test "$9" = "$GITHUB_SHA"
+    if test -f retried; then test "${5##*/}" = local-plan; fi
     touch verified
     test ! -f fail-verify ;;
   *) exit 12 ;;
 esac
 """)
-        for mode in ("hit", "local", "wrong-parent", "incompatible", "corrupt", "fail-selected", "fail-verify"):
+        for mode in ("hit", "local", "wrong-parent", "incompatible", "corrupt", "fail-selected", "fail-verify",
+                     "retry", "retry-fail-local", "retry-fail-selected", "retry-fail-verify", "local-fail-local"):
             with self.subTest(mode=mode):
-                (self.root / mode).touch()
+                retry = mode.startswith("retry")
+                local = mode.startswith("local")
+                flag = mode.removeprefix("retry-").removeprefix("local-")
+                (self.root / flag).touch()
+                if retry:
+                    (self.root / "incompatible").touch()
                 result = run_script(REPLAY, self.root, **self.env, BASE_SHA="b" * 40,
                                     PARENT=("c" if mode == "wrong-parent" else "b") * 40,
-                                    CACHE_HIT="true" if mode != "local" else "",
+                                    CACHE_HIT="" if local else "true",
+                                    RECORDED="false" if mode == "incompatible" else "true",
                                     APKSIM_INSTRUMENT="forbidden", GITHUB_STEP_SUMMARY="forbidden")
-                self.assertEqual(result.returncode == 0, mode in ("hit", "local", "incompatible"), result.stderr)
-                self.assertIn("Same-build" if mode == "local" else "Cross-build", result.stdout)
-                self.assertEqual((self.root / "selected").exists(), mode in ("hit", "local", "fail-selected", "fail-verify"))
-                self.assertEqual((self.root / "verified").exists(), mode in ("hit", "local", "fail-verify"))
+                self.assertEqual(result.returncode == 0, mode in ("hit", "local", "incompatible", "retry"), result.stderr)
+                self.assertIn("Same-build" if local or retry else "Cross-build", result.stdout)
+                self.assertEqual("unproven" in result.stdout, retry or mode == "incompatible")
+                self.assertEqual((self.root / "retried").exists(), retry)
+                self.assertEqual((self.root / "selected").exists(), flag in ("hit", "local", "retry", "fail-selected", "fail-verify"))
+                self.assertEqual((self.root / "verified").exists(), flag in ("hit", "local", "retry", "fail-verify"))
                 self.assertNotIn("PRIVATE-DATA", result.stdout + result.stderr)
                 self.assertFalse(list(self.root.glob(".replay.*")))
-                for name in ("verified", "selected", mode):
+                for name in ("verified", "selected", "retried", "incompatible", flag):
                     (self.root / name).unlink(missing_ok=True)

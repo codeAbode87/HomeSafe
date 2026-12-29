@@ -296,6 +296,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CACHE_HIT: ${{ steps.baseline.outputs.cache-hit }}
+          RECORDED: ${{ steps.recording.outcome == 'success' }}
         run: |
           set -euo pipefail
           if [[ "$CACHE_HIT" == true ]]; then
@@ -311,22 +312,28 @@ jobs:
           test "$(axiom --version 2>/dev/null)" = 'axiom 0.14.0'
           scratch="$(mktemp -d "$PWD/.replay.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
+          plan="$scratch/plan"
           python3 -B -m scripts.ci.tandoor_device_cache replay --cache "$cache" \
-            --sha "$BASE_SHA" --out "$scratch/plan" || {
+            --sha "$BASE_SHA" --out "$plan" || {
               status=$?
-              if [[ "$status" == 2 && "$CACHE_HIT" == true ]]; then
-                echo "::notice::Incompatible base inventory. No replay, full native run retained."
+              if [[ "$status" != 2 || "$CACHE_HIT" != true ]]; then exit "$status"; fi
+              echo "::notice::Incompatible base inventory. Cross-build replay remains unproven."
+              if [[ "$RECORDED" != true ]]; then
+                echo "No fresh baseline. Full native run retained."
                 exit 0
               fi
-              exit "$status"
+              echo "Same-build shadow replay against the fresh recording"
+              plan="$scratch/local-plan"
+              python3 -B -m scripts.ci.tandoor_device_cache replay --cache "$RUNNER_TEMP/native-device-local" \
+                --sha "$GITHUB_SHA" --out "$plan"
             }
           if ! env -i PATH="$PATH" HOME="$HOME" python3 -B scripts/ci/apksim-device-tests.py \
             ghcr.io/aglose/apksim:0.104.0 "$scratch/results" --isolate-e2e \
-            --selected "$scratch/plan/selected.txt" --suites "$scratch/plan/suites.tsv" >/dev/null 2>&1; then
+            --selected "$plan/selected.txt" --suites "$plan/suites.tsv" >/dev/null 2>&1; then
             echo "::warning::Private selected execution failed. The full native run remains authoritative."
             exit 1
           fi
-          python3 -B -m scripts.ci.tandoor_device_replay --plan "$scratch/plan" \
+          python3 -B -m scripts.ci.tandoor_device_replay --plan "$plan" \
             --results "$scratch/results" --sha "$GITHUB_SHA"
 
       - name: Report unverified native device selection
