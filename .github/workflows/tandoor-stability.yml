@@ -2,9 +2,21 @@ name: Native Compose stability comparison
 
 on:
   workflow_dispatch:
+    inputs:
+      no_services:
+        description: Run the original stability check without synthetic Google Services
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/tandoor-stability.yml'
+      - 'scripts/ci/tandoor_debug_delivery.py'
+      - 'scripts/ci/test_tandoor_debug_delivery.py'
+      - 'scripts/ci/tandoor_debug_services.py'
+      - 'scripts/ci/test_tandoor_debug_services.py'
+      - 'scripts/ci/tandoor_services_*.py'
+      - 'scripts/ci/test_tandoor_services_*.py'
+      - 'scripts/ci/tandoor_services_overlay.json'
       - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/tandoor_stability*.py'
       - 'scripts/ci/tandoor_stability/**'
@@ -31,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 2c09ccd2e65023678dd97c72a38784756e2cce1b
+      ENGINE_SHA: 944833eb9a56f0065c3f29e63f03687d5acecbd1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -67,7 +79,10 @@ jobs:
           PY
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B -m unittest \
             scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
-            scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow
+            scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
+            scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_debug_services \
+            scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_services_locked \
+            scripts.ci.test_tandoor_services_overlay
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine
@@ -77,19 +92,25 @@ jobs:
           cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       # No caches, signing credentials or uploads. Only the original debug APK and reports are staged in runner temp.
-      - name: Verify locked debug, then analyze a disposable plugin overlay
+      - name: Verify locked debug delivery and Compose stability
         working-directory: app
+        env:
+          NO_SERVICES: ${{ inputs.no_services }}
         run: |
           set -euo pipefail
           test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
+          module=scripts.ci.tandoor_debug_delivery
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${NO_SERVICES:-false}" == true ]]; then
+            module=scripts.ci.tandoor_stability_native
+          fi
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
-            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
+            python3 -B -m "$module" --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
               --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
-                echo "Native stability comparison failed"
+                echo "Native debug delivery or stability comparison failed"
                 exit 1
               }
           env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" <<'PYTHON'
