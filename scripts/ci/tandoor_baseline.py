@@ -241,10 +241,12 @@ def apk_paths(work, env):
             for key, module in (("apk", "androidApp"), ("testApk", "baselineprofile"))}
 
 
-def inspect_pair(work, env, report):
+def inspect_pair(work, env, report, *, paths=None):
     tools = Path(env["ANDROID_HOME"]) / "build-tools/36.0.0"
     hashes = {}
-    for key, apk in apk_paths(work, env).items():
+    expected = apk_paths(work, env) if paths is None else paths
+    for key in ("apk", "testApk"):
+        apk = expected[key]
         package = APP if key == "apk" else TEST
         require(report[key] == str(apk), "Unexpected APK path")
         hashes[key] = digest(apk)
