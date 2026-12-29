@@ -25,9 +25,13 @@ def executable(path, text):
 
 
 class StartupWorkflow(unittest.TestCase):
-    def test_only_same_repository_pr_uses_pair_without_gradle_apk_caches(self):
-        self.assertIn("NATIVE_PAIR: ${{ github.event_name == 'pull_request' && "
-                      "github.event.pull_request.head.repo.full_name == github.repository }}", JOB)
+    def test_main_and_same_repository_pr_use_pair_without_gradle_apk_caches(self):
+        self.assertIn("NATIVE_PAIR: ${{ (github.event_name == 'pull_request' && "
+                      "github.event.pull_request.head.repo.full_name == github.repository) || "
+                      "((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && "
+                      "github.ref == 'refs/heads/main') }}", " ".join(JOB.split()))
+        self.assertIn("EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && "
+                      "github.event.pull_request.base.sha || github.event.before }}", JOB)
         self.assertNotIn("already-tested.outputs.skip", JOB)
         self.assertIn("fetch-depth: 0", JOB)
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
@@ -48,7 +52,23 @@ class StartupWorkflow(unittest.TestCase):
             self.assertNotIn("*android-gradle", step)
         self.assertIn('NINES_APK="$PWD/build/startup-perf/head.apk" scripts/journeys.sh smoke', JOB)
         self.assertIn('scripts/ci/startup-perf.py "$APKSIM_IMAGE" build/startup-perf/base.apk build/startup-perf/head.apk', JOB)
-        self.assertIn("github.ref == 'refs/heads/main' || steps.journey.outputs.smoke == 'true'", JOB)
+        smoke = next(s for s in steps if "id: smoke" in s)
+        timing = next(s for s in steps if s.startswith("name: Compare cold launches"))
+        self.assertIn("if: steps.base.outputs.build == 'true' && (github.ref == 'refs/heads/main' "
+                      "|| steps.journey.outputs.smoke == 'true')", smoke)
+        self.assertIn("id: compare", timing)
+        self.assertIn("if: steps.base.outputs.compare == 'true'\n", timing)
+        guard = next(s for s in steps if s.startswith("name: Require both startup checks"))
+        self.assertIn("if: github.ref == 'refs/heads/main' && (steps.native-pair.outcome != 'success' || "
+                      "steps.smoke.outcome != 'success' || steps.compare.outcome != 'success')", guard)
+        self.assertLess(JOB.index("id: compare"), JOB.index("name: Require both startup checks"))
+        blocked = subprocess.run(["bash", "-e", "-c", shell("Require both startup checks")],
+                                 env=self.env, cwd=self.app, capture_output=True)
+        self.assertEqual(blocked.returncode, 1)
+        for step in (pair, smoke, timing, guard):
+            self.assertNotIn("continue-on-error", step)
+        self.assertLess(JOB.index("id: native-pair"), JOB.index("id: smoke"))
+        self.assertLess(JOB.index("id: smoke"), JOB.index("name: Compare cold launches"))
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -76,26 +96,89 @@ class StartupWorkflow(unittest.TestCase):
         self.git("-c", "user.name=CI", "-c", "user.email=ci@example.org", "commit", "-qm", "fixture", cwd=cwd)
         return self.git("rev-parse", "HEAD", cwd=cwd)
 
-    def route(self, event, native, base=None):
+    def route(self, event, native, base=None, *, ref=None, fail=False, head=None):
         for path in ("output", "env"):
             (self.root / path).unlink(missing_ok=True)
-        subprocess.run(["bash", "-e", "-c", shell("Check there is a base")], cwd=self.app, check=True,
-                       stdout=subprocess.PIPE, env=dict(self.env, EVENT_BASE_SHA=base or self.base,
-                       GITHUB_EVENT_NAME=event, GITHUB_REF="refs/heads/main", NATIVE_PAIR=native))
-        return ((self.root / "output").read_text(), (self.root / "env").read_text())
+        if not ref:
+            ref = "refs/pull/123/merge" if event == "pull_request" else "refs/heads/main"
+        env = dict(self.env, EVENT_BASE_SHA=self.base if base is None else base, GITHUB_EVENT_NAME=event,
+                   GITHUB_REF=ref, NATIVE_PAIR=native, GITHUB_SHA=head or self.git("rev-parse", "HEAD"))
+        result = subprocess.run(["bash", "-e", "-c", shell("Check there is a base")], cwd=self.app,
+                                capture_output=True, text=True, env=env)
+        output = self.root / "output"
+        if fail:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertFalse(output.exists() and "build=true" in output.read_text())
+            return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return output.read_text(), (self.root / "env").read_text()
 
-    def test_pr_skips_docs_and_main_retains_its_own_comparison(self):
-        self.commit(self.app / "README.md")
+    def test_pr_skips_docs_but_main_push_and_manual_run_both_build(self):
+        docs = self.commit(self.app / "README.md")
         self.assertIn("build=false", self.route("pull_request", "true")[0])
+        for event in ("push", "workflow_dispatch"):
+            self.assertEqual(self.route(event, "true")[0].splitlines(), ["build=true", "compare=true"])
         self.commit(self.app / "runtime.kt")
-        for event, native in (("pull_request", "true"), ("pull_request", "false"),
-                              ("push", "false"), ("workflow_dispatch", "false")):
+        self.git("update-ref", "refs/remotes/origin/main", docs)
+        for event, native, ref, expected in (
+                ("pull_request", "true", None, self.base),
+                ("pull_request", "false", None, self.base),
+                ("push", "true", None, self.base),
+                ("workflow_dispatch", "true", None, docs),
+                ("workflow_dispatch", "false", "refs/heads/topic", docs)):
             with self.subTest(event=event, native=native):
-                outputs, env = self.route(event, native)
+                outputs, env = self.route(event, native, ref=ref)
                 self.assertEqual(outputs.splitlines(), ["build=true", "compare=true"])
+                self.assertIn("BASE_SHA=" + expected, env.splitlines())
                 for side in ("BASE_APK", "HEAD_APK"):
                     self.assertEqual(f"{side}=" in env, native == "false")
-        self.assertIn("compare=false", self.route("push", "false", "0" * 40)[0])
+
+    def test_native_rejects_invalid_identical_and_unrelated_bases(self):
+        # A root commit cannot supply the parent required by manual main.
+        self.route("workflow_dispatch", "true", fail=True)
+        head = self.commit(self.app / "runtime.kt")
+        unrelated = self.git("-c", "user.name=CI", "-c", "user.email=ci@example.org",
+                             "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+        for event in ("pull_request", "push"):
+            for base in ("", "HEAD^", "0" * 40, "f" * 40, head, unrelated):
+                with self.subTest(event=event, base=base):
+                    self.route(event, "true", base, fail=True)
+        for event in ("pull_request", "push", "workflow_dispatch"):
+            self.route(event, "true", fail=True, head=self.base)
+        # Inject bad manual parent resolutions without replacing the ancestry
+        # checks or the HEAD lookup with a stub.
+        self.env["REAL_GIT"] = shutil.which("git")
+        executable(self.root / "git", """case "$*" in
+  *"HEAD^"*) echo "$PARENT" ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac""")
+        for parent in ("invalid", head, unrelated):
+            self.env["PARENT"] = parent
+            self.route("workflow_dispatch", "true", fail=True)
+
+    def test_native_smoke_and_timings_use_fresh_output_and_propagate_failures(self):
+        output = self.app / "build/startup-perf"
+        output.mkdir(parents=True)
+        for side in ("base", "head"):
+            (output / f"{side}.apk").write_text(side)
+        executable(self.root / "python3", 'test "$1 $2" = "-m pip"')
+        executable(self.root / "docker", 'test "$*" = "pull --quiet $APKSIM_IMAGE"')
+        executable(self.app / "gradlew", 'touch "$RUNNER_TEMP/gradle-ran"; exit 99')
+        executable(self.app / "scripts/journeys.sh", """test "$1" = smoke
+test "$NINES_APK" = "$PWD/build/startup-perf/head.apk"
+test "$(cat "$NINES_APK")" = head
+exit "$STATUS" """)
+        executable(self.app / "scripts/ci/startup-perf.py", """test "$1" = "$APKSIM_IMAGE"
+test "$(cat "$2")" = base
+test "$(cat "$3")" = head
+exit "$STATUS" """)
+        for step in ("Sign in and navigate", "Compare cold launches"):
+            for status in (0, 23):
+                result = subprocess.run(["bash", "-e", "-c", shell(step)], cwd=self.app,
+                                        env=dict(self.env, NATIVE_PAIR="true", APKSIM_IMAGE="fake", STATUS=str(status)),
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, status, result.stderr)
+        self.assertFalse((self.root / "gradle-ran").exists())
 
     def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
         head = self.commit(self.app / "runtime.kt")
