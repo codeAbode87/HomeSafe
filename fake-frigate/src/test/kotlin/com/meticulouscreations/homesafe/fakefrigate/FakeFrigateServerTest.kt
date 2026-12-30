@@ -71,6 +71,15 @@ class FakeFrigateServerTest {
     }
 
     @Test
+    fun theRequestLogIsReadableOverHttpAndLeavesItselfOut() {
+        assertEquals("[]", call("GET", FakeFrigateServer.REQUESTS_PATH).body)
+        call("GET", "/api/config")
+        signIn()
+        assertEquals("[\"GET /api/config\",\"POST /api/login\"]", call("GET", FakeFrigateServer.REQUESTS_PATH).body)
+        assertEquals(2, server.requests.size)
+    }
+
+    @Test
     fun theApiRefusesRequestsWithoutASession() {
         assertEquals(401, call("GET", "/api/config").status)
         assertEquals(401, call("GET", "/api/profile").status)

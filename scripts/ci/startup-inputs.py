@@ -19,7 +19,7 @@ NON_BENCHMARK_SOURCE = re.compile(
     rb"(?:(?:app|shared|core-data|core-model|features/[^/]+|database|icons|kit|resources)/src/"
     rb"(?:commonTest|uiTest|integrationTest|androidDeviceTest|androidHostTest|iosTest|desktopTest|iosMain|desktopMain)"
     rb"|androidApp/src/(?:androidTest|journeysTest)"
-    rb"|fake-frigate/src/test|desktopApp/src|iosApp/iosApp)/"
+    rb"|fake-frigate/src/test|desktopApp/src|iosApp/iosApp(?:UITests)?)/"
 )
 
 WORKFLOW = b".github/workflows/ci.yml"

@@ -10,6 +10,7 @@ actions, with `testTag` only where text or content descriptions can't pick a nod
 | Screen UI | `shared/src/uiTest`, `features/home/src/uiTest` and `app/src/uiTest` for the drawer's apps | One stateless composable from fixtures (`HomeFeed`, `MomentsFeed`, `AlertsSection`, …) | iOS simulator, apksim; `app/src/uiTest` on the JVM too |
 | Integration journeys | `app/src/integrationTest` | The whole app — `App()` on a real `AppGraph` — signed in over HTTP to a fake Frigate | apksim, JVM (desktop) |
 | End to end | `androidApp/src/androidTest` | The installed app's real `MainActivity`: intents, system back, relaunch | apksim |
+| iOS app UI | `iosApp/iosAppUITests` | The installed iOS app, by touch: sign-in with the keyboard, SwiftUI's tab bar, Back, relaunch | iOS simulator |
 | Android CLI journeys | `androidApp/src/journeysTest` | Natural-language journeys an agent runs on a device through the Android CLI | apksim (opt-in, and nightly) |
 
 [apksim](https://github.com/aglose/apksim) runs the Android APKs, Android's own framework and all, as one process on
@@ -24,7 +25,7 @@ the previews Layoutlib draws and the before/after gallery in each pull request. 
 
 ## The fake Frigate (`:fake-frigate`)
 
-The integration journeys, the end-to-end tests and the Android CLI journeys all sign in to
+The integration journeys, the end-to-end tests, the iOS app's UI tests and the Android CLI journeys all sign in to
 `FakeFrigateServer`. It's a Ktor server that implements the part of Frigate's API the app uses:
 
 - Session cookies, config and `config/set`. Writes go back into its state, so a toggle survives a reload.
@@ -49,6 +50,7 @@ Each test sets up its scene through `FakeFrigateState`:
 - Mutate the state to change what the server holds, e.g. `state.edit { failures["/api/stats"] = 500 }` or add
   events while the app runs.
 - `server.requests` and `server.awaitRequest { … }` assert on what the app sent.
+- A test in another process reads that log at `GET /fake/requests`, as a JSON array of `"POST /api/login"` and the like.
 - `server.unhandled` lists anything the app asked for that the fake doesn't model.
 
 Accounts are `admin` / `correct-horse` and the read-only `viewer` / `just-looking`.
@@ -117,7 +119,8 @@ hand) live in `:testing`, which only test source sets depend on.
 | One module on a device (unit, screen UI, integration) | `scripts/tandoor device-test :home --variant debug --locked` |
 | End-to-end on the real `MainActivity` | `scripts/tandoor device-test :androidApp --variant debug --locked --orchestrator` |
 | iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
-| The same on Linux (nightly on CI) | `scripts/ci/ios_on_linux.py` ([below](#the-ios-tests-on-linux)) |
+| The iOS app's UI tests | `scripts/ci/ios_ui_tests.py` ([below](#the-ios-apps-ui-tests)) |
+| The iOS unit tests on Linux (nightly on CI) | `scripts/ci/ios_on_linux.py` ([below](#the-ios-tests-on-linux)) |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
 | Real Android lint (nightly on CI) | `scripts/tandoor lint :androidApp --variant debug --locked` |
@@ -191,6 +194,41 @@ apksim is Android's framework on a desktop JVM. These only an Android device can
   rules.
 - **The system around the app.** Other processes, the launcher, the real permission, notification and biometric UI,
   Play services, Doze and background limits, Bluetooth, GPS and Health Connect are simulated or absent.
+
+### The iOS app's UI tests
+
+`iosApp/iosAppUITests` has a few XCUITest tests that drive the real app on Apple's simulator, signed in to the fake
+Frigate. They cover what only the installed app shows:
+
+- a first launch shows the sign-in form and asks nothing of the server
+- signing in opens Home with the server's cameras
+- each tab opens from SwiftUI's tab bar, with its own page
+- the Back button and the swipe from the left edge both return from a camera to the list
+- a relaunch offers the last server
+
+Everything else belongs in the Kotlin tests, which are faster. The tests need iOS 26, where the app has the native tab bar.
+
+```bash
+./gradlew :fake-frigate:installDist
+xcodebuild build-for-testing -project iosApp/iosApp.xcodeproj -scheme iosApp \
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+scripts/ci/ios_ui_tests.py --out build/ios-ui-tests
+```
+
+[The script](../scripts/ci/ios_ui_tests.py) makes a simulator of its own, starts the server on a free port and runs the
+tests without a window. Afterwards it stops the server and deletes the simulator, also when it is interrupted. Before each
+test it removes the app and installs it again. `--only testName` runs one test, `--repeat 5` runs them all five times, and
+`--device ID` uses a simulator you keep on, which saves its start. From Xcode the tests are skipped, as nothing has started
+the server. The results directory has a picture of every step, the logs and the `.xcresult`.
+
+On CI they run in the iOS job, on the app that the job has just built, and a pull request has to pass them. When one fails,
+the results directory is on the run as an artifact (`ios-ui-tests-…`).
+
+When you add a test:
+
+- Wait for something by name with `waitFor`, never for a length of time.
+- Check for words that no other page has. "Back Yard" is on Home and on Moments, and "Tailscale" is on the sign-in form too.
+- Compose's test tags arrive as accessibility identifiers. The tab bar is SwiftUI's and has only its labels.
 
 ### The iOS tests on Linux
 

@@ -81,7 +81,7 @@ class StartupInputsTest(unittest.TestCase):
         self.assertEqual("false", self.decision())
 
     def test_non_android_sources(self):
-        self.commit("shared/src/iosMain/Bridge.kt", "iosApp/iosApp/App.swift",
+        self.commit("shared/src/iosMain/Bridge.kt", "iosApp/iosApp/App.swift", "iosApp/iosAppUITests/AppUITests.swift",
                     "features/home/src/desktopMain/Player.kt", "desktopApp/src/main/App.kt")
         self.assertEqual("false", self.decision())
 

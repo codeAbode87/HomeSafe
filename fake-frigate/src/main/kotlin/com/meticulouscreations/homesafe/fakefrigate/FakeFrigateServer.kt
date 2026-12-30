@@ -19,8 +19,10 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -157,6 +159,11 @@ class FakeFrigateServer(
     private suspend fun answer(call: ApplicationCall) {
         val method = call.request.httpMethod
         val path = call.request.path()
+        // Not Frigate's: how a test in another process reads [requests]. Not in the log itself.
+        if (path == REQUESTS_PATH && method == HttpMethod.Get) {
+            val asked = JsonArray(log.map { JsonPrimitive("${it.method} ${it.path}") })
+            return call.respondText(asked.toString(), ContentType.Application.Json)
+        }
         val query = call.request.queryParameters.entries().associate { (key, values) -> key to values }
         val body = if (method == HttpMethod.Post || method == HttpMethod.Put) call.receiveText() else ""
         val request = RecordedRequest(method.value, path, query, body)
@@ -475,6 +482,9 @@ class FakeFrigateServer(
     companion object {
         /** Frigate's own session cookie name. */
         const val SESSION_COOKIE = "frigate_token"
+
+        /** Answers [requests] as a JSON array of "METHOD /path", oldest first, with no session needed. */
+        const val REQUESTS_PATH = "/fake/requests"
 
         private const val POLL_MILLIS = 25L
 
