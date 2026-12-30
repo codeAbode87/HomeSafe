@@ -1,16 +1,24 @@
 name: Desktop app
 
 # The Mac app (:desktopApp, see docs/desktop.md): the installable .dmg, built on an Apple-silicon
-# Mac and kept as an artifact of the run, and the app's journeys on the JVM, which draw the
-# desktop's layouts and keep a picture of every step.
+# Mac and kept as an artifact of the run. scripts/mac-app-update.sh installs main's newest.
 #
-# Not part of ci-green: the phones are what ship. This runs beside it on every pull request, so a
-# change that breaks the desktop says so, and on main, so there is always a .dmg of what is there.
+# Not part of ci-green: the phones are what ship. main builds one on every push, so there is always
+# a .dmg of what is there. A pull request builds one only when it changes how it is packaged: in
+# 146 runs on 55 pull requests that changed the app, this job never failed. Whether the desktop
+# still compiles and works is desktop-journeys.yml's to say, on every pull request that could.
 
 on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - .github/workflows/desktop-app.yml
+      - .github/workflows/build-runner.yml
+      - 'desktopApp/**'
+      - '**/*.gradle.kts'
+      - 'gradle/**'
+      - gradle.properties
   workflow_dispatch:
 
 permissions:
@@ -74,49 +82,3 @@ jobs:
           retention-days: 30
           # A .dmg is compressed already.
           compression-level: 0
-
-  journeys:
-    name: Desktop journeys (JVM)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-
-      # Every module's tests on the JVM: the whole app on a real graph, signed in to the fake
-      # Frigate in a phone's shell and a laptop's window alike, the apps beside the sidebar, and
-      # each module's own; and the desktop app's own code compiled.
-      - name: ./gradlew desktopTest :desktopApp:compileKotlin
-        run: ./gradlew desktopTest :desktopApp:compileKotlin --continue --stacktrace
-
-      - uses: actions/cache/restore@v6
-        with:
-          path: build/current-journeys
-          key: desktop-checkpoints-linux-${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-          restore-keys: desktop-checkpoints-linux-
-      - name: Compare the six window sizes with main
-        run: |
-          if test -d build/current-journeys; then mv build/current-journeys build/previous-journeys; fi
-          python3 -m pip install Pillow==11.3.0
-          python3 scripts/ci/journey-images.py
-      - uses: actions/cache/save@v6
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        with:
-          path: build/current-journeys
-          key: desktop-checkpoints-linux-${{ github.sha }}
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: desktop-journeys
-          path: |
-            app/build/journeys/**
-            build/journey-diffs/**
-            */build/reports/tests/desktopTest/**
-            features/*/build/reports/tests/desktopTest/**
-          retention-days: 14

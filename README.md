@@ -28,7 +28,7 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
 - Android app: `scripts/tandoor run :androidApp` builds the debug app, installs it and opens it; see
   [docs/tandoor-android.md](docs/tandoor-android.md)
 - Desktop app: `./gradlew :desktopApp:run`, or `./gradlew :desktopApp:packageDmg` on a Mac for an
-  installable `.dmg`. CI's **Desktop app** workflow builds one on every pull request; see
+  installable `.dmg`. CI's **Desktop app** workflow builds one on every push to `main`; see
   [docs/desktop.md](docs/desktop.md) for installing it.
 - iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
   On iOS 26 the bottom navigation is a native Liquid Glass tab bar over Compose tabs, which needs

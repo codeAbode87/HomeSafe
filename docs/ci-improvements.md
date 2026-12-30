@@ -19,6 +19,18 @@ and change one thing at a time. Move an entry to *Done* with its measured result
 | 9 | Group Dependabot updates and open them at a quiet hour | A change to `dependabot.yml` opened five pull requests at once. #520's jobs then waited up to 18 min for a runner | |
 | 10 | Let a newer commit replace a run that hasn't started publishing | Merges in quick succession each queue the full set | Never cancel an upload in progress |
 
+## What pull requests leave to `main`
+
+Measured on 155 runs of 55 pull requests that changed the app, November and December 2026.
+
+| Check | Result on pull requests | Where it runs now |
+|---|---|---|
+| Cold launch vs base | 13 failures on 4 pull requests, none for a slower start: the test setup, the harness or a new build system broke | `main`, before every Play release. Pull requests that change startup, the build or the harness |
+| Mac app (.dmg) | 146 runs, 0 failures | `main`. Pull requests that change the packaging |
+| Native Compose stability comparison | Repeats the required stability gate | Pull requests that change the build or its scripts |
+| UI previews | Not required. 14 failures, nearly all the same few previews timing out | Pushes that can change a preview |
+| Desktop journeys | Found real failures on 2 pull requests | Every pull request that can break the desktop |
+
 ## Done
 
 | Change | Before | After |

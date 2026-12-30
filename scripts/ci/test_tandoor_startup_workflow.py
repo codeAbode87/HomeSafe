@@ -129,12 +129,15 @@ class StartupWorkflow(unittest.TestCase):
         self.assertIn("build=false", self.route("pull_request")[0])
         for event in ("push", "workflow_dispatch"):
             self.assertEqual(self.route(event)[0].splitlines(), ["build=true", "compare=true"])
+        # An ordinary app change is left to main as well.
         self.commit(self.app / "runtime.kt")
+        self.assertIn("build=false", self.route("pull_request")[0])
+        self.commit(self.app / "tandoor.lock")
         self.git("update-ref", "refs/remotes/origin/main", docs)
         for event, ref, expected in (
                 ("pull_request", None, self.base),
                 ("push", None, self.base),
-                ("workflow_dispatch", None, docs),
+                ("workflow_dispatch", None, self.git("rev-parse", "HEAD^")),
                 ("workflow_dispatch", "refs/heads/topic", docs)):
             with self.subTest(event=event, ref=ref):
                 outputs, env = self.route(event, ref=ref)

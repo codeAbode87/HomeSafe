@@ -1,5 +1,7 @@
 name: Native Compose stability comparison
 
+# The required "Android build and stability gate" in ci.yml checks Compose stability on every pull
+# request. This one repeats it with made-up Google services, so it runs when the build does change.
 on:
   workflow_dispatch:
     inputs:
@@ -18,8 +20,6 @@ on:
       - 'scripts/ci/tandoor_stability*.py'
       - 'scripts/ci/tandoor_stability/**'
       - 'scripts/ci/test_tandoor_stability*.py'
-      # Include new modules and removed baselines even before MODULES is updated.
-      - '**/*.stability'
       - 'compose_stability_config.conf'
       - '**/build.gradle'
       - '**/build.gradle.kts'
@@ -28,8 +28,6 @@ on:
       - 'gradle/libs.versions.toml'
       - '**/tandoor.xdl'
       - 'tandoor.lock'
-      - '**/src/commonMain/**/*.kt'
-      - '**/src/androidMain/**/*.kt'
 
 permissions:
   contents: read
