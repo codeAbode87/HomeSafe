@@ -199,7 +199,10 @@ changes trigger the sign-in smoke test.
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.
-The native gate bypasses the Actions APK cache. A build failure stops the comparison.
+The head APK is always built. The base can be the APK that `main` built and checked for that
+commit, saved in the Actions cache under the commit, the engine and the builder scripts. Only
+`main` saves one, after its whole job passed. Without it, the job builds the base too. A build
+failure stops the comparison.
 
 Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge
 base with `main`. Both APKs run on the same runner.
