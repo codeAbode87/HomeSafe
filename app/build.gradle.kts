@@ -214,6 +214,11 @@ tasks.matching { it.name == "desktopTest" }.configureEach {
     (this as Test).apply {
         val scratch = layout.buildDirectory.dir("desktop-test-data").get().asFile
         doFirst { scratch.deleteRecursively() }
+        // Skia draws every frame of these tests on one core, so one process left the others idle. Gradle deals the
+        // classes out beforehand and takes no more processes than --max-workers: with 8 rather than 4, those that
+        // got the short classes finish early and the slow ones share the cores. DesktopStorage keeps their data apart.
+        // Axiom's recorder writes one file per task, which several processes can't share.
+        maxParallelForks = if (providers.systemProperty("axiom.witness.dir").isPresent) 1 else 8
         systemProperty("homesafe.dataDir", scratch.absolutePath)
         systemProperty("homesafe.preferencesNode", "com/meticulouscreations/homesafe-tests")
         // Where the journeys put what was on screen at each step (saveJourneyScreen).
