@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """What the cold-launch gate (startup-perf in ci.yml) can leave out for a commit.
 
-    startup-inputs.py <base>       false if the complete diff from <base> cannot change either
-                                   benchmark APK, so there is nothing to compare; otherwise true
+    startup-inputs.py <base>       whether a pull request with this diff compares cold launches:
+                                   when it changes how the app is built or started, or the
+                                   comparison itself. main compares them on every push, before it
+                                   publishes to Play, so any other change is checked there
     startup-inputs.py --smoke <base>  whether the optimized sign-in journey or its harness changed
 """
 
@@ -22,13 +24,20 @@ NON_BENCHMARK_SOURCE = re.compile(
 
 WORKFLOW = b".github/workflows/ci.yml"
 
+# What runs before the first frame whatever screen is shown, and what times it.
+STARTUP = re.compile(
+    rb"androidApp/src/(?:main|release)/"
+    rb"|(?:.+/)?di/[^/]+\.kt$"
+    rb"|app/src/commonMain/kotlin/.+/homesafe/App\.kt$"
+    rb"|fake-frigate/src/main/"
+    rb"|scripts/ci/(?:startup-|go2rtc-testsrc\.sh$|apksim$)"
+    rb"|scripts/bench-first-live-pixel\.py$"
+)
 
-def reaches_benchmark(path):
+
+def reaches_startup(path):
     return reaches_model(path) or (
-        path not in (b"README.md", b"AGENTS.md", b"CLAUDE.md")
-        and not path.startswith((b"docs/", b"relay/"))
-        and not NON_BENCHMARK_SOURCE.match(path)
-    )
+        STARTUP.match(path) is not None and not NON_BENCHMARK_SOURCE.match(path))
 
 
 def reaches_model(path):
@@ -55,6 +64,11 @@ def reaches_smoke(path):
         or path in (b"scripts/journeys.sh", b"scripts/ci/apksim", b"scripts/ci/startup-ffmpeg.sh",
                     b"scripts/ci/tandoor_benchmark_server.py")
     )
+
+
+def reaches_benchmark(path):
+    # An empty diff has no path to judge, so it is compared.
+    return not path or reaches_startup(path) or reaches_smoke(path)
 
 
 def needs_benchmark(base, matches=reaches_benchmark):

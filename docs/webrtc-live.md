@@ -157,7 +157,9 @@ Server side — both applied 2026-09-27:
 The `startup-perf` job in ci.yml (part of `ci-green`) builds the base branch's benchmarkRelease app and
 this branch's, and launches both on [apksim](https://github.com/aglose/apksim) in its Linux image, signed
 in to the fake Frigate (`http://localhost:8971`, `admin`) with go2rtc serving ffmpeg test patterns under the
-fake's stream names (`scripts/ci/go2rtc-testsrc.sh`). `scripts/ci/startup-perf.py` times them: 15 runs of each in
+fake's stream names (`scripts/ci/go2rtc-testsrc.sh`). `main` runs it on every push and publishes nothing to Play
+unless it passed. A pull request runs it only when it changes how the app is built or started, or the comparison
+(`scripts/ci/startup-inputs.py`). `scripts/ci/startup-perf.py` times them: 15 runs of each in
 a shuffled order, each a new process with no app data. It ran on an API 34 emulator until December 2026.
 
 | Metric | What it is | Fails over |

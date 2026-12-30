@@ -343,7 +343,9 @@ jobs:
   # loaded on the way. Fails when this branch's median is slower by more than 10% (and more than a
   # per-metric floor) in two batches of runs — see scripts/ci/startup-perf.py and "Cold-launch
   # regression gate" in docs/webrtc-live.md, which also says what this can't see (ART, the GPU, a
-  # phone). On a push to main, the base is the commit main was at before. A run started by hand has
+  # phone). A pull request runs it only when it changes how the app is built or started, or this
+  # comparison (scripts/ci/startup-inputs.py). main always does, and publishes nothing to Play
+  # unless it passed. On a push to main, the base is the commit main was at before. A run started by hand has
   # neither a pull request nor a push to read the base from: on main it is the commit before, on a
   # branch where it left main.
   startup-perf:
@@ -388,7 +390,7 @@ jobs:
           fi
           echo "BASE_SHA=$BASE_SHA" >> "$GITHUB_ENV"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$(python3 scripts/ci/startup-inputs.py "$BASE_SHA")" = false ]; then
-            echo "::notice::No Android runtime or benchmark inputs changed. Skipping the benchmark build and launches."
+            echo "::notice::This does not change how the app is built or started. main compares cold launches after the merge, before publishing."
             echo "compare=false" >> "$GITHUB_OUTPUT"
             echo "build=false" >> "$GITHUB_OUTPUT"
             exit 0

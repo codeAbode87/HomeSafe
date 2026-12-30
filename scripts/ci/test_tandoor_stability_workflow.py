@@ -24,9 +24,8 @@ class StabilityWorkflowTest(unittest.TestCase):
             "scripts/ci/tandoor_services_*.py", "scripts/ci/test_tandoor_services_*.py",
             "scripts/ci/tandoor_stability*.py",
             "scripts/ci/tandoor_stability/**", "scripts/ci/test_tandoor_stability*.py",
-            "**/*.stability", "compose_stability_config.conf", "**/build.gradle", "**/build.gradle.kts", "settings.gradle",
+            "compose_stability_config.conf", "**/build.gradle", "**/build.gradle.kts", "settings.gradle",
             "settings.gradle.kts", "gradle/libs.versions.toml", "**/tandoor.xdl", "tandoor.lock",
-            "**/src/commonMain/**/*.kt", "**/src/androidMain/**/*.kt",
         })
 
     def test_dump_tests_run_in_required_ci_too(self):

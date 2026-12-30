@@ -20,11 +20,32 @@ name: UI previews
 on:
   # Every push to a branch, with or without a pull request: a PR's own pushes arrive here, so
   # there's no `synchronize` trigger to run a second time.
+  # Only when something a preview is drawn from may have changed. The last match decides.
   push:
     branches-ignore: [main]
+    paths: &drawn
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!relay/**'
+      - '!journeys/**'
+      - '!iosApp/**'
+      - '!desktopApp/**'
+      - '!fake-frigate/**'
+      - '!**/src/*Test/**'
+      - '!**/src/iosMain/**'
+      - '!**/src/desktopMain/**'
+      - '!.github/**'
+      - '!scripts/**'
+      - .github/workflows/ui-previews.yml
+      - .github/actions/tandoor-engine/action.yml
+      - scripts/render-ui-previews.sh
+      - scripts/ui_previews.py
+      - scripts/ci/tandoor_previews.py
   # Only for the push that came before the PR existed.
   pull_request:
     types: [opened, reopened]
+    paths: *drawn
   workflow_dispatch:
 
 concurrency:
