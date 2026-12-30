@@ -18,6 +18,8 @@ and change one thing at a time. Move an entry to *Done* with its measured result
 | 8 | Speed up the desktop tests | 15.8 min, still Gradle | See whether Tandoor can run `desktopTest` |
 | 9 | Group Dependabot updates and open them at a quiet hour | A change to `dependabot.yml` opened five pull requests at once. #520's jobs then waited up to 18 min for a runner | |
 | 10 | Let a newer commit replace a run that hasn't started publishing | Merges in quick succession each queue the full set | Never cancel an upload in progress |
+| 11 | Run only the affected tests on pull requests again | Gradle's jobs used Axiomatic to pick tests. `tandoor-native` runs all host tests (194 to 231 s, with the APK build) and all device suites (325 to 345 s) every time | The nightly Axiom jobs already prove Tandoor's selection is right. They pin Axiomatic 0.14.0; 0.17.0 is out |
+| 12 | Make Android lint faster | 472 to 569 s in `tandoor-native`, against 289 to 479 s for most Gradle runs with a saved cache. "Nightly Android lint" repeats it on pull requests that touch it | Keep the same findings |
 
 ## Done
 
