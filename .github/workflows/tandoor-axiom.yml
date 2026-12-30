@@ -26,7 +26,7 @@ jobs:
       TANDOOR_CMDLINE_TOOLS: '24.0'
       TANDOOR_THREADS: '2'
       TANDOOR_HEAP: 3g
-      TANDOOR_REV: d8d5cd6611c770aea4d22d2f15a631f4279a8723
+      TANDOOR_REV: bbcd4f0c838366364b3136e41ec790fce19dfa76
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
