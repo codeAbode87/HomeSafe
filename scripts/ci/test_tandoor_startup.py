@@ -279,6 +279,20 @@ class StartupPair(unittest.TestCase):
                     self.assertEqual({n: mine.read(n) for n in mine.namelist()}, {n: pair.read(n) for n in pair.namelist()})
                 self.assertEqual(built.apks["androidApp"], tandoor_outputs_check.sha256(Path(folder) / "head.apk"))
 
+    def test_the_outputs_check_can_start_from_saved_entries_and_from_nothing_else(self):
+        (self.engine / "fault").write_text("")
+        for name, allowed in (("actions", True), ("seeds", False)):
+            with self.subTest(name), TemporaryDirectory(dir=self.root) as folder, patch.dict(os.environ, self.env, clear=True):
+                self.addCleanup(sys.modules.pop, "homesafe_benchmark", None)
+                store = Path(folder) / "store"
+                (store / name).mkdir(parents=True)
+                make = lambda: tandoor_outputs_check.build_benchmark(
+                    self.app, self.head, Path(folder), store, self.engine, False, False)
+                if allowed:
+                    self.assertIn("androidApp", make().apks)
+                else:
+                    self.assertRaises(ValueError, make)
+
     def test_reusing_the_head_needs_the_same_inputs_and_a_saved_apk(self):
         self.invoke(saved=self.saved(), reuse=True, success=True)
         self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head"])

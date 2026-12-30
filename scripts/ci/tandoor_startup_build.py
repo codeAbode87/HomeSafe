@@ -176,7 +176,7 @@ def build_one(driver, source, sha, work, env, dest, side, other_fixture, known, 
 
 
 def environment(driver, work, engine):
-    """The one set of settings. Its private store starts empty: a caller may put only actions/ entries in it."""
+    """The one set of settings. Its private store may hold only the actions/ entries a caller put there, before or after."""
     # No inherited Gradle credentials or flags.
     settings = {name: os.environ[name] for name in ("PATH", "JAVA_HOME", "ANDROID_HOME") if name in os.environ}
     settings.update(PATH=str(engine / "engine/target/release") + os.pathsep + settings["PATH"], TANDOOR_CMDLINE_TOOLS="24.0")
@@ -186,5 +186,7 @@ def environment(driver, work, engine):
     # With the cache on, a second build in this store can reuse the steps of the first.
     env.update(TANDOOR_THREADS="4", TANDOOR_HEAP="6g", TANDOOR_CACHE="on")
     require(env.get("TANDOOR_STRICT_IMPORT") == "1" and Path(env["TANDOOR_STORE"]) == work / "store")
-    require(not os.path.lexists(work / "store"))
+    store = work / "store"
+    if os.path.lexists(store):
+        require(store.is_dir() and not store.is_symlink() and {path.name for path in store.iterdir()} <= {"actions"})
     return env
