@@ -37,20 +37,27 @@ class StartupWorkflow(unittest.TestCase):
         steps = JOB.split("\n      - ")[1:]
         for gradle in ("setup-gradle@", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)
-        # The one cache: the APK main built from the base commit, saved by main alone.
+        # The one cache: the APK main built from the base's inputs, saved by main alone.
         restore, save = [s for s in steps if "actions/cache" in s]
         self.assertTrue(restore.startswith("uses: actions/cache/restore@"))
         self.assertTrue(save.startswith("uses: actions/cache/save@"))
         self.assertNotIn("restore-keys", restore)
-        key = ("startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ %s }}-${{ env.ENGINE_SHA }}-${{ hashFiles("
-               "'scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}\n")
-        self.assertIn("key: " + key % "env.BASE_SHA", restore)
-        self.assertIn("key: " + key % "github.sha", save + "\n")
+        self.assertIn("id: startup-cache", restore)
+        self.assertIn("BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}", JOB)
+        for step, side in ((restore, "base"), (save, "head")):
+            self.assertIn("key: ${{ steps.inputs.outputs.%s-key }}\n" % side, step + "\n")
+            self.assertIn("steps.inputs.outputs.%s-key != ''" % side, step)
+        identify = next(s for s in steps if "id: inputs" in s)
+        self.assertIn("if: steps.base.outputs.build == 'true'\n", identify)
+        self.assertIn('--base "$BASE_SHA" --head "$GITHUB_SHA"', identify)
+        self.assertLess(JOB.index("actions/setup-java@"), JOB.index("id: inputs"))
+        self.assertLess(JOB.index("id: inputs"), JOB.index("id: startup-cache"))
         for step in (restore, save):
             self.assertIn("path: ${{ runner.temp }}/startup-saved\n", step)
         keep = next(s for s in steps if "id: keep" in s)
         self.assertIn("if: github.ref == 'refs/heads/main' && steps.compare.outcome == 'success'\n", keep)
-        self.assertIn("if: steps.keep.outcome == 'success'\n", save)
+        self.assertIn("steps.keep.outcome == 'success' && ", save)
+        self.assertNotIn("||", save.split("steps.keep.outcome == 'success'")[1].split("(")[0])
         self.assertLess(JOB.index("name: Require both startup checks"), JOB.index("id: keep"))
         engine = next(s for s in steps if "repository: aglose/tandoor" in s)
         self.assertIn("persist-credentials: false", engine)
@@ -222,12 +229,41 @@ exit "$STATUS" """)
                 self.assertEqual(result.returncode, status, result.stderr)
         self.assertFalse((self.root / "gradle-ran").exists())
 
-    def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
+    def test_equal_inputs_get_one_key_from_the_workflow_step(self):
+        for name in ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py"):
+            shutil.copyfile(ROOT / "scripts/ci" / name, self.app / "scripts/ci" / name)
+        (self.root / "java").mkdir()
+        (self.root / "java/release").write_text("21")
+        (self.app / "androidApp").mkdir()
+        (self.app / "androidApp/tandoor.xdl").write_text("model")
+        self.git("add", "-A")
+        base = self.commit(self.app / "gradle.properties")
+        docs = self.commit(self.app / "README.md")
+        app = self.commit(self.app / "runtime.kt")
+        step = JOB.split("id: inputs", 1)[1].split("        run: ", 1)[1].split("\n", 1)[0]
+        keys = []
+        for head in (docs, app):
+            (self.root / "output").unlink(missing_ok=True)
+            subprocess.run(["bash", "-e", "-c", step], cwd=self.app, check=True,
+                           env=dict(self.env, BASE_SHA=base, GITHUB_SHA=head, ENGINE_SHA="a" * 40,
+                                    SDK_PACKAGES="ndk;28", RUNNER_OS="Linux"))
+            keys.append(dict(line.split("=", 1) for line in (self.root / "output").read_text().splitlines()))
+        self.assertTrue(keys[0]["base-key"])
+        self.assertEqual(keys[0]["base-key"], keys[0]["head-key"])
+        self.assertEqual(keys[0]["base-key"], keys[1]["base-key"])
+        self.assertNotIn(keys[1]["head-key"], ("", keys[1]["base-key"]))
+
+    def native_build(self, hit="true", pair_status=0, server_status=0):
+        # Even a partial restore can leave an APK behind. Only an exact hit may use it.
+        saved = self.root / "startup-saved/head.apk"
+        saved.parent.mkdir()
+        saved.write_text("stale")
+        args = ["--saved-base", str(saved)] if hit == "true" else []
         head = self.commit(self.app / "runtime.kt")
         engine = self.app / ".startup-engine-101"
         sdk = engine / "engine/tests/install_sdk.py"
         sdk.parent.mkdir(parents=True)
-        sdk.write_text("# no SDK downloads")
+        sdk.write_text("import sys\nassert sys.argv[1:] == ['ndk;28', 'platform-tools']  # no SDK downloads")
         self.git("init", "-q", cwd=engine)
         pin = self.commit(engine / "pin", cwd=engine)
         for binary in ("llvm-strip", "llvm-objcopy"):
@@ -235,6 +271,19 @@ exit "$STATUS" """)
         # What .github/actions/tandoor-engine leaves behind; this step no longer compiles.
         executable(engine / "engine/target/release/tandoor", ":")
         self.assertNotIn("gradlew", shell("Build both benchmark APKs"))
+        def overlap(side, other, status):
+            return f"""# Neither builder can complete unless the other is already running.
+import time
+Path("{side}-started").touch()
+for _ in range(500):
+    if Path("{other}-started").exists():
+        break
+    time.sleep(0.01)
+assert Path("{other}-started").exists()
+if {status}:
+    sys.exit({status})
+"""
+
         (self.app / "scripts/ci/tandoor_startup_server.py").write_text('''import os, sys
 from pathlib import Path
 assert sys.flags.isolated and sys.dont_write_bytecode
@@ -249,15 +298,14 @@ assert runtime == Path(os.environ["RUNNER_TEMP"]) / "startup-server-101-2"
 for key in ("HOME", "TMPDIR"):
     assert Path(os.environ[key]).is_relative_to(runtime.parent)
     assert not Path(os.environ[key]).is_relative_to(Path.cwd())
-for side in ("base", "head"):
-    assert Path(f"build/startup-perf/{side}.apk").read_text() == side
+%s
 runtime.mkdir(mode=0o700)
 (runtime / "fixture").touch()
 launcher = Path("fake-frigate/build/install/fake-frigate/bin/fake-frigate")
 launcher.parent.mkdir(parents=True)
 launcher.write_text(f'#!/bin/sh\\ntest -f "{runtime}/fixture"\\n')
 launcher.chmod(0o700)
-''' % head)
+''' % (head, overlap("server", "pair", server_status)))
         # Exercise the real discovery glob. Python 3.14 returns 5 for an empty suite.
         (self.app / "scripts/ci/test_tandoor_startup_fixture.py").write_text("""import unittest
 from pathlib import Path
@@ -274,21 +322,36 @@ assert "HOMESAFE_CACHE_PASSWORD" not in os.environ
 assert os.environ["TANDOOR_CMDLINE_TOOLS"] == "24.0"
 assert sys.argv[1:6] == ["--base", %r, "--head", %r, "--engine"]
 engine = Path(sys.argv[6])
-assert sys.argv[7:] == ["--saved-base", str(engine.parents[1] / "startup-saved/head.apk")]
+assert sys.argv[7:] == %r
+%s
 assert engine.is_absolute() and not engine.is_relative_to(Path.cwd())
 assert (engine / "engine/target/release/tandoor").is_file()
 out = Path("build/startup-perf")
 out.mkdir(parents=True)
 for side in ("base", "head"):
     (out / f"{side}.apk").write_text(side)
-''' % (self.base, head))
+''' % (self.base, head, args, overlap("pair", "server", pair_status)))
         result = subprocess.run(["bash", "-c", shell("Build both benchmark APKs")], cwd=self.app,
-                                env=dict(self.env, ENGINE_SHA=pin, BASE_SHA=self.base, GITHUB_SHA=head,
-                                         GITHUB_EVENT_NAME="pull_request"),
-                                text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+                                env=dict(self.env, ENGINE_SHA=pin, SDK_PACKAGES="ndk;28 platform-tools", BASE_SHA=self.base, GITHUB_SHA=head,
+                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit),
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, server_status or pair_status, result.stderr)
         self.assertTrue((self.app / "fixture-tested").is_file())
         self.assertFalse(list(self.root.glob("startup-pair.*")))
+
+    def test_miss_ignores_stale_apk(self):
+        self.native_build(hit="")
+
+    def test_partial_restore_and_failed_server_block_launches(self):
+        self.native_build(hit="false", server_status=19)
+        self.assertTrue((self.app / "build/startup-perf/head.apk").exists())
+
+    def test_failed_pair_still_waits_for_server(self):
+        self.native_build(pair_status=23)
+        self.assertTrue((self.root / "startup-server-101-2/fixture").exists())
+
+    def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
+        self.native_build()
 
         launcher = "fake-frigate/build/install/fake-frigate/bin/fake-frigate"
         self.assertIn(launcher, (ROOT / "journeys/nines.yaml").read_text())

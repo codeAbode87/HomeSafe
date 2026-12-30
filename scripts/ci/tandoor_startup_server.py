@@ -127,7 +127,20 @@ def main(argv=None):
             require(run(source, env, "git", "rev-parse", "HEAD").strip() == args.head.encode())
             stage = "runtime installation"
             install(entries, runtime, launcher)
-    except Exception:
+    except Exception as error:
+        if isinstance(error, subprocess.TimeoutExpired):
+            stage += " (timeout)"
+        elif isinstance(error, subprocess.CalledProcessError) and stage == "locked build":
+            # Keep tool output private, including paths and repository URLs.
+            output = (error.stdout or b"").lower()
+            if error.returncode < 0:
+                stage += " (signal)"
+            elif re.search(rb'"message"\s*:\s*"[^"]*\b(repository|dependency|download)\b', output):
+                stage += " (dependency resolution)"
+            elif re.search(rb'"step"\s*:\s*"[^"]* kotlin"', output):
+                stage += " (Kotlin)"
+            else:
+                stage += " (engine error)"
         print(f"Locked startup server failed during {stage}", file=sys.stderr)
         return 1
     print(f"Verified locked startup server with {len(entries)} runtime JARs")

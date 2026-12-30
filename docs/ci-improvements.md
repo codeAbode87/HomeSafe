@@ -41,5 +41,6 @@ Measured on 155 runs of 55 pull requests that changed the app, November and Dece
 | Compile the engine once per commit instead of in 14 jobs (#520) | about 3 min in each job | a few seconds after the first |
 | Five comparison jobs removed (#520): lint, debug services, benchmark, release fixture, tracked model | 104 runner min | 0 |
 | Delete the caches of closed pull requests (#529) | 10 GB, full | 3.8 GB deleted by the first run |
-| Use the APK `main` built as the cold launch check's base (#529) | both APKs built, 890 s on #526 | not measured yet |
+| Use the APK `main` built as the cold launch check's base (#529) | both APKs built, 890 s on #526 | missed on #534 and #535: a newer merge had cancelled `main`'s run for their base, so nothing was saved |
+| Find that APK by what it is built from instead of by commit, and build once when base and head are the same app | two builds, 1,024 s on #534 | not measured yet. #534, #535 and 23 of `main`'s last 30 commits change no app input |
 | Leave checks that find nothing on pull requests to `main` (#530) | about 114 runner min for an app change, from median job times | about 75, estimated the same way |

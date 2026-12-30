@@ -2,7 +2,8 @@
 
 Each revision builds from its own tracked Tandoor model with the lock enforced.
 The base may instead be the APK that main's run built and checked as its own
-head, when ci.yml restored one for the same commit, engine and builder.
+head, when ci.yml restored one for the same inputs, engine and builder. When
+both revisions have the same inputs and there is no such APK, the head's is both.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -14,13 +15,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 if __package__:
     from .tandoor_benchmark_native import inventory
+    from .tandoor_startup_inputs import fingerprint, prune
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_benchmark_native import inventory
+        from tandoor_startup_inputs import fingerprint, prune
     finally:
         sys.path.pop(0)
 
@@ -65,7 +69,18 @@ class StageError(Exception):
 def stage(side, name):
     try:
         yield
-    except Exception:
+    except Exception as error:
+        # The pinned driver summarizes errors and failed steps as counters.
+        # Emit only known labels, even if the driver's format changes.
+        if name == "locked build" and error.args and isinstance(error.args[0], str):
+            detail = error.args[0]
+            if detail.startswith("build: no valid JSON report"):
+                name += " (missing or invalid report)"
+            elif detail.startswith("build: gaps="):
+                labels = [label for label in ("repository", "dependency", "lock", "ksp", "kotlin",
+                                              "java", "resources", "dex", "r8", "package", "sign")
+                          if f"'{label}': " in detail]
+                name += " (" + (", ".join(labels) or "engine error") + ")"
         raise StageError(f"{side}: {name}") from None
 
 
@@ -117,7 +132,7 @@ def use_benchmark_model(project):
     return model(project)
 
 
-def build_one(driver, source, sha, work, env, dest, side, base_fixture, saved=None):
+def build_one(driver, source, sha, work, env, dest, side, other_fixture, known, saved=None):
     project = work / "project"
     with stage(side, "checkout"):
         git(source, env, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(project))
@@ -126,14 +141,17 @@ def build_one(driver, source, sha, work, env, dest, side, base_fixture, saved=No
     with stage(side, "fixture"):
         # prepare validates the pinned fake login and public debug keystore.
         fixture = driver.prepare(project)
-        require(fixture and (side == "base" or fixture == base_fixture))
+        require(fixture and other_fixture in (None, fixture))
         with (project / "local.properties").open("x") as out:
             out.writelines(f"{name}={value}\n" for name, value in fixture.items())
     with stage(side, "benchmark model"):
         tracked = use_benchmark_model(project)
         env = isolate(project, env)
+        if known:
+            # Nothing outside the fingerprint may reach the build.
+            prune(project)
     if saved is not None:
-        # Main inspected this APK, with its R8 reports, before saving it.
+        # Main's run, or this one for the head, inspected this APK with its R8 reports.
         with stage(side, "saved APK"):
             before = digest(saved)
             require(inventory(saved))
@@ -186,19 +204,30 @@ def build_pair(source, engine, base, head, saved=None):
         require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
         git(source, env, "merge-base", "--is-ancestor", base, head)
+        inputs = {side: fingerprint(source, sha) for side, sha in (("base", base), ("head", head))}
+        sides = [("base", base), ("head", head)]
+        origin = {"base": "saved by main" if saved else "", "head": ""}
+        if saved is None and inputs["head"] is not None and inputs["base"] == inputs["head"]:
+            # One build is both: the base is still checked out and validated.
+            sides.reverse()
+            saved = Path(stage) / "head.apk"
+            origin["base"] = "the head's, built from the same inputs"
         expected = {}
-        base_fixture = None
-        for side, sha in (("base", base), ("head", head)):
+        fixture = None
+        for side, sha in sides:
+            started = time.monotonic()
             with tempfile.TemporaryDirectory(dir=work) as directory:
                 dest = Path(stage) / f"{side}.apk"
-                base_fixture, expected[dest] = build_one(
-                    driver, source, sha, Path(directory), env, dest, side, base_fixture,
-                    saved if side == "base" else None)
+                fixture, expected[dest] = build_one(
+                    driver, source, sha, Path(directory), env, dest, side, fixture,
+                    inputs[side] is not None, saved if side == "base" else None)
+            origin[side] = origin[side] or f"built here in {time.monotonic() - started:.0f} s"
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
         require(set(Path(stage).iterdir()) == set(expected))
         require(all(digest(path) == value for path, value in expected.items()))
         require(build.resolve(strict=True) == build and not os.path.lexists(output))
         Path(stage).rename(output)
+    return origin
 
 
 @contextmanager
@@ -227,13 +256,13 @@ def main(argv=None):
     saved = args.saved_base if args.saved_base and os.path.lexists(args.saved_base) else None
     try:
         with private_logs():
-            build_pair(Path.cwd(), args.engine, args.base, args.head, saved)
+            origin = build_pair(Path.cwd(), args.engine, args.base, args.head, saved)
     except Exception as error:
         context = str(error) if isinstance(error, StageError) else "pair setup or validation"
         print(f"Tandoor startup APK pair verification failed ({context})", file=sys.stderr)
         return 1
     print("Verified both locked benchmarkRelease APKs for cold-launch comparison "
-          f"(base {'saved by main' if saved else 'built here'})")
+          f"(base {origin['base']}; head {origin['head']})")
     return 0
 
 
