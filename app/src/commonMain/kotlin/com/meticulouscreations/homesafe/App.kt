@@ -55,7 +55,7 @@ private data object AppShellRoute
  */
 @Composable
 fun App(appGraph: AppGraph, debugAutofillCredentials: DebugAutofillCredentials? = null, navigationEpoch: String = "") {
-    remember(appGraph) { startAppServices(appGraph) }
+    remember(appGraph) { appGraph.also { startAppServices(it) } }
 
     // The root lifecycle is the app's: started while it is on screen, stopped when it goes to
     // the background. The live players use it to decide how long an unwatched stream stays

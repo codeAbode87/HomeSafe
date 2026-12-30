@@ -52,6 +52,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -763,7 +764,7 @@ internal fun WorkoutAddCard(
                 (ranked + FitnessBoardBuilder.workoutOrder(filtered)).distinctBy { it.exercise.id }.sortedBy { it.exercise.id in listed }
             }
         }
-        var limit by remember(name, filter) { mutableStateOf(MAX_MATCHES) }
+        var limit by remember(name, filter) { mutableIntStateOf(MAX_MATCHES) }
         val matches = results.take(limit)
         // Something by that very name is already there, on this shelf or another: it is found, not made again.
         val exact = remember(boards, name) { boards.firstOrNull { it.exercise.name.equals(name, ignoreCase = true) } }
