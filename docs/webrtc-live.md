@@ -187,7 +187,7 @@ The gate uses one pinned Tandoor engine for both APKs on these CI runs.
 
 The native gate requires the checked-out head to match the event SHA and the base to be a
 distinct ancestor. Missing or invalid history fails the gate, even before the PR input filter.
-On `main`, the job always builds the pair, runs the optimized sign-in and navigation smoke
+On `main`, the job always builds the head, runs the optimized sign-in and navigation smoke
 test on the head APK, and compares launches. Play internal testing still requires this job
 to succeed. The benchmark uses the public debug signer and fake login. Release signing and
 publication remain separate.
@@ -201,10 +201,23 @@ changes trigger the sign-in smoke test.
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.
-The head APK is always built. The base can be the APK that `main` built and checked for that
-commit, saved in the Actions cache under the commit, the engine and the builder scripts. Only
-`main` saves one, after its whole job passed. Without it, the job builds the base too. A build
-failure stops the comparison.
+The head APK is always built. The base can come from three places, in this order:
+
+1. An APK that `main` built and checked from the same inputs, saved in the Actions cache. Only
+   `main` saves one, after its whole job passed.
+2. The head's APK, when both commits have the same inputs.
+3. A build of its own.
+
+[`tandoor_startup_inputs.py`](../scripts/ci/tandoor_startup_inputs.py) decides what the same inputs
+are: every tracked file except a short list of folders and files no Android module reads (`docs`,
+`iosApp`, `scripts` and so on). The build deletes those from its checkout first, so an app that starts
+to need one fails to build. Take the folder off the list then. The cache key also covers the engine, the JDK,
+the SDK packages, the runner image and the builder scripts. A commit with a link, a submodule, a
+module in a listed folder or a build constant read from Git can't be judged, and is always built.
+An APK also carries its commit's hash in `META-INF/version-control-info.textproto`, so a shared one
+names the commit it was built from. The app doesn't read it.
+
+A build failure stops the comparison. The job log says where each APK came from and how long its build took.
 
 Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge
 base with `main`. Both APKs run on the same runner.

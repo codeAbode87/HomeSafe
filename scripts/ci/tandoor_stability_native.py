@@ -125,8 +125,7 @@ def payload(apk):
 
 
 def build(checkout, env, expected_lock, *, instrumented, output=None, reports_only=False):
-    # :app depends on all eleven modules with baselines. The private gate
-    # already exported the original APK and never compares its payload.
+    # :app depends on all eleven modules with baselines. CI exports the APK independently.
     if reports_only and (not instrumented or output is not None):
         raise ValueError("cannot deliver a reports-only build")
     module = ":app" if reports_only else ":androidApp"
@@ -194,7 +193,8 @@ def run(args):
         if args.output is not None and args.output.resolve() == args.dump_dir:
             raise ValueError("expected separate artifact and dump directories")
     output = prepare_output(args.output) if args.output is not None else None
-    compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
+    if args.phase != "delivery":
+        compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp).resolve(strict=True)
         env = dict(os.environ, TANDOOR_STORE=str(scratch / "store"))
@@ -207,8 +207,14 @@ def run(args):
                 original = tracked_lock(tracked)
                 stage(args.services_root, project)
                 build(project, env, tracked_lock(tracked), instrumented=False, output=output)
+            if args.phase == "delivery":
+                return 0
+        reports_only = args.services_root is not None or args.phase == "analysis"
+        if reports_only:
             checkout = scratch / "analysis"
             lock = checked_clone(checkout, args.sha)
+            if args.phase == "analysis":
+                original = tracked_lock(lock)
             if lock.read_bytes() != original or classify(checkout) != "absent":
                 raise ValueError("unexpected analysis inputs")
         else:
@@ -227,7 +233,7 @@ def run(args):
         verify_lock(original.decode(), locked.decode())
         marker = reports / "started"
         marker.touch(exist_ok=False)
-        if args.services_root is not None:
+        if reports_only:
             build(checkout, env, locked, instrumented=True, reports_only=True)
         else:
             after = build(checkout, env, locked, instrumented=True)
@@ -278,16 +284,24 @@ def private_process():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
-    parser.add_argument("--jars", required=True, type=Path)
+    parser.add_argument("--phase", choices=("delivery", "analysis"), help="run one isolated CI phase")
+    parser.add_argument("--jars", type=Path)
     parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
     local = parser.add_mutually_exclusive_group()
     local.add_argument("--dump-dir", type=Path, help="new absolute directory outside the checkout for baseline review")
     local.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
     args = parser.parse_args(argv)
-    if args.services_root is None:
+    if args.phase != "delivery" and args.jars is None:
+        parser.error("--jars required for analysis")
+    if args.phase and (args.output is None or args.dump_dir is not None
+                       or (args.phase == "delivery") != (args.services_root is not None)):
+        parser.error("CI phases require --output and only delivery requires --services-root")
+    if args.phase is None and args.services_root is None:
         return run(args)
     try:
         with private_process():
+            if args.phase == "analysis":
+                return run(args)
             source = args.services_root
             if args.output is None or not source.is_absolute() or source.is_symlink():
                 raise ValueError("expected separate input and output paths")

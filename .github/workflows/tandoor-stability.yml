@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: bbcd4f0c838366364b3136e41ec790fce19dfa76
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

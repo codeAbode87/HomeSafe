@@ -39,8 +39,10 @@ class DeviceApksTest(unittest.TestCase):
 
     def build(self, command, **kwargs):
         self.commands.append(command)
-        name = command[2][1:]
+        reports = [self.report(arg[1:]) for arg in command[2:command.index("--variant")]]
+        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(reports))
 
+    def report(self, name):
         def make(module):
             path = Path(".tandoor/debug") / module / f"{module}-debug.apk"
             (self.root / path).parent.mkdir(parents=True)
@@ -52,7 +54,7 @@ class DeviceApksTest(unittest.TestCase):
         report = dict(ok=True, testApk=make(name + "@androidTest"))
         if name == "androidApp":
             report.update(apk=make(name), orchestrator=True, helperApks=self.helpers)
-        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(report))
+        return report
 
     def run_driver(self, build=None):
         with patch.object(driver.subprocess, "run", side_effect=build or self.build), \
@@ -70,11 +72,12 @@ class DeviceApksTest(unittest.TestCase):
 
     def test_all_suites_assemble_locked_into_runner_layout(self):
         self.run_driver()
-        self.assertCountEqual([cmd[2][1:] for cmd in self.commands], self.modules)
-        for command in self.commands:
-            self.assertEqual(command[:2], ["tandoor", "device-test"])
-            self.assertIn("--locked", command)
-            self.assertIn("--assemble-only", command)
+        self.assertEqual(len(self.commands), 1)
+        command = self.commands[0]
+        self.assertCountEqual([arg[1:] for arg in command[2:command.index("--variant")]], self.modules)
+        self.assertEqual(command[:2], ["tandoor", "device-test"])
+        self.assertIn("--locked", command)
+        self.assertIn("--assemble-only", command)
         for name, dest in [
             ("androidApp", "androidApp/build/outputs/apk/debug/androidApp-debug.apk"),
             ("androidApp@androidTest", "androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk"),
@@ -115,7 +118,8 @@ class DeviceApksTest(unittest.TestCase):
         def broken(*args, **kwargs):
             result = self.build(*args, **kwargs)
             report = json.loads(result.stdout)
-            report.pop("apk", None)
+            for item in report:
+                item.pop("apk", None)
             result.stdout = json.dumps(report)
             return result
 
@@ -124,6 +128,14 @@ class DeviceApksTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected"):
             driver.apk(self.root, {"testApk": "tandoor.lock"}, "testApk", "app@androidTest")
         self.assertFalse(list(self.root.glob("*/build")))
+
+    def test_malformed_batch_is_not_staged(self):
+        rows = [self.report(name) for name in driver.suites(self.root, self.lock.read_text())]
+        for reports in (rows[0], rows[:-1], rows + rows[:1], rows[::-1]):
+            result = subprocess.CompletedProcess([], 0, stdout=json.dumps(reports))
+            with self.assertRaises(ValueError):
+                self.run_driver(lambda *args, **kwargs: result)
+            self.assertFalse(list(self.root.glob("*/build")))
 
     def test_old_feature_apk_cannot_leak_into_run(self):
         old = self.root / "features/old/build/outputs/apk/androidTest/old-androidTest.apk"

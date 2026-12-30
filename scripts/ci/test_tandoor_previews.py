@@ -1,11 +1,13 @@
 """The UI previews' catalogue, file names and inputs, and that nothing in their workflow runs Gradle."""
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+from threading import Barrier, Event
 import time
 import unittest
 from unittest.mock import patch
@@ -57,6 +59,40 @@ class CatalogueTest(unittest.TestCase):
         names = previews.image_names(found)
         self.assertGreater(len(found), 300)
         self.assertEqual(len({name.lower() for name in names.values()}), len(found))
+        left, right = previews.batches(found)
+        self.assertEqual(len(left) + len(right), len(found))
+        self.assertEqual(previews.image_names(left) | previews.image_names(right), names)
+
+
+class DrawTest(unittest.TestCase):
+    def test_two_servers_share_the_build_and_keep_successes_when_one_fails(self):
+        ready = Barrier(2, timeout=5)
+        found = previews.previews_in(SOURCE, "weather", Path("Weather.kt"))
+
+        def prepare(root, apk, renderer, work):
+            (work / "inputs").write_text("prepared")
+            return []
+
+        def render(folder, words, drawn):
+            self.assertEqual((folder / "inputs").read_text(), "prepared")
+            ready.wait()
+            if "WidePreview" in (folder / "previews.tsv").read_text():
+                return "error weather_WidePreview: boom\n", False
+            drawn.mkdir(exist_ok=True)
+            (drawn / "weather_TodayPreview_2.png").write_bytes(b"image")
+            return "", True
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(previews, "build") as build, \
+                patch.object(previews, "catalogue", return_value=found), patch.object(previews, "prepare", prepare), \
+                patch.object(previews, "start") as start, patch.object(previews, "wait_for"), \
+                patch.object(previews, "render", render), redirect_stdout(io.StringIO()) as log, redirect_stderr(io.StringIO()):
+            root = Path(temp)
+            self.assertFalse(previews.draw(root, root / "out", "", root))
+            build.assert_called_once_with(root, "--once")
+            self.assertEqual(start.return_value.kill.call_count, 2)
+            self.assertEqual(start.return_value.wait.call_count, 2)
+            self.assertIn("error weather_WidePreview: boom", log.getvalue())
+            self.assertEqual((root / "out/Weather_TodayPreview_2_Today, (in) Spanish.png").read_bytes(), b"image")
 
 
 class InputsTest(unittest.TestCase):
@@ -68,6 +104,31 @@ class InputsTest(unittest.TestCase):
             previews.runtime(lock.replace("library a:b:1 b-1.aar aa\n", ""))
         with self.assertRaises(previews.PreviewError):
             previews.runtime("")
+
+    def test_parallel_downloads_keep_class_path_order_and_reuse_verified_jars(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            pins = folder / "pins"
+            names = ["z", "a"]
+            pins.write_text("".join(f"google g:{name}:1 {hashlib.sha256(name.encode()).hexdigest()}\n"
+                                    for name in names))
+            second = Event()
+
+            def download(command, check):
+                part = Path(command[command.index("--output") + 1])
+                if part.name == "z-1.jar":
+                    self.assertTrue(second.wait(timeout=5))
+                    part.write_bytes(b"z")
+                else:
+                    part.write_bytes(b"a")
+                    second.set()
+
+            expected = [folder / f"{name}-1.jar" for name in names]
+            with patch.object(previews.subprocess, "run", side_effect=download) as fetch:
+                self.assertEqual(previews.renderer_jars(pins, folder), expected)
+                self.assertEqual(previews.renderer_jars(pins, folder), expected)
+                self.assertEqual(fetch.call_count, 2)
+            self.assertEqual([jar.read_bytes() for jar in expected], [b"z", b"a"])
 
     def test_a_renderer_jar_that_is_not_the_pinned_one_is_refused(self):
         with tempfile.TemporaryDirectory() as temp:

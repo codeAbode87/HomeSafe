@@ -26,6 +26,10 @@ Both build the debug app with [Tandoor](tandoor-android.md), without Gradle, and
 `--only finance,HomeFeed` to draw only the previews whose module, function or name contains one of those words,
 which is much quicker than drawing them all. `scripts/render-ui-previews.sh --list` prints every preview.
 
+A full gallery splits the catalogue between two headless JVMs. They share the same build and renderer
+inputs, each with half the 3 GB heap budget. Each process also needs its own native Layoutlib memory.
+`--only` and the live preview server still use one JVM.
+
 ## Previews are the catalogue
 
 A preview is a no-argument `@Preview` composable in `shared/src/commonMain` or a feature module's

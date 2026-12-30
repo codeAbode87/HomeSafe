@@ -32,6 +32,9 @@ trace = Path(__file__).parent
 fault = (trace / "fault").read_text()
 print("Private diagnostic", file=sys.stderr)
 (trace / "called").touch()
+if fault == "repository":
+    print('{"errors":[{"message":"Private repository unavailable"}]}')
+    sys.exit(1)
 if fault == "build":
     sys.exit(1)
 if fault == "malformed":
@@ -120,6 +123,12 @@ class StartupServer(unittest.TestCase):
         self.assertEqual(result.returncode, 0 if success else 1, result.stderr)
         for marker in ("Private", "Traceback", str(self.root), "dependency with spaces"):
             self.assertNotIn(marker, result.stdout + result.stderr)
+
+        return result
+
+    def test_failed_download_keeps_repository_details_private(self):
+        self.assertIn("locked build (dependency resolution)", self.invoke(fault="repository").stderr)
+        self.assertFalse(self.launcher.exists())
 
     def test_ordered_private_runtime_survives_cleanup_and_forwards_every_argument(self):
         self.invoke(success=True)

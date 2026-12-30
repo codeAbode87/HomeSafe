@@ -33,13 +33,18 @@ permissions:
 
 jobs:
   gradle:
-    name: Android build and stability gate
+    name: Android build and stability gate (${{ matrix.phase }})
+    # Both legs must succeed. Preserve each verified export if the other leg fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [delivery, analysis]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: bbcd4f0c838366364b3136e41ec790fce19dfa76
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -59,13 +64,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Verify both commits and pin the analyzer and comparison tools
+      - name: Verify both commits
         working-directory: app
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+
+      - name: Pin the analyzer and comparison tools and test the gate
+        if: matrix.phase == 'analysis'
+        working-directory: app
+        run: |
+          set -euo pipefail
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
           import os
           from pathlib import Path
@@ -88,16 +99,21 @@ jobs:
           set -euo pipefail
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
+      - name: Require a fresh export directory
+        run: |
+          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
+
       - name: Prepare private debug inputs
+        if: matrix.phase == 'delivery'
         run: |
           set -euo pipefail
-          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
           mkdir -m 700 "$RUNNER_TEMP/debug-services" "$RUNNER_TEMP/debug-services/androidApp"
 
       # Forks, Dependabot PRs and dispatches on Dependabot branches use the
       # committed no-services model. The secret is scoped to this step only.
       - name: Decode trusted debug services
         if: >-
+          matrix.phase == 'delivery' &&
           !startsWith(github.ref, 'refs/heads/dependabot/') &&
           !startsWith(github.head_ref, 'dependabot/') &&
           github.actor != 'dependabot[bot]' &&
@@ -114,40 +130,45 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" | /usr/bin/base64 --decode > "$RUNNER_TEMP/debug-services/androidApp/google-services.json"
           fi
 
-      - name: Build locked debug and check Compose stability
-        id: delivery
+      - name: Run isolated Android phase
+        id: build
+        env:
+          PHASE: ${{ matrix.phase }}
         working-directory: app
         run: |
           set -euo pipefail
+          case "$PHASE" in
+            delivery) inputs=(--services-root "$RUNNER_TEMP/debug-services") ;;
+            analysis) inputs=(--jars "$RUNNER_TEMP/jars") ;;
+            *) exit 1 ;;
+          esac
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
-            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
-            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
-              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --phase "$PHASE" \
+              "${inputs[@]}" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
                 echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
                 exit 1
               }
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
 
       - name: Remove private debug inputs
-        if: always()
+        if: always() && matrix.phase == 'delivery'
         run: |
           rm -rf -- "${RUNNER_TEMP:?}/debug-services"
 
-      # The adapter verifies the package and public debug signer before it
-      # starts a separate analysis build. Preserve those outputs on a later
-      # failure, while rejecting partial reports, extra files and links.
+      # The adapter exports reports before comparison so failures remain reviewable.
       - name: Check verified exports
         id: exports
-        if: ${{ !cancelled() && (steps.delivery.outcome == 'success' || steps.delivery.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         working-directory: app
         env:
-          DELIVERY_OUTCOME: ${{ steps.delivery.outcome }}
+          PHASE: ${{ matrix.phase }}
         run: |
           set -euo pipefail
-          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$DELIVERY_OUTCOME" >> "$GITHUB_OUTPUT" <<'PYTHON'
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$PHASE" >> "$GITHUB_OUTPUT" <<'PYTHON'
           import os
           from pathlib import Path
           import sys
@@ -168,17 +189,12 @@ jobs:
                           or not path.stat().st_size or (path != apk and path not in reports)):
                       sys.exit("Unexpected debug export")
                   seen.add(path)
-          if apk not in seen:
-              sys.exit("No verified debug APK. Check the locked build, services input and debug signer.")
-          if seen == reports | {apk}:
+          if sys.argv[2] == "delivery" and seen == {apk}:
+              print("apk=true")
+          elif sys.argv[2] == "analysis" and seen == reports:
               print("reports=true")
-              if sys.argv[2] == "failure":
-                  print("Inspect android-reports against the committed stability baselines.", file=sys.stderr)
-          elif seen != {apk} or sys.argv[2] != "failure":
-              sys.exit("Incomplete Compose stability reports")
           else:
-              print("APK verified. Check stability overlay compilation and report validation.", file=sys.stderr)
-          print("apk=true")
+              sys.exit("Incomplete or unexpected Android exports")
           PYTHON
 
       - uses: actions/upload-artifact@v7
@@ -356,8 +372,9 @@ jobs:
     env:
       # The release tandoor-native.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ENGINE_SHA: bbcd4f0c838366364b3136e41ec790fce19dfa76
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      SDK_PACKAGES: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0 platform-tools ndk;28.2.13676358
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -421,18 +438,29 @@ jobs:
         if: steps.base.outputs.build == 'true'
         with: { path: '.startup-engine-${{ github.run_id }}' }
 
-      # Main's run for the base commit already built this APK with the same engine and builder,
-      # and checked it. Without a saved one, the next step builds it. A pull request can read what
-      # main saved, but main never reads what a pull request saved, and only main saves here.
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      # The key is what an APK is built from (tracked inputs, engine, JDK, SDK packages, runner image
+      # and builder), not the commit: most merges change none of it, and a run of main that a newer
+      # merge cancels saves nothing. Without a key, the next step builds.
+      - name: Identify what each APK is built from
+        id: inputs
         if: steps.base.outputs.build == 'true'
+        run: IMAGE="${ImageOS:-$RUNNER_OS}" python3 -I -B scripts/ci/tandoor_startup_inputs.py --base "$BASE_SHA" --head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      # Main's run built this APK from the same inputs, and checked it. Without a saved one, the
+      # next step builds it. A pull request can read what main saved, but main never reads what a
+      # pull request saved, and only main saves here.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.inputs.outputs.base-key != ''
+        id: startup-cache
         with:
           path: ${{ runner.temp }}/startup-saved
-          key: startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.BASE_SHA }}-${{ env.ENGINE_SHA }}-${{ hashFiles('scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}
+          key: ${{ steps.inputs.outputs.base-key }}
 
       - name: Build both benchmark APKs with pinned Tandoor
         id: native-pair
         if: steps.base.outputs.build == 'true'
+        env:
+          BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
@@ -446,26 +474,40 @@ jobs:
             python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_startup*.py'
           (
             cd "$engine/engine"
-            python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools' 'ndk;28.2.13676358'
+            read -ra packages <<< "$SDK_PACKAGES"
+            python3 tests/install_sdk.py "${packages[@]}"
             llvm="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
             test -x "$llvm/llvm-strip"
             test -x "$llvm/llvm-objcopy"
           )
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
-            TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0)
-          "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine" \
-            --saved-base "$RUNNER_TEMP/startup-saved/head.apk"
-          test -s build/startup-perf/base.apk
-          test -s build/startup-perf/head.apk
+            TANDOOR_CMDLINE_TOOLS=24.0)
+          # Ignore partial restores and leftover files on a persistent runner.
+          pair=(--base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine")
+          if [[ "$BASE_CACHE_HIT" == true ]]; then
+            pair+=(--saved-base "$RUNNER_TEMP/startup-saved/head.apk")
+          fi
+
+          # The server has its own checkout, store and runtime. Overlap its build
+          # with the pair, then join both before cleanup or any timed launches.
           # The launcher needs its classpath after the build scratch is removed.
           runtime="$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           test ! -e "$runtime" && test ! -L "$runtime" || exit 1
           echo "cleanup=true" >> "$GITHUB_OUTPUT"
-          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
+          TIMEFORMAT='Locked startup server took %3R seconds'
+          time env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             python3 -I -B scripts/ci/tandoor_startup_server.py --head "$GITHUB_SHA" --engine "$engine" \
-              --runtime "$runtime"
+              --runtime "$runtime" &
+          server=$!
+          pair_status=0
+          TIMEFORMAT='Benchmark APK pair took %3R seconds'
+          time "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py "${pair[@]}" || pair_status=$?
+          wait "$server"
+          if (( pair_status )); then exit "$pair_status"; fi
+          test -s build/startup-perf/base.apk
+          test -s build/startup-perf/head.apk
           test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
 
       - name: Check for changes to the optimized journey on pull requests
@@ -533,11 +575,14 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/startup-saved"
           cp build/startup-perf/head.apk "$RUNNER_TEMP/startup-saved/head.apk"
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: steps.keep.outcome == 'success'
+        # Nothing to save when the base came from the same key.
+        if: >-
+          steps.keep.outcome == 'success' && steps.inputs.outputs.head-key != '' &&
+          (steps.startup-cache.outputs.cache-hit != 'true' || steps.inputs.outputs.head-key != steps.inputs.outputs.base-key)
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/startup-saved
-          key: startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ env.ENGINE_SHA }}-${{ hashFiles('scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}
+          key: ${{ steps.inputs.outputs.head-key }}
 
       - name: Remove the locked startup server runtime
         if: always() && steps.native-pair.outputs.cleanup == 'true'
@@ -664,6 +709,26 @@ jobs:
           # Keep module build/ dirs (including kotlin-native-ic-cache) across runs on the
           # self-hosted Mac; ios-tests-and-build cleans everything else and prunes removed modules.
           clean: ${{ needs.ios-runner.outputs.on-mac != 'true' }}
+      # Keep this check outside the composite so the watcher can distinguish
+      # low disk space from a failed build or test in the jobs API.
+      # Linking needs several GB. Clear only rebuildable Xcode and simulator
+      # caches below 15 GB and leave Gradle and Kotlin/Native caches intact.
+      - name: Check the Mac has room to link
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          free_gb() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }
+          echo "$(free_gb) GB free on the disk holding $HOME."
+          if [ "$(free_gb)" -lt 15 ]; then
+            echo "::warning::Only $(free_gb) GB free on the Mac; clearing this runner's Xcode derived data and simulator caches."
+            rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Developer/CoreSimulator/Caches"
+            echo "$(free_gb) GB free afterwards."
+          fi
+          if [ "$(free_gb)" -lt 8 ]; then
+            echo "::error::The Mac that runs this job has $(free_gb) GB of disk left, too little to link the iOS tests and app. The iOS watcher will request a hosted Mac."
+            exit 1
+          fi
+
       - uses: ./.github/actions/ios-tests-and-build
 
   # Watches the ios job from a hosted runner and says how it went (scripts/ci/watch-ios-job.sh):
@@ -671,7 +736,8 @@ jobs:
   # jobs" runs the pair again; or never finished on the Mac, because it sat queued for 15 minutes
   # with the Mac offline (or four hours with it online), or its runner went away partway through
   # (the job then ends with a step still in progress and no log), or the Mac has no iOS simulator
-  # installed. In that last case ios-hosted runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
+  # installed or too little free disk space. The hosted fallback runs the same tests and build.
+  # A job queued behind other runs' iOS jobs on an
   # online Mac is waited for, since the Mac takes one at a time; whether it is online comes from
   # RUNNER_STATUS_TOKEN, as in ios-runner. The job left queued on the Mac stays queued until the
   # Mac takes it or GitHub drops it after a day; ci-green doesn't wait for it.
@@ -701,6 +767,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_NAME: iOS tests and build
           SIMULATOR_STEP: Check this Mac has an iOS simulator
+          DISK_STEP: Check the Mac has room to link
           ON_MAC: ${{ needs.ios-runner.outputs.on-mac }}
         run: scripts/ci/watch-ios-job.sh
 
@@ -852,7 +919,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: bbcd4f0c838366364b3136e41ec790fce19dfa76
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
       # Public upload certificate verified in Play Console.
       UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
     # Holds the release secrets, so they exist on no other job in this workflow. Add required
@@ -968,7 +1035,10 @@ jobs:
           echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
           cd release/tandoor/engine
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
+          # This engine runs once. Spend less time optimizing Rust while keeping the
+          # release profile's panic behavior. Android compilation and R8 are unchanged.
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            cargo build --target-dir target --locked --release -j 2 -p tandoor
       - name: Build the release and check the finished bundle
         if: env.STILL_NEWEST == 'true'
         env:
