@@ -146,6 +146,22 @@ class Checking(Scratch):
         with self.assertRaisesRegex(checks.Mismatch, "1 kotlin\n  kotlin A.class: 7 bytes here, 3 saved, 1 lines only here"):
             self.check(restored=self.earlier)
 
+    def test_only_the_log_that_varies_between_clean_builds_may_differ(self):
+        def result(kind, blob, **files):
+            return {"key": (kind, blob, [[f"r8/{n}.txt", len(text), text] for n, text in files.items()], [])}
+        clean = result("shrink", "1", resources="a", mapping="b")
+        for saved, same in ((result("shrink", "2", resources="other", mapping="b"), True),
+                            (result("shrink", "2", resources="a", mapping="c"), False),
+                            (result("shrink", "2", resources="other", mapping="c"), False),
+                            (result("shrink", "2", mapping="b"), False),
+                            (result("kotlin", "2", resources="other", mapping="b"), False)):
+            mine = clean if saved["key"][0] == "shrink" else result("kotlin", "1", resources="a", mapping="b")
+            with self.subTest(saved=saved), patch.object(outputs, "results", side_effect=[mine, saved]):
+                if same:
+                    self.assertEqual(checks.compare(self.root, self.root), (1, 1))
+                else:
+                    self.assertRaises(checks.Mismatch, checks.compare, self.root, self.root)
+
     def test_a_difference_is_described(self):
         said = lambda mine, saved: list(checks.describe({"r8/usage.txt": mine}, {"r8/usage.txt": saved}))
         self.assertEqual(said(b"a\nb\n", b"a\nb\n"), [])

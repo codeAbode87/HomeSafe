@@ -77,7 +77,8 @@ an entry only takes longer.
 - Every run on `main` compares each result it shares with the previous entry. The nightly run also builds
   the app from the saved outputs, once unchanged and once with an edit in `:shared`. Both APKs must be
   identical to clean ones. The unchanged one is built from the whole checkout, so it also proves that what the startup
-  key leaves out doesn't matter to the APK.
+  key leaves out doesn't matter to the APK. One file may differ: `r8/resources.txt`, R8's log of why it kept each
+  resource. When several references keep one, the log names whichever a thread found first. Nothing reads it.
 - Any failure of that workflow on `main` deletes all entries and saved startup APKs, and opens an issue. It can be a real
   difference, or just a failed build or download.
 
@@ -92,7 +93,7 @@ Host test classes aren't part of an APK, so only the comparison of entries cover
 
 ## When the check fails
 
-Read which kind of result differs in the log. The entries are already gone, so pull requests compile
+Read which files differ in the log. The entries are already gone, so pull requests compile
 everything until the workflow passes on `main` again. To delete them by hand, run
 `GITHUB_REPOSITORY=<owner>/<repo> python3 scripts/ci/output_caches.py --all`. To make every branch ignore old entries, change `v1` in
 [`tandoor_outputs.py`](../scripts/ci/tandoor_outputs.py).

@@ -33,6 +33,11 @@ RESTORED = "restored from the action cache"
 EDITED = "shared/src/commonMain/kotlin"
 
 
+# R8's log of why it kept each resource. When several references keep one, its threads decide which is named, so two
+# clean builds differ. No step and no script reads it, and it isn't in an APK or a bundle. It must still be there.
+VARIES = ("shrink", "r8/resources.txt")
+
+
 class Mismatch(Exception):
     """Saved outputs are not what a clean build makes."""
 
@@ -162,11 +167,17 @@ def describe(mine, saved):
             yield text
 
 
+def facts(result):
+    """What must be the same: every file's path, size and SHA-256, which also cover the blob they are in."""
+    kind, _, files, folders = result
+    return kind, [[file[0]] if (kind, file[0]) == VARIES else file for file in files], folders
+
+
 def compare(mine, saved):
     """Every key both builds have must stand for the same files. Returns how many those are, and how many this build has."""
     one, two = outputs.results(mine), outputs.results(saved)
     both = one.keys() & two.keys()
-    wrong = [key for key in both if one[key] != two[key]]
+    wrong = [key for key in both if facts(one[key]) != facts(two[key])]
     if wrong:
         kinds = Counter(one[key][0] for key in wrong)
         lines = ["saved outputs differ from a clean build's: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))]
