@@ -103,8 +103,29 @@ class Cache(unittest.TestCase):
                            ("GITHUB_RUN_ID", "123"), ("GITHUB_RUN_ID", "0123"), ("TANDOOR_REV", "b" * 40)):
             with self.subTest(key=key), patch.dict(os.environ, {key: value}):
                 self.reject_restore()
-        with patch.dict(os.environ, GITHUB_EVENT_NAME="push"), self.assertRaises(ValueError):
+        for name, event in enumerate(("pull_request", "schedule", "pull_request_target")):
+            with patch.dict(os.environ, GITHUB_EVENT_NAME=event), self.assertRaises(ValueError):
+                store.save(self.parent / f"fresh{name}", self.source, self.before, self.after)
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="push"):
             store.save(self.parent / "fresh", self.source, self.before, self.after)
+
+    def test_pull_request_selects_with_an_older_commit_of_the_same_inputs_only(self):
+        self.record()
+        sha = os.environ["GITHUB_SHA"]
+        repository, rev = "codeAbode87/HomeSafe", "a" * 40
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_REF="refs/pull/1/merge", GITHUB_SHA="f" * 40):
+            self.assertEqual(store.restore_for_selection(self.cache, self.copy, repository, rev), sha)
+            self.assertEqual(self.copy.read_bytes(), self.source.read_bytes())
+            self.copy.unlink()
+            for args in (("other/HomeSafe", rev), (repository, "b" * 40), (repository, "")):
+                with self.assertRaises(ValueError):
+                    store.restore_for_selection(self.cache, self.copy, *args)
+            with patch.object(store, "AXIOM", "0.18.0"), self.assertRaises(ValueError):
+                store.restore_for_selection(self.cache, self.copy, repository, rev)
+            self.packed.write_bytes(b"wrong")
+            with self.assertRaises(ValueError):
+                store.restore_for_selection(self.cache, self.copy, repository, rev)
+        self.assertFalse(self.copy.exists())
 
     def test_dirty_lock_and_staged_lock(self):
         self.record()

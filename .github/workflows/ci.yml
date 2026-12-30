@@ -693,7 +693,8 @@ jobs:
 
   # Every unit test, device test, journey and lint check, all built by Tandoor. A pull request or
   # branch runs them when it changes anything they can see (scripts/ci/tandoor_checks.py), and
-  # main unless its pull request already passed on this exact tree. Every night they run again.
+  # main unless its pull request already passed on this exact tree. Of the unit tests, a pull request
+  # runs those its change can reach (scripts/ci/tandoor_host_select.py). Every night they run again.
   tandoor-native:
     needs: already-tested
     if: needs.already-tested.outputs.native == 'true' || (github.ref == 'refs/heads/main' && needs.already-tested.outputs.skip != 'true')
@@ -703,6 +704,62 @@ jobs:
       check-model: ${{ needs.already-tested.outputs.model == 'true' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
+  # A pull request runs only the unit tests its change can reach. So where main skips the job above,
+  # because the pull request passed on this same tree, it still runs every unit test here.
+  host-tests:
+    name: Every host test, on main
+    needs: already-tested
+    if: github.ref == 'refs/heads/main' && needs.already-tested.outputs.skip == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ENGINE_SHA: d8d5cd6611c770aea4d22d2f15a631f4279a8723
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+      TANDOOR_THREADS: '2'
+      TANDOOR_HEAP: 3g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare pinned Tandoor and Android tooling
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}
+          restore-keys: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Run every host test
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
+          export TANDOOR_STORE="$RUNNER_TEMP/tandoor-store" PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH"
+          tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json" || {
+            status=$?
+            python3 -I -B scripts/ci/tandoor_host_failure.py "$RUNNER_TEMP/host.json" 2>/dev/null ||
+              echo 'Native host tests failed: summary unavailable'
+            exit "$status"
+          }
+          python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json" 'main runs every test'
 
   tandoor-preview:
     needs: already-tested
@@ -715,7 +772,7 @@ jobs:
     # branch protection, as long as they are listed here.
     if: always()
     # Not the ios job itself: ios-watch stands for it, and ios-hosted when the Mac couldn't finish.
-    needs: [already-tested, tandoor-native, tandoor-preview, gradle, greenlight, relay, journey-audit, startup-perf, ios-runner, ios-watch, ios-hosted]
+    needs: [already-tested, tandoor-native, host-tests, tandoor-preview, gradle, greenlight, relay, journey-audit, startup-perf, ios-runner, ios-watch, ios-hosted]
     runs-on: ubuntu-24.04
     # statuses: write is for recording the tree a pull request passed on (the last step).
     permissions:
@@ -758,13 +815,19 @@ jobs:
               *) echo "::error::Tandoor $kind selection ended as $state"; exit 1 ;;
             esac
           done
+          # main has to run every host test, in tandoor-native or, where that was skipped, on its own.
+          hosts=$(jq -r '.["host-tests"].result' <<< "$NEEDS")
+          case "$on/$skip/$hosts" in
+            main/true/success|main/false/skipped|branch/*/skipped) ;;
+            *) echo "::error::Host tests ended as $on/$skip/$hosts"; exit 1 ;;
+          esac
           # The job that ran the tests has to prove every device suite ran on this very commit.
           jq -e --arg sha "$GITHUB_SHA" '.["tandoor-native"] | .result == "skipped" or
             (($sha | test("^[0-9a-f]{40}$")) and .outputs["device-full"] == $sha)' <<< "$NEEDS" >/dev/null || {
             echo "::error::Missing or inconsistent device test evidence"
             exit 1
           }
-          failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
+          failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."host-tests", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
           if [ -n "$failed" ]; then
             echo "::error::Not every job succeeded: $failed"
             exit 1
@@ -812,13 +875,14 @@ jobs:
     # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
     # workflow_dispatch: a merge made by the Dependency updates workflow sets off no push run, so
     # it starts one on main instead, and that build ships like any other merge.
-    needs: [already-tested, gradle, tandoor-native, greenlight, relay, journey-audit, startup-perf]
+    needs: [already-tested, gradle, tandoor-native, host-tests, greenlight, relay, journey-audit, startup-perf]
     if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       && needs.gradle.result == 'success' && needs.journey-audit.result == 'success'
       && (needs.tandoor-native.result == 'success'
-      || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
+      || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'
+      && needs.host-tests.result == 'success'))
       && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
     runs-on: ubuntu-24.04

@@ -1,6 +1,13 @@
 name: Tandoor host golden qualification
 
+# On every push to main this records which code each host test runs, for the pull requests that
+# tandoor-native.yml then tests by selection. Nothing waits for it and a failure stays in this run:
+# pull requests go on with an older recording, or run every test. It is no substitute for main's own
+# tests, which ci.yml runs and requires.
 on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   workflow_dispatch:
     inputs:
       mode:
@@ -28,17 +35,20 @@ jobs:
   qualify:
     if: >-
       github.repository == 'codeAbode87/HomeSafe' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
         (inputs.mode == 'record' || inputs.mode == 'replay')) ||
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # A recording that fails must not turn main red.
+    continue-on-error: ${{ github.event_name == 'push' }}
     env:
       TANDOOR_CMDLINE_TOOLS: '24.0'
       TANDOOR_THREADS: '2'
       TANDOOR_HEAP: 3g
       TANDOOR_REV: d8d5cd6611c770aea4d22d2f15a631f4279a8723
-      MODE: ${{ github.event_name == 'pull_request' && 'check' || inputs.mode }}
+      MODE: ${{ github.event_name == 'pull_request' && 'check' || github.event_name == 'push' && 'record' || inputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -79,6 +89,16 @@ jobs:
           fi
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
+      # The same downloads, at the same path, as the job that selects with this recording.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}
+          restore-keys: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Verify downloads against the current lock
+        working-directory: app
+        run: python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
+
       - name: Prepare private directories
         run: |
           set -euo pipefail
@@ -90,13 +110,13 @@ jobs:
 
       - name: Look for this commit's golden
         id: lookup
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
-          lookup-only: ${{ inputs.mode == 'record' }}
-          fail-on-cache-miss: ${{ inputs.mode == 'replay' }}
+          key: homesafe-host-golden-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.TANDOOR_REV }}-axiom-0.17.0-${{ hashFiles('app/tandoor.lock') }}-${{ github.sha }}
+          lookup-only: ${{ env.MODE == 'record' }}
+          fail-on-cache-miss: ${{ env.MODE == 'replay' }}
 
       - name: Qualify native host recording or replay
         working-directory: app
@@ -109,7 +129,7 @@ jobs:
           cache="$RUNNER_TEMP/host-record-cache"
           case "$GITHUB_EVENT_NAME:$MODE" in
             pull_request:check) test -z "$HIT" ;;
-            workflow_dispatch:record)
+            push:record|workflow_dispatch:record)
               test "$GITHUB_REF" = refs/heads/main
               test -z "$HIT" || { echo '::error::Golden already exists. Run replay.'; exit 1; } ;;
             workflow_dispatch:replay)
@@ -126,6 +146,7 @@ jobs:
             GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
             TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" \
             TANDOOR_THREADS="$TANDOOR_THREADS" TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" \
+            TANDOOR_STORE="$RUNNER_TEMP/tandoor-store" \
             TANDOOR_OUT="$PWD/build/classes/tandoor" TANDOOR_REV="$TANDOOR_REV" \
             GITHUB_SHA="$GITHUB_SHA" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_REF="$GITHUB_REF" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
@@ -138,30 +159,30 @@ jobs:
           fi
 
       - name: Save this run's golden and receipt
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.mode == 'record')
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
+          key: homesafe-host-golden-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.TANDOOR_REV }}-axiom-0.17.0-${{ hashFiles('app/tandoor.lock') }}-${{ github.sha }}
 
       # A save action can warn and return success on a collision. Require the
       # immutable key to return both files, including this run's receipt.
       - name: Move the original record aside
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.mode == 'record')
         run: mv "$RUNNER_TEMP/host-record-cache" "$RUNNER_TEMP/host-record/original"
 
       - name: Read back this run's cache entry
         id: saved
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.mode == 'record')
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
+          key: homesafe-host-golden-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.TANDOOR_REV }}-axiom-0.17.0-${{ hashFiles('app/tandoor.lock') }}-${{ github.sha }}
           fail-on-cache-miss: true
 
       - name: Require the exact recorded bytes
         working-directory: app
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'record'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.mode == 'record')
         env:
           HIT: ${{ steps.saved.outputs.cache-hit }}
         run: |
@@ -169,6 +190,7 @@ jobs:
           test "$HIT" = true
           cache="$RUNNER_TEMP/host-record-cache"
           python3 -I -B scripts/ci/tandoor_host_record_cache.py "$cache"
+          echo "Golden size: $(wc -c < "$cache/golden.axb") bytes"
           for item in golden.axb receipt.json; do
             cmp -s "$RUNNER_TEMP/host-record/original/$item" "$cache/$item"
           done

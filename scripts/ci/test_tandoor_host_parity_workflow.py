@@ -18,14 +18,15 @@ class HostWorkflow(unittest.TestCase):
         self.assertNotIn("continue-on-error", host)
         self.assertNotIn("if:", host)
         self.assertIn('tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"', host)
-        self.assertIn('python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"', host)
+        self.assertIn('python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json" "$reason"', host)
 
     def test_host_artifacts_only_after_an_attempt_and_successful_staging(self):
         host = NATIVE.split("      - name: Build and run all Android host and JVM server tests", 1)[1]
         host, stage = host.split("      - name: Stage native host diagnostics\n", 1)
         self.assertIn("id: hosts\n", host)
-        self.assertLess(host.index("tandoor build :androidApp"), host.index('touch "$RUNNER_TEMP/native-host-started"'))
         self.assertLess(host.index('touch "$RUNNER_TEMP/native-host-started"'), host.index("attempted=true"))
+        # Selected tests write reports as well, before the application is built.
+        self.assertLess(host.index("attempted=true"), host.index("tandoor_host_select.py"))
         self.assertLess(host.index("attempted=true"), host.index("tandoor test --variant debug"))
         stage, upload = stage.split("      - uses: actions/upload-artifact@", 1)
         self.assertIn("id: junit\n", stage)
@@ -42,14 +43,17 @@ class HostWorkflow(unittest.TestCase):
     def test_native_xml_staging_filters_payloads_and_rejects_stale_or_redirected_reports(self):
         step = NATIVE.split("      - name: Stage native host diagnostics\n", 1)[1].split("\n      - ", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        for mode in ("fresh", "empty", "stale", "symlink", "hardlink"):
+        for mode in ("fresh", "selected", "empty", "stale", "symlink", "hardlink"):
             with self.subTest(mode=mode), TemporaryDirectory() as temp:
-                root = Path(temp)
+                root = Path(temp).resolve()
+                output_root = ".tandoor/debug"
+                if mode == "selected":
+                    mode, output_root = "fresh", "build/classes/tandoor/debug"
                 marker = root / "native-host-started"
                 marker.touch()
                 output = root / "outputs"
                 report = Path("shared@test/results/TEST-Example.xml")
-                path = root / ".tandoor/debug" / report
+                path = root / output_root / report
                 path.parent.mkdir(parents=True)
                 (path.parent / "private.log").write_text("private-content")
                 if mode != "empty":
@@ -86,7 +90,7 @@ class HostWorkflow(unittest.TestCase):
     def test_native_failure_summary_is_private_and_preserves_status(self):
         step = NATIVE.split("        id: hosts\n", 1)[1].split("\n      - ", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        script = "set -euo pipefail\n" + script[script.index("tandoor test --variant"):]
+        script = "set -euo pipefail\nreason=test\n" + script[script.index("tandoor test --variant"):]
         with TemporaryDirectory() as temp:
             root = Path(temp)
             helper = root / "scripts/ci/tandoor_host_failure.py"

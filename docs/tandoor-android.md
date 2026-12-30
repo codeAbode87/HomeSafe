@@ -147,11 +147,12 @@ runs open or update issues.
 
 ## Host tests
 
-CI runs the unit tests with Tandoor alone. A pull request or branch runs
-every locked Android host test and the fake server tests when the
-[path selector](../scripts/ci/tandoor_checks.py) says its changes can reach
-them. `main` runs them unless its pull request already passed on that exact
-tree, and Play waits for the result.
+CI runs the unit tests with Tandoor alone: the locked Android host tests and
+the fake server tests. The native job runs when the
+[path selector](../scripts/ci/tandoor_checks.py) says a change can reach it.
+`main` runs every one of these tests after each merge, and Play waits for the
+result. Where the native job is skipped because the pull request passed on
+that exact tree, the **Every host test, on main** job runs them.
 
 The native job checks each locked module's JUnit XML against the host test
 report, then matches each directly declared JUnit 4 test method to exactly
@@ -168,6 +169,30 @@ completed unit test comparisons and all 68 completed device test
 comparisons matched. A further device comparison stopped before comparing,
 because Gradle's side had exported nothing.
 
+### Tests a pull request runs
+
+After each push to `main`, [Tandoor host golden qualification](../.github/workflows/tandoor-host-record.yml)
+records which code every host test runs and saves it in the Actions cache.
+Nothing waits for that run, and its failure changes nothing on `main`.
+[The selection script](../scripts/ci/tandoor_host_select.py) restores the newest
+recording for the same Tandoor revision, Axiomatic version and lock, compiles
+all host tests and asks Axiomatic which ones the changes since then can reach.
+It runs those in one `tandoor test --only` call and requires exactly them to
+have passed. The log has one line that starts with `Host tests:` and says how
+many ran and why.
+
+Every test runs instead when
+
+- there is no such recording, or it is unreadable
+- the recorded commit cannot be fetched or compared
+- a build definition, the lock, the Tandoor revision, a Tandoor workflow or one
+  of the scripts of this check changed since the recording
+- compiling, selecting or matching the selected names to compiled tests fails
+- the results are not exactly the selected tests, each passed once
+
+A selected test that fails fails the job. An empty selection passes only when
+Axiomatic itself finished without an error.
+
 The separate [Tandoor Axiom host inventory workflow](../.github/workflows/tandoor-axiom.yml)
 checks whether a native golden file still selects the same test IDs after
 the project moves. After the original clean replay, a fresh checkout at
@@ -178,7 +203,8 @@ golden file and raw IDs on exit. This checks relocation within one job.
 It does not establish reuse across commits or replace the required tests.
 
 For a separate cross-run check, select [Tandoor host golden qualification](../.github/workflows/tandoor-host-record.yml)
-in GitHub Actions and run **record** on `main`. Then start a new **replay**
+in GitHub Actions and run **record** on `main`, unless the push already
+recorded that commit. Then start a new **replay**
 run on `main` while it still points to that commit. Record runs the full
 native host suite and saves only `golden.axb` and an aggregate receipt in
 the Actions cache. It reads both back and compares their bytes. Replay
@@ -186,7 +212,7 @@ requires an exact hit for the same commit, Tandoor revision and Axiom
 version. It checks selections before, during and after a controlled edit.
 A missing entry fails replay. An existing entry blocks another record.
 Same-repository PRs touching the adapters run an uncached check. This
-workflow never changes the required tests.
+workflow never changes what `main` has to run.
 
 ## Device tests
 

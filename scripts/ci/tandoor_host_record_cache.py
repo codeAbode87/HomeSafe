@@ -19,6 +19,7 @@ else:
 
 
 MAX_GOLDEN = 1024 * 1024 * 1024
+AXIOM = "0.17.0"
 PACKED = "golden.axb"
 RECEIPT = "receipt.json"
 
@@ -41,11 +42,16 @@ def git(*args):
 
 def context():
     env = os.environ
-    require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_REF"] == "refs/heads/main"
+    # Pull requests may read a golden, never write one.
+    require(env["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch") and env["GITHUB_REF"] == "refs/heads/main"
             and env["GITHUB_REPOSITORY"] == "codeAbode87/HomeSafe")
     sha, rev, run = env["GITHUB_SHA"], env["TANDOOR_REV"], env["GITHUB_RUN_ID"]
     require(all(re.fullmatch("[0-9a-f]{40}", value) for value in (sha, rev)))
     require(re.fullmatch("[1-9][0-9]*", run) and git("rev-parse", "HEAD") == sha.encode())
+    return run, dict(repository=env["GITHUB_REPOSITORY"], sha=sha, tandoor=rev, axiom=AXIOM, lock=lock_digest())
+
+
+def lock_digest():
     lock = Path.cwd() / "tandoor.lock"
     regular(lock, 64 * 1024 * 1024)
     # Compare the unfiltered file, including changes Git's stat cache can miss.
@@ -53,8 +59,7 @@ def context():
     require(git("hash-object", "--no-filters", "tandoor.lock") == oid)
     require(git("ls-files", "--stage", "--", "tandoor.lock") == b"100644 " + oid + b" 0\ttandoor.lock")
     with lock.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return run, dict(repository=env["GITHUB_REPOSITORY"], sha=sha, tandoor=rev, axiom="0.17.0", lock=digest)
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def canonical(data):
@@ -133,14 +138,13 @@ def validate_files(cache):
     regular(cache / RECEIPT, 8192)
 
 
-def recorded(cache):
-    run, inputs = context()
+def read(cache):
     validate_files(cache)
     raw = (cache / RECEIPT).read_bytes()
     record = json.loads(raw, object_pairs_hook=unique_fields)
     require(type(record) is dict and set(record) == {"version", "run", "inputs", "golden", "selections"})
     require(raw == canonical(record) and type(record["version"]) is int and record["version"] == 1)
-    require(record["inputs"] == inputs and re.fullmatch("[1-9][0-9]*", record["run"]) and run != record["run"])
+    require(re.fullmatch("[1-9][0-9]*", record["run"]))
     require(re.fullmatch("[0-9a-f]{64}", record["golden"]))
     counts = record["selections"]
     require(set(counts) == {"unchanged", "edited"})
@@ -149,6 +153,23 @@ def recorded(cache):
         require(type(row["count"]) is int and row["count"] >= 0)
     require(counts["unchanged"]["count"] < counts["edited"]["count"])
     return record
+
+
+def recorded(cache):
+    run, inputs = context()
+    record = read(cache)
+    require(record["inputs"] == inputs and run != record["run"])
+    return record
+
+
+def restore_for_selection(cache: Path, golden: Path, repository: str, tandoor: str) -> str:
+    """Copy main's golden for any commit with this engine, Axiomatic and lock. Return its commit."""
+    record = read(cache)
+    sha = record["inputs"]["sha"]
+    require(re.fullmatch("[0-9a-f]{40}", sha) and re.fullmatch("[0-9a-f]{40}", tandoor))
+    require(record["inputs"] == dict(repository=repository, sha=sha, tandoor=tandoor, axiom=AXIOM, lock=lock_digest()))
+    publish(golden, lambda tmp: packed(cache / PACKED, tmp, record["golden"]))
+    return sha
 
 
 def restore(cache: Path, golden: Path):

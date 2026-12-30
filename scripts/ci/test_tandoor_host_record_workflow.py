@@ -1,5 +1,6 @@
 """Exercise private host recording with a fake CLI and a local cache round trip."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,7 +12,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / ".github/workflows/tandoor-host-record.yml").read_text()
 REV = (ROOT / "tandoor.version").read_text().strip()
-MANUAL = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+MAIN = "github.ref == 'refs/heads/main'"
+SAVE = MAIN + " && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.mode == 'record')"
+KEY = ("homesafe-host-golden-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.TANDOOR_REV }}-axiom-0.17.0-"
+       "${{ hashFiles('app/tandoor.lock') }}-${{ github.sha }}")
 
 
 def step(name):
@@ -24,11 +28,16 @@ def script(name):
 
 
 class RecordWorkflow(unittest.TestCase):
-    def test_cache_is_manual_only_and_immutable(self):
+    def test_cache_is_written_on_main_only_and_immutable(self):
         self.assertIn("github.repository == 'codeAbode87/HomeSafe' &&", WORKFLOW)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", WORKFLOW)
-        self.assertIn("MODE: ${{ github.event_name == 'pull_request' && 'check' || inputs.mode }}", WORKFLOW)
-        self.assertIn(f"(({MANUAL} &&", WORKFLOW)
+        self.assertIn("MODE: ${{ github.event_name == 'pull_request' && 'check' || github.event_name == 'push' && 'record' || inputs.mode }}", WORKFLOW)
+        self.assertIn(f"((github.event_name == 'push' && {MAIN}) ||\n", WORKFLOW)
+        self.assertIn(f"(github.event_name == 'workflow_dispatch' && {MAIN} &&", WORKFLOW)
+        self.assertIn("  push:\n    branches: [main]\n", WORKFLOW)
+        # Only a push may fail without turning red, and only as a whole: no step hides its own failure.
+        self.assertEqual(re.findall("continue-on-error.*", WORKFLOW),
+                         ["continue-on-error: ${{ github.event_name == 'push' }}"])
         self.assertIn("permissions:\n  contents: read\n\n", WORKFLOW)
         self.assertIn("cancel-in-progress: false", WORKFLOW)
         self.assertIn(f"TANDOOR_REV: {REV}\n", WORKFLOW)
@@ -40,21 +49,21 @@ class RecordWorkflow(unittest.TestCase):
         for line in WORKFLOW.splitlines():
             if "uses:" in line and "uses: ./app/.github/actions/" not in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} ")
-        for forbidden in ("upload-artifact", "restore-keys", "pull_request_target", "secrets.", "GITHUB_OUTPUT",
-                          "GITHUB_STEP_SUMMARY", "gradlew", "continue-on-error", "self-hosted"):
+        for forbidden in ("upload-artifact", "pull_request_target", "secrets.", "GITHUB_OUTPUT",
+                          "GITHUB_STEP_SUMMARY", "gradlew", "self-hosted"):
             self.assertNotIn(forbidden, WORKFLOW)
-        entries = [s for s in WORKFLOW.split("\n      - ") if "uses: actions/cache" in s]
+        entries = [s for s in WORKFLOW.split("\n      - ") if "uses: actions/cache" in s and "host-record-cache" in s]
         self.assertEqual(len(entries), 3)
         for i, entry in enumerate(entries):
             action = "save" if i == 1 else "restore"
             self.assertIn(f"actions/cache/{action}@caa296126883cff596d87d8935842f9db880ef25", entry)
-            self.assertIn("key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0\n",
-                          entry)
+            self.assertIn(f"key: {KEY}\n", entry)
+            self.assertNotIn("restore-keys", entry)
             self.assertIn("path: ${{ runner.temp }}/host-record-cache\n", entry)
-            condition = MANUAL + (" && inputs.mode == 'record'" if i else "")
+            condition = SAVE if i else f"github.event_name != 'pull_request' && {MAIN}"
             self.assertIn(f"if: {condition}\n", entry)
-        self.assertIn("lookup-only: ${{ inputs.mode == 'record' }}", entries[0])
-        self.assertIn("fail-on-cache-miss: ${{ inputs.mode == 'replay' }}", entries[0])
+        self.assertIn("lookup-only: ${{ env.MODE == 'record' }}", entries[0])
+        self.assertIn("fail-on-cache-miss: ${{ env.MODE == 'replay' }}", entries[0])
         self.assertIn("fail-on-cache-miss: true", entries[2])
         self.assertIn("if: always()", step("Remove private data"))
 
@@ -72,6 +81,7 @@ test "$#" = 6
 test "$1 $2 $3" = "-I -B scripts/ci/tandoor_host_record.py"
 test "$PWD/build/classes/tandoor" = "$TANDOOR_OUT"
 test "$TANDOOR_CACHE" = off
+test "$TANDOOR_STORE" = "$(dirname "$5")/tandoor-store"
 test "$TANDOOR_STRICT_IMPORT" = 1
 test "$HOME" = "$5/home"
 test "$TMPDIR" = "$5/tmp"
@@ -140,6 +150,10 @@ test ! -e "$AXIOM_HOME/fail"
         (self.cache / "receipt.json").write_text("another run")
         self.run_step("Require the exact recorded bytes", ok=False, HIT="true")
 
+    def test_push_to_main_records(self):
+        self.run_step("Qualify native host recording or replay", MODE="record", HIT="", GITHUB_EVENT_NAME="push")
+        self.assertTrue((self.cache / "golden.axb").is_file())
+
     def test_readback_rejects_unsafe_restored_files_even_with_matching_bytes(self):
         self.assertIn("working-directory: app", step("Require the exact recorded bytes"))
         self.run_step("Qualify native host recording or replay", MODE="record", HIT="")
@@ -177,6 +191,10 @@ test ! -e "$AXIOM_HOME/fail"
                       GITHUB_REF="refs/heads/other")
         self.run_step("Qualify native host recording or replay", ok=False, MODE="record", HIT="",
                       GITHUB_EVENT_NAME="pull_request")
+        self.run_step("Qualify native host recording or replay", ok=False, MODE="record", HIT="",
+                      GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/other")
+        self.run_step("Qualify native host recording or replay", ok=False, MODE="replay", HIT="true",
+                      GITHUB_EVENT_NAME="push")
         self.assertFalse((self.root / "invocations").read_text())
         (self.root / "extra").touch()
         self.run_step("Qualify native host recording or replay", ok=False, MODE="record", HIT="")

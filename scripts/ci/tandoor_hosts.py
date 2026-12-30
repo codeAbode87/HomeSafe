@@ -16,8 +16,10 @@ def host_output(root, capture):
     return root / ("build/classes/tandoor/debug" if capture else ".tandoor/debug")
 
 
-def verify(root, report, *, capture=False):
+def verify(root, report, *, capture=False, out=None, modules=None):
+    """Return the passed cases of every locked module, or of the given ones in the given output."""
     root = root.resolve()
+    out = out or host_output(root, capture)
     lock = (root / "tandoor.lock").read_text()
     expected = set(re.findall(r"^\[compile (:[^ ]+)@test(?: (?:\w+ )*debug(?: \w+)*)?\]$", lock, re.M))
     # Detect tests added to a module before the lock has been refreshed.
@@ -32,6 +34,10 @@ def verify(root, report, *, capture=False):
             sources.add(":" + module.name)
     if sources - expected:
         raise ValueError(f"Missing locked host modules: {sorted(sources - expected)}")
+    if modules is not None:
+        if not modules or not modules <= expected:
+            raise ValueError("Unknown selected host modules")
+        expected = set(modules)
     if report.get("ok") is not True or report.get("broken") or report.get("failures"):
         raise ValueError("Unsuccessful host tests")
 
@@ -41,7 +47,7 @@ def verify(root, report, *, capture=False):
         name = entry["module"]
         folder = (root / entry["xml"]).resolve(strict=True)
         if (name not in expected or entry.get("same") is not False
-                or folder != host_output(root, capture) / (name[1:] + "@test") / results):
+                or folder != out / (name[1:] + "@test") / results):
             raise ValueError(f"Unexpected, duplicate or stale host results for {name}")
         expected.remove(name)
         count = 0
@@ -81,3 +87,5 @@ if __name__ == "__main__":
     if type(compiled) is not int or compiled != total:
         sys.exit("Compiled and executed host test totals differ")
     print(f"Verified {total} host tests across {len(data['modules'])} modules")
+    if len(sys.argv) > 2:
+        print(f"Host tests: full, {total} of {total}, because {sys.argv[2]}")

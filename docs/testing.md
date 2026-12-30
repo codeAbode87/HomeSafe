@@ -131,8 +131,8 @@ library, apply [the test library script](../gradle/ios-test-klib.gradle.kts) and
 `testedLibraries` in [the app build](../app/build.gradle.kts). Also include any device APK in
 [the apksim runner](../scripts/ci/apksim-device-tests.py).
 
-CI builds and runs the unit tests with [Tandoor](tandoor-android.md), without Gradle: all of them, on every pull
-request that changes something they can see, and on `main` when the merged tree isn't the one its pull request passed on.
+CI builds and runs the unit tests with [Tandoor](tandoor-android.md), without Gradle. A pull request runs those its change
+[can reach](tandoor-android.md#tests-a-pull-request-runs), and `main` runs all of them after every merge.
 [greenlight](https://github.com/aglose/greenlight) replaced the Gradle detekt and ktlint tasks,
 and Gradle's lint on pull requests: `greenlight.toml` is its configuration,
 `config/greenlight/baseline.txt` holds the old findings (lint's are still in

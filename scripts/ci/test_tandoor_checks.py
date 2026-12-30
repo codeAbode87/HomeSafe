@@ -195,7 +195,7 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
                 self.assertEqual((app / "tandoor.lock").read_text(), "dirty")
 
     def gate(self, native_result="success", preview_result="success", ref="refs/pull/1/merge",
-             *, event=None, skip="false", **outputs):
+             *, event=None, skip="false", hosts=None, **outputs):
         ci = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
         gate = ci.split("      - name: Fail unless every job succeeded", 1)[1]
         script = textwrap.dedent(gate.split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
@@ -204,6 +204,7 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
             "already-tested": {"result": "success", "outputs": dict(outputs, skip=skip)},
             "journey-audit": {"result": "success"},
             "tandoor-native": {"result": native_result, "outputs": {"device-full": "a" * 40}},
+            "host-tests": {"result": hosts or ("success" if skip == "true" else "skipped")},
             "tandoor-preview": {"result": preview_result},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
@@ -233,6 +234,12 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
         self.assertEqual(self.gate("skipped", "skipped", ref="refs/heads/main", skip="true"), 0)
         self.assertNotEqual(self.gate("skipped", "skipped", ref="refs/heads/main"), 0)
         self.assertNotEqual(self.gate("failure", "skipped", ref="refs/heads/main"), 0)
+        # A pull request may have run only the host tests it could reach, so main has to run them all.
+        for hosts in ("skipped", "failure", "cancelled", "null"):
+            self.assertNotEqual(self.gate("skipped", "skipped", ref="refs/heads/main", skip="true", hosts=hosts), 0)
+        for hosts in ("success", "failure"):
+            self.assertNotEqual(self.gate("success", "skipped", ref="refs/heads/main", hosts=hosts), 0)
+            self.assertNotEqual(self.gate(hosts=hosts, **selected), 0)
 
     def test_selector_runs_wherever_the_gate_needs_it(self):
         ci = (Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text()
@@ -244,5 +251,5 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
         gate = ci.split("\n  ci-green:\n", 1)[1].split("    steps:\n", 1)[0]
         # A skipped required check counts as passed, so the gate itself must always run.
         self.assertIn("\n    if: always()\n", gate)
-        for job in ("already-tested", "journey-audit", "tandoor-native", "tandoor-preview"):
+        for job in ("already-tested", "journey-audit", "tandoor-native", "host-tests", "tandoor-preview"):
             self.assertIn(job, gate.split("needs: [", 1)[1].split("]", 1)[0].split(", "))

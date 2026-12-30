@@ -32,6 +32,7 @@ class DeviceGate(unittest.TestCase):
                 "skip": "false", "native": "true", "model": "false", "preview": "false"}},
             "journey-audit": {"result": "success"},
             "tandoor-native": {"result": "success", "outputs": {"device-full": SHA}},
+            "host-tests": {"result": "skipped"},
             "tandoor-preview": {"result": "skipped"},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
@@ -80,7 +81,9 @@ class DeviceGate(unittest.TestCase):
             with self.subTest(skip=skip, result=result):
                 self.needs["already-tested"]["outputs"] = {"skip": skip}
                 self.needs["tandoor-native"] = {"result": result, "outputs": {"device-full": SHA}}
+                self.needs["host-tests"] = {"result": "success" if skip == "true" else "skipped"}
                 self.gate(self.needs, success=success, **main)
+        self.needs["host-tests"] = {"result": "skipped"}
         self.needs["already-tested"]["outputs"] = {"skip": "false"}
         self.needs["tandoor-native"] = {"result": "success", "outputs": {}}
         self.gate(self.needs, **main)
@@ -108,10 +111,14 @@ class DeviceRouting(unittest.TestCase):
         for name in ("testAndroidHostTest", "assembleAndroidDeviceTest"):
             self.assertNotIn(name, CI)
             self.assertNotIn(name, NATIVE)
-        # Axiom may record a second run, but only after the full one is done, never to narrow it.
+        # Axiom narrows the host tests of a pull request only. It may record a second device run, but
+        # only after the full one is done, never to narrow it.
         self.assertNotIn("aglose/axiomatic@", CI)
-        self.assertLess(NATIVE.index("scripts/ci/tandoor_device_full.py"), NATIVE.index("aglose/axiomatic@"))
-        native = CI.split("\n  tandoor-native:\n", 1)[1].split("\n  tandoor-preview:", 1)[0]
+        host, device = [part for part in NATIVE.split("\n      - ") if "aglose/axiomatic@" in part]
+        self.assertTrue(host.startswith("name: Install Axiomatic to select host tests\n"))
+        self.assertIn("if: github.event_name == 'pull_request'\n", host)
+        self.assertLess(NATIVE.index("scripts/ci/tandoor_device_full.py"), NATIVE.index(device))
+        native = CI.split("\n  tandoor-native:\n", 1)[1].split("\n  host-tests:", 1)[0]
         self.assertIn("if: needs.already-tested.outputs.native == 'true' || (github.ref == 'refs/heads/main' && "
                       "needs.already-tested.outputs.skip != 'true')\n", native)
         # The nightly run on main must never cancel the one a release waits for.
@@ -119,7 +126,7 @@ class DeviceRouting(unittest.TestCase):
         publish = CI.split("\n  publish-internal:\n", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn("needs: [already-tested, gradle, tandoor-native, ", publish)
         self.assertIn("&& (needs.tandoor-native.result == 'success'\n      || (needs.tandoor-native.result == 'skipped' && "
-                      "needs.already-tested.outputs.skip == 'true'))\n", publish)
+                      "needs.already-tested.outputs.skip == 'true'\n      && needs.host-tests.result == 'success'))\n", publish)
 
     def test_full_proof_requires_fresh_complete_execution_and_matching_revision(self):
         full = step(NATIVE, "Run every device suite with Tandoor APKs")
