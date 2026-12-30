@@ -27,7 +27,8 @@ FAULT = (ROOT / "fault").read_text()
 
 def environment(work, source):
     assert "ORG_GRADLE_PROJECT_untrusted" not in source
-    return dict(source, TANDOOR_STRICT_IMPORT="0" if FAULT == "strict" else "1")
+    return dict(source, TANDOOR_STRICT_IMPORT="0" if FAULT == "strict" else "1",
+                TANDOOR_STORE=str(work / "store"), TANDOOR_CACHE="off")
 
 def prepare(project):
     assert not (project / "private-untracked").exists() and (project / "gradlew").exists()
@@ -51,6 +52,9 @@ def tandoor(project, env, *args):
     assert not (project / ".tandoor").exists()
     with (ROOT / "builds").open("a") as trace:
         print(name, file=trace)
+    with (ROOT / "stores").open("a") as trace:
+        store = Path(env["TANDOOR_STORE"]) / "actions"
+        print(env["TANDOOR_CACHE"], len([p for p in store.rglob("*") if p.is_file()]), file=trace)
     folder = project / ".tandoor" / VARIANT / "androidApp"
     folder.mkdir(parents=True)
     apk = folder / "androidApp-benchmarkRelease.apk"
@@ -134,7 +138,7 @@ class StartupPair(unittest.TestCase):
         self.old = self.commit("old")
         self.adapter = self.root / "scripts/ci" / ADAPTER.name
         self.adapter.parent.mkdir(parents=True)
-        for name in (ADAPTER.name, "tandoor_startup_inputs.py", "tandoor_benchmark_native.py"):
+        for name in (ADAPTER.name, "tandoor_startup_inputs.py", "tandoor_benchmark_native.py", "tandoor_outputs.py"):
             shutil.copyfile(ADAPTER.with_name(name), self.adapter.with_name(name))
         (self.root / "tandoor.version").write_text(pin + "\n")
         self.overlaid = self.model_commit("overlaid", "ci/benchmarkRelease/{}.snapshot")
@@ -160,11 +164,12 @@ class StartupPair(unittest.TestCase):
         self.git("commit", "-qm", label)
         return self.git("rev-parse", "HEAD")
 
-    def invoke(self, *, base=None, head=None, fault="", success=False, saved=None):
+    def invoke(self, *, base=None, head=None, fault="", success=False, saved=None, outputs=None):
         (self.engine / "fault").write_text(fault)
         result = subprocess.run([sys.executable, "-I", "-B", self.adapter, "--engine", self.engine,
                                  "--base", base or self.base, "--head", head or self.head,
-                                 *(["--saved-base", saved] if saved else [])],
+                                 *(["--saved-base", saved] if saved else []),
+                                 *(["--outputs", outputs] if outputs else [])],
                                 cwd=self.app, env=self.env, text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode == 0, success, result)
         self.assertNotIn("private-failure-detail", result.stdout + result.stderr)
@@ -209,6 +214,18 @@ class StartupPair(unittest.TestCase):
         result = self.invoke(saved=self.root / "saved/head.apk", success=True)
         self.assertIn("base built here", result.stdout)
         self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
+
+    def test_outputs_of_main_are_used_only_when_given(self):
+        self.invoke(success=True)
+        stores = self.engine / "stores"
+        self.assertEqual(stores.read_text().splitlines(), ["off 0", "off 0"])
+        stores.unlink()
+        shutil.rmtree(self.output)
+        entry = self.root / "outputs/ac/aa" / ("a" * 64)
+        entry.parent.mkdir(parents=True)
+        entry.write_text("manifest")
+        self.invoke(success=True, outputs=self.root / "outputs")
+        self.assertEqual(stores.read_text().splitlines(), ["on 1", "on 1"])
 
     def docs_commit(self):
         (self.app / "docs/notes.md").write_text("more")

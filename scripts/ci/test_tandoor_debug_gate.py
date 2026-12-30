@@ -74,12 +74,13 @@ class DebugGate(unittest.TestCase):
       && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
 """, publish)
-        self.assertIn("environment: play-internal", publish)
+        self.assertIn("needs: publish-internal", job("sign-internal"))
+        self.assertIn("environment: play-internal", job("sign-internal"))
         self.assertNotIn("play-internal", job("gradle"))
 
     def test_pinned_checkout_and_native_checks(self):
         gate = job("gradle")
-        self.assertIn("name: Android build and stability gate", gate)
+        self.assertIn("name: Android build and stability gate\n", gate)
         self.assertEqual(len(re.findall(r"uses: actions/checkout@[0-9a-f]{40}\b", gate)), 2)
         self.assertEqual(gate.count("persist-credentials: false"), 2)
         self.assertIn("repository: aglose/tandoor", gate)
@@ -140,48 +141,61 @@ if test -e "$HOME/fail"; then exit 1; fi
         for success in (True, False):
             if not success:
                 (home / "fail").touch()
-            for phase, inputs in (("delivery", {"--services-root": str(self.temp / "debug-services")}),
-                                  ("analysis", {"--jars": str(self.temp / "jars")})):
-                self.shell("Run isolated Android phase", success=success, PHASE=phase,
-                           PRIVATE_ENV="private-content", GOOGLE_SERVICES_JSON=self.encoded)
-                args = (home / "args").read_text().splitlines()
-                self.assertEqual(len(args), 11)
-                self.assertEqual(dict(zip(args[3::2], args[4::2])), {
-                    "--sha": self.env["GITHUB_SHA"], "--phase": phase, "--output": str(self.delivery), **inputs,
-                })
+            self.shell("Build the stability reports and the debug APK", success=success,
+                       PRIVATE_ENV="private-content", GOOGLE_SERVICES_JSON=self.encoded)
+            args = (home / "args").read_text().splitlines()
+            self.assertEqual(len(args), 11)
+            self.assertEqual(dict(zip(args[3::2], args[4::2])), {
+                "--sha": self.env["GITHUB_SHA"], "--jars": str(self.temp / "jars"), "--output": str(self.delivery),
+                "--services-root": str(self.temp / "debug-services"),
+            })
 
-    def test_only_complete_phase_exports_are_accepted(self):
+    def test_only_complete_exports_are_accepted(self):
+        def check(expected, build="failure"):
+            found = self.shell("Check verified exports", success=expected is not None, BUILD=build)
+            if expected is not None:
+                self.assertEqual(found, expected)
+
         self.delivery.mkdir()
         apk = self.delivery / "androidApp-debug.apk"
         apk.write_bytes(b"private-content")
-        self.assertEqual(self.shell("Check verified exports", PHASE="delivery"), {"apk=true"})
-        self.shell("Check verified exports", success=False, PHASE="analysis")
-        alias = self.root / "alias"
-        alias.hardlink_to(apk)
-        self.shell("Check verified exports", success=False, PHASE="delivery")
-        alias.unlink()
+        check(None)
+        apk.unlink()
         for module in MODULES:
             path = self.delivery / "reports" / module / "stability-info.json"
             path.parent.mkdir(parents=True)
             path.write_text("private-content")
-        for phase in ("delivery", "analysis"):
-            self.shell("Check verified exports", success=False, PHASE=phase)
-        apk.unlink()
-        self.assertEqual(self.shell("Check verified exports", PHASE="analysis"), {"reports=true"})
-        self.shell("Check verified exports", success=False, PHASE="delivery")
+        # A build that failed after the reports still shows them, but can't pass as a complete one.
+        check({"reports=true"})
+        check(None, "success")
+        apk.write_bytes(b"private-content")
+        check({"apk=true", "reports=true"})
+        check(None, "success")
+        classes = self.delivery / "classes.sha256"
+        classes.write_text("c" * 64 + "\n")
+        whole = {"apk=true", "reports=true", "classes=" + "c" * 64}
+        check(whole)
+        check(whole, "success")
+        for text in ("c" * 64, "C" * 64 + "\n", "private-content"):
+            classes.write_text(text)
+            check(None, "success")
+        classes.write_text("c" * 64 + "\n")
+        alias = self.root / "alias"
+        alias.hardlink_to(apk)
+        check(None)
+        alias.unlink()
         path.unlink()
-        self.shell("Check verified exports", success=False, PHASE="analysis")
+        check(None)
         path.write_text("private-content")
         (self.delivery / "private.log").touch()
-        self.shell("Check verified exports", success=False, PHASE="analysis")
+        check(None)
 
-    def test_both_phases_are_required_and_independent(self):
+    def test_one_build_makes_the_reports_and_the_apk(self):
         gate = job("gradle")
-        self.assertIn("fail-fast: false\n      matrix:\n        phase: [delivery, analysis]", gate)
-        self.assertIn("if: matrix.phase == 'analysis'", step("Pin the analyzer and comparison tools and test the gate"))
-        self.assertIn("if: matrix.phase == 'delivery'", step("Prepare private debug inputs"))
-        self.assertIn("if: always() && matrix.phase == 'delivery'", step("Remove private debug inputs"))
-        self.assertIn("PHASE: ${{ matrix.phase }}", step("Run isolated Android phase"))
+        self.assertNotIn("matrix", gate)
+        self.assertEqual(gate.count("scripts.ci.tandoor_stability_native --sha"), 1)
+        self.assertIn("outputs:\n      classes: ${{ steps.exports.outputs.classes }}\n", gate)
+        self.assertIn("BUILD: ${{ steps.build.outcome }}", step("Check verified exports"))
 
     def test_trusted_input_is_scoped_to_decode_step(self):
         decode = step("Decode trusted debug services")
@@ -190,7 +204,7 @@ if test -e "$HOME/fail"; then exit 1; fi
         self.assertIn("GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}", decode)
         condition = decode.split("if: >-", 1)[1].split("env:", 1)[0]
         self.assertEqual(" ".join(condition.split()), (
-            "matrix.phase == 'delivery' && !startsWith(github.ref, 'refs/heads/dependabot/') && "
+            "!startsWith(github.ref, 'refs/heads/dependabot/') && "
             "!startsWith(github.head_ref, 'dependabot/') && "
             "github.actor != 'dependabot[bot]' && "
             "(github.event_name != 'pull_request' || "
@@ -200,15 +214,15 @@ if test -e "$HOME/fail"; then exit 1; fi
         self.assertIn("umask 077", decode)
         self.assertIn("set -o noclobber", decode)
         self.assertNotIn("set -x", decode)
-        self.assertLess(gate.index("Decode trusted debug services"), gate.index("Run isolated Android phase"))
-        self.assertLess(gate.index("Run isolated Android phase"), gate.index("Remove private debug inputs"))
+        build = "Build the stability reports and the debug APK"
+        self.assertLess(gate.index("Decode trusted debug services"), gate.index(build))
+        self.assertLess(gate.index(build), gate.index("Remove private debug inputs"))
         self.assertLess(gate.index("Remove private debug inputs"), gate.index("Check verified exports"))
 
     def test_upload_contract_does_not_require_comparator_success(self):
         exports = step("Check verified exports")
         self.assertIn("!cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure')",
                       exports)
-        self.assertIn("PHASE: ${{ matrix.phase }}", exports)
         uploads = job("gradle").split("      - uses: actions/upload-artifact@")[1:]
         self.assertEqual(len(uploads), 2)
         for block, (kind, name, path, days) in zip(uploads, (

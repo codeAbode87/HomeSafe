@@ -1,6 +1,6 @@
 # Android lint on main every night, run by Tandoor and gated on Greenlight's baselines. Only
 # scheduled failures file issues. A pull request that changes this check runs it without the
-# private Firebase client.
+# private Firebase client, and may start from the outputs main compiled. The run on main never does.
 name: Nightly Android lint
 
 on:
@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
     permissions:
       contents: read
       issues: write
@@ -56,6 +56,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/tandoor-outputs
+        id: outputs
+        with: { mode: restore, family: debug, engine: '.lint-engine-${{ github.run_id }}' }
 
       - name: Prepare pinned tooling outside the app before placing any services
         run: |
@@ -112,6 +115,8 @@ jobs:
         env:
           GREENLIGHT_BIN: ${{ steps.greenlight.outputs.binary-path }}
           GREENLIGHT_VERSION: ${{ steps.greenlight.outputs.version }}
+          RESTORED: ${{ steps.outputs.outputs.restored }}
+          OUTPUTS: ${{ steps.outputs.outputs.path }}
         run: |
           set -euo pipefail
           scratch="$RUNNER_TEMP/nightly-lint"
@@ -120,13 +125,15 @@ jobs:
           test -x "$GREENLIGHT_BIN"
           test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
           mkdir -m 700 "$scratch/home" "$scratch/tmp"
+          reuse=()
+          if [[ "$RESTORED" == true ]]; then reuse=(--outputs "$OUTPUTS"); fi
           env -i PATH="$engine/target/release:$PATH" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_OS="$RUNNER_OS" \
             JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
             TANDOOR_STORE="$scratch/store" TANDOOR_STRICT_IMPORT=1 TANDOOR_CACHE=off \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
             python3 -B -m scripts.ci.tandoor_nightly_lint --engine "$engine" --sha "$GITHUB_SHA" \
-              --downloads "$RUNNER_TEMP/tandoor-store/files"
+              --downloads "$RUNNER_TEMP/tandoor-store/files" ${reuse[@]+"${reuse[@]}"}
 
       - name: Remove private inputs and scratch files
         if: always()

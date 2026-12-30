@@ -43,7 +43,7 @@ class StabilityWorkflowTest(unittest.TestCase):
                           'scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native '
                           'scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export '
                           'scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow '
-                          'scripts.ci.test_tandoor_debug_delivery '
+                          'scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes '
                           'scripts.ci.test_tandoor_services_mode')
         compare = job.index('python3 -B -m "$module" --sha "$GITHUB_SHA" '
                             '--jars "$RUNNER_TEMP/jars" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1')
@@ -79,13 +79,30 @@ class StabilityWorkflowTest(unittest.TestCase):
                 subprocess.run(["bash", "-c", command], env=env, check=True)
                 self.assertEqual((Path(tmp) / "home/module").read_text(), "scripts.ci.tandoor_" + expected)
 
+    def test_a_difference_between_the_apks_is_named(self):
+        step = WORKFLOW.split("      - name: Verify locked debug delivery", 1)[1]
+        command = dedent(step.split("        run: |\n", 1)[1].split('          env -i PATH="$PATH"', 1)[0])
+        for code, message in ((3, "changed what the debug APK holds"), (4, "packed differently"),
+                              (1, "stability comparison failed")):
+            with self.subTest(code=code), TemporaryDirectory() as tmp:
+                stub = Path(tmp) / "python3"
+                stub.write_text(f"#!/bin/sh\necho private-content\nexit {code}\n")
+                stub.chmod(0o700)
+                env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], GITHUB_WORKSPACE=tmp, RUNNER_TEMP=tmp,
+                           GITHUB_SHA="revision", JAVA_HOME=tmp, ANDROID_HOME=tmp, GITHUB_EVENT_NAME="pull_request")
+                result = subprocess.run(["bash", "-c", command], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stdout)
+                self.assertNotIn("private-content", result.stdout + result.stderr)
+
     def test_staged_files_are_complete_and_exclusive(self):
         script = dedent(WORKFLOW.split("<<'PYTHON'\n", 1)[1].split("\n          PYTHON", 1)[0])
         with TemporaryDirectory() as temp:
             root = Path(temp) / "stability-output"
 
-            def verify(success):
+            def verify(success, module="debug_delivery"):
                 result = subprocess.run([sys.executable, "-B", "-", str(root)], input=script, text=True,
+                                        env=dict(os.environ, MODULE="scripts.ci.tandoor_" + module),
                                         cwd=Path(__file__).resolve().parents[2], capture_output=True)
                 self.assertEqual(result.returncode == 0, success, result.stderr)
                 self.assertNotIn("private-content", result.stdout + result.stderr)
@@ -100,6 +117,10 @@ class StabilityWorkflowTest(unittest.TestCase):
             apk.touch()
             verify(False)
             apk.write_bytes(b"private-content")
+            verify(False)
+            verify(True, "stability_native")
+            (root / "classes.sha256").write_text("private-content")
+            verify(False, "stability_native")
             verify(True)
             extra = root / "extra.log"
             extra.write_text("private-content")

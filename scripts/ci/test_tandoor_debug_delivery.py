@@ -50,7 +50,10 @@ class DebugDeliveryTest(unittest.TestCase):
         self.output.mkdir()
         self.apk = self.output / "androidApp-debug.apk"
         self.apk.write_bytes(b"synthetic apk")
-        os.utime(self.apk, ns=(fresh, fresh))
+        classes = self.output / "classes.sha256"
+        classes.write_text("c" * 64 + "\n")
+        for path in (self.apk, classes):
+            os.utime(path, ns=(fresh, fresh))
         for module in delivery.gate.MODULES:
             path = self.output / "reports" / module / "stability-info.json"
             path.parent.mkdir(parents=True)
@@ -77,7 +80,7 @@ class DebugDeliveryTest(unittest.TestCase):
 
     def test_only_synthetic_input_and_verified_output(self):
         self.execute(0, self.driver)
-        self.assertEqual(self.argv, self.args + ["--services-root", str(self.fixture)])
+        self.assertEqual(self.argv, self.args + ["--check-identity", "--services-root", str(self.fixture)])
         self.assertEqual(self.config, delivery.synthetic_config())
         self.assertEqual(len(list(self.output.rglob("*.json"))), 11)
 
@@ -97,10 +100,22 @@ class DebugDeliveryTest(unittest.TestCase):
 
                 self.execute(1, driver)
 
+    def test_a_different_apk_fails_with_its_own_code(self):
+        for code in (delivery.native.PAYLOAD_CHANGED, delivery.native.BYTES_CHANGED):
+            with self.subTest(code=code):
+                def driver(args):
+                    self.driver(args)
+                    return code
+
+                self.output = self.root / str(code)
+                self.args[-1] = str(self.output)
+                self.execute(code, driver)
+
     def test_missing_stale_linked_invalid_or_unexpected_files(self):
         changes = [
             lambda: self.report.unlink(),
             lambda: self.apk.unlink(),
+            lambda: (self.output / "classes.sha256").unlink(),
             lambda: self.report.write_text("{}"),
             lambda: os.utime(self.report, (1, 1)),
             lambda: (self.output / "hidden").mkdir(),

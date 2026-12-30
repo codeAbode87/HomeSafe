@@ -6,6 +6,9 @@
 | Mac DMG | homesafe-dmg on the ARM MacBook Air | macos-15 |
 | Tandoor Android debug and apksim | homesafe-android inside an isolated Linux x64 guest | ubuntu-24.04 |
 
+Only the device suites use the Linux guest. The host tests, lint and model comparison run next to
+them, always on `ubuntu-24.04`, because one guest would take the two jobs in turn.
+
 The Mac DMG and Tandoor jobs use the hosted selector in build-runner.yml.
 It checks the existing RUNNER_STATUS_TOKEN inventory before queuing a job.
 Only the two configured maintainers' same-repository pull requests and protected main builds qualify.
@@ -24,17 +27,17 @@ authorizing any external contributor workflow. Keep release comparison and Play 
 
 ## Prebuilt Tandoor
 
-CI compiles each pinned Tandoor commit once and keeps the binary in the Actions cache
-(`.github/actions/tandoor-engine`). Compiling takes about three minutes. The first run after a change to
-`tandoor.version` does it, and jobs that start together may each do it once.
-
-Three jobs always compile their own: the Play publish job and its rehearsal in `tandoor-release.yml`, so that nothing
-from a cache comes near the upload key, and the lock job in `dependency-updates.yml`, whose result is committed.
+The lock job in `dependency-updates.yml` compiles its own Tandoor because it commits the result.
+The Play bundle builder and its rehearsal require a pinned Linux x64 binary. Both call the pinned
+installer directly and stop on a missing pin, mismatched commit, failed download, wrong digest or
+failed build attestation. Neither restores an engine or compiled outputs from the Actions cache.
+Separate hosted jobs sign and check the bundles without installing or running the Tandoor CLI.
 
 For a Tandoor commit with a published Linux x64 engine, review the SHA-256 from the
 upstream build and put one line `<40-character commit>:<64-character SHA-256>` in
 `.github/actions/tandoor-engine/linux-x64.pin`. The checkout must include
 `engine/install_prebuilt.py`. Matching Linux x64 jobs verify the binary against that digest
 and GitHub build provenance. They skip the Actions binary cache and fail if verification
-or downloading fails. Other revisions and platforms keep the existing source build and cache.
-Remove the pin to return all jobs to that path. Publishing and lock jobs remain separate.
+or downloading fails. Only ordinary jobs using `.github/actions/tandoor-engine` can fall back to
+compiling from source and caching the engine on other platforms or revisions. When updating
+`tandoor.version`, update the pin in the same change so release builds can still run.

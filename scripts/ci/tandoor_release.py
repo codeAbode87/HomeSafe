@@ -1,7 +1,7 @@
 """Build the release bundle from the tracked Tandoor model and check what is in it.
 
-CI's publish job stages the bundle for Play only after every check has passed. Pull requests
-that touch the release run the same build and checks with a throwaway key (--check).
+The build job receives only the Firebase client. A clean runner signs and qualifies exactly
+the bytes handed off by that job. Pull requests exercise both jobs with synthetic inputs.
 """
 import base64
 import hashlib
@@ -12,7 +12,6 @@ from pathlib import Path
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 from xml.etree import ElementTree as ET
@@ -171,6 +170,9 @@ def build_candidate(driver, work, project, signing, store):
     try:
         original = model_files(project)
         env = without_gradle(work, project, signing)
+        # sanitized_env drops tuning variables. Keep the action cache off even
+        # if the pinned driver changes its defaults.
+        env.update(TANDOOR_THREADS="4", TANDOOR_HEAP="6g", TANDOOR_CACHE="off")
         code = "candidate.build"
         report = driver.tandoor(project, env, "build", "release", ":androidApp",
                                 "--bundle", "--once", "--locked")
@@ -304,7 +306,7 @@ def check_contents(driver, bundle, services):
     try:
         contents = driver.inspect_aab(bundle, "candidate")
         require(all(contents["r8_meta"][name] is True for name in R8_WORK))
-        with ZipFile(bundle) as archive, ZipFile(bundle.parent / "linked.ap_") as linked:
+        with ZipFile(bundle) as archive:
             # R8 writes the mapping's ID into each DEX file, so a stale mapping.txt can't pass.
             mapping = re.search(rb"^# pg_map_id: ([0-9a-f]{64})$", contents["proguard_map_bytes"], re.M)[1]
             dex = [archive.read(name) for name in archive.namelist() if name.endswith(".dex")]
@@ -313,7 +315,7 @@ def check_contents(driver, bundle, services):
             require(contents["has_profile"] and profile_size(archive.read(driver.PROFILE_ENTRY)))
             code = "bundle.resources"
             # Everything R8 was given, before it dropped what the app doesn't use.
-            before = {name for name in linked.namelist() if name.startswith("res/")}
+            before = set(json.loads((bundle.parent / "linked.json").read_bytes()))
             after = {name.removeprefix("base/") for name in archive.namelist() if name.startswith("base/res/")}
             require(after and after < before)
         code = "bundle.services"
@@ -359,8 +361,8 @@ def stage_release(candidate, output):
         shutil.copyfile(source, output / name)
 
 
-def build_verified(work, workspace, version_of):
-    """Return the signed bundle once every check on it has passed."""
+def setup(work, workspace):
+    """Both jobs check their own fresh source checkouts. Only the builder gets a CLI."""
     app = workspace / "app"
     engine = workspace / "tandoor/engine"
     sys.path.insert(0, str(engine / "tests"))
@@ -371,95 +373,193 @@ def build_verified(work, workspace, version_of):
         path = work / var.lower()
         path.mkdir()
         env[var] = str(path)
-    env["PATH"] = str(engine / "target/release") + os.pathsep + env["PATH"]
-    env["TANDOOR_CMDLINE_TOOLS"] = "24.0"
-    require(shutil.which("tandoor", path=env["PATH"]) == str(engine / "target/release/tandoor"))
     require(driver.run(app, env, ["git", "rev-parse", "HEAD"], "checkout").decode().strip()
             == os.environ["GITHUB_SHA"])
     require(driver.run(engine, env, ["git", "rev-parse", "HEAD"], "engine").decode().strip()
             == (app / "tandoor.version").read_text().strip())
-
-    version = version_of(app)
-    print("Checking upload certificate", flush=True)
-    pin = driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
-    alias = os.environ.pop("ANDROID_KEY_ALIAS")
-    password = os.environ.pop("ANDROID_KEYSTORE_PASSWORD")
-    key_password = os.environ.pop("ANDROID_KEY_PASSWORD")
-    require(all(value.strip() and "\r" not in value and "\n" not in value
-                for value in (alias, password, key_password)))
-    store = work / "upload.jks"
-    store.write_bytes(decode("ANDROID_KEYSTORE_BASE64"))
-    cert = driver.run(work, dict(env, STORE_PASS=password), [
-        str(Path(env["JAVA_HOME"]) / "bin/keytool"), "-exportcert", "-alias", alias,
-        "-keystore", str(store), "-storepass:env", "STORE_PASS",
-    ], "certificate")
-    require(cert and hmac.compare_digest(hashlib.sha256(cert).hexdigest(), pin))
-    services = work / "google-services.json"
-    services.write_bytes(decode("GOOGLE_SERVICES_JSON"))
-    firebase_values(services.read_bytes())
-
-    print("Checking the tracked release model", flush=True)
-    project = work / "project"
-    checkout_model(driver, app, project, env, os.environ["GITHUB_SHA"])
-    check_release_model(driver, project, env)
-    shutil.copyfile(services, project / "androidApp/google-services.json")
-
-    signing = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS=alias,
-                   ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=key_password)
-    print("Building the locked bundle from the tracked model", flush=True)
-    candidate = build_candidate(driver, work, project, dict(signing, **version.env), store)
-    print("Checking the signer, identity, contents and device splits", flush=True)
-    verify_bundle(driver, candidate, expected_cert_sha256=pin, expected_package=PACKAGE,
-                  expected_version_code=version.code, expected_version_name=version.name, env=env)
-    check_contents(driver, candidate, services.read_bytes())
-    return candidate
+    return driver, env
 
 
-def check(work, workspace):
-    """The publish job's build and checks with a throwaway key and a made-up Firebase config."""
-    password = os.urandom(16).hex()
-    store = work / "throwaway.p12"
-    keytool = [str(Path(os.environ["JAVA_HOME"]) / "bin/keytool"), "-keystore", str(store),
-               "-storepass:env", "THROWAWAY", "-alias", "throwaway"]
-    env = dict(os.environ, THROWAWAY=password)
-    subprocess.run([*keytool, "-genkeypair", "-storetype", "PKCS12", "-keyalg", "RSA", "-keysize", "2048",
-                    "-dname", "CN=HomeSafe release check", "-validity", "10000"],
-                   env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    cert = subprocess.run([*keytool, "-exportcert"], env=env, check=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL).stdout
+def synthetic_services():
     # Debug first, so that choosing the first client can't pass.
     services = {"project_info": {"project_number": "123456789", "project_id": "synthetic"}, "client": [
         {"client_info": {"mobilesdk_app_id": f"1:123456789:android:{name}",
                          "android_client_info": {"package_name": package}},
          "api_key": [{"current_key": f"synthetic-{name}"}]}
         for name, package in (("debug", PACKAGE + ".debug"), ("release", PACKAGE))]}
-    os.environ.update(
-        UPLOAD_CERT_SHA256=hashlib.sha256(cert).hexdigest(), ANDROID_KEY_ALIAS="throwaway",
-        ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=password,
-        ANDROID_KEYSTORE_BASE64=base64.b64encode(store.read_bytes()).decode(),
-        GOOGLE_SERVICES_JSON=base64.b64encode(json.dumps(services).encode()).decode())
-    build_verified(work, workspace, representative_version)
+    return json.dumps(services).encode()
+
+
+def throwaway(driver, work, env):
+    password = os.urandom(16).hex()
+    store = work / "throwaway.p12"
+    keytool = [str(Path(env["JAVA_HOME"]) / "bin/keytool"), "-keystore", str(store),
+               "-storepass:env", "THROWAWAY", "-alias", "temp"]
+    driver.run(work, dict(env, THROWAWAY=password), [
+        *keytool, "-genkeypair", "-storetype", "PKCS12", "-keyalg", "RSA", "-keysize", "2048",
+        "-dname", "CN=HomeSafe release check", "-validity", "10000"], "throwaway")
+    return store, password
+
+
+def digest(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size)
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def handoff_digests(folder):
+    required = {"unsigned.aab", "mapping.txt", "configuration.txt", "linked.json"}
+    names = {path.name for path in folder.iterdir()}
+    require(required <= names <= required | {"seeds.txt"})
+    reports = {name: digest(folder / name) for name in sorted(names - {"unsigned.aab"})}
+    return digest(folder / "unsigned.aab"), hashlib.sha256(json.dumps(reports).encode()).hexdigest()
+
+
+def payload(bundle, *, unsigned):
+    """Compare every non-signature entry across the jarsigner round trip."""
+    with ZipFile(bundle) as archive:
+        names = archive.namelist()
+        require(names and len(names) == len(set(names)))
+        files = {}
+        for name in names:
+            if name.upper().startswith("META-INF/"):
+                require(not unsigned)
+                continue
+            with archive.open(name) as stream:
+                files[name] = hashlib.file_digest(stream, "sha256").digest()
+        require(files)
+        return files
+
+
+def stage_unsigned(driver, env, candidate, folder):
+    """Strip the temporary JAR signature. Never transfer the project, linked resources or logs."""
+    folder.mkdir(mode=0o700)
+    unsigned = folder / "unsigned.aab"
+    shutil.copyfile(candidate, unsigned)
+    driver.run(folder, env, ["zip", "-qd", str(unsigned), "META-INF/MANIFEST.MF",
+                             "META-INF/TEMP.SF", "META-INF/TEMP.RSA"], "remove temporary signature")
+    with ZipFile(unsigned) as archive:
+        require(not any(name.upper().startswith("META-INF/") for name in archive.namelist()))
+
+    # Only the names enter the resource shrinking check. R8 reports are the
+    # public app and dependency keep rules and symbols, without path comments.
+    with ZipFile(candidate.parent / "linked.ap_") as linked:
+        names = sorted(name for name in linked.namelist() if name.startswith("res/"))
+    (folder / "linked.json").write_text(json.dumps(names))
+    mapping, config, seeds = driver._locate_r8_reports(candidate.parent, "candidate")
+    shutil.copyfile(mapping, folder / "mapping.txt")
+    rules = [line.split("#", 1)[0].strip() for line in config.read_text().splitlines()]
+    (folder / "configuration.txt").write_text("\n".join(filter(None, rules)))
+    if seeds:
+        shutil.copyfile(seeds, folder / "seeds.txt")
+    bundle, reports = handoff_digests(folder)
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print(f"bundle={bundle}\nreports={reports}", file=output)
+
+
+def build(work, workspace, rehearsal):
+    require(not ({"ANDROID_KEYSTORE_BASE64", "PLAY_SERVICE_ACCOUNT_JSON", "UPLOAD_CERT_SHA256",
+                  *RELEASE_SIGNING.values()} & os.environ.keys()))
+    if not rehearsal:
+        protected_main("push", "workflow_dispatch")
+    driver, env = setup(work, workspace)
+    binary = workspace / "tandoor/engine/target/release"
+    env["PATH"] = str(binary) + os.pathsep + env["PATH"]
+    env["TANDOOR_CMDLINE_TOOLS"] = "24.0"
+    require(shutil.which("tandoor", path=env["PATH"]) == str(binary / "tandoor"))
+    app = workspace / "app"
+    version = representative_version(app) if rehearsal else publish_version(app)
+    services = synthetic_services() if rehearsal else decode("GOOGLE_SERVICES_JSON")
+    firebase_values(services)
+
+    print("Checking the tracked release model", flush=True)
+    project = work / "project"
+    checkout_model(driver, app, project, env, os.environ["GITHUB_SHA"])
+    check_release_model(driver, project, env)
+    (project / "androidApp/google-services.json").write_bytes(services)
+
+    # The locked model requires a key. Give only a fresh disposable one to the compiler.
+    store, password = throwaway(driver, work, env)
+    signing = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS="temp",
+                   ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=password)
+    print("Building the locked bundle from the tracked model", flush=True)
+    candidate = build_candidate(driver, work, project, dict(signing, **version.env), store)
+    print("Preparing the unsigned bundle", flush=True)
+    stage_unsigned(driver, env, candidate, workspace / "handoff")
+
+
+def sign(driver, work, env, unsigned, candidate, rehearsal):
+    print("Checking upload certificate and signing", flush=True)
+    if rehearsal:
+        store, password = throwaway(driver, work, env)
+        alias, key_password = "temp", password
+    else:
+        alias = os.environ.pop("ANDROID_KEY_ALIAS")
+        password = os.environ.pop("ANDROID_KEYSTORE_PASSWORD")
+        key_password = os.environ.pop("ANDROID_KEY_PASSWORD")
+        store = work / "upload.jks"
+        store.write_bytes(decode("ANDROID_KEYSTORE_BASE64"))
+    try:
+        require(all(value.strip() and "\r" not in value and "\n" not in value
+                    for value in (alias, password, key_password)))
+        java = Path(env["JAVA_HOME"]) / "bin"
+        args = ["-keystore", str(store), "-storepass:env", "STORE_PASS"]
+        cert = driver.run(work, dict(env, STORE_PASS=password), [
+            str(java / "keytool"), "-exportcert", "-alias", alias, *args], "certificate")
+        fingerprint = hashlib.sha256(cert).hexdigest()
+        pin = fingerprint if rehearsal else driver.normalize_fingerprint(os.environ.pop("UPLOAD_CERT_SHA256"))
+        require(cert and hmac.compare_digest(fingerprint, pin))
+        driver.run(work, dict(env, STORE_PASS=password, KEY_PASS=key_password), [
+            str(java / "jarsigner"), *args, "-keypass:env", "KEY_PASS", "-sigfile", "HOMESAFE",
+            "-signedjar", str(candidate), str(unsigned), alias], "sign")
+        return pin
+    finally:
+        store.unlink()
+
+
+def sign_verified(work, workspace, rehearsal):
+    print("Verifying the build job's SHA-256 digests", flush=True)
+    folder = workspace / "handoff"
+    require(handoff_digests(folder) == (os.environ["BUNDLE_SHA256"], os.environ["REPORTS_SHA256"]))
+    unsigned = folder / "unsigned.aab"
+    before = payload(unsigned, unsigned=True)
+    driver, env = setup(work, workspace)
+    app = workspace / "app"
+    version = representative_version(app) if rehearsal else publish_version(app)
+    services = synthetic_services() if rehearsal else decode("GOOGLE_SERVICES_JSON")
+    firebase_values(services)
+    candidate = folder / "signed.aab"
+    pin = sign(driver, work, env, unsigned, candidate, rehearsal)
+    print("Checking the signer, identity, contents and device splits", flush=True)
+    require(payload(candidate, unsigned=False) == before)
+    verify_bundle(driver, candidate, expected_cert_sha256=pin, expected_package=PACKAGE,
+                  expected_version_code=version.code, expected_version_name=version.name, env=env)
+    check_contents(driver, candidate, services)
+    return candidate
 
 
 def publish(work, workspace, output):
     protected_main("push", "workflow_dispatch")
     require(not os.path.lexists(output))
-    stage_release(build_verified(work, workspace, publish_version), output)
+    stage_release(sign_verified(work, workspace, False), output)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if not (len(sys.argv) == 4 and sys.argv[1] == "--publish" or len(sys.argv) == 3 and sys.argv[1] == "--check"):
-        sys.exit("Usage: tandoor_release.py --publish WORKSPACE NEW_FOLDER | --check WORKSPACE")
+    if not (len(sys.argv) == 4 and sys.argv[1] == "--publish" or
+            len(sys.argv) == 3 and sys.argv[1] in ("--check", "--build", "--check-build")):
+        sys.exit("Usage: tandoor_release.py --publish WORKSPACE NEW_FOLDER | --check|--build|--check-build WORKSPACE")
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as scratch:
             work, workspace = Path(scratch).resolve(), Path(sys.argv[2]).resolve(strict=True)
             if sys.argv[1] == "--publish":
                 publish(work, workspace, Path(sys.argv[3]).absolute())
+                print("The signed bundle passed every check and is staged for Play.")
+            elif sys.argv[1] == "--check":
+                sign_verified(work, workspace, True)
+                print("The signed bundle passed every check with a throwaway key.")
             else:
-                check(work, workspace)
+                build(work, workspace, sys.argv[1] == "--check-build")
     except Exception:
         # Never echo child output, exception text, paths or private identities.
         sys.exit("::error::The release was blocked at the last reported stage. Nothing was uploaded.")
-    print("The signed bundle passed every check" + (
-        " and is staged for Play." if sys.argv[1] == "--publish" else ". It used a throwaway key and is discarded."))

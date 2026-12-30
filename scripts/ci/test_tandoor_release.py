@@ -1,4 +1,4 @@
-"""Synthetic release checks. No signing tools or credentials required."""
+"""Synthetic release checks. No Android build or release credentials required."""
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
@@ -236,6 +236,7 @@ class CandidateTest(unittest.TestCase):
         self.assertEqual((project, command),
                          (self.project, ["build", "release", ":androidApp", "--bundle", "--once", "--locked"]))
         self.assertEqual(env["ANDROID_KEY_PASSWORD"], "private-password")
+        self.assertEqual((env["TANDOOR_THREADS"], env["TANDOOR_HEAP"], env["TANDOOR_CACHE"]), ("4", "6g", "off"))
         self.driver.tandoor.assert_called_once()
 
     def test_gradle_attempt_or_leftovers_block(self):
@@ -337,7 +338,7 @@ class CandidateTest(unittest.TestCase):
         self.assertBlocked("candidate.cleanup")
 
 
-class BuildVerifiedTest(unittest.TestCase):
+class BuildTest(unittest.TestCase):
     """Refusals before anything is built, with a fake driver and made-up inputs."""
 
     def setUp(self):
@@ -356,9 +357,7 @@ class BuildVerifiedTest(unittest.TestCase):
         self.driver = SimpleNamespace(
             sanitized_env=lambda work: {"PATH": "/usr/bin", "JAVA_HOME": "/jdk"},
             normalize_fingerprint=lambda pin: pin, run=self.run_command, tandoor=Mock(), Blocked=Blocked)
-        self.env = dict(GITHUB_SHA="a" * 40, UPLOAD_CERT_SHA256=hashlib.sha256(b"certificate").hexdigest(),
-                        ANDROID_KEY_ALIAS="upload", ANDROID_KEYSTORE_PASSWORD="private", ANDROID_KEY_PASSWORD="private",
-                        ANDROID_KEYSTORE_BASE64=base64.b64encode(b"store").decode(),
+        self.env = dict(GITHUB_SHA="a" * 40, VERSION_CODE="43", RELEASE_PR="42", VERSION_NAME="2.3.42",
                         GOOGLE_SERVICES_JSON=base64.b64encode(SERVICES).decode())
 
     def run_command(self, root, env, args, stage):
@@ -371,7 +370,8 @@ class BuildVerifiedTest(unittest.TestCase):
                 patch.object(release, "checkout_model", side_effect=InterruptedError) as reached, \
                 redirect_stdout(StringIO()) as out:
             with self.assertRaises(Exception) as raised:
-                release.build_verified(Path(work), self.workspace, lambda app: ReleaseVersion(app, 43, 42))
+                with patch.object(release, "protected_main"):
+                    release.build(Path(work), self.workspace, False)
             left = [name for name in os.environ if name.startswith("ANDROID_") or name == "GOOGLE_SERVICES_JSON"]
         self.assertNotIn("private", out.getvalue())
         return reached.called and type(raised.exception) is InterruptedError, left
@@ -382,12 +382,12 @@ class BuildVerifiedTest(unittest.TestCase):
     def test_missing_empty_or_wrong_inputs_never_build(self):
         other = base64.b64encode(b'{"client": [{"client_info": {"android_client_info": '
                                  b'{"package_name": "com.meticulouscreations.homesafe.debug"}}}]}').decode()
-        for name in ("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS",
-                     "ANDROID_KEY_PASSWORD", "GOOGLE_SERVICES_JSON", "UPLOAD_CERT_SHA256"):
-            for value in (None, ""):
-                with self.subTest(name=name, value=value):
-                    self.assertFalse(self.build(**{name: value})[0])
-        for change in ({"GOOGLE_SERVICES_JSON": other}, {"UPLOAD_CERT_SHA256": "0" * 64}, {"GITHUB_SHA": "b" * 40}):
+        for name in ("ANDROID_KEYSTORE_BASE64", "PLAY_SERVICE_ACCOUNT_JSON", "UPLOAD_CERT_SHA256",
+                     *release.RELEASE_SIGNING.values()):
+            with self.subTest(name=name):
+                self.assertFalse(self.build(**{name: "private"})[0])
+        for change in ({"GOOGLE_SERVICES_JSON": other}, {"GOOGLE_SERVICES_JSON": None},
+                       {"GOOGLE_SERVICES_JSON": ""}, {"GITHUB_SHA": "b" * 40}):
             with self.subTest(change):
                 self.assertFalse(self.build(**change)[0])
         self.driver.tandoor.assert_not_called()
@@ -395,6 +395,112 @@ class BuildVerifiedTest(unittest.TestCase):
     def test_another_engine_revision_never_builds(self):
         self.heads[self.workspace / "tandoor/engine"] = "f" * 40
         self.assertFalse(self.build()[0])
+
+
+class HandoffTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.folder = self.root / "handoff"
+        bundle = self.root / "built.aab"
+        with ZipFile(bundle, "w") as archive:
+            archive.writestr("base/dex/classes.dex", b"payload")
+            for name in ("MANIFEST.MF", "TEMP.SF", "TEMP.RSA"):
+                archive.writestr("META-INF/" + name, b"disposable")
+        with ZipFile(self.root / "linked.ap_", "w") as archive:
+            archive.writestr("res/raw/data", b"private")
+            archive.writestr("resources.pb", b"private")
+        reports = [self.root / name for name in ("mapping.txt", "configuration.txt", "seeds.txt")]
+        for path, data in zip(reports, ("mapping", "# private\n-keep class Example", "Example")):
+            path.write_text(data)
+        self.driver = SimpleNamespace(_locate_r8_reports=lambda *_: reports, run=self.run_command)
+        output = self.root / "output"
+        with patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
+            release.stage_unsigned(self.driver, {"PATH": os.environ["PATH"]}, bundle, self.folder)
+        outputs = dict(line.split("=") for line in output.read_text().splitlines())
+        self.env = {"BUNDLE_SHA256": outputs["bundle"], "REPORTS_SHA256": outputs["reports"]}
+
+    @staticmethod
+    def run_command(root, env, args, stage):
+        return subprocess.run(args, cwd=root, env=env, capture_output=True, check=True, timeout=30).stdout
+
+    def test_only_public_data_crosses_the_boundary(self):
+        self.assertEqual({p.name for p in self.folder.iterdir()},
+                         {"unsigned.aab", "mapping.txt", "configuration.txt", "seeds.txt", "linked.json"})
+        with ZipFile(self.folder / "unsigned.aab") as archive:
+            self.assertEqual(archive.namelist(), ["base/dex/classes.dex"])
+            self.assertEqual(archive.read("base/dex/classes.dex"), b"payload")
+        self.assertEqual(json.loads((self.folder / "linked.json").read_bytes()), ["res/raw/data"])
+        for path in self.folder.iterdir():
+            self.assertNotIn(b"private", path.read_bytes())
+        self.assertEqual(hashlib.sha256((self.folder / "unsigned.aab").read_bytes()).hexdigest(),
+                         self.env["BUNDLE_SHA256"])
+
+    def test_changed_missing_or_extra_files_never_reach_the_key(self):
+        with patch.dict(os.environ, self.env), patch.object(release, "sign") as sign, redirect_stdout(StringIO()):
+            for path in list(self.folder.iterdir()):
+                original = path.read_bytes()
+                path.write_bytes(original + b"changed")
+                with self.subTest(path=path.name), self.assertRaises(ValueError):
+                    release.sign_verified(self.root, self.root, False)
+                path.unlink()
+                with self.assertRaises(ValueError):
+                    release.sign_verified(self.root, self.root, False)
+                path.write_bytes(original)
+            (self.folder / "other").touch()
+            with self.assertRaises(ValueError):
+                release.sign_verified(self.root, self.root, False)
+            sign.assert_not_called()
+
+    def test_signer_cannot_change_the_payload(self):
+        (self.root / "app").mkdir()
+        (self.root / "app/gradle.properties").write_text("appVersionBase=2.3\n")
+        with ZipFile(self.folder / "unsigned.aab") as archive:
+            original = archive.read("base/dex/classes.dex")
+
+        def substitute(driver, work, env, unsigned, candidate, rehearsal):
+            with ZipFile(candidate, "w") as archive:
+                archive.writestr("base/dex/classes.dex", original + b"changed")
+            return "0" * 64
+        with patch.dict(os.environ, self.env, GITHUB_RUN_NUMBER="42"), redirect_stdout(StringIO()), \
+                patch.object(release, "setup", return_value=(self.driver, {})), \
+                patch.object(release, "sign", side_effect=substitute) as sign, \
+                patch.object(release, "verify_bundle") as verify, self.assertRaises(ValueError):
+            release.sign_verified(self.root, self.root, True)
+        sign.assert_called_once()
+        verify.assert_not_called()
+
+    def test_wrong_upload_certificate_or_missing_credentials_block_signing_and_remove_store(self):
+        env = dict(ANDROID_KEYSTORE_BASE64=base64.b64encode(b"store").decode(), ANDROID_KEY_ALIAS="upload",
+                   ANDROID_KEYSTORE_PASSWORD="password", ANDROID_KEY_PASSWORD="password", UPLOAD_CERT_SHA256="0" * 64)
+        driver = SimpleNamespace(run=Mock(return_value=b"certificate"), normalize_fingerprint=lambda pin: pin)
+        for change in ({}, *({key: ""} for key in env)):
+            with self.subTest(change=change), patch.dict(os.environ, dict(env, **change)), redirect_stdout(StringIO()):
+                with self.assertRaises(ValueError):
+                    release.sign(driver, self.root, {"JAVA_HOME": "/jdk"}, "in", "out", False)
+                self.assertFalse((self.root / "upload.jks").exists())
+        self.assertEqual({call.args[-1] for call in driver.run.call_args_list}, {"certificate"})
+
+    @unittest.skipUnless(os.environ.get("JAVA_HOME"), "requires a configured JDK")
+    def test_jdk_signs_the_unchanged_payload_and_discards_the_throwaway_key_before_checks(self):
+        (self.root / "app").mkdir()
+        (self.root / "app/gradle.properties").write_text("appVersionBase=2.3\n")
+        java = Path(os.environ["JAVA_HOME"])
+        env = dict(JAVA_HOME=str(java), PATH=os.environ["PATH"], HOME=str(self.root))
+        with patch.dict(os.environ, self.env, GITHUB_RUN_NUMBER="42"), redirect_stdout(StringIO()), \
+                patch.object(release, "setup", return_value=(self.driver, env)), \
+                patch.object(release, "verify_bundle") as verify, patch.object(release, "check_contents") as contents:
+            signed = release.sign_verified(self.root, self.root, True)
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.kwargs["expected_version_code"], 43)
+        self.assertEqual(verify.call_args.kwargs["expected_version_name"], "2.3.42")
+        contents.assert_called_once_with(self.driver, signed, release.synthetic_services())
+        self.assertFalse((self.root / "throwaway.p12").exists())
+        self.run_command(self.root, env, [str(java / "bin/jarsigner"), "-verify", str(signed)], "verify")
+        with ZipFile(signed) as archive:
+            self.assertIn("META-INF/HOMESAFE.RSA", archive.namelist())
+            self.assertEqual(archive.read("base/dex/classes.dex"), b"payload")
 
 
 def profile(classes, methods):
@@ -434,9 +540,7 @@ class ContentsTest(unittest.TestCase):
             archive.writestr("prof", self.profile or b"")
             for name in self.kept:
                 archive.writestr("base/" + name, b"")
-        with ZipFile(self.bundle.parent / "linked.ap_", "w") as archive:
-            for name in self.linked:
-                archive.writestr(name, b"")
+        (self.bundle.parent / "linked.json").write_text(json.dumps(self.linked))
         driver = SimpleNamespace(inspect_aab=self.inspect, PROFILE_ENTRY="prof")
         with redirect_stdout(StringIO()) as out, patch.object(release, "manifest_tree"), \
                 patch.object(release_manifest, "differences", return_value=self.changes):

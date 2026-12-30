@@ -217,6 +217,9 @@ module in a listed folder or a build constant read from Git can't be judged, and
 An APK also carries its commit's hash in `META-INF/version-control-info.textproto`, so a shared one
 names the commit it was built from. The app doesn't read it.
 
+On a pull request, a build starts from [what `main` compiled](ci-compiled-outputs.md) if that is saved.
+On `main` it compiles everything.
+
 A build failure stops the comparison. The job log says where each APK came from and how long its build took.
 
 Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge

@@ -2,10 +2,12 @@ package com.meticulouscreations.homesafe.baselineprofile
 
 import android.content.Context
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -21,6 +23,7 @@ private const val HOME_FEED = "home_feed"
 
 private const val SIGN_IN_TIMEOUT_MS = 30_000L
 private const val UI_TIMEOUT_MS = 5_000L
+private const val OFFER_POLL_MS = 500L
 
 /**
  * Gets from the sign-in form to the Home tab. The benchmarkRelease variant carries the local
@@ -28,32 +31,52 @@ private const val UI_TIMEOUT_MS = 5_000L
  * so this is two taps; it then waits for the camera list, which is when Home reports fully drawn.
  */
 fun MacrobenchmarkScope.signInToHome() {
-    val autofill = findScrollingDown("Autofill test credentials")
+    val autofill = findScrollingDown(By.text("Autofill test credentials").enabled(true))
         ?: error("Sign-in form without the autofill button: build it with TEST_SERVER_URL, TEST_USERNAME and TEST_PASSWORD in local.properties")
     autofill.click()
-    findScrollingDown("Connect")?.click()
-        ?: error("No Connect button")
-    // A biometric-save offer can appear on a device with a fingerprint enrolled; decline it.
-    device.wait(Until.findObject(By.text("Not now")), 3_000)?.click()
-    check(device.wait(Until.hasObject(By.res(HOME_FEED)), SIGN_IN_TIMEOUT_MS)) {
-        "Home feed did not appear within ${SIGN_IN_TIMEOUT_MS}ms — is the Frigate server reachable from the device? On screen: ${screenText()}"
+    // Connect is enabled even on the empty form. Let Compose apply autofill before looking
+    // up the button again, and tap its clickable bounds even when its label is clipped.
+    device.waitForIdle()
+    val connect = By.res("sign_in_connect").clickable(true).enabled(true)
+    findScrollingDown(connect)?.click() ?: error("No Connect button")
+
+    // SecureConnectionScreen holds back onConnected until the biometric offer is answered.
+    // It can appear at any point after authentication, including after a slow response.
+    val deadline = SystemClock.elapsedRealtime() + SIGN_IN_TIMEOUT_MS
+    var declined = false
+    while (!device.hasObject(By.res(HOME_FEED))) {
+        val remaining = deadline - SystemClock.elapsedRealtime()
+        check(remaining > 0) {
+            when {
+                device.hasObject(By.res("sign_in_connect")) -> "Sign-in form still visible after Connect"
+                declined -> "Home feed missing after declining biometric offer"
+                else -> "Home feed did not appear within ${SIGN_IN_TIMEOUT_MS}ms"
+            }
+        }
+        if (!declined) {
+            device.findObject(By.text("Not now"))?.let {
+                it.click()
+                declined = true
+            }
+        }
+        if (device.wait(Until.hasObject(By.res(HOME_FEED)), minOf(remaining, OFFER_POLL_MS))) break
     }
     device.waitForIdle()
 }
 
 /**
- * The node with [text], scrolling the sign-in page down a third of the screen at a time until it
+ * The node matching [selector], scrolling the sign-in page down a third of the screen at a time until it
  * shows: its buttons sit under the app shortcuts, below the fold on a small screen, and
  * UiAutomator only finds what is on screen.
  */
-private fun MacrobenchmarkScope.findScrollingDown(text: String): UiObject2? {
+private fun MacrobenchmarkScope.findScrollingDown(selector: BySelector): UiObject2? {
     repeat(4) {
-        device.wait(Until.findObject(By.text(text)), UI_TIMEOUT_MS)?.let { return it }
+        device.wait(Until.findObject(selector), UI_TIMEOUT_MS)?.let { return it }
         val x = device.displayWidth / 2
         device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight * 2 / 5, 20)
         device.waitForIdle()
     }
-    return device.findObject(By.text(text))
+    return device.findObject(selector)
 }
 
 /**

@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import textwrap
@@ -13,6 +14,7 @@ WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 CI = (WORKFLOWS / "ci.yml").read_text()
 NATIVE = (WORKFLOWS / "tandoor-native.yml").read_text()
 SHA = "a" * 40
+EVIDENCE = {"device-full": SHA, "host-lint": SHA, "model": "", "classes": "c" * 64}
 GATE = textwrap.dedent(CI.split("      - name: Fail unless every job succeeded", 1)[1]
                        .split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
 
@@ -31,7 +33,8 @@ class DeviceGate(unittest.TestCase):
             "already-tested": {"result": "success", "outputs": {
                 "skip": "false", "native": "true", "model": "false", "preview": "false"}},
             "journey-audit": {"result": "success"},
-            "tandoor-native": {"result": "success", "outputs": {"device-full": SHA}},
+            "gradle": {"result": "success", "outputs": {"classes": "c" * 64}},
+            "tandoor-native": {"result": "success", "outputs": dict(EVIDENCE)},
             "tandoor-preview": {"result": "skipped"},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
@@ -65,6 +68,41 @@ class DeviceGate(unittest.TestCase):
             needs["tandoor-native"]["outputs"]["device-full"] = short
             self.gate(needs, GITHUB_SHA=short)
 
+    def test_no_part_of_the_split_job_can_go_missing(self):
+        # Each part reports the commit it passed on. A successful workflow with a part that was
+        # skipped, cancelled or lost has no such report, or another commit's.
+        for part in ("device-full", "host-lint"):
+            for value in ("", "b" * 40, True, None):
+                with self.subTest(part=part, value=value):
+                    needs = deepcopy(self.needs)
+                    needs["tandoor-native"]["outputs"][part] = value
+                    self.gate(needs)
+                    del needs["tandoor-native"]["outputs"][part]
+                    self.gate(needs)
+        self.needs["already-tested"]["outputs"]["model"] = "true"
+        self.gate(self.needs)
+        self.needs["tandoor-native"]["outputs"]["model"] = "b" * 40
+        self.gate(self.needs)
+        self.needs["tandoor-native"]["outputs"]["model"] = SHA
+        self.gate(self.needs, success=True)
+
+    def test_the_analyzer_must_not_change_the_debug_classes(self):
+        for job in ("gradle", "tandoor-native"):
+            for value in ("", None, "d" * 64):
+                with self.subTest(job=job, value=value):
+                    needs = deepcopy(self.needs)
+                    needs[job]["outputs"]["classes"] = value
+                    self.gate(needs)
+        for value in ("", None, "short"):
+            needs = deepcopy(self.needs)
+            for job in ("gradle", "tandoor-native"):
+                needs[job]["outputs"]["classes"] = value
+            self.gate(needs)
+        # Nothing to compare with when the change reaches no Android code.
+        self.needs["already-tested"]["outputs"]["native"] = "false"
+        self.needs["tandoor-native"] = {"result": "skipped", "outputs": {}}
+        self.gate(self.needs, success=True)
+
     def test_forks_and_dispatched_branches_need_the_same_proof(self):
         dispatch = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/change")
         self.gate(self.needs, success=True, **dispatch)
@@ -79,11 +117,79 @@ class DeviceGate(unittest.TestCase):
                                       ("", "skipped", False), ("", "success", False)):
             with self.subTest(skip=skip, result=result):
                 self.needs["already-tested"]["outputs"] = {"skip": skip}
-                self.needs["tandoor-native"] = {"result": result, "outputs": {"device-full": SHA}}
+                self.needs["tandoor-native"] = {"result": result, "outputs": dict(EVIDENCE)}
                 self.gate(self.needs, success=success, **main)
         self.needs["already-tested"]["outputs"] = {"skip": "false"}
         self.needs["tandoor-native"] = {"result": "success", "outputs": {}}
         self.gate(self.needs, **main)
+
+
+def native_job(name):
+    return re.split(r"^  [\w-]+:\n", NATIVE.split(f"\n  {name}:\n", 1)[1], maxsplit=1, flags=re.M)[0]
+
+
+class SplitJobs(unittest.TestCase):
+    def test_both_jobs_always_run_and_report_what_they_proved(self):
+        native, checks = native_job("native"), native_job("checks")
+        for output, job in (("device-full", "native"), ("host-lint", "checks"), ("model", "checks"), ("classes", "native")):
+            self.assertIn(f"      {output}:\n        value: ${{{{ jobs.{job}.outputs.{output} }}}}\n", NATIVE)
+        for job in (native, checks):
+            header = job.split("    steps:\n", 1)[0]
+            self.assertNotRegex(header, r"(?m)^    (if|continue-on-error):")
+            self.assertIn("      TANDOOR_THREADS: '4'\n      TANDOOR_HEAP: 6g\n", header)
+            self.assertIn("scripts/ci/tandoor_downloads.py", job)
+        self.assertIn("needs: runner\n", native)
+        self.assertIn("runs-on: ${{ needs.runner.outputs.runner }}\n", native)
+        # Waiting for the one self-hosted guest would put the jobs one after the other again.
+        self.assertNotIn("needs:", checks)
+        self.assertIn("runs-on: ubuntu-24.04\n", checks)
+
+    def test_each_gate_runs_once_and_blocks(self):
+        native, checks = native_job("native"), native_job("checks")
+        for command, job, other in (
+            ("apksim-device-tests.py ghcr.io", native, checks), ("scripts/ci/tandoor_hosts.py", checks, native),
+            ("scripts/ci/tandoor_greenlight.py", checks, native), ("scripts/ci/tandoor_model.sh", checks, native),
+            ("actions/cache/save@", checks, native), ("scripts.ci.tandoor_stability_classes", native, checks),
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, job)
+                self.assertNotIn(command, other)
+        for name in ("Run every device suite with Tandoor APKs", "Fingerprint the classes compiled without the stability analyzer",
+                     "Run all Android host and JVM server tests", "Gate locked lint reports with Greenlight"):
+            for word in ("continue-on-error", "\n        if:"):
+                self.assertNotIn(word, "\n" + step(NATIVE, name))
+        self.assertNotIn("continue-on-error", step(NATIVE, "Compare the tracked model with Gradle"))
+
+    def test_evidence_follows_the_check_it_stands_for(self):
+        for name, check, output in (("Gate locked lint reports with Greenlight", "python3", "host-lint"),
+                                    ("Compare the tracked model with Gradle", "scripts/ci/tandoor_model.sh", "model")):
+            command = script(step(native_job("checks").rstrip(), name))
+            for passed in (True, False):
+                with self.subTest(name=name, passed=passed), TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    (root / "scripts/ci").mkdir(parents=True)
+                    for tool in (root / "python3", root / "scripts/ci/tandoor_model.sh"):
+                        tool.write_text("#!/bin/bash\nexit " + ("0" if passed else "1") + "\n")
+                        tool.chmod(0o700)
+                    (root / "git").write_text("#!/bin/bash\necho " + SHA + "\n")
+                    (root / "git").chmod(0o700)
+                    output_file = root / "output"
+                    output_file.touch()
+                    result = subprocess.run(["bash", "-e", "-c", command], cwd=root, capture_output=True, text=True, env=dict(
+                        os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], GITHUB_SHA=SHA, GITHUB_WORKSPACE=tmp,
+                        RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output_file)))
+                    self.assertEqual(result.returncode == 0, passed, result.stderr)
+                    self.assertEqual(output_file.read_text(), f"{output}={SHA}\n" if passed else "")
+
+    def test_main_saves_the_downloads_of_both_jobs(self):
+        checks = native_job("checks")
+        condition = ("        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && "
+                     "steps.downloads.outputs.cache-hit != 'true'\n")
+        self.assertEqual(checks.count(condition), 2)
+        fill = step(NATIVE, "Download the device test libraries before saving")
+        self.assertIn(condition, fill)
+        self.assertIn("scripts/ci/tandoor_device_apks.py", fill)
+        self.assertLess(checks.index(fill), checks.index("actions/cache/save@"))
 
 
 class DeviceRouting(unittest.TestCase):

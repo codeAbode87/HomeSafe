@@ -35,7 +35,7 @@ class PrebuiltTandoorTest(unittest.TestCase):
         self.assertEqual(len(steps), 1)
         return textwrap.dedent(steps[0].split("run: |\n", 1)[1])
 
-    def test_only_jobs_near_the_upload_key_or_the_lock_compile_their_own(self):
+    def test_only_the_lock_job_compiles_its_own(self):
         compiling, shared = set(), 0
         for path in (ROOT / ".github/workflows").glob("*.yml"):
             job = None
@@ -45,9 +45,13 @@ class PrebuiltTandoorTest(unittest.TestCase):
                 shared += "/.github/actions/tandoor-engine" in line and "uses:" in line
                 if "cargo build" in line:
                     compiling.add((path.name, job))
-        self.assertEqual(compiling, {("ci.yml", "publish-internal"), ("tandoor-release.yml", "check"),
-                                     ("dependency-updates.yml", "lock")})
+        self.assertEqual(compiling, {("dependency-updates.yml", "lock")})
         self.assertGreater(shared, 10)
+
+    def test_releases_have_a_reviewed_pin_for_this_revision(self):
+        pin = (ROOT / ".github/actions/tandoor-engine/linux-x64.pin").read_text().strip()
+        self.assertRegex(pin, r"^[a-f0-9]{40}:[a-f0-9]{64}$")
+        self.assertEqual(pin.split(":")[0], (ROOT / "tandoor.version").read_text().strip())
 
     def test_key_names_the_commit_and_the_runner_image(self):
         self.assertIn("rev-parse HEAD", self.step("id: engine"))

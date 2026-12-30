@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from scripts.ci import tandoor_journeys as journeys
+from scripts.ci import journey_shards, tandoor_journeys as journeys
 
 
 class Inputs(unittest.TestCase):
@@ -222,9 +222,74 @@ class Workflow(unittest.TestCase):
         self.assertIn("http://localhost:8971/api/version", smoke)
         self.assertIn('kill -0 "$server"', smoke)
         self.assertEqual(agent.count("secrets.CLAUDE_CODE_OAUTH_TOKEN"), 2)
-        self.assertIn(f'apk="$PWD/{journeys.APK}"', agent)
+        self.assertIn(f'archive.write("{journeys.APK}", "androidApp-debug.apk")', agent)
+        self.assertIn('apk="$RUNNER_TEMP/journeys/androidApp-debug.apk"', agent)
+        self.assertIn('echo "$APK_SHA  $scratch/androidApp-debug.apk" | sha256sum --check', agent)
+        self.assertIn('echo "$DIGEST  $RUNNER_TEMP/inputs.zip" | sha256sum --check', agent)
+        self.assertIn("if: needs.build.outputs.enabled == 'true'", agent)
+        self.assertIn('fail-fast: false', agent)
+        self.assertIn('needs: [build, shard]\n    if: always()', agent)
+        self.assertIn('name: Android CLI journeys (apksim)', agent)
         self.assertIn("-v $apk:/work/androidApp-debug.apk:ro", agent)
         self.assertIn("path: app/build/journeys/**", agent)
+
+
+    def test_check_accepts_only_success_or_intentional_smoke_only(self):
+        path = Path(__file__).resolve().parents[2] / ".github/workflows/android-cli-journeys.yml"
+        check = path.read_text().split("      - name: Require successful build and all expected shards")[1]
+        command = check.split("        run: |\n")[1]
+        for build in ("success", "failure", "cancelled", "skipped"):
+            for enabled in ("true", "false", ""):
+                for result in ("success", "failure", "cancelled", "skipped"):
+                    with self.subTest(build=build, enabled=enabled, result=result):
+                        proc = subprocess.run(["bash", "-e", "-c", command],
+                                              env=dict(BUILD=build, ENABLED=enabled, SHARD=result))
+                        expected = build == "success" and (enabled, result) in {
+                            ("true", "success"), ("false", "skipped")}
+                        self.assertEqual(proc.returncode == 0, expected)
+
+
+class Shards(unittest.TestCase):
+    def test_partition_matches_every_xml_including_new_journeys(self):
+        root = Path(__file__).resolve().parents[2] / journey_shards.ROOT
+        expected = [p.name.removesuffix(".journey.xml") for p in root.rglob("*.journey.xml")]
+        names = journey_shards.inventory(root)
+        for selected, want in ((names, expected), (names + ["new"], expected + ["new"]),
+                               ([], []), (names[:1], names[:1]), (names[:2], names[:2])):
+            groups = journey_shards.plan(selected)
+            self.assertEqual(len(groups), min(len(want), 3))
+            self.assertTrue(all(group["names"] for group in groups))
+            actual = [name for group in groups for name in group["names"]]
+            self.assertCountEqual(actual, want)
+            self.assertEqual(len(actual), len(set(actual)))
+
+    def test_new_file_is_discovered_and_unsupported_path_blocks_plan(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "new.journey.xml").touch()
+        self.assertEqual(journey_shards.inventory(root), ["new"])
+        (root / "sub").mkdir()
+        (root / "sub/other.journey.xml").touch()
+        with self.assertRaises(ValueError):
+            journey_shards.inventory(root)
+
+    def test_merge_rejects_skips_failures_duplicates_and_wrong_shards(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        groups = journey_shards.plan(["one", "two"])
+        row = "one\tpass\t1\t1\t10\n"
+        for group in groups:
+            folder = root / f"journey-report-{group['id']}"
+            folder.mkdir()
+            (folder / "summary.tsv").write_text(row.replace("one", group["names"][0]))
+        first = root / "journey-report-1"
+        (first / "one.logcat").write_text("log")
+        journey_shards.merge(groups, root, root / "merged")
+        self.assertEqual((root / "merged/one.logcat").read_text(), "log")
+        self.assertEqual((root / "merged/summary.tsv").read_text(), row + row.replace("one", "two"))
+        for i, contents in enumerate(("", row * 2, row.replace("pass", "fail"),
+                                      row.replace("one", "two"), row.replace("1\t1", "0\t1"))):
+            (first / "summary.tsv").write_text(contents)
+            with self.assertRaises(ValueError):
+                journey_shards.merge(groups, root, root / str(i))
 
 
 class JourneyPermissions(unittest.TestCase):

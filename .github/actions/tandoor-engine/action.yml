@@ -2,7 +2,8 @@ name: Prebuilt Tandoor
 description: >-
   Puts the Tandoor engine of a checkout at engine/target/release/tandoor. The first run for a commit compiles it (about
   three minutes); later runs take that binary from the Actions cache. A pull request can read what main saved, but main
-  never reads what a pull request saved. Jobs that hold the Play upload key compile their own instead of using this.
+  never reads what a pull request saved. The Play builder verifies the pinned binary
+  itself and never uses this cache. The signing job runs no Tandoor.
 inputs:
   path: { description: "The Tandoor checkout, relative to the workspace", required: true }
 runs:

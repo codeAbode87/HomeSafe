@@ -65,6 +65,11 @@ assert "GOOGLE_SERVICES_JSON" not in os.environ
 store = Path(os.environ["TANDOOR_STORE"])
 assert store == Path.cwd().parent / "store"
 assert not any("Private-cache" in value for value in [*sys.argv, *os.environ.values()])
+if fault == "outputs":
+    assert os.environ["TANDOOR_CACHE"] == "on"
+    assert [p.name for p in (store / "actions/ac").rglob("*") if p.is_file()] == ["a" * 64]
+else:
+    assert os.environ["TANDOOR_CACHE"] == "off" and not (store / "actions").exists()
 if fault == "warm":
     cached = [p for p in store.rglob("*") if p.is_file()]
     assert len(cached) == 1 and cached[0].name == "fixture.jar"
@@ -128,7 +133,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 tools = Path(__file__).parent
 assert (tools / "ran").is_file()
-assert "GOOGLE_SERVICES_JSON" not in os.environ and os.environ["TANDOOR_CACHE"] == "off"
+assert "GOOGLE_SERVICES_JSON" not in os.environ and os.environ["TANDOOR_CACHE"] in ("off", "on")
 assert sys.argv[1:-1] == ["check", ".", "--imported-only", "--require-imports", "--import-lint"]
 report = Path(sys.argv[-1]).resolve(strict=True)
 assert report.is_relative_to(Path.cwd() / ".tandoor")
@@ -151,10 +156,12 @@ if fault.startswith("gate-change:"):
         gate.chmod(0o700)
 
     def invoke(self, fault="", *, debug=False, success=False, ran=True, sha=None,
-               downloads=None, seeded=0):
+               downloads=None, seeded=0, outputs=None):
         args = ["--engine", ENGINE, "--sha", sha or self.sha]
         if downloads is not None:
             args.extend(["--downloads", str(downloads)])
+        if outputs is not None:
+            args.extend(["--outputs", str(outputs)])
         marker = self.tools / "ran"
         marker.unlink(missing_ok=True)
         gated = self.tools / "gated"
@@ -221,6 +228,13 @@ if fault.startswith("gate-change:"):
         self.assertEqual(jar.read_bytes(), b"fixture")
         self.assertEqual(stale.read_bytes(), b"Private stale evidence")
         self.assertEqual({p for p in cache.rglob("*") if p.is_file()}, {jar, stale})
+
+    def test_outputs_of_main_are_copied_into_the_private_store(self):
+        entry = self.root / "outputs/ac/aa" / ("a" * 64)
+        entry.parent.mkdir(parents=True)
+        entry.write_bytes(b"manifest")
+        self.invoke("outputs", outputs=self.root / "outputs", success=True)
+        self.assertEqual(entry.read_bytes(), b"manifest")
 
     def test_seeding_uses_the_committed_lock(self):
         self.config.write_text(json.dumps(synthetic_config()))

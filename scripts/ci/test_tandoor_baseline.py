@@ -93,6 +93,8 @@ class Qualification(unittest.TestCase):
         for marker, category in (
             ("Sign-in form without the autofill button", "Sign-in autofill"),
             ("No Connect button", "Sign-in connect"),
+            ("Sign-in form still visible after Connect", "Sign-in form remained"),
+            ("Home feed missing after declining biometric offer", "Home after biometric offer"),
             ("Home feed did not appear within 30000ms", "Home feed timeout"),
             ("The weather app did not open from homesafe://weather", "Weather launch"),
             ("No place search field", "Weather place search"),

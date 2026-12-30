@@ -13,19 +13,20 @@ NATIVE = (WORKFLOWS / "tandoor-native.yml").read_text()
 
 class HostWorkflow(unittest.TestCase):
     def test_every_host_test_is_required(self):
-        host = NATIVE.split("      - name: Build and run all Android host and JVM server tests", 1)[1]
+        host = NATIVE.split("      - name: Run all Android host and JVM server tests", 1)[1]
         host = host.split("\n      - ", 1)[0]
         self.assertNotIn("continue-on-error", host)
         self.assertNotIn("if:", host)
-        self.assertIn('tandoor build-test :androidApp --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"', host)
+        # Without a module it runs them all, and tandoor_hosts.py requires each locked module's results.
+        self.assertIn('  tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json"', host)
         self.assertIn('python3 -B scripts/ci/tandoor_hosts.py "$RUNNER_TEMP/host.json"', host)
 
     def test_host_artifacts_only_after_an_attempt_and_successful_staging(self):
-        host = NATIVE.split("      - name: Build and run all Android host and JVM server tests", 1)[1]
+        host = NATIVE.split("      - name: Run all Android host and JVM server tests", 1)[1]
         host, stage = host.split("      - name: Stage native host diagnostics\n", 1)
         self.assertIn("id: hosts\n", host)
         self.assertLess(host.index('touch "$RUNNER_TEMP/native-host-started"'), host.index("attempted=true"))
-        self.assertLess(host.index("attempted=true"), host.index("tandoor build-test :androidApp --variant debug"))
+        self.assertLess(host.index("attempted=true"), host.index("tandoor test --variant debug"))
         stage, upload = stage.split("      - uses: actions/upload-artifact@", 1)
         self.assertIn("id: junit\n", stage)
         self.assertIn("if: ${{ !cancelled() && github.event_name == 'pull_request' && "
@@ -85,7 +86,7 @@ class HostWorkflow(unittest.TestCase):
     def test_native_failure_summary_is_private_and_preserves_status(self):
         step = NATIVE.split("        id: hosts\n", 1)[1].split("\n      - ", 1)[0]
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-        script = "set -euo pipefail\n" + script[script.index("tandoor build-test :androidApp --variant"):]
+        script = "set -euo pipefail\n" + script[script.index("tandoor test --variant"):]
         with TemporaryDirectory() as temp:
             root = Path(temp)
             helper = root / "scripts/ci/tandoor_host_failure.py"

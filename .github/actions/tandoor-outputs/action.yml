@@ -1,0 +1,67 @@
+name: Compiled Tandoor outputs
+description: >-
+  Reuses what Tandoor compiled on main in the checks of a pull request or branch. Only main saves, from a build that
+  started with nothing. On main itself `restore` does nothing, so the checks that clear a release always compile
+  everything. No job that builds, signs or publishes a release may use this (scripts/ci/test_tandoor_outputs_workflow.py).
+  Run it after tandoor-engine and setup-java, before the engine's checkout is moved. See docs/ci-compiled-outputs.md.
+inputs:
+  mode: { description: "restore; or, in tandoor-outputs.yml alone, verify (restore on main as well) or save", required: true }
+  family: { description: "debug or benchmarkRelease", required: true }
+  engine: { description: "The Tandoor checkout, relative to the workspace", required: true }
+  store: { description: "Put what was restored into this Tandoor store. Without it, it stays in the output `path`", default: '' }
+outputs:
+  path: { description: "The folder that is restored and saved", value: "${{ steps.key.outputs.path }}" }
+  restored: { description: "true if main had outputs for this engine and JDK", value: "${{ steps.found.outputs.restored }}" }
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        FAMILY: ${{ inputs.family }}
+        ENGINE_PATH: ${{ inputs.engine }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in restore|verify|save) ;; *) echo "::error::Unknown mode"; exit 1 ;; esac
+        python3 -I -B "$GITHUB_ACTION_PATH/../../../scripts/ci/tandoor_outputs.py" key \
+          --family "$FAMILY" --engine "$GITHUB_WORKSPACE/$ENGINE_PATH" >> "$GITHUB_OUTPUT"
+
+    # The newest entry main saved for this engine and JDK. What a change didn't touch hits, the rest compiles.
+    - id: saved
+      if: inputs.mode == 'verify' || (inputs.mode == 'restore' && github.ref != 'refs/heads/main')
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      # Without the cache a check only takes longer.
+      continue-on-error: true
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.prefix }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+    - id: found
+      if: inputs.mode != 'save'
+      shell: bash
+      env:
+        MATCHED: ${{ steps.saved.outputs.cache-matched-key }}
+        RESTORED: ${{ steps.key.outputs.path }}
+        STORE: ${{ inputs.store }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$MATCHED" || ! -d "$RESTORED" ]]; then
+          echo "No outputs of main to start from: everything is compiled here."
+          echo "restored=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "Starting from main's outputs: $MATCHED"
+        if [[ -n "$STORE" ]]; then
+          python3 -I -B "$GITHUB_ACTION_PATH/../../../scripts/ci/tandoor_outputs.py" place "$RESTORED" "$STORE"
+        fi
+        echo "restored=true" >> "$GITHUB_OUTPUT"
+
+    # pull_request_target and workflow_run also run on main's ref, with a pull request's code: hence a list of events.
+    - if: >-
+        inputs.mode == 'save' && github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.prefix }}${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}

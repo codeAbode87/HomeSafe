@@ -10,7 +10,7 @@ See the [Android timing comparison](android-build-times.md) for Gradle baselines
 
 | # | Improvement | Evidence | Watch out for |
 |---|---|---|---|
-| 1 | Restore Tandoor's downloaded libraries in every Tandoor job | Only `tandoor-native.yml` does (`homesafe-tandoor-files`). The other jobs start with an empty store and download and convert the same libraries | Not in the Play publish job, for the same reason it compiles its own engine |
+| 1 | Restore Tandoor's downloaded libraries in every Tandoor job | Only `tandoor-native.yml` does (`homesafe-tandoor-files`). The other jobs start with an empty store and download and convert the same libraries | Not in the Play build, which always starts with a fresh store and compiled output caching off |
 | 2 | Save fewer caches on pull requests | Two copies of the API 34 emulator image took 4.4 GB of the 10 GB limit. Caches of closed pull requests are now deleted after each merge, but an open one can still fill it | Item 1 needs the room |
 | 4 | Run the Baseline Profile job less often on pull requests | The longest job: 35 min, 23.6 of them on an emulator | It proves the profile still works. Keep it for changes to startup code, and nightly |
 | 5 | Skip repeat checks on `main` when the pull request passed on the same tree | iOS already does this (`already-tested`). The #519 merge repeated a 26.6 min launch check and a 10.3 min stability gate on an identical tree, before a release | Play publishing relies on these, so the skipped run must be proven to be the same tree |
@@ -47,3 +47,91 @@ Measured on 155 runs of 55 pull requests that changed the app, November and Dece
 | Leave checks that find nothing on pull requests to `main` (#530) | about 114 runner min for an app change, from median job times | about 75, estimated the same way |
 | Lint modules side by side in Tandoor (#528), the lint step in `tandoor-native` | 472 s on #526, 593 s on `main` after #530 | 175 s on #528 |
 | All jobs of a pull request that changes the workflows, so nearly every check runs: #526 before, #528 after #529, #530 and faster lint | 220 runner min | 182 runner min, without the UI previews (12 min on #526), which had run on the commit before |
+
+# Second round
+
+Compiled outputs from `main`: see [ci-compiled-outputs.md](ci-compiled-outputs.md).
+
+## Required Android checks
+
+### Two native jobs instead of one
+
+`tandoor-native.yml` ran everything in one job, which set the length of required CI. Seconds per part, from the steps and
+logs of three pull request runs on 2026-12-30 that compared the model too:
+
+| Part | [52701087713](https://github.com/codeAbode87/HomeSafe/actions/runs/52701087713) | [52705875164](https://github.com/codeAbode87/HomeSafe/actions/runs/52705875164) | [52686023265](https://github.com/codeAbode87/HomeSafe/actions/runs/52686023265) |
+|---|---:|---:|---:|
+| Setup and adapter tests | 57 | 51 | 43 |
+| Debug build | 146 | 166 | 174 |
+| Host tests | 34 | 38 | 43 |
+| Lint, two threads | 140 | 170 | 185 |
+| Device test APKs, two threads | 75 | 86 | 79 |
+| Device suites | 178 | 208 | 193 |
+| Model comparison | 106 | 156 | 115 |
+| Whole job | 759 | 896 | 857 |
+
+The split follows what each part has to compile. The device suites need the packaged app. The host tests and lint need
+only compiled classes, and the model comparison needs no build. **Estimated** from the numbers above, with 105 s (the
+difference between cold and warm lint in a hosted benchmark) up to a full debug build for the second job's compile:
+
+| Seconds | 52701087713 | 52705875164 | 52686023265 |
+|---|---:|---:|---:|
+| Device job | 465 | 515 | 495 |
+| Host tests, lint and model | 445 to 485 | 525 to 585 | 495 to 565 |
+| Longest, with the model comparison | 465 to 485, was 759 | 525 to 585, was 896 | 495 to 565, was 857 |
+| Longest, without it | 465, was 653 | 515, was 740 | 495, was 742 |
+| Added runner time | 150 to 190 | 145 to 205 | 130 to 205 |
+
+Not counted, because nothing has measured them: four threads and 6 GB instead of two and 3 GB for lint and the device
+APKs, and pulling apksim's image during the build.
+
+Building the app and its device tests in one command was slower: 350 and 360 s on two runners, because `device-test`
+takes its modules one after another. The app is built first, which compiles them side by side.
+
+Splits that cost more than they save:
+
+- **Device suites over two jobs.** Each needs its own app build, over 200 s, to shorten a step of about 190 s whose
+  longest suite would still take most of it.
+- **Host tests with the device suites, lint and the model apart.** About the same runner time, but 35 to 45 s slower.
+- **The model comparison in a third job.** About 40 s of setup, on build changes only, where the cold launch comparison
+  takes 490 to 545 s anyway. Move it if the second job turns out to be the longest.
+
+### One debug build instead of two
+
+The debug APK and the stability reports each compiled the app, in two jobs: 408 s together in run 52701087713, 421 s in
+[52705374927](https://github.com/codeAbode87/HomeSafe/actions/runs/52705374927), 393 s in 52705875164. One job now compiles
+once and packages the APK from it. **Estimated** 195 to 310 s, so 85 to 225 s less runner time, about what the native
+split adds. This job itself takes up to 1.5 minutes longer than the slower of the two did, well within the native jobs.
+
+The analyzer's options are part of the compile key. They changed none of the APK's 1,199 entries when #474 compared both
+builds in one local run. [Two checks](tandoor-stability.md) now enforce that on every run and on every build change.
+
+## Play internal release
+
+The previous run took 628 s including 149 s of preparation, 401 s building and checking the bundle,
+and 58 s uploading. The old rehearsal took 12m05s. **Estimated** savings are 100–140 s per publish.
+Replacing the Rust compile should save about 120–140 s. The measured 7–9% improvement in build time
+with four threads and a 6 GB heap may save another 25–35 s. Allow 30–50 s for the second runner,
+artifact transfer and signing. Measure both jobs together, including queue time. The estimate still
+exceeds the historical Gradle median of 365 s.
+
+The Play builder and rehearsal verify a pinned Linux engine with SHA-256 and GitHub build provenance.
+Both start clean with compiled output caching off. A temporary signature lets the locked model build
+unchanged. CI strips that signature and transfers the unsigned bundle and qualification inputs for
+one day. The builder needs the repository Firebase client only. A fresh runner verifies both digests,
+uses jarsigner and runs the existing checks. Only that runner receives the upload key and Play account.
+[Release details and reruns](release-to-play.md#what-the-job-does).
+
+## Android CLI journeys
+
+[Run 52701087609](https://github.com/codeAbode87/HomeSafe/actions/runs/52701087609) took 13m29s wall time, about 13.4 runner minutes. The journey step took 507s, including 488s of agent time and 19s of overhead. The median agent seconds across that run and successful nightlies 52584060353, 52142481599 and 51976783550 are 118 for settings, 96 for moments, 94 for camera-detail, 77 for sign-in and 54 for wrong-password (rounded). The planner assigns the longest first, adding 4s per fresh apksim. Today's three groups are settings, moments plus wrong-password, and camera-detail plus sign-in. New XML files get 95s until measured. Unsupported paths fail planning.
+
+Replaying the reference timings gives a longest group of about 211s including simulator starts. **Estimated** wall time is 9–10 minutes and total runner time 15–17 minutes before queueing and billing rounding. Allow 288s for build and smoke, 10s for packaging, 30–50s per parallel runner for checkout, download, image, server, CLI and reporting, and 10s for aggregation. The nightly issue reporter is unchanged. Check actual setup times, concurrent agent throttling, all five results and identical APK digests on the first full run.
+
+The build uses the public checkout with no service configuration or local credentials. Only the signed debug APK and ordered public fake server JARs travel in the one-day input artifact. The build records SHA-256 for both the APK and archive. Each runner checks both, starts a separate server and uploads its usual journey results for one day. The aggregate checks the inventory against each shard, preserves the original artifact name and summary format for 14 days, and fails on unexpected skips, cancellations or failures. Rerun failed jobs within one day or rerun the whole workflow after artifacts expire. The existing PR scope is all journeys or smoke only. No token still means smoke only, and the nightly reporter still requires all journeys.
+
+## Baseline Profile sign-in
+
+[Attempt 1 at 8a4fcc1e](https://github.com/codeAbode87/HomeSafe/actions/runs/52701087714/attempts/1) reported only the sanitized category “Home feed timeout”. [Attempt 2](https://github.com/codeAbode87/HomeSafe/actions/runs/52701087714/attempts/2) verified 55,659 rules in each profile. The failing run was the reusable qualification workflow also used by weekly generation. It already checks the fake server and streams. There is no evidence that a longer timeout would help.
+
+Connect accepts taps before autofill settles. Also, the sign-in screen withholds navigation until an optional biometric offer is dismissed, but the old test checked only the first three seconds. The helper now waits for UI idle after autofill, taps the enabled tagged button, and handles a late offer within the existing 30s Home deadline. Scroll benchmarks sign in during setup. No retry was added. The first failure's exact screen is unknown, including whether biometrics were available. Future failures distinguish a remaining form and a dismissed offer from other feed timeouts without exposing screen contents. Confirm the tagged tap, feed scroll and AndroidX merge on API 34.

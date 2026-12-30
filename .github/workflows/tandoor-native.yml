@@ -17,8 +17,17 @@ on:
         type: boolean
         required: true
     outputs:
+      # Each is the commit its checks passed on. ci-green compares them with its own, so a part that
+      # was skipped or lost can't pass for one that ran.
       device-full:
         value: ${{ jobs.native.outputs.device-full }}
+      host-lint:
+        value: ${{ jobs.checks.outputs.host-lint }}
+      model:
+        value: ${{ jobs.checks.outputs.model }}
+      # What the modules the stability analyzer sees compile to without it.
+      classes:
+        value: ${{ jobs.native.outputs.classes }}
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
@@ -47,17 +56,21 @@ jobs:
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
-  native:
-    name: Locked Android debug build, host tests, lint and apksim
-    needs: runner
+  # Two jobs side by side. `native` builds the debug app and every device test APK and runs them,
+  # which nothing else needs. `checks` compiles the libraries once for the host tests and lint, then
+  # compares the model. A job for each would build the app again: see docs/ci-improvements.md.
+  # `checks` is always GitHub-hosted: the one homesafe-android guest runs the device suites meanwhile.
+  checks:
+    name: Host tests, lint and model
     outputs:
-      device-full: ${{ steps.full.outputs.device-full }}
-    runs-on: ${{ needs.runner.outputs.runner }}
-    timeout-minutes: 120
+      host-lint: ${{ steps.lint.outputs.host-lint }}
+      model: ${{ steps.model.outputs.model }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     env:
       TANDOOR_CMDLINE_TOOLS: '24.0'
-      TANDOOR_THREADS: '2'
-      TANDOOR_HEAP: 3g
+      TANDOOR_THREADS: '4'
+      TANDOOR_HEAP: 6g
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -69,7 +82,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+          ref: 2532fdba519fe3df3a5853687b14a879b9112519
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -84,7 +97,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = ff1650e0a0b2702d568b12953b38e5f2756a23d7
+          test "$(git rev-parse HEAD)" = 2532fdba519fe3df3a5853687b14a879b9112519
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       - name: Test CI adapters
@@ -106,7 +119,10 @@ jobs:
       - name: Use the pinned Tandoor engine
         run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
-      # Only dependency downloads cross runs. Never restore compiled outputs.
+      # Downloads cross runs here, checked against the lock. Compiled outputs do only through this action, which
+      # does nothing on main: see docs/ci-compiled-outputs.md.
+      - uses: ./app/.github/actions/tandoor-outputs
+        with: { mode: restore, family: debug, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: downloads
         with:
@@ -120,15 +136,15 @@ jobs:
           python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
           echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
 
-      - name: Build and run all Android host and JVM server tests
+      - name: Run all Android host and JVM server tests
         id: hosts
         working-directory: app
         run: |
           set -euo pipefail
-          python3 -B -m unittest scripts.ci.test_tandoor_hosts scripts.ci.test_tandoor_host_methods
+          python3 -B -m unittest scripts.ci.test_tandoor_hosts scripts.ci.test_tandoor_host_methods scripts.ci.test_tandoor_host_parity_workflow
           touch "$RUNNER_TEMP/native-host-started"
           echo 'attempted=true' >> "$GITHUB_OUTPUT"
-          TANDOOR_THREADS=4 TANDOOR_HEAP=6g tandoor build-test :androidApp --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json" || {
+          tandoor test --variant debug --locked --again --once --json > "$RUNNER_TEMP/host.json" || {
             status=$?
             python3 -I -B scripts/ci/tandoor_host_failure.py "$RUNNER_TEMP/host.json" 2>/dev/null ||
               echo 'Native host tests failed: summary unavailable'
@@ -195,8 +211,102 @@ jobs:
           retention-days: 7
 
       - name: Gate locked lint reports with Greenlight
+        id: lint
         working-directory: app
-        run: python3 -B scripts/ci/tandoor_greenlight.py
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/tandoor_greenlight.py
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "host-lint=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      # The saved downloads serve both jobs, and this one never needs the device tests' libraries.
+      - name: Download the device test libraries before saving
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        working-directory: app
+        run: python3 -B scripts/ci/tandoor_device_apks.py
+
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # Only CI calls this on model changes. Run Gradle last, outside the native
+      # checkout, with no restored caches, user Gradle settings or inherited tokens.
+      - name: Compare the tracked model with Gradle
+        if: inputs.check-model
+        id: model
+        working-directory: app
+        run: |
+          set -euo pipefail
+          trap 'rm -rf -- "$RUNNER_TEMP/tandoor-model"' EXIT
+          scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" "$RUNNER_TEMP/tandoor-model"
+          echo "model=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  native:
+    name: Locked Android debug build and apksim
+    needs: runner
+    outputs:
+      device-full: ${{ steps.full.outputs.device-full }}
+      classes: ${{ steps.classes.outputs.classes }}
+    runs-on: ${{ needs.runner.outputs.runner }}
+    timeout-minutes: 120
+    env:
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+      TANDOOR_THREADS: '4'
+      TANDOOR_HEAP: 6g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: 2532fdba519fe3df3a5853687b14a879b9112519
+          path: tandoor
+          persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Prepare pinned tooling without credentials
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2532fdba519fe3df3a5853687b14a879b9112519
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+
+      # The first suite waits for it. If this fails, that suite's own pull reports why.
+      - name: Pull apksim's image in the background
+        run: docker pull --quiet ghcr.io/aglose/apksim:0.104.0 > "$RUNNER_TEMP/apksim-pull.log" 2>&1 &
+
+      - name: Use the pinned Tandoor engine
+        run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
+
+      # Downloads cross runs here, checked against the lock. Compiled outputs do only through this action, which
+      # does nothing on main: see docs/ci-compiled-outputs.md.
+      - uses: ./app/.github/actions/tandoor-outputs
+        with: { mode: restore, family: debug, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: downloads
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}
+          restore-keys: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Verify downloads against the current lock
+        working-directory: app
+        run: |
+          python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
+          echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
 
       - name: Check for a fresh native device directory
         id: fresh
@@ -204,6 +314,11 @@ jobs:
         working-directory: app
         run: |
           test ! -e apksim-results && test ! -L apksim-results
+
+      # This compiles the modules side by side. device-test, in the next step, takes them one after another.
+      - name: Build the app before its device tests
+        working-directory: app
+        run: tandoor build :androidApp --variant debug --locked --once --json > "$RUNNER_TEMP/device-app.json"
 
       - name: Run every device suite with Tandoor APKs
         id: full
@@ -243,6 +358,15 @@ jobs:
           TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      # ci-green compares this with the debug APK's build, which runs the stability analyzer.
+      - name: Fingerprint the classes compiled without the stability analyzer
+        id: classes
+        working-directory: app
+        run: |
+          set -euo pipefail
+          classes=$(python3 -B -m scripts.ci.tandoor_stability_classes "$PWD")
+          echo "classes=$classes" >> "$GITHUB_OUTPUT"
 
       # Keep raw logs, selection files and Axiom records out of the artifact.
       - name: Stage native device diagnostics
@@ -354,19 +478,3 @@ jobs:
             --sha "$GITHUB_SHA" --started-ns "$started"
           python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
             --sha "$GITHUB_SHA" --started-ns "$started"
-
-      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/tandoor-store/files
-          key: ${{ steps.downloads.outputs.cache-primary-key }}
-
-      # Only CI calls this on model changes. Run Gradle last, outside the native
-      # checkout, with no restored caches, user Gradle settings or inherited tokens.
-      - name: Compare the tracked model with Gradle
-        if: inputs.check-model
-        working-directory: app
-        run: |
-          set -euo pipefail
-          trap 'rm -rf -- "$RUNNER_TEMP/tandoor-model"' EXIT
-          scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" "$RUNNER_TEMP/tandoor-model"

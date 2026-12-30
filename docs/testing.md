@@ -148,7 +148,7 @@ instrumentation and a wiped app, because sign-in history lives in Room and there
 
 Run one device suite at a time on a connected device: each covers the other's Activities.
 
-CI runs them on [apksim](https://github.com/aglose/apksim) in the same job as the unit tests
+CI runs them on [apksim](https://github.com/aglose/apksim) next to the job with the unit tests
 ([`.github/workflows/tandoor-native.yml`](../.github/workflows/tandoor-native.yml)): Android's framework on the
 JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow).
 [`scripts/ci/tandoor_device_apks.py`](../scripts/ci/tandoor_device_apks.py) builds the APKs a device would install, and
@@ -293,7 +293,10 @@ each journey. Results go to `build/journeys/`, with `summary.tsv` (one line per 
 result, actions passed and in all, seconds the agent took).
 
 On CI, the **Android CLI journeys** workflow runs them in apksim's Linux image (the release `tandoor-native.yml` pins), a
-container per journey on the runner's network, on demand and on a pull request that changes them or how they run. The
+container per journey on the runner's network, on demand and on a pull request that changes them or how they run.
+Up to three runners share one verified debug build and run separate fake servers. The **Android CLI journeys (apksim)**
+check combines their reports in the `android-cli-journeys` artifact. Changes limited to the Tandoor adapter or its
+tests run only the offline smoke checks. The
 **Nightly Android CLI journeys** workflow runs them on main as it is; a failure turns it red and goes in an issue, as the
 nightly device tests do. Both need the
 `CLAUDE_CODE_OAUTH_TOKEN` secret (Claude Code on a Claude subscription, from `claude setup-token`) and neither is part of
