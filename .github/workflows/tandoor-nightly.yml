@@ -1,4 +1,5 @@
-# Qualify both nightly modes on one locked build. Only the nightly caller requests reports.
+# Qualify both nightly modes on one locked build, compiled from nothing: it checks what pull requests ran on
+# main's saved outputs (.github/actions/tandoor-outputs). Only the nightly caller requests reports.
 name: Tandoor nightly device qualification
 
 on:

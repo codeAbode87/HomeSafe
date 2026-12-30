@@ -23,6 +23,7 @@ on:
       - scripts/run-instrumented-tests.sh
       - scripts/ci/run_journeys_on_device.py
       - .github/workflows/clip-tests.yml
+      - .github/actions/tandoor-outputs/action.yml
 
 permissions:
   contents: read
@@ -57,6 +58,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/tandoor-outputs
+        with: { mode: restore, family: debug, engine: '.clip-engine', store: '~/.cache/tandoor' }
 
       # Built before the emulator starts, so that the two don't share the runner's processors.
       - name: Build the test APK with Tandoor

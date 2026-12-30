@@ -39,9 +39,11 @@ on:
       - '!scripts/**'
       - .github/workflows/ui-previews.yml
       - .github/actions/tandoor-engine/action.yml
+      - .github/actions/tandoor-outputs/action.yml
       - scripts/render-ui-previews.sh
       - scripts/ui_previews.py
       - scripts/ci/tandoor_previews.py
+      - scripts/ci/tandoor_outputs.py
   # Only for the push that came before the PR existed.
   pull_request:
     types: [opened, reopened]
@@ -88,6 +90,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/tandoor-engine
         with: { path: '.tandoor-engine' }
+      - uses: ./.github/actions/tandoor-outputs
+        with: { mode: restore, family: debug, engine: '.tandoor-engine', store: '~/.cache/tandoor' }
       - name: Build Tandoor
         run: |
           set -euo pipefail

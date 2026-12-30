@@ -1,4 +1,7 @@
-"""Smoke-test delivery of the original debug APK and fresh Compose stability reports."""
+"""Check that the debug APK built with the stability analyzer is the one built without it.
+
+Uses made-up services, and also requires fresh Compose stability reports.
+"""
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
 import json
@@ -15,6 +18,10 @@ from scripts.ci.tandoor_services_mode import synthetic_config
 
 
 APK = Path("androidApp-debug.apk")
+DIFFERENT = {
+    native.PAYLOAD_CHANGED: "The stability analyzer changed what the debug APK holds",
+    native.BYTES_CHANGED: "The debug APK holds the same with and without the stability analyzer, but is packed differently",
+}
 
 
 def verify_resources(apk):
@@ -51,7 +58,7 @@ def verify_output(output, started):
     reports = {Path("reports") / module / "stability-info.json" for module in gate.MODULES}
     if len(reports) != 11:
         raise ValueError
-    files = reports | {APK}
+    files = reports | {APK, Path(native.CLASSES)}
     folders = {parent for path in reports for parent in path.parents if parent != Path(".")}
     for folder, dirs, names in os.walk(output, onerror=gate._raise):
         for name in dirs:
@@ -85,10 +92,13 @@ def qualify(sha, jars, output):
         config.write_text(json.dumps(synthetic_config()))
         started = config.stat().st_mtime_ns
         result = native.main(["--sha", sha, "--jars", str(jars), "--output", str(output),
-                              "--services-root", str(root)])
+                              "--check-identity", "--services-root", str(root)])
+        if type(result) is int and result in DIFFERENT:
+            return result
         if type(result) is not int or result != 0:
             raise ValueError
         verify_output(output, started)
+    return 0
 
 
 def main(argv=None):
@@ -100,11 +110,14 @@ def main(argv=None):
     try:
         # native.main isolates its subprocesses when --services-root is set.
         with open(os.devnull, "w") as sink, redirect_stderr(sink), redirect_stdout(sink):
-            qualify(args.sha, args.jars, args.output)
+            result = qualify(args.sha, args.jars, args.output)
     except (Exception, SystemExit):
         print("Synthetic debug delivery failed", file=sys.stderr)
         return 1
-    print("Verified synthetic debug APK resources and 11 fresh stability reports")
+    if result:
+        print(DIFFERENT[result], file=sys.stderr)
+        return result
+    print("Verified synthetic debug APK identity, resources and 11 fresh stability reports")
     return 0
 
 

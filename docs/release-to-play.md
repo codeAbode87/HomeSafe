@@ -1,10 +1,9 @@
 # Releasing to Play internal testing
 
 Every push to `main` that gets a green CI publishes a signed Android App Bundle to the
-**internal testing** track. The job is `publish-internal` in
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml); it runs only after every Android,
-unit-test, greenlight and relay job has passed, so a failing test never reaches a tester's phone. It doesn't wait
-for the iOS jobs: nothing in the bundle comes from them, so a slow Mac or a red iOS run leaves
+**internal testing** track. In [CI](../.github/workflows/ci.yml), `publish-internal` builds and
+`sign-internal` signs and uploads after the Android, unit-test, greenlight and relay gates pass.
+No iOS job contributes to the bundle. A slow Mac or a red iOS run can leave
 `ci-green` red without holding the Play build back. A dependency update the automation merges sets off
 no push run (see [dependency-updates.md](dependency-updates.md)), so CI is started on `main` for
 it, and that run publishes in the same way.
@@ -23,15 +22,23 @@ itself needs some one-time setup that its API cannot do for you.
 
 ## What the job does
 
-1. Refuses to start if any release secret is missing.
-2. Builds the release with [Tandoor](tandoor-android.md) from the tracked `tandoor.xdl` files and
-   `tandoor.lock`, in a clean checkout, signed with the upload key.
-3. [Checks the finished bundle](#what-the-bundle-has-to-pass). If any check fails, the job fails
-   and nothing is uploaded.
-4. Uploads the `.aab` to the internal track with `status: completed`, along with `mapping.txt`
-   so Play can deobfuscate R8-minified crash reports.
-5. Keeps the bundle and its mapping file as a workflow artifact for 90 days. The mapping is the
-   only way to read a stack trace from that build once R8 has renamed everything, so keep it.
+1. The hosted builder asks `play-internal` for `GOOGLE_SERVICES_JSON` only. It builds from the tracked
+   model with the [pinned, attested engine](ci-runners.md#prebuilt-tandoor), a new dependency
+   store, no compiled output cache and a disposable key. The locked model requires signing, so
+   the builder removes the temporary JAR signature before transfer.
+2. A one-day Actions artifact carries the unsigned bundle, mapping, public R8 keep rules and
+   seed names, and linked resource names. Treat these as public. The app already contains its
+   Firebase client values in the signed bundle retained below. The raw JSON, linked resource
+   contents, logs, keystores and service account are excluded.
+3. A fresh hosted runner in `play-internal` downloads by artifact ID from this run. It verifies
+   the bundle and report SHA-256 values against job outputs, checks the upload certificate,
+   signs with JDK 21 jarsigner and removes the keystore. It verifies that every payload entry
+   stayed byte-identical and [checks the finished bundle](#what-the-bundle-has-to-pass) against
+   its own version calculation and Firebase configuration. Only a passing bundle is staged.
+4. Only the two Play upload steps receive the service account. They send the signed bundle and
+   `mapping.txt` to the internal track with `status: completed`.
+5. CI keeps the checked bundle and mapping as a workflow artifact for 90 days. The mapping
+   lets you read a stack trace from that exact build after R8 has renamed classes.
 
 The release notes shown to testers are the commit subject, then the version (see
 [versionName](#versionname)) and the short SHA.
@@ -55,8 +62,8 @@ A new permission or component, from the app or a library, fails the check until 
 too. The log names the lines to add and remove.
 
 Pull requests that touch the release build run the same build and checks with a throwaway key
-([`tandoor-release.yml`](../.github/workflows/tandoor-release.yml)). It has no secrets and uploads
-nothing, and it isn't part of `ci-green`.
+([`tandoor-release.yml`](../.github/workflows/tandoor-release.yml)). It uses synthetic Firebase data and a
+second disposable key on the signing runner. It never publishes and is separate from `ci-green`.
 
 ## One-time Play Console setup
 
@@ -115,9 +122,8 @@ no Play grant, and will be rejected.
 ## The secrets
 
 Put all six in the repository's **`play-internal` environment**
-(Settings → Environments → New environment → `play-internal` → *Environment secrets*). Keeping
-them there rather than at repository level means no other job in this workflow can read them, and
-lets you add a required reviewer later if you ever want a human to approve a publish.
+(Settings → Environments → New environment → `play-internal` → *Environment secrets*). You can
+add a required reviewer to this environment to approve each publish.
 
 | Secret | What it is |
 | --- | --- |
@@ -128,8 +134,10 @@ lets you add a required reviewer later if you ever want a human to approve a pub
 | `PLAY_SERVICE_ACCOUNT_JSON` | the whole service-account JSON key file, verbatim |
 | `GOOGLE_SERVICES_JSON` | `androidApp/google-services.json`, base64-encoded |
 
-`GOOGLE_SERVICES_JSON` already exists — the debug build and nightly lint use it. Copy it into the
-environment as well, or the publish job will not see it.
+The build job and the signing job both use this environment, so a required reviewer approves each
+of them. The build job names `GOOGLE_SERVICES_JSON` and nothing else; GitHub gives a job only the
+secrets its workflow names. It must include the production package. The debug build and nightly lint
+use a repository-level copy when there is one.
 
 To produce the two base64 values on this Mac (the `-w0`-less form is the macOS one; both files are
 gitignored, so this is the only place they exist):
@@ -181,10 +189,10 @@ one that only goes up.
   what you want, but it means a versionCode can be skipped.
 - **A run started again cancels nothing, and ships only main's newest commit.** A second attempt
   of a run (by hand, or by `ci-retry.yml`) waits behind a run already in progress instead of
-  cancelling it. And the publish job first asks whether its commit is still the newest on `main`:
-  if not, it builds and uploads nothing and ends green, because the newer commit's run publishes
-  a build that contains this one.
-- **A red run on `main` is tried again, once.** Nothing is published from a red run, and on `main`
+  cancelling it. Each release job checks the current tip and skips work if the commit is stale
+  or this run already confirmed an upload. A signing-only retry uses the successful build's
+  artifact ID and digests. After one day, rerun the builder and its dependent job together.
+- **A red run on `main` is tried again, once.** On `main`
   red has usually been the runner rather than the code. `ci-retry.yml` reruns the failed jobs of
   such a run if its commit is still the newest (see
   [testing.md](testing.md#when-ci-goes-red-on-main)); when they pass, the publish follows with the
@@ -195,6 +203,5 @@ one that only goes up.
   the build is on the track: check Play before rerunning.
 - **A debug-signed bundle can never be uploaded.** Tandoor's `release` has no debug key to fall
   back to, and the job checks the finished bundle's certificate.
-- **Testing a change to the publish job.** It only runs on `push` to `main`. A PR exercises the build
-  and its checks (above), but not the upload. For that, either accept the first merge as the test, or temporarily add
-  `workflow_dispatch:` to the `on:` block and a matching condition to run it by hand.
+- **Testing a release change.** Use the Android release check. A push or manual CI run
+  on `main` can publish a real build.

@@ -98,6 +98,7 @@ It isn't part of `ci-green`.
 
 1. It builds the pinned Tandoor and draws the branch with `scripts/render-ui-previews.sh`, then the merge base with the same script. The merge
    base's pictures are kept in the Actions cache under its commit, so a later push to the branch draws only the branch.
+   The build starts from [what `main` compiled](ci-compiled-outputs.md) if that is saved.
 2. `scripts/ui_previews.py` compares the two runs file by file and lays out a gallery.
 3. The gallery goes to `refs/previews/<branch>-<digest of its name>` as one parentless commit, force-pushed each time. It's outside
    `refs/heads`, so a normal clone never downloads it. Its `README.md` is the gallery on GitHub, and the run's

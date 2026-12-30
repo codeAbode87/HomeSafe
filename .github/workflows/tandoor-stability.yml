@@ -1,7 +1,9 @@
 name: Native Compose stability comparison
 
 # The required "Android build and stability gate" in ci.yml checks Compose stability on every pull
-# request. This one repeats it with made-up Google services, so it runs when the build does change.
+# request, in the build that also makes the debug APK. This one repeats it with made-up Google
+# services and builds the APK again without the stability analyzer: both must be the same file.
+# It runs when the build or the analyzer's wiring changes. ci-green compares the classes every time.
 on:
   workflow_dispatch:
     inputs:
@@ -78,7 +80,7 @@ jobs:
             scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
-            scripts.ci.test_tandoor_debug_delivery \
+            scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes \
             scripts.ci.test_tandoor_services_mode
 
       - name: Prepare pinned Tandoor and Android tooling
@@ -102,14 +104,18 @@ jobs:
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
-            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
             python3 -B -m "$module" --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
               --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
-                echo "Native debug delivery or stability comparison failed"
+                case "$?" in
+                  3) echo "::error::The stability analyzer changed what the debug APK holds" ;;
+                  4) echo "::error::The debug APK holds the same with and without the stability analyzer, but is packed differently" ;;
+                  *) echo "Native debug delivery or stability comparison failed" ;;
+                esac
                 exit 1
               }
-          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" <<'PYTHON'
+          env -i PATH="$PATH" MODULE="$module" python3 -B - "$RUNNER_TEMP/stability-output" <<'PYTHON'
           import os
           from pathlib import Path
           import sys
@@ -120,6 +126,8 @@ jobs:
           if len(expected) != 11 or root.is_symlink() or not root.is_dir():
               sys.exit("Unexpected stability output")
           expected.add(root / "androidApp-debug.apk")
+          if os.environ["MODULE"] == "scripts.ci.tandoor_debug_delivery":
+              expected.add(root / "classes.sha256")
           for directory, dirs, files in os.walk(root, onerror=lambda _: sys.exit("Cannot inspect stability output")):
               if any((Path(directory) / name).is_symlink() for name in dirs):
                   sys.exit("Redirected stability output")

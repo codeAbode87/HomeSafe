@@ -1,0 +1,153 @@
+# Saves what Tandoor compiles on main, so that the checks of a pull request compile only what it changes
+# (.github/actions/tandoor-outputs, docs/ci-compiled-outputs.md). Nothing else saves compiled outputs.
+#
+# - A push to main that can change the app builds both variants from nothing, compares every result with
+#   what was saved before, and saves its own.
+# - Every night the same, and then builds the app again from the saved outputs, unchanged and with an edit.
+#   Each APK must be identical to the clean one.
+# - A difference deletes all saved outputs, so that pull requests compile everything again, and opens an issue.
+# - A pull request that changes this machinery, or a run by hand on a branch, does the nightly check and
+#   writes the times and sizes in its summary. It saves nothing.
+name: Tandoor outputs
+
+on:
+  push:
+    branches: [main]
+    # What the app is compiled from, and what makes the entries. The last match decides.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!relay/**'
+      - '!journeys/**'
+      - '!iosApp/**'
+      - '!desktopApp/**'
+      - '!**/src/iosMain/**'
+      - '!**/src/desktopMain/**'
+      - '!.github/**'
+      - '!scripts/**'
+      - .github/workflows/tandoor-outputs.yml
+      - .github/actions/tandoor-outputs/action.yml
+      - .github/actions/tandoor-engine/**
+      - scripts/ci/tandoor_outputs*.py
+      - scripts/ci/tandoor_startup.py
+  schedule:
+    - cron: '7 9 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/tandoor-outputs.yml
+      - .github/actions/tandoor-outputs/action.yml
+      - scripts/ci/tandoor_outputs*.py
+      - scripts/ci/test_tandoor_outputs*.py
+      - tandoor.version
+
+permissions:
+  contents: read
+
+# On main a run finishes: cancelling it for each merge would save nothing on a busy day.
+concurrency:
+  group: tandoor-outputs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  outputs:
+    name: Clean build and restored build (${{ matrix.family }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: debug
+            packages: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0
+          - family: benchmarkRelease
+            packages: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0 platform-tools ndk;28.2.13676358
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: tandoor
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify both commits and test the scripts
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          python3 -B -m unittest scripts.ci.test_tandoor_outputs scripts.ci.test_tandoor_outputs_workflow
+      - name: Prepare the Android SDK
+        working-directory: tandoor/engine
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          set -euo pipefail
+          read -ra packages <<< "$PACKAGES"
+          python3 tests/install_sdk.py "${packages[@]}"
+
+      # Only to be compared with: the build whose outputs are saved starts with an empty store.
+      - uses: ./app/.github/actions/tandoor-outputs
+        id: earlier
+        with: { mode: verify, family: '${{ matrix.family }}', engine: 'tandoor' }
+      - name: Build from nothing and compare
+        working-directory: app
+        env:
+          EARLIER: ${{ steps.earlier.outputs.path }}
+        run: |
+          set -euo pipefail
+          mv "$EARLIER" "$RUNNER_TEMP/earlier" 2>/dev/null || mkdir "$RUNNER_TEMP/earlier"
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then options=(--full); fi
+          python3 -B -m scripts.ci.tandoor_outputs_check --family "$FAMILY" --engine "$GITHUB_WORKSPACE/tandoor" \
+            --sha "$GITHUB_SHA" --restored "$RUNNER_TEMP/earlier" --output "$EARLIER" "${options[@]}"
+      # Reached only if everything above agreed. The action saves on main alone.
+      - uses: ./app/.github/actions/tandoor-outputs
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with: { mode: save, family: '${{ matrix.family }}', engine: 'tandoor' }
+
+  distrust:
+    name: Drop the saved outputs
+    needs: outputs
+    if: failure() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write # delete caches
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - run: python3 -I -B scripts/ci/output_caches.py --all
+      - name: Report in an issue
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "From [this run]($RUN_URL) on \`${GITHUB_SHA::8}\`: a clean build failed, or saved outputs did not match one."
+            echo "All saved outputs were dropped, so pull requests compile everything until this workflow passes on main."
+            echo "If the run says that outputs differ, look for who could write main's caches: docs/ci-compiled-outputs.md."
+          } > body.md
+          scripts/ci/report-issue.sh 'Tandoor outputs: the check on main failed' body.md

@@ -32,15 +32,14 @@ permissions:
   contents: read
 
 jobs:
+  # One build makes both the Compose stability reports and the debug APK. ci-green checks that the
+  # stability analyzer left the classes as tandoor-native compiles them without it.
   gradle:
-    name: Android build and stability gate (${{ matrix.phase }})
-    # Both legs must succeed. Preserve each verified export if the other leg fails.
-    strategy:
-      fail-fast: false
-      matrix:
-        phase: [delivery, analysis]
+    name: Android build and stability gate
     permissions:
       contents: read
+    outputs:
+      classes: ${{ steps.exports.outputs.classes }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -73,7 +72,6 @@ jobs:
           mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
 
       - name: Pin the analyzer and comparison tools and test the gate
-        if: matrix.phase == 'analysis'
         working-directory: app
         run: |
           set -euo pipefail
@@ -90,7 +88,7 @@ jobs:
             scripts.ci.test_tandoor_stability scripts.ci.test_tandoor_stability_native \
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
-            scripts.ci.test_tandoor_debug_delivery \
+            scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes \
             scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_debug_gate
 
       - name: Prepare pinned Tandoor and Android tooling
@@ -104,7 +102,6 @@ jobs:
           test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
 
       - name: Prepare private debug inputs
-        if: matrix.phase == 'delivery'
         run: |
           set -euo pipefail
           mkdir -m 700 "$RUNNER_TEMP/debug-services" "$RUNNER_TEMP/debug-services/androidApp"
@@ -113,7 +110,6 @@ jobs:
       # committed no-services model. The secret is scoped to this step only.
       - name: Decode trusted debug services
         if: >-
-          matrix.phase == 'delivery' &&
           !startsWith(github.ref, 'refs/heads/dependabot/') &&
           !startsWith(github.head_ref, 'dependabot/') &&
           github.actor != 'dependabot[bot]' &&
@@ -130,52 +126,49 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" | /usr/bin/base64 --decode > "$RUNNER_TEMP/debug-services/androidApp/google-services.json"
           fi
 
-      - name: Run isolated Android phase
+      # The analyzer runs before the services enter the checkout, and never again after that.
+      - name: Build the stability reports and the debug APK
         id: build
-        env:
-          PHASE: ${{ matrix.phase }}
         working-directory: app
         run: |
           set -euo pipefail
-          case "$PHASE" in
-            delivery) inputs=(--services-root "$RUNNER_TEMP/debug-services") ;;
-            analysis) inputs=(--jars "$RUNNER_TEMP/jars") ;;
-            *) exit 1 ;;
-          esac
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
-            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --phase "$PHASE" \
-              "${inputs[@]}" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
+              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
                 echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
                 exit 1
               }
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
 
       - name: Remove private debug inputs
-        if: always() && matrix.phase == 'delivery'
+        if: always()
         run: |
           rm -rf -- "${RUNNER_TEMP:?}/debug-services"
 
-      # The adapter exports reports before comparison so failures remain reviewable.
+      # The reports are exported before the APK, and both before the comparison, so what a failed
+      # build did finish remains reviewable. A successful one must have exported everything.
       - name: Check verified exports
         id: exports
         if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         working-directory: app
         env:
-          PHASE: ${{ matrix.phase }}
+          BUILD: ${{ steps.build.outcome }}
         run: |
           set -euo pipefail
-          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$PHASE" >> "$GITHUB_OUTPUT" <<'PYTHON'
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$BUILD" >> "$GITHUB_OUTPUT" <<'PYTHON'
           import os
           from pathlib import Path
+          import re
           import sys
           from scripts.ci.tandoor_stability import MODULES
 
           root = Path(sys.argv[1])
           apk = root / "androidApp-debug.apk"
+          classes = root / "classes.sha256"
           reports = {root / "reports" / module / "stability-info.json" for module in MODULES}
           if len(reports) != 11 or root.is_symlink() or not root.is_dir():
               sys.exit("No verified debug export. Check the locked model and services input.")
@@ -186,15 +179,20 @@ jobs:
               for name in files:
                   path = Path(directory) / name
                   if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
-                          or not path.stat().st_size or (path != apk and path not in reports)):
+                          or not path.stat().st_size or (path not in (apk, classes) and path not in reports)):
                       sys.exit("Unexpected debug export")
                   seen.add(path)
-          if sys.argv[2] == "delivery" and seen == {apk}:
-              print("apk=true")
-          elif sys.argv[2] == "analysis" and seen == reports:
-              print("reports=true")
-          else:
+          complete = seen == reports | {apk, classes}
+          if not reports <= seen or (classes in seen and apk not in seen) or (sys.argv[2] == "success" and not complete):
               sys.exit("Incomplete or unexpected Android exports")
+          if complete:
+              digest = classes.read_text()
+              if not re.fullmatch(r"[0-9a-f]{64}\n", digest):
+                  sys.exit("Invalid class fingerprint")
+              print("classes=" + digest.strip())
+          if apk in seen:
+              print("apk=true")
+          print("reports=true")
           PYTHON
 
       - uses: actions/upload-artifact@v7
@@ -256,7 +254,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py scripts/ci/test_tandoor_outputs.py scripts/ci/test_tandoor_outputs_workflow.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -437,6 +435,11 @@ jobs:
       - uses: ./.github/actions/tandoor-engine
         if: steps.base.outputs.build == 'true'
         with: { path: '.startup-engine-${{ github.run_id }}' }
+      # What a pull request didn't change was compiled on main. On main this restores nothing.
+      - uses: ./.github/actions/tandoor-outputs
+        if: steps.base.outputs.build == 'true'
+        id: outputs
+        with: { mode: restore, family: benchmarkRelease, engine: '.startup-engine-${{ github.run_id }}' }
 
       # The key is what an APK is built from (tracked inputs, engine, JDK, SDK packages, runner image
       # and builder), not the commit: most merges change none of it, and a run of main that a newer
@@ -461,6 +464,8 @@ jobs:
         if: steps.base.outputs.build == 'true'
         env:
           BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}
+          RESTORED: ${{ steps.outputs.outputs.restored }}
+          OUTPUTS: ${{ steps.outputs.outputs.path }}
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
@@ -488,6 +493,7 @@ jobs:
           if [[ "$BASE_CACHE_HIT" == true ]]; then
             pair+=(--saved-base "$RUNNER_TEMP/startup-saved/head.apk")
           fi
+          if [[ "$RESTORED" == true ]]; then pair+=(--outputs "$OUTPUTS"); fi
 
           # The server has its own checkout, store and runtime. Overlap its build
           # with the pair, then join both before cleanup or any timed launches.
@@ -786,7 +792,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-tests-and-build
 
-  # Every unit test, device test, journey and lint check, all built by Tandoor. A pull request or
+  # Every unit test, device test, journey and lint check, all built by Tandoor in two jobs side by
+  # side. A pull request or
   # branch runs them when it changes anything they can see (scripts/ci/tandoor_checks.py), and
   # main unless its pull request already passed on this exact tree. Every night they run again.
   tandoor-native:
@@ -853,10 +860,12 @@ jobs:
               *) echo "::error::Tandoor $kind selection ended as $state"; exit 1 ;;
             esac
           done
-          # The job that ran the tests has to prove every device suite ran on this very commit.
-          jq -e --arg sha "$GITHUB_SHA" '.["tandoor-native"] | .result == "skipped" or
-            (($sha | test("^[0-9a-f]{40}$")) and .outputs["device-full"] == $sha)' <<< "$NEEDS" >/dev/null || {
-            echo "::error::Missing or inconsistent device test evidence"
+          # The jobs that ran the tests have to prove each of them ran on this very commit: every device
+          # suite, the host tests with lint, and the model comparison where it was selected.
+          jq -e --arg sha "$GITHUB_SHA" '.["already-tested"].outputs.model as $model | .["tandoor-native"] |
+            .result == "skipped" or (($sha | test("^[0-9a-f]{40}$")) and .outputs["device-full"] == $sha and
+              .outputs["host-lint"] == $sha and ($model != "true" or .outputs.model == $sha))' <<< "$NEEDS" >/dev/null || {
+            echo "::error::Missing or inconsistent device, host test, lint or model evidence"
             exit 1
           }
           failed=$(jq -r --argjson not_run "$not_run" 'del(."tandoor-native", ."tandoor-preview") | to_entries | map(select((.key | IN($not_run[]) | not) and .value.result != "success") | "\(.key): \(.value.result)") | join(", ")' <<< "$NEEDS")
@@ -864,6 +873,12 @@ jobs:
             echo "::error::Not every job succeeded: $failed"
             exit 1
           fi
+          # The debug APK is built with the stability analyzer in the compiler. It must not leave a trace.
+          jq -e '.["tandoor-native"].result == "skipped" or ((.gradle.outputs.classes // "" | test("^[0-9a-f]{64}$")) and
+            .gradle.outputs.classes == .["tandoor-native"].outputs.classes)' <<< "$NEEDS" >/dev/null || {
+            echo "::error::The stability analyzer changed the compiled classes of the debug APK (docs/tandoor-stability.md)"
+            exit 1
+          }
           if [ "$not_run" != '["ios-hosted"]' ]; then
             pr=$(jq -r '.["already-tested"].outputs.pr' <<< "$NEEDS")
             echo "::notice::The iOS jobs passed on #$pr with this exact tree, so they didn't run again here."
@@ -898,7 +913,7 @@ jobs:
           fi
 
   publish-internal:
-    name: Publish to Play internal testing
+    name: Build the Play internal bundle
     # Only on main, and only once every job that tests what goes into the Android app has passed:
     # the same gate as a merge, minus the iOS jobs. Nothing in the bundle is built or tested
     # there, so a slow or asleep Mac doesn't hold the build off testers' phones, and a red iOS run
@@ -920,97 +935,43 @@ jobs:
     timeout-minutes: 60
     env:
       ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
-      # Public upload certificate verified in Play Console.
-      UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
-    # Holds the release secrets, so they exist on no other job in this workflow. Add required
-    # reviewers to this environment in repo settings if a build should ever wait for a human.
+    # Only for GOOGLE_SERVICES_JSON, which exists nowhere else. A runner receives only the secrets
+    # its job names, so the upload key and Play account never reach this one. A test checks that.
     environment: play-internal
-    # pull-requests: read is for finding the PR this commit merged, which names the version.
     permissions:
       contents: read
+      actions: read
       pull-requests: read
+    outputs:
+      artifact: ${{ steps.transfer.outputs.artifact-id }}
+      bundle: ${{ steps.build.outputs.bundle }}
+      reports: ${{ steps.build.outputs.reports }}
+      publish: ${{ steps.current.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      # The run number is unique and only ever increases for this workflow, so it satisfies Play's
-      # "strictly greater than anything already uploaded" rule with no state to keep. If Play
-      # already holds a higher versionCode, set the repository variable VERSION_CODE_OFFSET to lift
-      # the run number past it — only ever raise it. Workflow expressions have no arithmetic, so
-      # the sum is done here rather than in an `env:` block.
-      - name: Work out the versionCode
-        env:
-          RUN_NUMBER: ${{ github.run_number }}
-          OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
-        run: echo "VERSION_CODE=$(( RUN_NUMBER + ${OFFSET:-0} ))" >> "$GITHUB_ENV"
-
-      # The versionName is appVersionBase (gradle.properties) plus the number of the PR this commit
-      # merged, e.g. 1.0.62: the same string the "App version" workflow wrote into that PR's
-      # description before it merged, and what the app shows when its route badge is tapped. A
-      # push to main that came from no PR keeps the plain base, with a warning.
-      - name: Work out the versionName
+      # Recheck on either job's rerun. Only a confirmed upload counts, never
+      # an artifact left by a failed attempt or a continued upload failure.
+      - name: Does this run still need to publish?
+        id: current
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base=$(sed -n 's/^appVersionBase=//p' gradle.properties)
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
-            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
-          if [ -n "$pr" ]; then
-            echo "RELEASE_PR=$pr" >> "$GITHUB_ENV"
-            echo "VERSION_NAME=$base.$pr" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No merged pull request for $GITHUB_SHA, so this release is plain $base"
-            echo "VERSION_NAME=$base" >> "$GITHUB_ENV"
-          fi
-
-      # Every one of these is load-bearing. The build below refuses to go on without the keystore or
-      # the Firebase config; say which secret is missing before spending time on it.
-      - name: Check the release secrets are present
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: |
-          missing=
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS \
-                      ANDROID_KEY_PASSWORD PLAY_SERVICE_ACCOUNT_JSON GOOGLE_SERVICES_JSON; do
-            eval "value=\${$name}"
-            [ -n "$value" ] || missing="$missing $name"
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::Missing secrets in the play-internal environment:$missing — see docs/release-to-play.md"
-            exit 1
-          fi
-
-      # A run that is tried again can get here after main has moved on: nothing cancels it then
-      # (see `concurrency` at the top), and it may be queued behind the newer commit's run. That
-      # commit's run is the one that ships, with the higher versionCode; this one would put an
-      # older build on the track, or be refused by Play for a versionCode below the newest. So it
-      # builds and uploads nothing, and ends green. Asked here, in the job itself, so that a rerun
-      # of this job alone asks again.
-      - name: Is this still main's newest commit?
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+          set -euo pipefail
           tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$tip" = "$GITHUB_SHA" ]; then
-            echo "STILL_NEWEST=true" >> "$GITHUB_ENV"
-          else
-            echo "::notice::main has moved on from ${GITHUB_SHA:0:7} to ${tip:0:7}, whose own run publishes; nothing is built or uploaded here."
-            echo "STILL_NEWEST=false" >> "$GITHUB_ENV"
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main has moved on. Its own run publishes."
+            exit 0
           fi
-
-      # scripts/ci/tandoor_release.py builds this commit's tracked Tandoor model, signs it with the
-      # upload key and checks the finished bundle: signer, version, manifest, R8, resources, Baseline
-      # Profile, native libraries and the APKs bundletool makes of it. Only then is it staged.
-      # tandoor-release.yml runs the same on pull requests, with a throwaway key.
-      # The engine is built before any step that sees a secret.
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            done_before=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+              --jq '.jobs[] | select(.name == "Publish to Play internal testing") | .steps[]? |
+                select(.name == "Play upload confirmed" and .conclusion == "success") | .name')
+            if [[ -n "$done_before" ]]; then
+              echo "::notice::This run already published."
+              exit 0
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "STILL_NEWEST=true" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: env.STILL_NEWEST == 'true'
         with:
@@ -1024,23 +985,170 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: release/tandoor
           persist-credentials: false
-      - name: Prepare Tandoor and bundletool without credentials
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        if: env.STILL_NEWEST == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Recompute from trusted inputs on both runners, including a signing-only retry.
+      - name: Work out the Play version
+        if: env.STILL_NEWEST == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
+        run: |
+          set -euo pipefail
+          [[ "${OFFSET:-0}" =~ ^(0|[1-9][0-9]*)$ ]]
+          echo "VERSION_CODE=$(( GITHUB_RUN_NUMBER + ${OFFSET:-0} ))" >> "$GITHUB_ENV"
+          base=$(sed -n 's/^appVersionBase=//p' release/app/gradle.properties)
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+          if [[ -z "$pr" ]]; then
+            echo "::warning::No merged pull request for $GITHUB_SHA, so this release is plain $base"
+          fi
+          echo "RELEASE_PR=$pr" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$base${pr:+.$pr}" >> "$GITHUB_ENV"
+      - name: Install the pinned, attested engine
+        if: env.STILL_NEWEST == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          test "$(cat release/app/tandoor.version)" = "$ENGINE_SHA"
+          pin=$(cat release/app/.github/actions/tandoor-engine/linux-x64.pin)
+          [[ "$pin" =~ ^[0-9a-f]{40}:[0-9a-f]{64}$ && "${pin%:*}" == "$ENGINE_SHA" ]] || exit 1
+          python3 -I release/tandoor/engine/install_prebuilt.py "$ENGINE_SHA" --sha256 "${pin#*:}"
+      - name: Prepare the Android SDK
+        if: env.STILL_NEWEST == 'true'
+        run: python3 -I release/tandoor/engine/tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+      - name: Build with a temporary key and remove its signature
+        if: env.STILL_NEWEST == 'true'
+        id: build
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          [[ -n "$GOOGLE_SERVICES_JSON" ]] || { echo "::error::GOOGLE_SERVICES_JSON is missing from the play-internal environment"; exit 1; }
+          python3 -I -B release/app/scripts/ci/tandoor_release.py --build release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: env.STILL_NEWEST == 'true'
+        id: transfer
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/handoff/unsigned.aab
+            release/handoff/mapping.txt
+            release/handoff/configuration.txt
+            release/handoff/seeds.txt
+            release/handoff/linked.json
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-internal:
+    name: Publish to Play internal testing
+    needs: publish-internal
+    if: >-
+      !cancelled() && needs.publish-internal.result == 'success'
+      && needs.publish-internal.outputs.publish == 'true'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: play-internal
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    env:
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      ARTIFACT_ID: ${{ needs.publish-internal.outputs.artifact }}
+      BUNDLE_SHA256: ${{ needs.publish-internal.outputs.bundle }}
+      REPORTS_SHA256: ${{ needs.publish-internal.outputs.reports }}
+      # Public upload certificate verified in Play Console.
+      UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
+    steps:
+      # Recheck on either job's rerun. Only a confirmed upload counts, never
+      # an artifact left by a failed attempt or a continued upload failure.
+      - name: Does this run still need to publish?
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$tip" != "$GITHUB_SHA" ]]; then
+            echo "::notice::main has moved on. Its own run publishes."
+            exit 0
+          fi
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            done_before=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+              --jq '.jobs[] | select(.name == "Publish to Play internal testing") | .steps[]? |
+                select(.name == "Play upload confirmed" and .conclusion == "success") | .name')
+            if [[ -n "$done_before" ]]; then
+              echo "::notice::This run already published."
+              exit 0
+            fi
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "STILL_NEWEST=true" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.STILL_NEWEST == 'true'
+        with:
+          path: release/app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: env.STILL_NEWEST == 'true'
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: release/tandoor
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        if: env.STILL_NEWEST == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Recompute from trusted inputs on both runners, including a signing-only retry.
+      - name: Work out the Play version
+        if: env.STILL_NEWEST == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
+        run: |
+          set -euo pipefail
+          [[ "${OFFSET:-0}" =~ ^(0|[1-9][0-9]*)$ ]]
+          echo "VERSION_CODE=$(( GITHUB_RUN_NUMBER + ${OFFSET:-0} ))" >> "$GITHUB_ENV"
+          base=$(sed -n 's/^appVersionBase=//p' release/app/gradle.properties)
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")][0].number // empty')
+          if [[ -z "$pr" ]]; then
+            echo "::warning::No merged pull request for $GITHUB_SHA, so this release is plain $base"
+          fi
+          echo "RELEASE_PR=$pr" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$base${pr:+.$pr}" >> "$GITHUB_ENV"
+      - name: Verify checkouts and prepare bundletool
         if: env.STILL_NEWEST == 'true'
         run: |
           set -euo pipefail
           test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           curl --fail --silent --show-error --location --retry 3 --proto '=https' \
             --output "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
           echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
-          cd release/tandoor/engine
-          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          # This engine runs once. Spend less time optimizing Rust while keeping the
-          # release profile's panic behavior. Android compilation and R8 are unchanged.
-          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo build --target-dir target --locked --release -j 2 -p tandoor
-      - name: Build the release and check the finished bundle
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            python3 -I release/tandoor/engine/tests/install_sdk.py 'build-tools;36.0.0'
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: env.STILL_NEWEST == 'true'
+        with:
+          artifact-ids: ${{ env.ARTIFACT_ID }}
+          merge-multiple: true
+          path: release/handoff
+      - name: Verify digests, sign and check the finished bundle
+        if: env.STILL_NEWEST == 'true'
+        id: sign
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -1056,7 +1164,7 @@ jobs:
         run: |
           mkdir -p build/whatsnew
           {
-            git log -1 --pretty=%s
+            git -C release/app log -1 --pretty=%s
             echo
             echo "$VERSION_NAME ($VERSION_CODE) · ${GITHUB_SHA:0:7}"
           } | head -c 500 > build/whatsnew/whatsnew-en-US
@@ -1071,7 +1179,7 @@ jobs:
         id: upload
         if: env.STILL_NEWEST == 'true'
         continue-on-error: true
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.meticulouscreations.homesafe
@@ -1085,8 +1193,9 @@ jobs:
         if: steps.upload.outcome == 'failure'
         run: sleep 60
       - name: Upload to the internal track, second try
+        id: retry
         if: steps.upload.outcome == 'failure'
-        uses: r0adkll/upload-google-play@v1
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.meticulouscreations.homesafe
@@ -1096,11 +1205,16 @@ jobs:
           mappingFile: build/play/mapping.txt
           whatsNewDirectory: build/whatsnew
 
+      - name: Play upload confirmed
+        if: steps.upload.outcome == 'success' || steps.retry.outcome == 'success'
+        run: echo "Published version $VERSION_CODE to the internal track."
+
       # Keeps the exact artefact and its mapping file for the versionCode that went out — the
       # mapping is the only way to read a stack trace from that build once R8 has renamed it.
-      - uses: actions/upload-artifact@v7
-        if: always() && env.STILL_NEWEST == 'true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && steps.sign.outcome == 'success'
         with:
+          overwrite: true
           name: release-bundle-${{ env.VERSION_CODE }}
           path: |
             build/play/androidApp-release.aab

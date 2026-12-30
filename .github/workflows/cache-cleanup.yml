@@ -3,8 +3,9 @@ name: Drop caches of closed pull requests
 # GitHub keeps 10 GB of Actions caches for a repository and then deletes the ones used longest ago,
 # whether or not they are still useful. A cache that a pull request's run saved can only be read by
 # that pull request, so once it is closed the cache is dead weight: up to 2.4 GB for one emulator.
-# This deletes those, and nothing else. If a closed pull request is reopened, its next run saves
-# them again. Caches of main and of other branches are left alone.
+# This deletes those, and all but the two newest entries of each kind of compiled outputs main saves
+# (tandoor-outputs.yml), and nothing else. If a closed pull request is reopened, its next run saves
+# them again. Other caches of main and of other branches are left alone.
 
 on:
   push:
@@ -35,4 +36,6 @@ jobs:
           sparse-checkout: scripts/ci
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I -B scripts/ci/closed_pr_caches.py
+        run: |
+          python3 -I -B scripts/ci/closed_pr_caches.py
+          python3 -I -B scripts/ci/output_caches.py

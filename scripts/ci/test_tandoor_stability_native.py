@@ -232,7 +232,7 @@ class StabilityOverlay(unittest.TestCase):
                 run("imported")
             self.assertFalse((self.tmp / "imported/original").exists())
 
-    def test_private_delivery_uses_a_separate_unconfigured_analysis_tree(self):
+    def test_one_build_analyzes_before_the_services_arrive(self):
         names = subprocess.check_output(
             ["git", "ls-files", "-z", "--", "*.xdl", "tandoor.lock", "*/tandoor.lock"], cwd=ROOT
         ).decode().split("\0")
@@ -251,6 +251,11 @@ class StabilityOverlay(unittest.TestCase):
                 path.write_bytes(contents)
             events.append(("clone", checkout))
 
+        def overlay(checkout, reports, compiler):
+            self.assertFalse((checkout / config).exists())
+            self.report = reports / "app/stability-info.json"
+            (checkout / "instrumented").touch()
+
         def build(checkout, env, expected, *, instrumented, output=None, reports_only=False):
             self.assertEqual(reports_only, instrumented)
             self.assertEqual(expected, (checkout / "tandoor.lock").read_bytes())
@@ -258,94 +263,81 @@ class StabilityOverlay(unittest.TestCase):
             self.assertNotIn("PRIVATE_TEST", os.environ)
             self.assertEqual(env["TANDOOR_CACHE"], "off")
             print("private diagnostic")
-            if instrumented:
+            kind = "analysis" if instrumented else "delivery"
+            if not (checkout / "instrumented").exists():
+                kind = "plain"
                 self.assertIsNone(output)
-                self.assertFalse(events[0][1].exists())
-                self.assertNotEqual(events[0][1], checkout)
+            elif instrumented:
                 self.assertFalse((checkout / config).exists())
-                self.assertEqual(expected, files["tandoor.lock"])
-                events.append(("analysis", checkout))
+                self.report.parent.mkdir()
+                self.report.write_text("report")
             else:
-                self.assertEqual((checkout / config).exists(), mode in ("debug", "failure"))
-                self.assertEqual(expected, files["tandoor.lock"])
-                (output / "original").touch()
-                events.append(("delivery", checkout))
-            return None  # Trying to compare payloads across these builds would fail.
+                self.assertEqual((checkout / config).exists(), mode not in ("absent", "unmatched"))
+                if mode == "again":
+                    # The same bytes, but written by an analyzer that ran next to the services.
+                    self.report.unlink()
+                    self.report.write_text("report")
+                (output / apk.name).write_bytes(b"apk")
+            if kind == "plain":
+                (checkout / apk).parent.mkdir(parents=True)
+                (checkout / apk).write_bytes(b"repacked" if mode == "repacked" else b"apk")
+            events.append((kind, checkout))
+            return {"classes.dex": b"other" if mode == "payload" else b"dex"}
 
+        def digest(checkout):
+            plain = not (checkout / "instrumented").exists()
+            return ("d" if plain and mode == "classes" else "c") * 64
+
+        def export(reports, output):
+            (output / "reports").mkdir()
+
+        apk = native.artifacts.APK
+        once = ["clone", "analysis", "delivery"]
+        both = once + ["clone", "plain"]
         with (patch.object(native, "clone", clone), patch.object(native, "artifact"),
               patch.object(native, "build", build), patch.object(native, "verify_lock"),
               patch.object(native.subprocess, "run"), patch.object(native.gate, "inputs", return_value=["row"]),
-              patch.object(native.gate, "compare", return_value=0), patch.object(native.artifacts, "export_reports"),
-              patch.object(native, "overlay") as overlay, patch.dict(os.environ, PRIVATE_TEST="private diagnostic")):
-            for mode, content in (("absent", None), ("unmatched", release_only), ("debug", sample),
-                                  ("invalid", {}), ("failure", sample)):
+              patch.object(native.gate, "compare") as compare, patch.object(native.artifacts, "export_reports", export),
+              patch.object(native.classes, "digest", digest), patch.object(native, "payload", return_value={"classes.dex": b"dex"}),
+              patch.object(native, "overlay", side_effect=overlay) as instrumented,
+              patch.dict(os.environ, PRIVATE_TEST="private diagnostic")):
+            for mode, content, code, expected in (
+                ("absent", None, 0, once), ("unmatched", release_only, 0, once), ("debug", sample, 0, once),
+                ("same", sample, 0, both), ("payload", sample, native.PAYLOAD_CHANGED, both),
+                ("classes", sample, native.PAYLOAD_CHANGED, both), ("repacked", sample, native.BYTES_CHANGED, both),
+                ("unstable", sample, 1, once), ("again", sample, 1, once),
+                ("invalid", {}, 1, ["clone", "analysis"]), ("failure", sample, 1, ["clone"]),
+            ):
                 with self.subTest(mode=mode):
                     events.clear()
                     output = self.tmp / mode
                     if content is not None:
                         (source / config).write_text(json.dumps(content))
-                    if mode == "failure":
-                        overlay.side_effect = RuntimeError("private diagnostic")
+                    instrumented.side_effect = RuntimeError("private diagnostic") if mode == "failure" else overlay
+                    # Any comparison failure ends the run as such, never as a difference between APKs.
+                    compare.return_value = 3 if mode == "unstable" else 0
+                    identity = expected == both or mode == "unstable"
                     log = io.StringIO()
                     with redirect_stderr(log), redirect_stdout(log):
-                        code = native.main(["--sha", "a" * 40, "--jars", str(self.tmp),
-                                            "--services-root", str(source), "--output", str(output)])
+                        found = native.main(["--sha", "a" * 40, "--jars", str(self.tmp),
+                                             "--services-root", str(source), "--output", str(output),
+                                             *(["--check-identity"] if identity else [])])
                     self.assertNotIn("private diagnostic", log.getvalue())
                     self.assertEqual(os.environ["PRIVATE_TEST"], "private diagnostic")
-                    self.assertEqual(code, int(mode in ("invalid", "failure")))
-                    self.assertEqual((output / "original").exists(), mode != "invalid")
-                    if mode == "invalid":
-                        self.assertEqual([e for e, _ in events], ["clone"])
-                    elif mode == "failure":
-                        self.assertEqual([e for e, _ in events], ["clone", "delivery", "clone"])
-                    else:
-                        self.assertEqual([e for e, _ in events], ["clone", "delivery", "clone", "analysis"])
+                    self.assertEqual(found, code)
+                    self.assertEqual([e for e, _ in events], expected)
                     self.assertFalse(any(path.exists() for _, path in events))
+                    # What was finished stays reviewable. The fingerprint comes last.
+                    self.assertEqual((output / "reports").exists(), mode != "failure")
+                    self.assertEqual((output / apk.name).exists(), mode not in ("failure", "invalid"))
+                    self.assertEqual((output / native.CLASSES).exists(), mode not in ("failure", "invalid", "again"))
                     if content is not None:
                         self.assertEqual((source / config).read_text(), json.dumps(content))
 
-    def test_ci_phases_run_one_build_each(self):
-        def clone(checkout, sha):
-            (checkout / "androidApp").mkdir(parents=True)
-            lock = checkout / "tandoor.lock"
-            lock.write_bytes(b"locked")
-            return lock
-
-        common = ["--sha", "a" * 40, "--output"]
-        with (patch.object(native, "checked_clone", clone), patch.object(native, "artifact") as jar,
-              patch.object(native, "stage") as stage, patch.object(native, "build") as build,
-              patch.object(native, "overlay") as overlay, patch.object(native, "verify_lock") as verify,
-              patch.object(native.subprocess, "run"), patch.object(native.gate, "inputs", return_value=["row"]),
-              patch.object(native.gate, "compare", return_value=1) as compare,
-              patch.object(native.artifacts, "export_reports") as export):
-            apk = self.tmp / "delivery"
-            self.assertEqual(native.main([*common, str(apk), "--phase", "delivery",
-                                          "--services-root", str(self.scratch)]), 0)
-            stage.assert_called_once()
-            build.assert_called_once()
-            self.assertEqual(build.call_args.kwargs, dict(instrumented=False, output=apk))
-            jar.assert_not_called()
-            overlay.assert_not_called()
-            export.assert_not_called()
-            compare.assert_not_called()
-            build.reset_mock()
-            reports = self.tmp / "analysis"
-            self.assertEqual(native.main([*common, str(reports), "--phase", "analysis",
-                                          "--jars", str(self.tmp)]), 1)
-            stage.assert_called_once()
-            build.assert_called_once()
-            self.assertEqual(build.call_args.kwargs, dict(instrumented=True, reports_only=True))
-            overlay.assert_called_once()
-            verify.assert_called_once()
-            export.assert_called_once()
-            self.assertEqual(export.call_args.args[1], reports)
-            compare.assert_called_once()
-
-    def test_ci_phases_reject_misplaced_services(self):
-        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / "out")]
-        for flags in (["--phase", "delivery"], ["--phase", "analysis", "--services-root", str(self.scratch)]):
-            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                native.main(args + flags)
+    def test_identity_needs_a_delivery(self):
+        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / "out"), "--check-identity"]
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            native.main(args)
 
     def test_private_delivery_requires_separate_output(self):
         args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--services-root", str(self.scratch)]

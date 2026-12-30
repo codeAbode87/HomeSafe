@@ -19,6 +19,7 @@ on:
     paths:
       - androidApp/src/journeysTest/**
       - scripts/run-android-cli-journeys.sh
+      - scripts/ci/journey_shards.py
       - scripts/ci/tandoor_journeys.py
       - scripts/ci/test_tandoor_journeys.py
       - .github/workflows/android-cli-journeys.yml
@@ -30,15 +31,22 @@ concurrency:
   group: android-cli-journeys-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
+
 jobs:
-  journeys:
-    name: Android CLI journeys (apksim)
+  build:
+    name: Build and smoke test journey inputs
+    outputs:
+      enabled: ${{ steps.scope.outputs.smoke_only == 'true' && 'false' || steps.key.outputs.present }}
+      apk_sha: ${{ steps.stage.outputs.apk_sha }}
+      matrix: ${{ steps.stage.outputs.matrix }}
+      digest: ${{ steps.stage.outputs.digest }}
+      artifact: ${{ steps.stage.outputs.artifact }}
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     env:
       ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
-      # Moved with tandoor-native.yml's: a new release can change how apps translate.
-      APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -58,6 +66,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./app/.github/actions/tandoor-outputs
+        id: outputs
+        with: { mode: restore, family: debug, engine: 'tandoor' }
 
       - name: Prepare pinned Tandoor and Android tools
         working-directory: tandoor/engine
@@ -70,11 +81,17 @@ jobs:
 
       - name: Require a headless first frame and a live fake Frigate
         working-directory: app
+        env:
+          RESTORED: ${{ steps.outputs.outputs.restored }}
+          OUTPUTS: ${{ steps.outputs.outputs.path }}
         run: |
           set -euo pipefail
           python3 -B -m unittest scripts.ci.test_tandoor_journeys
           scratch="$RUNNER_TEMP/journeys"
           mkdir -m 700 "$scratch" "$scratch/home" "$scratch/tmp"
+          if [[ "$RESTORED" == true ]]; then
+            python3 -I -B scripts/ci/tandoor_outputs.py place "$OUTPUTS" "$scratch/store"
+          fi
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" HOME="$scratch/home" TMPDIR="$scratch/tmp" \
             GRADLE_USER_HOME="$scratch/gradle" TANDOOR_STORE="$scratch/store" TANDOOR_CMDLINE_TOOLS=24.0 \
@@ -97,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           if git diff --quiet --no-renames HEAD^1 HEAD -- androidApp/src/journeysTest \
-            scripts/run-android-cli-journeys.sh .github/workflows/android-cli-journeys.yml; then
+            scripts/run-android-cli-journeys.sh scripts/ci/journey_shards.py .github/workflows/android-cli-journeys.yml; then
             echo "smoke_only=true" >> "$GITHUB_OUTPUT"
           else
             test "$?" -eq 1
@@ -116,8 +133,88 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install the Android CLI and Claude Code
+      # Only the public debug build and the validated, ordered fake server runtime.
+      - name: Stage journey inputs
+        id: stage
         if: steps.key.outputs.present == 'true'
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import os, zipfile
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          entries = (tmp / "journeys/tmp/server.classpath").read_text().split(os.pathsep)
+          with zipfile.ZipFile(tmp / "inputs.zip", "x") as archive:
+              archive.write(".tandoor/debug/androidApp/androidApp-debug.apk", "androidApp-debug.apk")
+              for i, entry in enumerate(entries):
+                  archive.write(entry, f"{i:04}.jar")
+          PYTHON
+          matrix=$(python3 -B scripts/ci/journey_shards.py plan)
+          {
+            echo "matrix=$matrix"
+            echo "artifact=journey-inputs-$GITHUB_RUN_ATTEMPT"
+            sha256sum "$RUNNER_TEMP/inputs.zip" | awk '{print "digest=" $1}'
+            sha256sum .tandoor/debug/androidApp/androidApp-debug.apk | awk '{print "apk_sha=" $1}'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: ${{ steps.stage.outputs.artifact }}
+          path: ${{ runner.temp }}/inputs.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  shard:
+    needs: build
+    if: needs.build.outputs.enabled == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}
+      - name: Verify inputs and start this runner's fake Frigate
+        working-directory: app
+        env:
+          APK_SHA: ${{ needs.build.outputs.apk_sha }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/journeys"
+          mkdir -m 700 "$scratch" "$scratch/home"
+          echo "$DIGEST  $RUNNER_TEMP/inputs.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/inputs.zip" -d "$scratch"
+          docker pull --quiet "$APKSIM_IMAGE"
+          echo "$APK_SHA  $scratch/androidApp-debug.apk" | sha256sum --check
+          echo "Journey APK SHA-256: $APK_SHA" >> "$GITHUB_STEP_SUMMARY"
+          classpath=$(printf '%s:' "$scratch"/*.jar)
+          python3 -I -B scripts/ci/tandoor_server_port.py
+          nohup env -i RUNNER_TRACKING_ID="$RUNNER_TRACKING_ID" PATH="$PATH" HOME="$scratch/home" "$JAVA_HOME/bin/java" \
+            -cp "${classpath%:}" com.meticulouscreations.homesafe.fakefrigate.MainKt \
+            --port 8971 --host :: --advertise localhost </dev/null > "$scratch/server.log" 2>&1 &
+          server=$!
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
+            --max-time 3 --retry-max-time 60 http://localhost:8971/api/version >/dev/null
+          kill -0 "$server"
+
+      - name: Install the Android CLI and Claude Code
         run: |
           curl -fsSL https://dl.google.com/android/cli/latest/linux_x86_64/install_root.sh | sudo bash
           printf -- '--sdk=%s\n--no-metrics\n' "$ANDROID_HOME" > ~/.androidrc
@@ -130,33 +227,68 @@ jobs:
       # runner has no route to the household's server. The APK path is the one under /work.
       - name: Run the journeys
         working-directory: app
-        if: steps.key.outputs.present == 'true'
         env:
+          NAMES: ${{ join(matrix.names, ' ') }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          apk="$PWD/.tandoor/debug/androidApp/androidApp-debug.apk"
+          read -ra names <<< "$NAMES"
+          files=()
+          for name in "${names[@]}"; do files+=("androidApp/src/journeysTest/$name.journey.xml"); done
+          test "${#files[@]}" -gt 0
+          apk="$RUNNER_TEMP/journeys/androidApp-debug.apk"
           test -s "$apk"
           APK=/work/androidApp-debug.apk \
             APKSIM="docker run --rm --network host -v $apk:/work/androidApp-debug.apk:ro $APKSIM_IMAGE" \
-            ./scripts/run-android-cli-journeys.sh
-
-      - name: Summary
-        working-directory: app
-        if: always() && steps.key.outputs.present == 'true'
-        run: |
-          [ -f build/journeys/summary.tsv ] || exit 0
-          {
-            echo "### Android CLI journeys on apksim"
-            echo
-            echo "| Journey | Result | Actions | Seconds |"
-            echo "|---|---|---|---|"
-            awk -F'\t' '{ printf "| %s | %s | %s/%s | %s |\n", $1, ($2 == "pass" ? "✅" : "❌"), $3, $4, $5 }' build/journeys/summary.tsv
-          } > build/journeys/summary.md
-          cat build/journeys/summary.md >> "$GITHUB_STEP_SUMMARY"
+            ./scripts/run-android-cli-journeys.sh "${files[@]}"
 
       - uses: actions/upload-artifact@v7
-        if: always() && steps.key.outputs.present == 'true'
+        if: always()
+        with:
+          name: journey-report-${{ matrix.id }}
+          path: app/build/journeys/**
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 1
+
+  journeys:
+    name: Android CLI journeys (apksim)
+    needs: [build, shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.build.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: needs.build.outputs.enabled == 'true'
+        with:
+          pattern: journey-report-*
+          path: reports
+      - name: Require each selected journey exactly once
+        if: needs.build.outputs.enabled == 'true'
+        run: python3 -B scripts/ci/journey_shards.py merge
+      - name: Summary
+        if: always() && needs.build.outputs.enabled == 'true'
+        run: cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always() && needs.build.outputs.enabled == 'true'
         with:
           name: android-cli-journeys
-          path: app/build/journeys/**
+          path: results/**
+          overwrite: true
+          if-no-files-found: error
           retention-days: 14
+      - name: Require successful build and all expected shards
+        if: always()
+        env:
+          BUILD: ${{ needs.build.result }}
+          ENABLED: ${{ needs.build.outputs.enabled }}
+          SHARD: ${{ needs.shard.result }}
+        run: |
+          test "$BUILD" = success
+          case "$ENABLED:$SHARD" in
+            true:success|false:skipped) exit 0 ;;
+            *) exit 1 ;;
+          esac

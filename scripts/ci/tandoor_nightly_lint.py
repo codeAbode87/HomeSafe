@@ -10,7 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from scripts.ci import tandoor_downloads, tandoor_greenlight
+from scripts.ci import tandoor_downloads, tandoor_greenlight, tandoor_outputs
 from scripts.ci.tandoor_host_parity import unique_fields
 from scripts.ci.tandoor_services_mode import classify, stage as stage_services
 
@@ -151,6 +151,7 @@ def main(argv=None):
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--downloads", type=Path, help="read-only restored downloads outside the checkout")
+    parser.add_argument("--outputs", type=Path, help="what main compiled, restored outside the checkout")
     args = parser.parse_args(argv)
     stage = "setup"
     try:
@@ -179,6 +180,11 @@ def main(argv=None):
             if args.downloads is not None:
                 stage = "download verification"
                 seeded = seed_downloads(source, project, env, args.downloads)
+
+            if args.outputs is not None:
+                stage = "output reuse"
+                tandoor_outputs.transfer(args.outputs, Path(env["TANDOOR_STORE"]) / "actions")
+                env["TANDOOR_CACHE"] = "on"
 
             stage = "locked debug lint"
             raw = run(project, env, "tandoor", "lint", ":androidApp", "--variant", "debug",

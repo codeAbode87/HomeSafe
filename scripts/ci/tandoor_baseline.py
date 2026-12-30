@@ -154,6 +154,8 @@ def capture_failure(work, report):
         ("Profile merge", ("invalid androidx profile", "empty androidx profile")),
         ("Sign-in autofill", ("sign-in form without the autofill button",)),
         ("Sign-in connect", ("no connect button",)),
+        ("Sign-in form remained", ("sign-in form still visible after connect",)),
+        ("Home after biometric offer", ("home feed missing after declining biometric offer",)),
         ("Home feed timeout", ("home feed did not appear within",)),
         ("Home feed scroll", ("home feed not on screen",)),
         ("Weather launch", ("the weather app did not open",)),

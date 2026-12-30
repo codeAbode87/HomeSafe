@@ -1,0 +1,199 @@
+"""Compiled outputs that cross CI runs: what is carried, how it is checked, and what is deleted."""
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from scripts.ci import output_caches as cleanup
+from scripts.ci import tandoor_outputs as outputs
+from scripts.ci import tandoor_outputs_check as checks
+
+
+class Scratch(unittest.TestCase):
+    def setUp(self):
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+
+    def entry(self, actions, letter, content="classes", notes=()):
+        """One result as the engine writes it: a manifest and the bytes it names."""
+        key, blob = letter * 64, content[0] * 64 if content[0] in "abcdef" else "0" * 64
+        body = json.dumps({"key": key, "files": [["A.class", len(content), blob]], "dirs": [], "notes": list(notes)})
+        for kind, name, text in (("ac", key, f"{'1' * 64}\nkotlin {blob} {len(content)}\n{body}"), ("cas", blob, content)):
+            path = actions / kind / name[:2] / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return actions / "ac" / key[:2] / key
+
+
+class Carrying(Scratch):
+    def test_key_follows_the_engine_the_jdk_and_the_family(self):
+        engine, java = self.root / "tandoor", self.root / "jdk"
+        for path in (engine / "engine/target/release/tandoor", java / "release", java / "lib/modules"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("1")
+        first = outputs.prefix("debug", engine, java)
+        self.assertRegex(first, r"^homesafe-tandoor-outputs-v1-debug-\w+-\w+-[0-9a-f]{16}-[0-9a-f]{16}-$")
+        found = {first, outputs.prefix("benchmarkRelease", engine, java)}
+        for path in (engine / "engine/target/release/tandoor", java / "release", java / "lib/modules"):
+            path.write_text("2")
+            found.add(outputs.prefix("debug", engine, java))
+        self.assertEqual(len(found), 5)
+        with self.assertRaises(ValueError):
+            outputs.prefix("release", engine, java)
+
+    def test_only_entries_of_the_cache_are_carried(self):
+        source = self.root / "source"
+        manifest = self.entry(source, "a")
+        good = set(outputs.entries(source))
+        self.assertEqual(len(good), 2)
+        (source / "lock").write_text("")
+        (source / "tmp").mkdir()
+        (source / "tmp/half").write_text("half")
+        (source / "ac/aa/name").write_text("no digest")
+        (source / "ac/bb").mkdir()
+        (source / "ac/bb" / ("c" * 64)).write_text("wrong folder")
+        (source / "ac/dd").symlink_to(manifest.parent)
+        (source / "ac/aa" / ("aa" + "e" * 62)).symlink_to(manifest)
+        (source / "ac/aa" / ("aa" + "f" * 62)).write_text("linked twice")
+        (source / "elsewhere").hardlink_to(source / "ac/aa" / ("aa" + "f" * 62))
+        store = self.root / "store/actions"
+        self.assertEqual(outputs.transfer(source, store)[0], 2)
+        self.assertEqual({p.relative_to(store) for p in store.rglob("*") if p.is_file()}, good)
+        with self.assertRaises(ValueError):
+            outputs.transfer(source, store)
+
+    def test_nothing_restored_leaves_an_empty_store_and_too_much_is_not_saved(self):
+        self.assertEqual(outputs.transfer(self.root / "missing", self.root / "store/actions"), (0, 0))
+        self.assertFalse((self.root / "store").exists())
+        self.entry(self.root / "source", "a")
+        with self.assertRaisesRegex(ValueError, "more than"):
+            outputs.transfer(self.root / "source", self.root / "kept", limit=3)
+        self.assertFalse((self.root / "kept").exists())
+
+    def test_place_moves_into_the_home_store(self):
+        self.entry(self.root / "source", "a")
+        with patch.dict("os.environ", HOME=str(self.root)), redirect_stdout(io.StringIO()) as out:
+            outputs.main(["place", str(self.root / "source"), "~/.cache/tandoor"])
+        self.assertIn("Placed 2 files", out.getvalue())
+        self.assertEqual(len(list(outputs.entries(self.root / ".cache/tandoor/actions"))), 2)
+        self.assertEqual(list(outputs.entries(self.root / "source")), [])
+
+
+class Checking(Scratch):
+    def setUp(self):
+        super().setUp()
+        self.builds, self.said = [], []
+        self.wrong = lambda number, start: False
+        self.earlier = self.root / "earlier"
+        patches = (patch.dict(checks.BUILD, debug=self.build), patch.object(checks, "edit", return_value="edited"),
+                   patch.object(checks, "packed", return_value=10**6))
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def build(self, source, sha, work, store, engine, everything):
+        restored = any(outputs.entries(store / "actions"))
+        self.builds.append((sha, restored, everything))
+        if not restored:
+            self.entry(store / "actions", "a")
+        apk = sha + ("!" if self.wrong(len(self.builds), restored) else "")
+        steps = [{"step": ":kit kotlin", "why": checks.RESTORED if restored else "first time", "seconds": 3.0}]
+        compiled = not restored or sha == "edited"
+        steps.append({"step": ":shared kotlin", "why": "first time" if compiled else checks.RESTORED, "seconds": 5.0})
+        return checks.Built(1, steps, {"androidApp": apk})
+
+    def check(self, **options):
+        checks.check("debug", self.root, self.root, "main", self.root / "output", say=self.said.append, **options)
+
+    def test_push_builds_once_from_nothing(self):
+        self.check()
+        self.assertEqual(self.builds, [("main", False, True)])
+        self.assertEqual(len(list(outputs.entries(self.root / "output"))), 2)
+
+    def test_night_also_builds_from_what_main_saved_unchanged_and_edited(self):
+        self.entry(self.earlier, "a", notes=["warnings may differ"])
+        self.check(restored=self.earlier, full=True)
+        self.assertEqual(self.builds, [("main", False, True), ("main", True, False), ("edited", False, False),
+                                       ("edited", True, False)])
+        self.assertIn("| From main's outputs | 1 | 2 of 2 |", self.said)
+        self.assertIn("| The same edit, from those outputs | 1 | 1 of 2 |", self.said)
+
+    def test_without_an_earlier_entry_the_clean_outputs_are_tried(self):
+        self.check(restored=self.earlier, full=True)
+        self.assertIn("| From the clean build's outputs | 1 | 2 of 2 |", self.said)
+
+    def test_a_bad_entry_fails(self):
+        self.entry(self.earlier, "a", content="bad")
+        with self.assertRaisesRegex(checks.Mismatch, "1 kotlin"):
+            self.check(restored=self.earlier)
+
+    def test_a_different_apk_fails_with_and_without_the_edit(self):
+        for number in (2, 4):
+            with self.subTest(number=number), TemporaryDirectory(dir=self.root) as folder:
+                self.builds.clear()
+                self.wrong = lambda count, restored: count == number
+                with self.assertRaises(checks.Mismatch):
+                    checks.check("debug", self.root, self.root, "main", Path(folder) / "output", full=True, say=self.said.append)
+
+    def test_a_check_that_restored_nothing_or_compiled_no_edit_fails(self):
+        with patch.object(checks, "RESTORED", "another reason"), patch.object(checks.Built, "restored", 0), \
+                self.assertRaisesRegex(ValueError, "nothing was restored"):
+            self.check(full=True)
+        with patch.object(checks, "edit", return_value="main"), TemporaryDirectory(dir=self.root) as folder, \
+                self.assertRaisesRegex(ValueError, "was not compiled"):
+            checks.check("debug", self.root, self.root, "main", Path(folder) / "output", full=True, say=self.said.append)
+
+
+class Editing(Scratch):
+    def test_edit_is_one_commit_on_a_private_clone(self):
+        source = self.root / "source"
+        file = source / checks.EDITED / "A.kt"
+        file.parent.mkdir(parents=True)
+        file.write_text("package a\n")
+        checks.git(source, "init", "--quiet")
+        checks.git(source, "add", ".")
+        checks.git(source, "commit", "--quiet", "--message", "app")
+        sha = checks.git(source, "rev-parse", "HEAD")
+        edited = checks.edit(source, sha, self.root / "tree")
+        self.assertEqual(checks.git(self.root / "tree", "rev-parse", edited + "^"), sha)
+        self.assertEqual(checks.git(self.root / "tree", "diff", "--name-only", sha, edited), checks.EDITED + "/A.kt")
+        self.assertEqual(file.read_text(), "package a\n")
+
+
+class Deleting(unittest.TestCase):
+    CACHES = [dict(id=i, key=f"homesafe-tandoor-outputs-v1-{family}-Linux-x86_64-{i}", size_in_bytes=10**9,
+                   created_at=f"2026-12-{day:02}T00:00:00Z")
+              for i, (family, day) in enumerate([("debug", 3), ("debug", 1), ("benchmarkRelease", 1), ("debug", 4)])]
+
+    def run_with(self, keep, failing=()):
+        deleted = []
+
+        def api(*args):
+            if args[0] == "--paginate":
+                self.assertIn("&ref=refs/heads/main&key=homesafe-tandoor-outputs-", args[1])
+                others = [dict(self.CACHES[0], id=9, key="startup-apk-v2-1")]
+                return "".join(json.dumps(cache) + "\n" for cache in self.CACHES + others)
+            self.assertEqual(args[:2], ("--method", "DELETE"))
+            number = int(args[2].rsplit("/", 1)[1])
+            if number in failing:
+                raise subprocess.CalledProcessError(1, "gh")
+            deleted.append(number)
+            return ""
+
+        with patch.object(cleanup, "api", api), redirect_stdout(io.StringIO()):
+            return deleted, cleanup.main("owner/repo", keep)
+
+    def test_keeps_the_two_newest_of_each_family(self):
+        self.assertEqual(self.run_with(cleanup.KEEP), ([1], 0))
+
+    def test_distrust_deletes_every_output_and_nothing_else(self):
+        self.assertEqual(self.run_with(0, failing={0}), ([3, 1, 2], 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

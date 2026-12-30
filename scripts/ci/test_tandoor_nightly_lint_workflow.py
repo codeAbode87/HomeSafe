@@ -54,7 +54,8 @@ class NightlyLintWorkflow(unittest.TestCase):
         greenlight.chmod(0o700)
         self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v1.0.1",
                         PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
-                        JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
+                        JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux",
+                        RESTORED="false", OUTPUTS="")
 
     def invoke(self, name, **env):
         return subprocess.run(["bash", "-c", shell(name)], cwd=self.app, text=True, capture_output=True,
@@ -138,6 +139,18 @@ exit 17
         self.assertEqual(self.invoke("Remove private").returncode, 0)
         self.assertFalse(self.services.exists())
         self.assertFalse(self.scratch.exists())
+
+    def test_starts_from_outputs_only_when_some_were_restored(self):
+        self.assertIn("with: { mode: restore, family: debug, ", NIGHT)
+        binary = self.scratch / "tandoor/engine/target/release/python3"
+        binary.parent.mkdir(parents=True)
+        binary.write_text('#!/bin/bash\n[[ "$*" == *"/files --outputs /main/outputs" ]]\n')
+        binary.chmod(0o700)
+        for restored in ("true", "false"):
+            result = self.invoke("Run locked", RESTORED=restored, OUTPUTS="/main/outputs")
+            self.assertEqual(result.returncode == 0, restored == "true", result.stderr)
+            for name in ("home", "tmp"):
+                (self.scratch / name).rmdir()
 
     def test_lint_is_private_and_propagates_failure(self):
         binary = self.scratch / "tandoor/engine/target/release/python3"

@@ -27,7 +27,7 @@ The lock also covers `release`, `preview`, `benchmarkRelease` and
 `nonMinifiedRelease`. HomeSafe owns this model: edit the XDL by hand as
 described in [updating the model](#updating-the-model).
 
-`release` requires `androidApp/google-services.json` and the upload key in
+`release` requires `androidApp/google-services.json` and a signing key in
 `ANDROID_KEYSTORE_FILE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD`. It never falls back to the debug key. The other build
 types use the public debug key and can go without Google Services. The
@@ -68,17 +68,23 @@ Gradle doesn't know `:androidApp` and `:baselineprofile`. It still builds
 the shared modules for iOS and the desktop, from build files of its own.
 Changes to Gradle scripts, properties, build logic, the wrapper, the
 `gradle/` directory, committed XDL or lock files, or the check's own wiring
-also run the [drift check](../scripts/ci/tandoor_model.sh) as the last native
-step. It compares the shared modules' Android side with Gradle in a
+also run the [drift check](../scripts/ci/tandoor_model.sh) after the host tests
+and lint. It compares the shared modules' Android side with Gradle in a
 disposable clone of the tested commit with a fresh Gradle home and no
 inherited tokens. Gradle downloads its wrapper distribution, daemon JDK and
-dependencies as needed. A mismatch fails the native job. Other native runs
+dependencies as needed. A mismatch fails the native workflow. Other native runs
 stay Gradle-free. That includes the standalone run on `main`, which starts
 every night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
-secrets. The required Compose stability gate uses the locked Tandoor debug
-build.
+secrets, in two jobs side by side. One builds the debug app with the device
+test APKs and runs every device suite. The other runs the host tests, lint and
+the drift check. Each reports the commit it passed on, and `ci-green` compares
+those with its own, so a part that was skipped or lost blocks the merge.
+
+The required Compose stability gate builds the debug APK with the stability
+analyzer in the compiler. `ci-green` also requires the
+[same compiled classes](tandoor-stability.md) as the native build without it.
 
 ## Cold-launch benchmark model
 
@@ -138,8 +144,9 @@ stay private.
 The workflow can reuse the native CI dependency downloads for the same runner
 OS, architecture and committed lock. It restores only the files directory and
 copies verified dependencies into an isolated store after checking them against
-that lock. A cache miss allows a cold run. It never saves this cache or reuses
-compiled outputs.
+that lock. A cache miss allows a cold run. It never saves this cache. The nightly
+run compiles everything; a pull request's run may start from
+[what `main` compiled](ci-compiled-outputs.md).
 
 Pull requests that change the check run it with its unit tests. Only HomeSafe's
 main branch receives the optional services configuration, and only scheduled
@@ -153,7 +160,7 @@ every locked Android host test and the fake server tests when the
 them. `main` runs them unless its pull request already passed on that exact
 tree, and Play waits for the result.
 
-The native job checks each locked module's JUnit XML against the host test
+The host test job checks each locked module's JUnit XML against the host test
 report, then matches each directly declared JUnit 4 test method to exactly
 one executed case. Missing, extra or duplicate cases and mismatched totals
 fail the job. Inherited, ignored and parameterized tests are unsupported.
@@ -190,7 +197,7 @@ workflow never changes the required tests.
 
 ## Device tests
 
-The same job builds every device test APK, runs all suites on apksim with
+A job beside it builds every device test APK, runs all suites on apksim with
 the installed-app E2Es isolated, and validates fresh reports against the
 compiled test inventory. `ci-green` requires it to report the exact commit
 it ran on. It keeps the JUnit XML, summary and results JSON as
@@ -326,7 +333,7 @@ for the commit gate, manual override and token setup.
 
 ## Release bundle
 
-The [publish job](release-to-play.md#what-the-job-does) builds the release in a
+The [Play builder](release-to-play.md#what-the-job-does) builds the release in a
 clone of the commit with `--locked`. Before building, CI requires the tracked
 model to sign `release` only with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*`
 variables, to need Google Services and to take its version from the job.
@@ -336,7 +343,10 @@ and `gradle` on `PATH`, and requires an empty, isolated `GRADLE_USER_HOME`, no
 project `.gradle` directory and an unchanged model afterward. These checks do
 not establish offline operation.
 
-It then checks [what is in the finished bundle](release-to-play.md#what-the-bundle-has-to-pass).
+The builder uses the [verified engine](ci-runners.md#prebuilt-tandoor) with four threads,
+a 6 GB heap and no restored compiled outputs. It supplies a temporary key and removes its
+signature. A separate hosted job verifies the handoff digests and signs with the upload key
+using JDK 21. It then checks [what is in the finished bundle](release-to-play.md#what-the-bundle-has-to-pass).
 SHA-256-verified bundletool 1.18.3 generates its split APKs for arm64-v8a on
 API 36 and x86_64 on API 34, both at 480 dpi. This neither installs the APKs
 nor tests Play delivery or Play App Signing.
@@ -345,8 +355,8 @@ The [release check](../.github/workflows/tandoor-release.yml) does the same on
 same-repository PRs that touch the release script, the manifest, the version
 catalog, XDL files or `tandoor.lock`, and on manual runs. It has no release
 credentials: it signs with a throwaway key and uses a synthetic
-`google-services.json` with the debug client first. It uploads nothing and says
-nothing about push notifications working.
+`google-services.json` with the debug client first. The unsigned handoff lasts one day.
+The check never uploads to Play or tests push delivery.
 
 ## Preview APK delivery
 

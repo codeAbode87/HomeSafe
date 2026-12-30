@@ -230,7 +230,7 @@ exit "$STATUS" """)
         self.assertFalse((self.root / "gradle-ran").exists())
 
     def test_equal_inputs_get_one_key_from_the_workflow_step(self):
-        for name in ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py"):
+        for name in ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py", "tandoor_outputs.py"):
             shutil.copyfile(ROOT / "scripts/ci" / name, self.app / "scripts/ci" / name)
         (self.root / "java").mkdir()
         (self.root / "java/release").write_text("21")
@@ -253,12 +253,14 @@ exit "$STATUS" """)
         self.assertEqual(keys[0]["base-key"], keys[1]["base-key"])
         self.assertNotIn(keys[1]["head-key"], ("", keys[1]["base-key"]))
 
-    def native_build(self, hit="true", pair_status=0, server_status=0):
+    def native_build(self, hit="true", pair_status=0, server_status=0, restored="false"):
         # Even a partial restore can leave an APK behind. Only an exact hit may use it.
         saved = self.root / "startup-saved/head.apk"
         saved.parent.mkdir()
         saved.write_text("stale")
         args = ["--saved-base", str(saved)] if hit == "true" else []
+        if restored == "true":
+            args += ["--outputs", "/main/outputs"]
         head = self.commit(self.app / "runtime.kt")
         engine = self.app / ".startup-engine-101"
         sdk = engine / "engine/tests/install_sdk.py"
@@ -333,11 +335,16 @@ for side in ("base", "head"):
 ''' % (self.base, head, args, overlap("pair", "server", pair_status)))
         result = subprocess.run(["bash", "-c", shell("Build both benchmark APKs")], cwd=self.app,
                                 env=dict(self.env, ENGINE_SHA=pin, SDK_PACKAGES="ndk;28 platform-tools", BASE_SHA=self.base, GITHUB_SHA=head,
-                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit),
+                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit,
+                                         RESTORED=restored, OUTPUTS="/main/outputs"),
                                 text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, server_status or pair_status, result.stderr)
         self.assertTrue((self.app / "fixture-tested").is_file())
         self.assertFalse(list(self.root.glob("startup-pair.*")))
+
+    def test_a_pull_request_starts_from_what_main_compiled(self):
+        self.assertIn("with: { mode: restore, family: benchmarkRelease, ", JOB)
+        self.native_build(restored="true")
 
     def test_miss_ignores_stale_apk(self):
         self.native_build(hit="")

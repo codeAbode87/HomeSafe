@@ -1,0 +1,241 @@
+"""Compile one variant family from nothing, and check that starting from saved outputs gives the same files.
+
+    python3 -B -m scripts.ci.tandoor_outputs_check --family debug --engine DIR --sha SHA --output DIR
+        [--restored DIR]   entries main saved earlier: each one this build made too must be identical
+        [--full]           also build again from the saved outputs, unchanged and with an edit, and compare the APKs
+
+Run it from the checkout (.github/workflows/tandoor-outputs.yml). --output receives this build's own entries, for main to
+save. Every build has its own clone and an empty store, downloads included, as each CI job does. It holds no
+credentials, so a failed build may show its errors.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from scripts.ci import tandoor_device_apks as device
+from scripts.ci import tandoor_outputs as outputs
+from scripts.ci import tandoor_previews as previews
+from scripts.ci import tandoor_startup as startup
+from scripts.ci.tandoor_startup_inputs import fingerprint
+
+RESTORED = "restored from the action cache"
+# Every other module compiles against this one, so an edit in it is a demanding case.
+EDITED = "shared/src/commonMain/kotlin"
+
+
+class Mismatch(Exception):
+    """Saved outputs are not what a clean build makes."""
+
+
+def git(root, *args):
+    return subprocess.run(["git", "-c", "user.name=ci", "-c", "user.email=ci@example.org", *args], cwd=root, check=True,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def clone(source, sha, project):
+    git(source, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(project))
+    git(project, "checkout", "--quiet", "--detach", sha)
+    return project
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class Built:
+    def __init__(self, seconds, steps, apks):
+        self.seconds, self.steps, self.apks = seconds, steps, apks
+
+    @property
+    def restored(self):
+        return sum(step["why"] == RESTORED for step in self.steps)
+
+
+def tandoor(project, env, *args):
+    result = subprocess.run(["tandoor", *args, "--variant", "debug", "--locked", "--once", "--json"], cwd=project, env=env,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    report = json.loads(result.stdout) if result.stdout.strip() else {}
+    if result.returncode or isinstance(report, dict) and report.get("ok") is False:
+        raise ValueError(f"tandoor {args[0]} failed\n" + (previews.problems(report) if isinstance(report, dict) else ""))
+    return report
+
+
+def build_debug(source, sha, work, store, engine, everything):
+    """The app alone, as the previews need it, or also what device and host tests compile."""
+    project = clone(source, sha, work / "app")
+    env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "RUNNER_OS") if key in os.environ}
+    env["PATH"] = str(engine / "engine/target/release") + os.pathsep + env["PATH"]
+    for name, key in (("home", "HOME"), ("tmp", "TMPDIR"), ("gradle", "GRADLE_USER_HOME")):
+        (work / name).mkdir()
+        env[key] = str(work / name)
+    env.update(TANDOOR_STORE=str(store), TANDOOR_CACHE="on", TANDOOR_STRICT_IMPORT="1", TANDOOR_CMDLINE_TOOLS="24.0",
+               TANDOOR_THREADS="4", TANDOOR_HEAP="6g",
+               JAVA_TOOL_OPTIONS=f'-Duser.home="{work / "home"}" -Djava.io.tmpdir="{work / "tmp"}"')
+    started = time.monotonic()
+    report = tandoor(project, env, "build", ":androidApp")
+    seconds = time.monotonic() - started
+    apks = {"androidApp": sha256(device.apk(project, report, "apk", "androidApp"))}
+    if everything:
+        modules = device.suites(project, (project / "tandoor.lock").read_text())
+        reports = tandoor(project, env, "device-test", *(":" + name for name in modules), "--assemble-only")
+        for name, item in zip(modules, reports, strict=True):
+            apks[name + "@androidTest"] = sha256(device.apk(project, item, "testApk", name + "@androidTest"))
+        # Compiles every host test and runs none.
+        tandoor(project, env, "prepare-axiom", "--output", str(work / "classpaths.tsv"))
+    if git(project, "status", "--porcelain", "--", "tandoor.lock", "*.xdl"):
+        raise ValueError("the build changed the locked model")
+    return Built(seconds, report["steps"], apks)
+
+
+def build_benchmark(source, sha, work, store, engine, everything):
+    """As the cold-launch job builds one side, with its checks of the finished APK."""
+    driver = startup.load_driver(engine)
+    reports, run = [], driver.tandoor
+
+    def recorded(*args):
+        reports.append(run(*args))
+        return reports[-1]
+
+    settings = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME")}
+    settings.update(PATH=str(engine / "engine/target/release") + os.pathsep + settings["PATH"], TANDOOR_CMDLINE_TOOLS="24.0")
+    env = driver.environment(work, settings)
+    env.update(TANDOOR_STORE=str(store), TANDOOR_CACHE="on", TANDOOR_THREADS="4", TANDOOR_HEAP="6g")
+    (work / "side").mkdir()
+    driver.tandoor = recorded
+    try:
+        with startup.private_logs():
+            startup.build_one(driver, source, sha, work / "side", env, work / "head.apk", "head", None,
+                              fingerprint(source, sha) is not None)
+    finally:
+        driver.tandoor = run
+    report, = reports
+    return Built(report["seconds"], report["steps"], {"androidApp": sha256(work / "head.apk")})
+
+
+BUILD = {"debug": build_debug, "benchmarkRelease": build_benchmark}
+
+
+def edit(source, sha, project):
+    """A commit that adds one private function to a file of :shared."""
+    clone(source, sha, project)
+    file = min((project / EDITED).rglob("*.kt"))
+    with file.open("a") as out:
+        out.write("\nprivate fun outputsCheckEdit(value: Int): Int = value * 31\n")
+    git(project, "commit", "--quiet", "--all", "--message", "edit")
+    return git(project, "rev-parse", "HEAD")
+
+
+def compare(mine, saved):
+    """Every key both builds have must stand for the same files. Returns how many those are, and how many this build has."""
+    mine, saved = outputs.results(mine), outputs.results(saved)
+    both = mine.keys() & saved.keys()
+    wrong = Counter(mine[key][0] for key in both if mine[key] != saved[key])
+    if wrong:
+        raise Mismatch("saved outputs differ from a clean build's: " + ", ".join(f"{n} {k}" for k, n in sorted(wrong.items())))
+    return len(both), len(mine)
+
+
+def packed(folder):
+    """Its size as actions/cache stores it."""
+    if not shutil.which("zstd"):
+        return None
+    tar = subprocess.Popen(["tar", "-cf", "-", "-C", str(folder), "."], stdout=subprocess.PIPE)
+    zstd = subprocess.Popen(["zstd", "-T0", "-c"], stdin=tar.stdout, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    tar.stdout.close()
+    size = sum(len(block) for block in iter(lambda: zstd.stdout.read(1 << 20), b""))
+    if tar.wait() or zstd.wait():
+        raise ValueError("cannot measure the outputs")
+    return size
+
+
+def check(family, source, engine, sha, output, restored=None, full=False, say=print):
+    build = BUILD[family]
+
+    def run(name, tree, commit, start=None, keep=None, everything=False):
+        with TemporaryDirectory(prefix="outputs-") as scratch:
+            work = Path(scratch).resolve()
+            store = work / "store"
+            if start is not None:
+                outputs.transfer(start, store / "actions")
+            built = build(tree, commit, work, store, engine, everything)
+            if keep is not None:
+                outputs.transfer(store / "actions", keep, limit=outputs.LIMIT)
+        say(f"| {name} | {built.seconds:.0f} | {built.restored} of {len(built.steps)} |")
+        return built
+
+    def same(clean, reused, what):
+        if clean.apks != reused.apks:
+            raise Mismatch(f"{what}: the APK built from saved outputs differs from the clean one")
+        if not reused.restored:
+            raise ValueError(f"{what}: nothing was restored, so nothing was compared")
+
+    say(f"### Tandoor outputs, {family}\n\n| Build of the app | Seconds | Steps restored |\n|---|---:|---:|")
+    clean = run("Clean", source, sha, keep=output, everything=True)
+    count, size = len(list(outputs.entries(output))), sum((output / n).stat().st_size for n in outputs.entries(output))
+    if not count:
+        raise ValueError("the clean build left no outputs")
+    notes = []
+    has_saved = restored is not None and any(outputs.entries(restored))
+    if has_saved:
+        both, mine = compare(output, restored)
+        notes.append(f"{both} of {mine} results were already saved by an earlier build of main, with identical files.")
+    if full:
+        start = restored if has_saved else output
+        reused = run("From main's outputs" if has_saved else "From the clean build's outputs", source, sha, start=start)
+        slowest = sorted((s for s in reused.steps if s["why"] != RESTORED), key=lambda s: -s["seconds"])[:8]
+        same_app = {"androidApp": clean.apks["androidApp"]}
+        same(Built(0, [], same_app), reused, "same commit")
+        notes.append("Slowest steps that still ran: " + ", ".join(f"{s['step']} {s['seconds']:.0f} s" for s in slowest) + ".")
+        with TemporaryDirectory(prefix="outputs-edit-") as scratch:
+            tree = Path(scratch).resolve() / "app"
+            commit = edit(source, sha, tree)
+            edited = run("One edit in :shared, clean", tree, commit)
+            reused = run("The same edit, from those outputs", tree, commit, start=start)
+        same(edited, reused, "edited commit")
+        # The APKs name their commit, and R8 removes the unused function, so neither proves that the edit was compiled.
+        if not any(step["step"] == ":shared kotlin" and step["why"] != RESTORED for step in reused.steps):
+            raise ValueError("the edited module was not compiled, so nothing was compared")
+        notes.append("Both APKs built from saved outputs are identical to the clean ones.")
+    small = packed(output)
+    notes.append(f"{count} files, {size / 1e6:.0f} MB" + (f", {small / 1e6:.0f} MB as a cache entry." if small else "."))
+    say("\n" + "\n".join(notes) + "\n")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--family", choices=outputs.FAMILIES, required=True)
+    parser.add_argument("--engine", type=Path, required=True)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--restored", type=Path)
+    parser.add_argument("--full", action="store_true")
+    args = parser.parse_args(argv)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+
+    def say(text):
+        print(text, flush=True)
+        if summary:
+            with open(summary, "a") as out:
+                print(text, file=out)
+
+    try:
+        check(args.family, Path.cwd().resolve(), args.engine.resolve(strict=True), args.sha, args.output, args.restored,
+              args.full, say)
+    except (Mismatch, ValueError, OSError, subprocess.CalledProcessError, startup.StageError) as error:
+        print(f"::error::Tandoor outputs, {args.family}: {str(error).splitlines()[0]}", flush=True)
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

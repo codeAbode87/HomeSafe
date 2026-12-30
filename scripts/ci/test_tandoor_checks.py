@@ -203,7 +203,9 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
         needs = {
             "already-tested": {"result": "success", "outputs": dict(outputs, skip=skip)},
             "journey-audit": {"result": "success"},
-            "tandoor-native": {"result": native_result, "outputs": {"device-full": "a" * 40}},
+            "gradle": {"result": "success", "outputs": {"classes": "c" * 64}},
+            "tandoor-native": {"result": native_result, "outputs": {
+                "device-full": "a" * 40, "host-lint": "a" * 40, "model": "a" * 40, "classes": "c" * 64}},
             "tandoor-preview": {"result": preview_result},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},

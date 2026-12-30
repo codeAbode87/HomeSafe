@@ -16,12 +16,15 @@ from scripts.ci import tandoor_stability as gate
 from scripts.ci.tandoor_preview import FORBIDDEN_CHECKOUT_ENTRIES
 from scripts.ci.tandoor_services_mode import classify, stage
 from scripts.ci import tandoor_stability_artifacts as artifacts
+from scripts.ci import tandoor_stability_classes as classes
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
 # Analyze @Composable function types before Compose rewrites them to regular
 # function types. Otherwise Skydoves can infer STABLE for an UNKNOWN wrapper.
 ORDER = f"-Xcompiler-plugin-order={PLUGIN}>androidx.compose.compiler.plugins.kotlin"
 COMPILER = "c522f110bb8e9d87a19cfa38a4acc7a3920f40bfad6158abf20ee46f9f7aa460"
+# Next to the exported APK: what ci-green compares with a build without the analyzer.
+CLASSES = "classes.sha256"
 ARTIFACTS = {
     "compose-stability-compiler": ("com/github/skydoves", "0.15.0", COMPILER),
     "compose-stability-gradle": ("com/github/skydoves", "0.15.0", gate.COMPARATOR),
@@ -125,7 +128,7 @@ def payload(apk):
 
 
 def build(checkout, env, expected_lock, *, instrumented, output=None, reports_only=False):
-    # :app depends on all eleven modules with baselines. CI exports the APK independently.
+    # :app depends on all eleven modules with baselines. deliver() builds the APK from them afterwards.
     if reports_only and (not instrumented or output is not None):
         raise ValueError("cannot deliver a reports-only build")
     module = ":app" if reports_only else ":androidApp"
@@ -186,6 +189,72 @@ def tracked_lock(lock):
     return data
 
 
+# Exit codes of --check-identity: what the APK holds differs, or only how it is packed.
+PAYLOAD_CHANGED, BYTES_CHANGED = 3, 4
+
+
+def instrument(checkout, lock, original, env, scratch, compiler):
+    """Add the analyzer to a clean checkout. Return its lock, the report folder and a fresh marker."""
+    reports = scratch / "reports"
+    reports.mkdir()
+    overlay(checkout, reports, compiler)
+    subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
+                   check=True, cwd=checkout, env=env)
+    locked = lock.read_bytes()
+    verify_lock(original.decode(), locked.decode())
+    marker = reports / "started"
+    marker.touch(exist_ok=False)
+    return locked, reports, marker
+
+
+def deliver(args, scratch, env, output, compiler):
+    """Compile once for both the reports and the debug APK, without showing the analyzer the services.
+
+    The library build runs the analyzer in every module it covers. The services arrive after it, and
+    the app build then reuses those modules, so no third-party plugin runs next to them.
+    """
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        checkout = Path(folder) / "app"
+        lock = checked_clone(checkout, args.sha)
+        original = tracked_lock(lock)
+        if classify(checkout) != "absent":
+            raise ValueError("unexpected analysis inputs")
+        locked, reports, marker = instrument(checkout, lock, original, env, scratch, compiler)
+        build(checkout, env, locked, instrumented=True, reports_only=True)
+        rows = list(gate.inputs(gate.ROOT, reports, marker))
+        # Published before the APK and the comparison, so a failure of either leaves them to review.
+        artifacts.export_reports(reports, output)
+        written = witness(reports)
+        stage(args.services_root, checkout)
+        build(checkout, env, locked, instrumented=False, output=output)
+        if witness(reports) != written:
+            raise ValueError("the analyzer ran again beside the services")
+        fingerprint = classes.digest(checkout)
+        with (output / CLASSES).open("x") as file:
+            file.write(fingerprint + "\n")
+    return rows
+
+
+def witness(reports):
+    # The analyzer rewrites a module's report whenever it runs, even with the same contents.
+    files = {path: path.stat() for path in sorted(reports.rglob("*")) if path.is_file()}
+    return {path: (info.st_ino, info.st_mtime_ns, info.st_size) for path, info in files.items()}
+
+
+def identity(args, scratch, env, output):
+    """Compare the delivered APK with one from the tracked model, which has no analyzer."""
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        checkout = Path(folder) / "app"
+        lock = checked_clone(checkout, args.sha)
+        original = tracked_lock(lock)
+        stage(args.services_root, checkout)
+        plain = build(checkout, env, original, instrumented=False)
+        delivered = output / artifacts.APK.name
+        if payload(delivered) != plain or classes.digest(checkout) != (output / CLASSES).read_text().strip():
+            return PAYLOAD_CHANGED
+        return 0 if delivered.read_bytes() == (checkout / artifacts.APK).read_bytes() else BYTES_CHANGED
+
+
 def run(args):
     if args.dump_dir is not None:
         from scripts.ci import tandoor_stability_export as dumps
@@ -193,53 +262,26 @@ def run(args):
         if args.output is not None and args.output.resolve() == args.dump_dir:
             raise ValueError("expected separate artifact and dump directories")
     output = prepare_output(args.output) if args.output is not None else None
-    if args.phase != "delivery":
-        compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
+    compiler, comparator, stdlib = (artifact(args.jars, name) for name in ARTIFACTS)
     with tempfile.TemporaryDirectory() as temp:
         scratch = Path(temp).resolve(strict=True)
         env = dict(os.environ, TANDOOR_STORE=str(scratch / "store"))
         if args.services_root is not None:
-            # The ordinary build may contain Firebase resources. Keep them out
-            # of the check-only tree, including generated files and build state.
-            with tempfile.TemporaryDirectory(dir=scratch) as delivery:
-                project = Path(delivery) / "app"
-                tracked = checked_clone(project, args.sha)
-                original = tracked_lock(tracked)
-                stage(args.services_root, project)
-                build(project, env, tracked_lock(tracked), instrumented=False, output=output)
-            if args.phase == "delivery":
-                return 0
-        reports_only = args.services_root is not None or args.phase == "analysis"
-        if reports_only:
-            checkout = scratch / "analysis"
-            lock = checked_clone(checkout, args.sha)
-            if args.phase == "analysis":
-                original = tracked_lock(lock)
-            if lock.read_bytes() != original or classify(checkout) != "absent":
-                raise ValueError("unexpected analysis inputs")
-        else:
-            checkout = scratch / "app"
-            lock = checked_clone(checkout, args.sha)
-            original = tracked_lock(lock)
-            before = build(checkout, env, original, instrumented=False, output=output)
+            rows = deliver(args, scratch, env, output, compiler)
+            if gate.compare(rows, comparator, stdlib):
+                return 1
+            return identity(args, scratch, env, output) if args.check_identity else 0
+        checkout = scratch / "app"
+        lock = checked_clone(checkout, args.sha)
+        original = tracked_lock(lock)
+        before = build(checkout, env, original, instrumented=False, output=output)
         # Strict import is forced only on the original. The check-only overlay
         # retains any stricter policy explicitly supplied by the caller.
-        reports = scratch / "reports"
-        reports.mkdir()
-        overlay(checkout, reports, compiler)
-        subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
-                       check=True, cwd=checkout, env=env)
-        locked = lock.read_bytes()
-        verify_lock(original.decode(), locked.decode())
-        marker = reports / "started"
-        marker.touch(exist_ok=False)
-        if reports_only:
-            build(checkout, env, locked, instrumented=True, reports_only=True)
-        else:
-            after = build(checkout, env, locked, instrumented=True)
-            changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
-            print(f"Normalized debug APK payload changed in {changed} entries "
-                  f"({len(before)} original, {len(after)} with analysis)", flush=True)
+        locked, reports, marker = instrument(checkout, lock, original, env, scratch, compiler)
+        after = build(checkout, env, locked, instrumented=True)
+        changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
+        print(f"Normalized debug APK payload changed in {changed} entries "
+              f"({len(before)} original, {len(after)} with analysis)", flush=True)
         rows = list(gate.inputs(gate.ROOT, reports, marker))
         if output is not None:
             artifacts.export_reports(reports, output)
@@ -284,24 +326,20 @@ def private_process():
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
-    parser.add_argument("--phase", choices=("delivery", "analysis"), help="run one isolated CI phase")
-    parser.add_argument("--jars", type=Path)
+    parser.add_argument("--jars", required=True, type=Path)
     parser.add_argument("--output", type=Path, help="new directory for the original APK and verified reports")
     local = parser.add_mutually_exclusive_group()
     local.add_argument("--dump-dir", type=Path, help="new absolute directory outside the checkout for baseline review")
     local.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
+    parser.add_argument("--check-identity", action="store_true",
+                        help="with --services-root, also require the APK a build without the analyzer makes")
     args = parser.parse_args(argv)
-    if args.phase != "delivery" and args.jars is None:
-        parser.error("--jars required for analysis")
-    if args.phase and (args.output is None or args.dump_dir is not None
-                       or (args.phase == "delivery") != (args.services_root is not None)):
-        parser.error("CI phases require --output and only delivery requires --services-root")
-    if args.phase is None and args.services_root is None:
+    if args.check_identity and args.services_root is None:
+        parser.error("--check-identity needs --services-root")
+    if args.services_root is None:
         return run(args)
     try:
         with private_process():
-            if args.phase == "analysis":
-                return run(args)
             source = args.services_root
             if args.output is None or not source.is_absolute() or source.is_symlink():
                 raise ValueError("expected separate input and output paths")

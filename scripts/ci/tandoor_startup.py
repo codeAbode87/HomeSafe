@@ -4,6 +4,8 @@ Each revision builds from its own tracked Tandoor model with the lock enforced.
 The base may instead be the APK that main's run built and checked as its own
 head, when ci.yml restored one for the same inputs, engine and builder. When
 both revisions have the same inputs and there is no such APK, the head's is both.
+A pull request may start from the outputs main compiled. main never does: its run
+clears a release.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -19,11 +21,13 @@ import time
 
 if __package__:
     from .tandoor_benchmark_native import inventory
+    from .tandoor_outputs import transfer
     from .tandoor_startup_inputs import fingerprint, prune
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from tandoor_benchmark_native import inventory
+        from tandoor_outputs import transfer
         from tandoor_startup_inputs import fingerprint, prune
     finally:
         sys.path.pop(0)
@@ -180,7 +184,7 @@ def build_one(driver, source, sha, work, env, dest, side, other_fixture, known, 
     return fixture, before
 
 
-def build_pair(source, engine, base, head, saved=None):
+def build_pair(source, engine, base, head, saved=None, outputs=None):
     require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)) and base != head)
     require(source.resolve(strict=True) == source and engine.resolve(strict=True) == engine)
     binary = engine / "engine/target/release/tandoor"
@@ -203,6 +207,9 @@ def build_pair(source, engine, base, head, saved=None):
         # The driver's 2 threads and 3g suit any machine. Hosted runners have four cores and
         # 16 GB, and paired hosted builds took 17 to 18 % less time with these, for the same bytes.
         env.update(TANDOOR_THREADS="4", TANDOOR_HEAP="6g")
+        if outputs is not None:
+            transfer(outputs, Path(env["TANDOOR_STORE"]) / "actions")
+            env["TANDOOR_CACHE"] = "on"
         require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
@@ -255,11 +262,12 @@ def main(argv=None):
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--saved-base", type=Path, help="use this APK as the base if the file exists")
+    parser.add_argument("--outputs", type=Path, help="start from what main compiled")
     args = parser.parse_args(argv)
     saved = args.saved_base if args.saved_base and os.path.lexists(args.saved_base) else None
     try:
         with private_logs():
-            origin = build_pair(Path.cwd(), args.engine, args.base, args.head, saved)
+            origin = build_pair(Path.cwd(), args.engine, args.base, args.head, saved, args.outputs)
     except Exception as error:
         context = str(error) if isinstance(error, StageError) else "pair setup or validation"
         print(f"Tandoor startup APK pair verification failed ({context})", file=sys.stderr)

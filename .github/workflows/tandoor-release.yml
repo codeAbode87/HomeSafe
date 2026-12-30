@@ -1,5 +1,5 @@
 # Builds the release bundle the way ci.yml's publish job does and runs the same checks on it, with
-# a throwaway key and a made-up Firebase config. It has no secrets and uploads nothing, so a change
+# a throwaway key and a made-up Firebase config. It has no release secrets and never publishes, so a change
 # that would stop a release fails on its pull request instead of on main.
 name: Android release check
 
@@ -8,6 +8,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/tandoor-release.yml
+      - .github/workflows/ci.yml
+      - .github/actions/tandoor-engine/linux-x64.pin
+      - scripts/ci/test_tandoor_publish.py
+      - scripts/ci/test_tandoor_version.py
       - scripts/ci/tandoor_release.py
       - scripts/ci/test_tandoor_release.py
       - scripts/ci/release_manifest.py
@@ -29,13 +33,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Release bundle with a throwaway key
+  # The same steps as ci.yml's publish-internal and sign-internal. Change them together.
+  build:
+    name: Build the unsigned release bundle
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+    outputs:
+      artifact: ${{ steps.transfer.outputs.artifact-id }}
+      bundle: ${{ steps.build.outputs.bundle }}
+      reports: ${{ steps.build.outputs.reports }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -55,20 +64,77 @@ jobs:
       - name: Test the release script
         working-directory: release/app
         run: python3 -B -m unittest scripts.ci.test_tandoor_release scripts.ci.test_tandoor_publish scripts.ci.test_tandoor_version
-      # The same steps as in ci.yml's publish-internal: change them together.
-      - name: Prepare Tandoor and bundletool without credentials
+      - name: Install the pinned, attested engine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          test "$(cat release/app/tandoor.version)" = "$ENGINE_SHA"
+          pin=$(cat release/app/.github/actions/tandoor-engine/linux-x64.pin)
+          [[ "$pin" =~ ^[0-9a-f]{40}:[0-9a-f]{64}$ && "${pin%:*}" == "$ENGINE_SHA" ]] || exit 1
+          python3 -I release/tandoor/engine/install_prebuilt.py "$ENGINE_SHA" --sha256 "${pin#*:}"
+      - name: Prepare the Android SDK
+        run: python3 -I release/tandoor/engine/tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+      - name: Build with a temporary key and remove its signature
+        id: build
+        run: python3 -I -B release/app/scripts/ci/tandoor_release.py --check-build release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: transfer
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/handoff/unsigned.aab
+            release/handoff/mapping.txt
+            release/handoff/configuration.txt
+            release/handoff/seeds.txt
+            release/handoff/linked.json
+          if-no-files-found: error
+          retention-days: 1
+
+  check:
+    name: Release bundle with a throwaway key
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
+      BUNDLE_SHA256: ${{ needs.build.outputs.bundle }}
+      REPORTS_SHA256: ${{ needs.build.outputs.reports }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: release/app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: release/tandoor
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify checkouts and prepare bundletool
+        run: |
+          set -euo pipefail
+          test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
           curl --fail --silent --show-error --location --retry 3 --proto '=https' \
             --output "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
           echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
-          cd release/tandoor/engine
-          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          # This engine runs once. Spend less time optimizing Rust while keeping the
-          # release profile's panic behavior. Android compilation and R8 are unchanged.
-          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
-            cargo build --target-dir target --locked --release -j 2 -p tandoor
-      - name: Build the release and check the finished bundle
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" || ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            python3 -I release/tandoor/engine/tests/install_sdk.py 'build-tools;36.0.0'
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ env.ARTIFACT_ID }}
+          merge-multiple: true
+          path: release/handoff
+      - name: Verify digests, sign and check the finished bundle
         run: python3 -I -B release/app/scripts/ci/tandoor_release.py --check release
