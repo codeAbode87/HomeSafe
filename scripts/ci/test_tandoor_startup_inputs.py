@@ -22,7 +22,7 @@ INPUTS = ("androidApp/src/main/kotlin/Main.kt", "shared/src/commonMain/kotlin/A.
           "androidApp/debug-signing.ks", "resources/src/commonMain/composeResources/values/s.xml",
           "database/schemas/1.json", "gradle/libs.versions.toml", "gradle.properties", "tandoor.lock", "tandoor.xdl",
           "compose_stability_config.conf", ".gitattributes", "scripts/ci/startup-build.sh", "ci/benchmarkRelease/x",
-          "newmodule/src/New.kt", "unknown.file", "features/home/docs/kept.md", "docs", "documents/a.md")
+          "newmodule/src/New.kt", "unknown.file", "features/home/docs/kept.md", "documents/a.md")
 
 
 class StartupInputs(unittest.TestCase):
@@ -95,6 +95,10 @@ class StartupInputs(unittest.TestCase):
             self.assertIsNone(inputs.fingerprint(self.root, commit))
         self.assertIsNone(inputs.fingerprint(self.root / "missing", self.base))
         cases = {
+            "file in place of folder": lambda: self.commit({"docs": "input"}),
+            "folder in place of file": lambda: self.commit({"README.md/a": "input"}),
+            "link in ignored folder": lambda: ((self.root / "docs").mkdir(),
+                                                (self.root / "docs/link").symlink_to("../shared"), self.commit({})),
             "a module in an ignored folder": lambda: self.commit({"tools/widget/tandoor.xdl": "model"}),
             "a constant from git": lambda: self.commit({"shared/tandoor.xdl": 'SHA: { git "revision" }'}),
             "one in the old overlay": lambda: self.commit({"ci/benchmarkRelease/tandoor.xdl.snapshot": "{git :branch}"}),
@@ -113,7 +117,7 @@ class StartupInputs(unittest.TestCase):
                 self.assertIsNone(self.digest())
 
     def test_prune_deletes_exactly_what_the_fingerprint_leaves_out(self):
-        names = [name for name in INPUTS if name != "docs"]
+        names = INPUTS
         self.commit({name: "text" for name in (*IGNORED, *names)})
         tracked = self.git("ls-files").splitlines()
         inputs.prune(self.root)

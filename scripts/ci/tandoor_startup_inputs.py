@@ -51,14 +51,18 @@ def fingerprint(root, commit):
             details, path = entry.split("\t", 1)
             mode, kind, blob = details.split(" ")
             model = path.rpartition("/")[2].startswith("tandoor.xdl")
+            # A link or a submodule can lead to files that aren't listed here.
+            if kind != "blob" or mode not in ("100644", "100755"):
+                return None
+            # A file in place of an ignored directory (or vice versa) cannot
+            # be pruned safely using the expected layout.
+            if path in IGNORED_FOLDERS or path.partition("/")[0] in IGNORED_FILES and "/" in path:
+                return None
             if ignored(path):
                 # A module in an ignored folder: the folder is an input after all.
                 if model:
                     return None
                 continue
-            # A link or a submodule can lead to files that aren't listed here.
-            if kind != "blob" or mode not in ("100644", "100755"):
-                return None
             # A build constant can hold the commit or the branch.
             if model and re.search(rb"\bgit\b", git(root, "cat-file", "blob", blob)):
                 return None
