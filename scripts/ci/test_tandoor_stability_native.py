@@ -153,6 +153,30 @@ class StabilityOverlay(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             native.build(self.scratch, env, b"fixture", instrumented=True)
 
+    @patch.object(native.subprocess, "run")
+    def test_analysis_needs_only_the_locked_app_library(self, run):
+        lock = self.scratch / "tandoor.lock"
+        lock.write_bytes(b"locked")
+        run.return_value.stdout = b'{"ok":true}'
+        def analyze(**kwargs):
+            return native.build(self.scratch, {}, b"locked", reports_only=True, **kwargs)
+
+        with self.assertRaisesRegex(ValueError, "cannot deliver"):
+            analyze(instrumented=False)
+        with self.assertRaisesRegex(ValueError, "cannot deliver"):
+            analyze(instrumented=True, output=self.tmp)
+        run.assert_not_called()
+        self.assertIsNone(analyze(instrumented=True))
+        self.assertEqual(run.call_args.args[0], ["tandoor", "build", ":app", "--variant", "debug",
+                                               "--locked", "--once", "--json"])
+        self.assertTrue(run.call_args.kwargs["check"])
+        run.return_value.stdout = b'{"ok":false}'
+        with self.assertRaisesRegex(ValueError, "build failed"):
+            analyze(instrumented=True)
+        lock.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "lock changed"):
+            analyze(instrumented=True)
+
     def test_export_order_and_failure_boundaries(self):
         original = (ROOT / "tandoor.lock").read_bytes()
         lock = self.scratch / "tandoor.lock"
@@ -227,7 +251,8 @@ class StabilityOverlay(unittest.TestCase):
                 path.write_bytes(contents)
             events.append(("clone", checkout))
 
-        def build(checkout, env, expected, *, instrumented, output=None):
+        def build(checkout, env, expected, *, instrumented, output=None, reports_only=False):
+            self.assertEqual(reports_only, instrumented)
             self.assertEqual(expected, (checkout / "tandoor.lock").read_bytes())
             self.assertNotIn("PRIVATE_TEST", env)
             self.assertNotIn("PRIVATE_TEST", os.environ)
