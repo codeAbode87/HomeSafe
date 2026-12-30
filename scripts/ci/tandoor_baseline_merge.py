@@ -1,4 +1,4 @@
-"""Compare one capture to HomeSafe's cached AndroidX merge task without a second device run."""
+"""Compare one capture to the pinned AndroidX merge task without a second device run."""
 from datetime import datetime
 import hashlib
 import os
@@ -6,11 +6,18 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from zipfile import ZipFile
 
+GRADLE = "gradle-9.9.4"
 PLUGIN = "benchmark-baseline-profile-gradle-plugin"
 VERSION = "1.6.0-alpha03"
-SHA256 = "72981d764f480fc595a226684450e2df4d4aef9d771a2410a539e58c77b63cbd"
-DIST = "gradle-9.9.4"
+# The task needs Gradle's own libraries on its class path. Nothing here runs a Gradle build.
+DOWNLOADS = {
+    "gradle.zip": (f"https://services.gradle.org/distributions/{GRADLE}-bin.zip",
+                   "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"),
+    "plugin.jar": (f"https://dl.google.com/dl/android/maven2/androidx/benchmark/{PLUGIN}/{VERSION}/{PLUGIN}-{VERSION}.jar",
+                   "72981d764f480fc595a226684450e2df4d4aef9d771a2410a539e58c77b63cbd"),
+}
 OUTPUTS = {"baseline-prof.txt", "startup-prof.txt"}
 DATED = re.compile(r"BaselineProfileGenerator_generate-(startup|baseline)-prof-([0-9]{4}(?:-[0-9]{2}){5})\.txt")
 
@@ -72,14 +79,30 @@ def inventory(directory):
     return result
 
 
-def cached(gradle):
-    lib, = gradle.glob(f"wrapper/dists/{DIST}-bin/*/{DIST}/lib")
-    require(lib.resolve(strict=True) == lib and lib.is_dir() and os.pathsep not in str(lib))
-    require((lib.parent.parent / f"{DIST}-bin.zip.ok").is_file())
-    plugin, = gradle.glob(f"caches/modules-2/files-2.1/androidx.benchmark/{PLUGIN}/{VERSION}/*/{PLUGIN}-{VERSION}.jar")
-    data = read(plugin)
-    require(hashlib.sha256(data).hexdigest() == SHA256)
-    return lib, data
+def download(work, env):
+    """Fetch the merge task before anything is built, so a missing one fails early."""
+    folder = work / "androidx"
+    folder.mkdir()
+    for name, (url, _) in DOWNLOADS.items():
+        subprocess.run(["curl", "--fail", "--silent", "--location", "--retry", "3", "--proto", "=https",
+                        "--output", folder / name, url], env={"HOME": env["HOME"], "PATH": env["PATH"]},
+                       check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        verified(folder, name)
+
+
+def verified(folder, name):
+    path = folder / name
+    require(path.resolve(strict=True) == path and path.stat().st_nlink == 1)
+    with path.open("rb") as stream:
+        require(hashlib.file_digest(stream, "sha256").hexdigest() == DOWNLOADS[name][1])
+    return path
+
+
+def tools(folder, root):
+    """Unpack Gradle's libraries from the archive that was just checked."""
+    with ZipFile(verified(folder, "gradle.zip")) as archive:
+        archive.extractall(root, [name for name in archive.namelist() if name.startswith(GRADLE + "/lib/")])
+    return root / GRADLE / "lib", verified(folder, "plugin.jar").read_bytes()
 
 
 def merge(root, env, lib, plugin):
@@ -102,14 +125,13 @@ def compare(work, env, output):
         require(output.parent == work and output.resolve(strict=True) == output)
         original = inventory(output / "inputs")
         expected = {name: read(output / name) for name in OUTPUTS}
-        lib, plugin = cached(work / "gradle")
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             root = Path(tmp)
             dated = root / "dated"
             dated.mkdir()
             for name, data in original.items():
                 (dated / name).write_bytes(data)
-            merge(root, env, lib, plugin)
+            merge(root, env, *tools(work / "androidx", root))
             require(original == inventory(dated) == inventory(output / "inputs"))
             require({p.name for p in (root / "merged").iterdir()} == OUTPUTS)
             for name, data in expected.items():

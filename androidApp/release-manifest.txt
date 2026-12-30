@@ -1,0 +1,72 @@
+# The permissions, HomeSafe's own components and every exported component in the merged manifest of
+# a release or preview build (scripts/ci/release_manifest.py). Both builds are refused while this
+# list differs, and print the lines to add (+) and remove (-). Read them before changing it: a line
+# you didn't write came with a library.
+uses-permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+uses-permission android.permission.ACCESS_BACKGROUND_LOCATION
+uses-permission android.permission.ACCESS_COARSE_LOCATION
+uses-permission android.permission.ACCESS_FINE_LOCATION
+uses-permission android.permission.ACCESS_LOCAL_NETWORK
+uses-permission android.permission.ACCESS_NETWORK_STATE
+uses-permission android.permission.BLUETOOTH_CONNECT
+uses-permission android.permission.BLUETOOTH_SCAN
+uses-permission android.permission.FOREGROUND_SERVICE
+uses-permission android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE
+uses-permission android.permission.FOREGROUND_SERVICE_HEALTH
+uses-permission android.permission.FOREGROUND_SERVICE_LOCATION
+uses-permission android.permission.INTERNET
+uses-permission android.permission.POST_NOTIFICATIONS
+uses-permission android.permission.POST_PROMOTED_NOTIFICATIONS
+uses-permission android.permission.RECEIVE_BOOT_COMPLETED
+uses-permission android.permission.USE_BIOMETRIC
+uses-permission android.permission.USE_FINGERPRINT
+uses-permission android.permission.WAKE_LOCK
+uses-permission android.permission.health.READ_DISTANCE
+uses-permission android.permission.health.READ_ELEVATION_GAINED
+uses-permission android.permission.health.READ_EXERCISE
+uses-permission android.permission.health.READ_EXERCISE_ROUTES
+uses-permission android.permission.health.READ_HEALTH_DATA_HISTORY
+uses-permission android.permission.health.READ_HEART_RATE
+uses-permission android.permission.health.READ_HEART_RATE_VARIABILITY
+uses-permission android.permission.health.READ_RESTING_HEART_RATE
+uses-permission android.permission.health.READ_SLEEP
+uses-permission android.permission.health.READ_STEPS
+uses-permission android.permission.health.READ_TOTAL_CALORIES_BURNED
+uses-permission com.google.android.c2dm.permission.RECEIVE
+permission ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+activity com.meticulouscreations.homesafe.MainActivity exported
+activity com.meticulouscreations.homesafe.fitness.HealthRationaleActivity exported
+activity com.meticulouscreations.homesafe.github.GitHubActivity
+activity-alias com.meticulouscreations.homesafe.AppIconArcade disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconBauhaus disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconBlueprint disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconClassic exported
+activity-alias com.meticulouscreations.homesafe.AppIconCobalt disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconConstellation disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconGlitch disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconMidnight disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconNeon disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconPaper disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconPeephole disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconPorch disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconRadar disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconSage disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconTerracotta disabled exported
+activity-alias com.meticulouscreations.homesafe.AppIconVault disabled exported
+activity-alias com.meticulouscreations.homesafe.fitness.ViewHealthPermissionUsage exported android.permission.START_VIEW_PERMISSION_USAGE
+service androidx.health.platform.client.impl.sdkservice.HealthDataSdkService exported
+service androidx.work.impl.background.systemjob.SystemJobService exported android.permission.BIND_JOB_SERVICE
+service com.meticulouscreations.homesafe.fitness.data.RunRecordingService
+service com.meticulouscreations.homesafe.fitness.live.WorkoutSessionService
+service com.meticulouscreations.homesafe.push.HomeSafeMessagingService
+service com.meticulouscreations.homesafe.tile.DoorsTileService exported android.permission.BIND_QUICK_SETTINGS_TILE
+receiver androidx.profileinstaller.ProfileInstallReceiver exported android.permission.DUMP
+receiver androidx.tracing.profiler.ConnectedProfilerTracingReceiver exported android.permission.DUMP
+receiver androidx.work.impl.diagnostics.DiagnosticsReceiver exported android.permission.DUMP
+receiver com.google.firebase.iid.FirebaseInstanceIdReceiver exported com.google.android.c2dm.permission.SEND
+receiver com.meticulouscreations.homesafe.data.BootReceiver
+receiver com.meticulouscreations.homesafe.data.GeofenceBroadcastReceiver
+receiver com.meticulouscreations.homesafe.data.NotAPersonReceiver
+receiver com.meticulouscreations.homesafe.data.NotificationGroupReceiver
+receiver com.meticulouscreations.homesafe.fitness.live.WorkoutActionReceiver
+receiver com.meticulouscreations.homesafe.weather.data.WeatherReminderReceiver

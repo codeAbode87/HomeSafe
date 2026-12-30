@@ -39,6 +39,9 @@ class TandoorSelection(unittest.TestCase):
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True, True))
         self.assertEqual(checks(["scripts/ci/preview_notifications.py"]), (False, True, False))
+        self.assertEqual(checks(["androidApp/release-manifest.txt"]), (False, True, False))
+        for name in ("androidApp/src/main/AndroidManifest.xml", "features/home/src/androidMain/AndroidManifest.xml"):
+            self.assertEqual(checks([name]), (True, True, False))
         self.assertEqual(checks(["scripts/ci/test_tandoor_preview.py"]), (True, True, False))
         self.assertEqual(checks(["scripts/ci/tandoor_preview.py"]), (True, True, False))
 
@@ -55,7 +58,7 @@ class TandoorSelection(unittest.TestCase):
                 self.assertEqual(checks([path]), (True, False, False))
 
     def test_native_inputs_without_gradle_comparison(self):
-        for path in ("androidApp/src/main/AndroidManifest.xml", "androidApp/src/debug/res/values/strings.xml",
+        for path in ("androidApp/src/debug/res/values/strings.xml",
                      "androidApp/src/main/assets/data.bin", "androidApp/src/androidTest/kotlin/Login.kt",
                      "baselineprofile/src/main/kotlin/Profile.kt", "features/home/src/uiTest/kotlin/Home.kt",
                      "app/src/integrationTest/kotlin/Login.kt", "shared/src/androidDeviceTest/AndroidManifest.xml",
@@ -157,8 +160,7 @@ class TandoorSelection(unittest.TestCase):
         native = (root / ".github/workflows/tandoor-native.yml").read_text()
         step = native.split("      - name: Compare the tracked model with Gradle\n", 1)[1]
         self.assertTrue(step.startswith("        if: inputs.check-model\n"))
-        for text in (step, (root / ".github/workflows/tandoor.yml").read_text()):
-            self.assertIn('scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" ', text)
+        self.assertIn('scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" ', step)
         with TemporaryDirectory() as folder:
             temp = Path(folder).resolve()
             app = temp / "app"

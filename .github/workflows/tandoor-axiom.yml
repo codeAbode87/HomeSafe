@@ -39,6 +39,8 @@ jobs:
           ref: ${{ env.TANDOOR_REV }}
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -64,7 +66,6 @@ jobs:
             exit 1
           fi
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
       - name: Compare full runs and verify selected test execution
         run: |
@@ -84,13 +85,13 @@ jobs:
           done
           # A build can read stdin. Keep the rest of the checks in a separate file.
           cat > "$scratch/inventory.sh" <<'CHECK'
-          stage='Gradle reference run'
+          stage='reference run'
           trap 'if (( $? != 0 )); then echo "::error::Failed during $stage"; fi' EXIT
           cd "$scratch/reference"
-          echo 'Running the full Gradle reference'
-          ./gradlew --no-daemon --no-build-cache --max-workers=2 testAndroidHostTest :fake-frigate:test > "$scratch/gradle.log"
-          stage='Gradle report validation'
-          python3 -B scripts/ci/tandoor_host_parity.py export --plan full --sha "$sha" --out "$scratch/reference.json"
+          echo 'Running all native host tests without Axiom'
+          tandoor test --locked --again --once --variant debug --json > "$scratch/reference-host.json"
+          stage='reference validation'
+          python3 -B scripts/ci/tandoor_host_parity.py --host "$scratch/reference-host.json" --sha "$sha" --out "$scratch/reference.json"
           stage='native capture'
           cd "$scratch/native"
           export TANDOOR_OUT="$PWD/build/classes/tandoor"
@@ -165,7 +166,7 @@ jobs:
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$scratch/home" TMPDIR="$scratch/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$scratch/home -Djava.io.tmpdir=$scratch/tmp" \
-            GRADLE_USER_HOME="$scratch/gradle" GRADLE_OPTS=-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false \
+            GRADLE_USER_HOME="$scratch/gradle" \
             TANDOOR_STRICT_IMPORT=1 AXIOM_HOME="$AXIOM_HOME" TANDOOR_HEAP="$TANDOOR_HEAP" TANDOOR_THREADS="$TANDOOR_THREADS" \
             TANDOOR_CMDLINE_TOOLS="$TANDOOR_CMDLINE_TOOLS" scratch="$scratch" sha="$GITHUB_SHA" \
             bash -euo pipefail "$scratch/inventory.sh" </dev/null 2>"$scratch/diagnostics"

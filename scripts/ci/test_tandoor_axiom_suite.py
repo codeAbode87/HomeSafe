@@ -265,6 +265,7 @@ class Capture(unittest.TestCase):
             for module, cls, name, task in ((MODULE, CLASS, METHOD, "testAndroidHostTest"),
                                             (SERVER, OTHER, SLOW, "test")):
                 project = root / module[1:]
+                project.mkdir(parents=True)
                 out = root / "build/classes/tandoor/debug" / (module[1:] + "@test")
                 classes = out / "kotlin"
                 bytecode = classes / (cls.replace(".", "/") + ".class")
@@ -272,10 +273,10 @@ class Capture(unittest.TestCase):
                 bytecode.touch()
                 xml = ET.Element("testsuite", name=cls, tests="1", errors="0", failures="0", skipped="0")
                 ET.SubElement(xml, "testcase", classname=cls, name=name)
-                for folder in (project / "build/test-results" / task, out / "capture-results"):
-                    folder.mkdir(parents=True)
-                    path = folder / f"TEST-{cls}.xml"
-                    ET.ElementTree(xml).write(path)
+                folder = out / "capture-results"
+                folder.mkdir()
+                path = folder / f"TEST-{cls}.xml"
+                ET.ElementTree(xml).write(path)
                 (out / "results").mkdir()
                 (out / "results" / path.name).write_text("<private")
                 modules.append(dict(module=module, xml=str(folder), same=False, passed=1, failed=0, skipped=0))
@@ -287,7 +288,7 @@ class Capture(unittest.TestCase):
             (root / "tandoor.lock").write_bytes(lock)
             report = dict(ok=True, passed=2, failed=0, skipped=0, modules=modules, broken=[], failures=[])
             (scratch / "host.json").write_text(json.dumps(report))
-            reference = suite.capture.parity.collect(root, "full", sha)
+            reference = suite.capture.parity.collect(root, sha, scratch / "host.json", native_capture=True)
             (scratch / "reference.json").write_text(json.dumps(reference))
             with patch.dict(os.environ, sha=sha), patch.object(subprocess, "check_output",
                                                                side_effect=[sha.encode(), lock] * 3):

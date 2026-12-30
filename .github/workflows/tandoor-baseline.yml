@@ -28,7 +28,7 @@ on:
       - 'scripts/ci/tandoor_benchmark_native.py'
       - 'scripts/ci/tandoor_preview.py'
       - 'scripts/ci/tandoor_benchmark_server.py'
-      - 'scripts/ci/tandoor_benchmark_smoke.py'
+      - 'scripts/ci/tandoor_server_port.py'
       - 'fake-frigate/src/main/**'
       - 'fake-frigate/tandoor.xdl'
       - 'tandoor.lock'
@@ -50,7 +50,7 @@ jobs:
       digest: ${{ steps.export.outputs.digest }}
       artifact: ${{ steps.export.outputs.artifact }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 210
+    timeout-minutes: 150
     env:
       ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
@@ -67,6 +67,8 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -88,7 +90,7 @@ jobs:
           cd app
           test -s scripts/ci/test_tandoor_baseline.py
           test -s scripts/ci/test_tandoor_baseline_weather.py
-          test -s scripts/ci/test_tandoor_baseline_reference_workflow.py
+          test -s scripts/ci/test_tandoor_baseline_workflow.py
           env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$PATH" \
             python3 -B - <<'PY'
           import unittest
@@ -115,9 +117,7 @@ jobs:
           test "$(command -v java)" -ef "$JAVA_HOME/bin/java"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' \
             'cmdline-tools;24.0' 'ndk;28.2.13676358' 'platform-tools' emulator "$SYSTEM_IMAGE"
-          CARGO_HOME="$scratch/cargo" cargo build --target-dir "$scratch/target" --locked --release -j 2 -p tandoor
-          install -m 700 "$scratch/target/release/tandoor" "$scratch/bin/tandoor"
-          rm -rf -- "$scratch/target" "$scratch/cargo"
+          install -m 700 target/release/tandoor "$scratch/bin/tandoor"
 
       - name: Prepare the fake Frigate and test-pattern cameras
         working-directory: app
@@ -205,12 +205,6 @@ jobs:
           # Capture rechecks the original pair and lock. The verified replay is disposable.
           rm -rf -- "$RUNNER_TEMP/baseline-build/replay"
           df -h "$scratch"
-          # Both builds consume the same weather mode and Firebase input.
-          echo "Comparing qualification APKs with an independent Gradle build"
-          env -i HOME="$scratch/home" TMPDIR="$scratch/tmp" PATH="$scratch/bin:$PATH" \
-            RUNNER_OS="$RUNNER_OS" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
-            python3 -B scripts/ci/tandoor_baseline_reference.py "$RUNNER_TEMP/baseline-build" --sha "$GITHUB_SHA" "$@"
-          df -h "$scratch"
 
       # Keep the emulator, servers and producer in a single step with local-only logs.
       - name: Verify the weather journey and AndroidX profiles on a fresh headless API 34 emulator
@@ -228,7 +222,7 @@ jobs:
                 < "$scratch/server.json" 2>> "$scratch/server-build.log"
           )
           test -n "$cp_server"
-          python3 -I -B app/scripts/ci/tandoor_benchmark_smoke.py
+          python3 -I -B app/scripts/ci/tandoor_server_port.py
           "$JAVA_HOME/bin/java" -cp "$cp_server" com.meticulouscreations.homesafe.fakefrigate.MainKt \
             --port 8971 --host 127.0.0.1 --advertise 10.0.2.2 > "$scratch/server.log" 2>&1 &
           server=$!

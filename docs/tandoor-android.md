@@ -56,9 +56,9 @@ count. New source sets select native checks by default. Desktop, iOS, Skia,
 release-only app files, CLI journeys and screenshots stay separate.
 Source changes alone do not run the Gradle model comparison.
 
-Changes to the preview overlay, R8 rules or preview workflow require the
-preview APK comparison. Changes to `tandoor.lock`, the root or Android app
-XDL, the version catalog, Android app build script, preview comparison script
+Changes to the preview overlay, any manifest, R8 rules or preview workflow require the
+preview APK check. Changes to `tandoor.lock`, the root or Android app
+XDL, the version catalog, Android app build script, preview script
 or CI selector require both. A selected
 required job that fails, is cancelled or gets skipped blocks the merge.
 Runs started by hand on a branch other than
@@ -125,35 +125,23 @@ tracked baselines for you.
 
 [Nightly Android lint](../.github/workflows/android-lint-nightly.yml) runs
 locked Tandoor lint on `main` every night and gates its reports on
-HomeSafe's Greenlight baselines, without Gradle. Start it by hand with
-`parity` after a Tandoor or lint upgrade. That mode first runs Gradle's full
-debug lint and gates its XML report with Greenlight. Tandoor then checks a
-private copy of the same revision against that report.
-The comparison checks each module, duplicate findings and the number of
-suppressed findings at each severity. It uses the tracked model and
-copies the services file only if it has a matching debug client.
-After the findings match, Greenlight v0.6.0 checks the same native reports
-against HomeSafe’s baselines. The `parity` mode reuses the executable from
-its Gradle gate. The PR comparison installs that version without running
-an extra check on the checkout. Raw native reports and Greenlight
-diagnostics stay private. Greenlight reports new warnings without failing
-the gate. New errors fail the gate, and the native adapter also rejects
-errors before import. A warning mismatch still fails the parity check.
+HomeSafe's Greenlight baselines, without Gradle. It checks a private copy of
+the revision, requires a report from each module and counts the findings the
+baselines suppress. It uses the tracked model and copies the services file only
+if it has a matching debug client. Greenlight v0.6.0 then checks the reports.
+New warnings are reported without failing the gate. New errors fail it, and the
+adapter also rejects errors before import. Raw reports and Greenlight's output
+stay private.
 
-Both lint workflows can reuse the native CI dependency downloads for the
-same runner OS, architecture and committed lock. They restore only
-the files directory and copy verified dependencies into an isolated store
-after checking them against that lock. A cache miss allows a cold
-run. Neither lint workflow saves this cache or reuses compiled outputs.
+The workflow can reuse the native CI dependency downloads for the same runner
+OS, architecture and committed lock. It restores only the files directory and
+copies verified dependencies into an isolated store after checking them against
+that lock. A cache miss allows a cold run. It never saves this cache or reuses
+compiled outputs.
 
-In these lint workflows, only HomeSafe's main branch receives the optional
-services configuration.
-
-The [PR comparison](../.github/workflows/tandoor-lint-parity.yml) exercises
-the same adapter without credentials. Its unit tests use synthetic clients.
-Run either workflow by hand to investigate a failure. Only scheduled runs
-open or update issues. The `parity` artifact retains the original Gradle
-reports for 14 days. Neither workflow changes Play release behavior.
+Pull requests that change the check run it with its unit tests. Only HomeSafe's
+main branch receives the optional services configuration, and only scheduled
+runs open or update issues.
 
 ## Host tests
 
@@ -276,12 +264,7 @@ scripts/ci/tandoor_model.sh "$(command -v tandoor)" "$(git rev-parse HEAD)" "$(m
 ```
 
 A difference names the field and both values. Gradle knows the `preview`
-build type only with `-PpreviewType=true`, which the script passes. The
-[preview comparison](#preview-apk-delivery) checks the finished APK against
-Gradle's `release` with `-PpreviewBuild=true`.
-
-The Android comparison workflow runs the same drift check.
-A successful debug build does not qualify a release.
+build type only with `-PpreviewType=true`, which the script passes. A successful debug build does not qualify a release.
 
 ## Baseline Profile qualification
 
@@ -294,12 +277,12 @@ camera streams.
 Pull requests pass `--fixture-weather` to `assemble` to redirect the weather client
 in the disposable source archive. Capture checks that the same client is
 still present and requires both place search and forecast requests to reach
-the local fixture during the real UI journey. Both PR builds use a synthetic
+the local fixture during the real UI journey. PR builds use a synthetic
 Firebase client for the production package. Never publish these profiles.
 
 Manual runs use live weather. On protected main they also use the weekly
 workflow’s optional Firebase client when configured. A supplied client must
-decode and validate for both builds. Other manual runs omit Firebase.
+decode and validate. Other manual runs omit Firebase.
 The job removes private inputs and outputs even when qualification fails.
 
 In a separate copy of the commit, the [adapter](../scripts/ci/tandoor_baseline.py)
@@ -309,12 +292,9 @@ Gradle wrapper is removed and the job fails if anything creates a Gradle home.
 It checks both APKs against a clean offline rebuild and requires the XDL files
 and lock to stay unchanged through capture.
 
-Before starting the emulator, an [independent Gradle build](../scripts/ci/tandoor_baseline_reference.py)
-uses the same commit, weather mode and Firebase input in its own copy. It first
-compares the tracked model with Gradle's. The APK comparison then checks manifest
-flags, the inventory of non-synthetic HomeSafe classes defined in the APKs
-and the app’s native libraries. These checks do not establish runtime
-equivalence.
+Before the replay, a [content check](../scripts/ci/tandoor_baseline_payload.py)
+requires the app to define its activity and weather UI, the producer to define
+only the generator, and the app to carry valid native libraries for all four ABIs.
 
 The job runs the Tandoor-built generator and target on a fresh headless
 API 34 emulator. It verifies that the lock and APKs
@@ -324,12 +304,12 @@ Both must include the activity startup and weather UI entry points.
 
 The capture uses `--keep-profile-inputs` to retain the original dated
 AndroidX files in a private directory. The [comparison](../scripts/ci/tandoor_baseline_merge.py)
-replays those files offline through the pinned AndroidX Gradle plugin’s
-merge task and requires both outputs to match Tandoor byte for byte.
+replays those files through the merge task of the pinned AndroidX plugin and
+requires both outputs to match Tandoor byte for byte. The task needs Gradle's
+libraries on its class path, so `assemble` first downloads that plugin and a
+Gradle distribution by checksum. No Gradle build runs.
 The adapter removes the validated inputs before staging the two merged
-profiles. A failed comparison leaves no staged profiles. Using one capture
-checks the merge algorithm. It cannot establish that separate Gradle and
-Tandoor APKs exercise identical code paths on the emulator.
+profiles. A failed comparison leaves no staged profiles.
 
 Pull requests and direct qualification runs leave the profiles on the runner.
 Only the [weekly workflow](../.github/workflows/baseline-profile.yml) on
@@ -341,69 +321,56 @@ profile pull request. The capture job never receives the pull request token.
 See [Baseline Profile regeneration](testing.md#baseline-profile-regeneration)
 for the commit gate, manual override and token setup.
 
-## Release bundle fixture
+## Release bundle
 
-The [Android comparison](../.github/workflows/tandoor.yml) runs
-`release-fixture` on same-repository PRs that touch the comparison
-workflows, scripts, Google Services helpers, Android app build script,
-version catalog, XDL files or `tandoor.lock`. It also runs manually from
-protected `main`. It compares
-Gradle and Tandoor release AABs and R8 outputs using the public debug key.
-The job has no release credentials and uploads no bundles or reports.
+The [publish job](release-to-play.md#what-the-job-does) builds the release in a
+clone of the commit with `--locked`. Before building, CI requires the tracked
+model to sign `release` only with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*`
+variables, to need Google Services and to take its version from the job.
 
-The disposable checkouts use a synthetic `androidApp/google-services.json`
-with the debug client first. Both Gradle and Tandoor must generate the
-release client's resource values. This tests client selection without
-contacting Firebase or establishing that push notifications work.
+CI removes `gradlew` and `gradlew.bat` from the clone, guards those commands
+and `gradle` on `PATH`, and requires an empty, isolated `GRADLE_USER_HOME`, no
+project `.gradle` directory and an unchanged model afterward. These checks do
+not establish offline operation.
 
-The candidate is a clone of the commit with its tracked model, built with
-`--locked`. Before building, CI requires that model to sign `release` only
-with the `ANDROID_KEYSTORE_*` and `ANDROID_KEY_*` variables, to need Google
-Services and to take its version from the job. Gradle builds the independent
-reference in a separate clone without the model.
+It then checks [what is in the finished bundle](release-to-play.md#what-the-bundle-has-to-pass).
+SHA-256-verified bundletool 1.18.3 generates its split APKs for arm64-v8a on
+API 36 and x86_64 on API 34, both at 480 dpi. This neither installs the APKs
+nor tests Play delivery or Play App Signing.
 
-CI removes `gradlew` and `gradlew.bat` from the candidate, guards those
-commands and `gradle` on `PATH`, and requires an empty, isolated
-`GRADLE_USER_HOME`, no project `.gradle` directory and an unchanged model
-afterward. The publish job builds with the same code. These checks do not
-establish offline operation.
-
-After the AAB checks, the fixture uses SHA-256-verified bundletool 1.18.3
-to generate split APKs from both bundles with one disposable signing key.
-The pinned Tandoor compares split inventories, signatures, launchers and
-native libraries for arm64-v8a on API 36 and x86_64 on API 34, both at
-480 dpi in English. This local comparison neither installs the APKs nor
-tests Play delivery or Play App Signing.
-
-A passing fixture still requires a separate [protected comparison](../.github/workflows/tandoor-release.yml)
-to verify the real upload certificate and production configuration.
-Neither comparison publishes to Play. The [publish job](release-to-play.md#what-the-job-does)
-runs the same signed comparison on every release and uploads Tandoor's bundle once it passes.
+The [release check](../.github/workflows/tandoor-release.yml) does the same on
+same-repository PRs that touch the release script, the manifest, the version
+catalog, XDL files or `tandoor.lock`, and on manual runs. It has no release
+credentials: it signs with a throwaway key and uses a synthetic
+`google-services.json` with the debug client first. It uploads nothing and says
+nothing about push notifications working.
 
 ## Preview APK delivery
 
 Add the `preview-apk` label to an open PR in this repository. The
 [preview workflow](../.github/workflows/preview-apk.yml) builds its merge
 commit on labeling, reopening and subsequent pushes. The read-only
-[comparison](../.github/workflows/tandoor-preview.yml) builds the tracked
-model's `preview` type with Tandoor, compares it with a Gradle reference APK,
-and checks first frames and offline notifications of both in headless apksim.
-Both are signed with the shared public debug key. Ordinary comparison jobs verify the exported Tandoor APK
-and discard it privately.
+[preview build](../.github/workflows/tandoor-preview.yml) builds the tracked
+model's `preview` type with Tandoor, checks the APK itself, and then its first
+frame and offline notifications in headless apksim. It is signed with the
+shared public debug key. Runs without the label do the same and discard the APK.
 
-Each side builds in its own clone of the same commit with its own home
-folder. Tandoor goes first, with `--locked`, an empty `GRADLE_USER_HOME`, no
-Gradle wrapper and the tracked `androidApp/debug-signing.ks`. The job fails if
-the build calls Gradle or changes the model or lock. CI passes the version as
+The static checks cover the signer, package, version, preview name and icon,
+the R8 mapping, unused resources being gone, the Baseline Profile, native
+libraries for all four ABIs, and the same [list of permissions and
+components](../androidApp/release-manifest.txt) as a release. So a library
+update that adds one fails here, before it merges.
+
+The build runs in its own clone of the commit with its own home folder, with
+`--locked`, an empty `GRADLE_USER_HOME`, no Gradle wrapper and the tracked
+`androidApp/debug-signing.ks`. The job fails if the build calls Gradle or
+changes the model or lock. CI passes the version as
 the `versionCode` and `appVersionBase` properties, so PR 519 becomes
 `1.0.519-preview`. To build one yourself:
 
 ```sh
 ORG_GRADLE_PROJECT_appVersionBase=1.0.519 tandoor build :androidApp --variant preview --locked --once
 ```
-
-The Gradle reference is `:androidApp:assembleRelease -PpreviewBuild=true`. It
-only checks the Tandoor APK and is never published.
 
 For labeled PRs the run retains `HomeSafe-Preview-pr<N>.apk` for 14 days.
 A separate publisher without a checkout checks its SHA-256 and confirms

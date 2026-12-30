@@ -1,8 +1,8 @@
 """Qualify a synthetic HomeSafe baseline profile pair, then capture on a fresh CI emulator.
 
-Run assemble NEW_SESSION, remove the replay directory, run tandoor_baseline_reference.py
-on the same session, then capture SESSION emulator-5554. The caller owns the session. Use assemble --fixture-weather for synthetic CI
-qualification only. Never publish those profiles.
+Run assemble NEW_SESSION, remove the replay directory, then capture SESSION emulator-5554.
+The caller owns the session. Use assemble --fixture-weather for synthetic CI qualification
+only. Never publish those profiles.
 """
 import argparse
 from contextlib import nullcontext
@@ -17,9 +17,10 @@ import tarfile
 from zipfile import ZipFile
 
 if __package__:
-    from . import tandoor_baseline_merge
+    from . import tandoor_baseline_merge, tandoor_baseline_payload
 else:
     import tandoor_baseline_merge
+    import tandoor_baseline_payload
 
 VARIANT = "nonMinifiedRelease"
 APP = "com.meticulouscreations.homesafe"
@@ -68,14 +69,12 @@ def environment(work):
     return dict(env, HOME=str(work / "home"), TMPDIR=str(work / "tmp"),
                 JAVA_TOOL_OPTIONS=f"-Duser.home={work}/home -Djava.io.tmpdir={work}/tmp -XX:ActiveProcessorCount=2",
                 GRADLE_USER_HOME=str(work / "gradle"),
-                GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 "
-                            "-Dorg.gradle.project.kotlin.kmp.eagerUnresolvedDependenciesDiagnostic=false",
                 TANDOOR_STORE=str(work / "store"), TANDOOR_CACHE="off", TANDOOR_STRICT_IMPORT="1",
                 TANDOOR_THREADS="2", TANDOOR_HEAP="3g", TANDOOR_CMDLINE_TOOLS="24.0")
 
 
 def run(cwd, env, *args):
-    # Never forward Gradle, compiler, adb or instrumentation logs to CI.
+    # Never forward compiler, adb or instrumentation logs to CI.
     result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     require(result.returncode == 0, f"{Path(args[0]).name} failed")
     return result.stdout.decode()
@@ -87,10 +86,8 @@ def revision(source, env):
     return sha
 
 
-def logins():
-    # The tracked model reads the first file and the Gradle reference the second.
-    return {"local.properties": "".join(f"{field}={value}\n" for _, field, value in FIELDS),
-            "local.credentials.properties": "".join(f"{name}={value}\n" for name, _, value in FIELDS)}
+def login():
+    return "".join(f"{field}={value}\n" for _, field, value in FIELDS)
 
 
 def snapshot(source, work, env, sha):
@@ -112,9 +109,8 @@ def snapshot(source, work, env, sha):
             tar.extract(entry, root, filter="data")
     archive.unlink()
     require(digest(root / KEY) == KEY_SHA, "Unknown debug key")
-    for name, text in logins().items():
-        with (root / name).open("x") as out:
-            out.write(text)
+    with (root / "local.properties").open("x") as out:
+        out.write(login())
 
 
 def capture_failure(work, report):
@@ -204,9 +200,6 @@ def engine(work, env, command, *args):
         if proc.returncode != 0 or report.get("ok") is not True:
             raise Blocked("device-test failed. " + capture_failure(work, report))
     require(proc.returncode == 0 and report["ok"] is True, f"{command} failed")
-    if command == "check":
-        require(report["variant"] == VARIANT and report["gaps"] == report["order"] == [],
-                "Gradle comparison differs")
     return report
 
 
@@ -248,10 +241,10 @@ def apk_paths(work, env):
             for key, module in (("apk", "androidApp"), ("testApk", "baselineprofile"))}
 
 
-def inspect_pair(work, env, report, *, paths=None):
+def inspect_pair(work, env, report):
     tools = Path(env["ANDROID_HOME"]) / "build-tools/36.0.0"
     hashes = {}
-    expected = apk_paths(work, env) if paths is None else paths
+    expected = apk_paths(work, env)
     for key in ("apk", "testApk"):
         apk = expected[key]
         package = APP if key == "apk" else TEST
@@ -318,6 +311,10 @@ def assemble(source, work, *, fixture_weather=False, services=None):
     sha = revision(source, env)
     snapshot(source, work, env, sha)
     root = work / "app"
+    try:
+        tandoor_baseline_merge.download(work, env)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Blocked("Cannot download the pinned AndroidX merge task") from None
     if fixture_weather:
         try:
             weather.stage(root)
@@ -334,6 +331,10 @@ def assemble(source, work, *, fixture_weather=False, services=None):
     locked = digest(lock)
     args = ("device-test", ":baselineprofile", "--assemble-only", "--locked")
     original = inspect_pair(work, env, engine(work, env, *args))
+    try:
+        contents = tandoor_baseline_payload.check(apk_paths(work, env))
+    except ValueError as error:
+        raise Blocked(str(error)) from None
     native_services(work, env)
     require(inputs(root) == initial, "Qualification inputs changed")
     require(digest(lock) == locked, "Build changed the lock")
@@ -348,7 +349,7 @@ def assemble(source, work, *, fixture_weather=False, services=None):
     require(revision(source, env) == sha, "Baseline revision changed during qualification")
     with (work / "qualified.json").open("x") as file:
         json.dump(dict(sha=sha, lock=locked, pair=original, **initial), file)
-    print("Signed APKs matched a clean locked offline build", original)
+    print("Signed APKs matched a clean locked offline build", original, contents)
 
 
 def validate_profiles(output, report):
@@ -386,20 +387,14 @@ def validate_rules(data):
     return len(rules)
 
 
-def verified_reference(work, env):
-    qualified = work / "qualified.json"
-    stamp = digest(qualified)
-    proof = json.loads(qualified.read_text())
+def verified_inputs(work, env):
+    proof = json.loads((work / "qualified.json").read_text())
     initial = inputs(work / "app")
     require("weather" in proof and proof["weather"] == initial["weather"], "Changed qualified weather mode")
     require(isinstance(proof.get("sha"), str) and re.fullmatch("[0-9a-f]{40}", proof["sha"])
             and proof == dict(sha=proof["sha"], lock=digest(work / "app/tandoor.lock"),
                               pair={key: digest(path) for key, path in apk_paths(work, env).items()}, **initial),
             "Changed qualified pair or capture inputs")
-    receipt = work / "reference.sha256"
-    require(receipt.is_file() and receipt.resolve() == receipt and receipt.stat().st_nlink == 1
-            and receipt.read_bytes() == (stamp + "\n").encode() and digest(qualified) == stamp,
-            "Missing or mismatched Gradle reference")
     native_services(work, env)
     return proof
 
@@ -413,7 +408,7 @@ def capture(work, serial):
 
     require(prop("ro.build.version.sdk") == "34" and (prop("ro.boot.qemu") == "1" or prop("ro.kernel.qemu") == "1"),
             "Expected API 34 emulator")
-    proof = verified_reference(work, env)
+    proof = verified_inputs(work, env)
     fixture = proof["weather"]
     lock = work / "app/tandoor.lock"
     output = work / "capture"
@@ -428,7 +423,7 @@ def capture(work, serial):
                 server.verify()
             except ValueError:
                 raise Blocked("Synthetic weather search or forecast was not verified") from None
-    require(verified_reference(work, env) == proof, "Qualification inputs changed during capture")
+    require(verified_inputs(work, env) == proof, "Qualification inputs changed during capture")
     require(inspect_pair(work, env, report) == proof["pair"] and digest(lock) == proof["lock"],
             "Capture differed from qualified APKs")
     try:
@@ -443,7 +438,7 @@ def capture(work, serial):
         path.unlink()
     inputs.rmdir()
     checksum = validate_profiles(output, report)
-    require(verified_reference(work, env) == proof and digest(work / "qualified.json") == qualified,
+    require(verified_inputs(work, env) == proof and digest(work / "qualified.json") == qualified,
             "Qualification changed during profile merge")
     output.rename(work / "profiles")
     receipt = dict(qualified=qualified, profiles={name: checksum for name in PROFILES})

@@ -1,162 +1,71 @@
-name: Tandoor signed Android bundle comparison
+# Builds the release bundle the way ci.yml's publish job does and runs the same checks on it, with
+# a throwaway key and a made-up Firebase config. It has no secrets and uploads nothing, so a change
+# that would stop a release fails on its pull request instead of on main.
+name: Android release check
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/tandoor-release.yml
+      - scripts/ci/tandoor_release.py
+      - scripts/ci/test_tandoor_release.py
+      - scripts/ci/release_manifest.py
+      - androidApp/release-manifest.txt
+      - androidApp/proguard-rules.pro
+      - androidApp/src/release/**
+      - '**/AndroidManifest.xml'
+      - gradle.properties
+      - gradle/libs.versions.toml
+      - tandoor.lock
+      - tandoor.version
+      - '**/tandoor.xdl'
 
 permissions:
   contents: read
-  actions: read
-  deployments: read
 
 concurrency:
-  group: tandoor-release-comparison
-  cancel-in-progress: false
-
-env:
-  # Public upload certificate verified in Play Console.
-  UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
+  group: tandoor-release-check-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  preflight:
-    permissions:
-      contents: read
-      actions: read
-      deployments: read
-      pull-requests: read
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    if: github.repository_id == '1353053709' && github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1
+  check:
+    name: Release bundle with a throwaway key
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 60
+    env:
+      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
     steps:
-      - &verify-policy
-        name: Verify protected review policy, signing environment and current main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          repo=repos/codeAbode87/HomeSafe
-          api() {
-            gh api -H "Cache-Control: no-cache" "$1" || {
-              echo "::error::Cannot read $1 for comparison preflight" >&2
-              return 1
-            }
-          }
-          api "$repo/branches/main" | jq -e --arg sha "$GITHUB_SHA" '
-            .protected == true and .commit.sha == $sha' >/dev/null
-          api "$repo/environments/play-internal" | jq -e '.id == 21533290872' >/dev/null
-          api "$repo/environments/kiln-comparison" |
-            jq -e '
-              .id == 32430871695 and
-              .can_admins_bypass == false and
-              .deployment_branch_policy.protected_branches == true and
-              any(.protection_rules[]; .type == "required_reviewers" and
-                .prevent_self_review == true and
-                # codeAbode87, with aglose as an optional second reviewer. Neither can approve their own run.
-                ([.reviewers[] | select(.type == "User") | .reviewer.id] | sort) as $ids |
-                (.reviewers | length) == ($ids | length) and
-                ($ids == [355892328] or $ids == [7216340, 355892328]))
-            ' >/dev/null || {
-              echo "::error::Cannot verify kiln-comparison branch protection and independent approval."
-              exit 1
-            }
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          path: release/app
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: |
-            scripts/ci/tandoor_release.py
-            gradle.properties
-          sparse-checkout-cone-mode: false
-      - name: Read CI runs and associated pull requests for this commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          repo=repos/codeAbode87/HomeSafe
-          gh api -H "Cache-Control: no-cache" \
-            "$repo/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&per_page=100" > "$RUNNER_TEMP/runs.json"
-          gh api -H "Cache-Control: no-cache" --paginate --slurp \
-            "$repo/commits/$GITHUB_SHA/pulls?per_page=100" > "$RUNNER_TEMP/pulls.json"
-      - name: Resolve the CI version for comparison
-        id: version
-        env:
-          OFFSET: ${{ vars.VERSION_CODE_OFFSET }}
-        run: python3 -I -B scripts/ci/tandoor_release.py --version-preflight
-
-  approve:
-    needs: preflight
-    environment: kiln-comparison
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      # Recheck after the review wait, before allowing the signing job.
-      - *verify-policy
-      - name: Verify the independently recorded upload certificate
-        env:
-          REVIEWED_PIN: ${{ vars.KILN_UPLOAD_CERT_SHA256 }}
-        run: test "$REVIEWED_PIN" = "$UPLOAD_CERT_SHA256"
-
-  compare:
-    needs: [preflight, approve]
-    # A partial rerun could reuse an earlier successful approval job.
-    # Require a new dispatch and review for every retry.
-    if: needs.approve.result == 'success' && github.run_attempt == 1
-    environment: play-internal
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    steps:
-      - name: Download and verify bundletool before checking signing inputs
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            --output bundletool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
-          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  bundletool.jar' | sha256sum --check
-
-      - name: Check signing inputs before building
-        env:
-          CONFIGURED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' && secrets.GOOGLE_SERVICES_JSON != '' }}
-        run: |
-          set -euo pipefail
-          if [[ "$CONFIGURED" != true ]]; then
-            echo "::error::Missing signing inputs in play-internal."
-            exit 1
-          fi
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: app
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: de836ea7f5ee6bc67dba7ef469336a0f89134a77
-          path: tandoor
+          ref: ${{ env.ENGINE_SHA }}
+          path: release/tandoor
           persist-credentials: false
-
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Prepare pinned tooling without credentials
-        working-directory: tandoor/engine
+      - name: Test the release script
+        working-directory: release/app
+        run: python3 -B -m unittest scripts.ci.test_tandoor_release scripts.ci.test_tandoor_publish scripts.ci.test_tandoor_version
+      # The same steps as in ci.yml's publish-internal: change them together.
+      - name: Prepare Tandoor and bundletool without credentials
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = de836ea7f5ee6bc67dba7ef469336a0f89134a77
+          test "$(git -C release/app rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C release/tandoor rev-parse HEAD)" = "$ENGINE_SHA"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
+          cd release/tandoor/engine
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
           cargo build --target-dir target --locked --release -j 2 -p tandoor
-
-      - *verify-policy
-      - name: Check upload identity and compare signed AABs without publishing
-        env:
-          CI_RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        run: python3 -I -B app/scripts/ci/tandoor_release.py
+      - name: Build the release and check the finished bundle
+        run: python3 -I -B release/app/scripts/ci/tandoor_release.py --check release

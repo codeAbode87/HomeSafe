@@ -1,4 +1,4 @@
-"""Compare the nonMinifiedRelease app and profile generator before capture."""
+"""Check what the nonMinifiedRelease app and its profile generator contain before capture."""
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 if __package__:
@@ -53,30 +53,22 @@ def _classes(apk):
             classes.update(defined)
     if not indices or indices != set(range(1, len(indices) + 1)):
         raise ValueError
-    # D8 numbers synthetic classes independently in each build. Keep Kotlin
-    # nested classes and anonymous objects in the comparison.
-    return {name for name in classes if name.startswith(PACKAGE) and "$$ExternalSynthetic" not in name}
+    return {name for name in classes if name.startswith(PACKAGE)}
 
 
-def compare(gradle_paths, native_paths):
-    """Raise on mismatch. Never expose private archive entries, paths or classes."""
+def check(paths):
+    """Raise unless each APK has its own part of the journey. Never expose private entries, paths or classes."""
     stage = "pair"
     try:
-        if set(gradle_paths) != {"apk", "testApk"} or set(native_paths) != set(gradle_paths):
-            raise ValueError
+        app, producer = paths["apk"], paths["testApk"]
         counts = {}
-        for key, stage, required, disallowed in (("apk", "app", APP, PRODUCER),
-                                                 ("testApk", "producer", PRODUCER, APP)):
-            reference = _classes(gradle_paths[key])
-            if (not required <= reference or reference & disallowed
-                    or reference != _classes(native_paths[key])):
+        for stage, apk, required, disallowed in (("app", app, APP, PRODUCER), ("producer", producer, PRODUCER, APP)):
+            classes = _classes(apk)
+            if not required <= classes or classes & disallowed:
                 raise ValueError
-            counts[stage + "_classes"] = len(reference)
+            counts[stage + "_classes"] = len(classes)
         stage = "native libraries"
-        libraries = inventory(gradle_paths["apk"])
-        if libraries != inventory(native_paths["apk"]):
-            raise ValueError
-        counts["native_libraries"] = len(libraries)
+        counts["native_libraries"] = len(inventory(app))
         return counts
     except Exception:
-        raise ValueError(f"Invalid or mismatched profile payload ({stage})") from None
+        raise ValueError(f"Invalid profile payload ({stage})") from None

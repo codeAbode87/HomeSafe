@@ -1,4 +1,4 @@
-"""CI's publish job may upload only a Tandoor bundle that matched Gradle's."""
+"""CI's publish job may upload only a bundle that passed every release check."""
 import json
 import os
 from pathlib import Path
@@ -12,7 +12,7 @@ from scripts.ci import tandoor_release as release
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 JOB = (WORKFLOWS / "ci.yml").read_text().split("\n  publish-internal:\n", 1)[1]
-PROTECTED = (WORKFLOWS / "tandoor-release.yml").read_text()
+CHECK = (WORKFLOWS / "tandoor-release.yml").read_text()
 STEPS = re.split(r"\n      - ", JOB)
 
 
@@ -22,19 +22,11 @@ def step(text):
 
 
 class PublishWorkflowTest(unittest.TestCase):
-    def test_each_build_runs_only_when_chosen(self):
-        self.assertIn("PLAY_BUILDER: ${{ vars.PLAY_BUILDER || 'tandoor' }}", JOB)
-        self.assertIn("*) echo \"::error::PLAY_BUILDER must be tandoor or gradle\"; exit 1", STEPS[1])
-        native = "if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'tandoor'"
+    def test_only_the_checked_bundle_is_built_and_uploaded(self):
         for text in ("path: release/app", "path: release/tandoor", "name: Prepare Tandoor", "--publish release build/play"):
-            self.assertIn(native, step(text))
-        self.assertIn("if: env.STILL_NEWEST == 'true' && env.PLAY_BUILDER == 'gradle'", step("name: ./gradlew"))
-        for text in ("gradle/actions/setup-gradle", "name: Write google-services.json", "name: Write the release keystore"):
-            self.assertIn("if: env.PLAY_BUILDER == 'gradle'", step(text))
-
-    def test_no_silent_fallback_and_both_uploads_use_the_staged_files(self):
+            self.assertIn("if: env.STILL_NEWEST == 'true'\n", step(text))
         self.assertNotIn("continue-on-error", step("--publish release build/play"))
-        self.assertNotIn("PLAY_BUILDER=", JOB)
+        self.assertNotIn("gradlew", JOB)
         uploads = [item for item in STEPS if "r0adkll/upload-google-play" in item]
         self.assertEqual(len(uploads), 2)
         for upload in uploads:
@@ -42,12 +34,16 @@ class PublishWorkflowTest(unittest.TestCase):
             self.assertIn("mappingFile: build/play/mapping.txt\n", upload)
         self.assertLess(JOB.index("--publish release build/play"), JOB.index("r0adkll/upload-google-play"))
 
-    def test_same_certificate_and_bundletool_as_the_protected_comparison(self):
-        for pattern in (r"UPLOAD_CERT_SHA256: '[0-9A-F:]{95}'", r"[a-f0-9]{64}(?=  \S*bundletool\.jar)",
-                        r"https://github.com/google/bundletool/releases/download/\S+"):
-            expected = set(re.findall(pattern, PROTECTED))
-            self.assertEqual(len(expected), 1)
-            self.assertEqual(set(re.findall(pattern, JOB)), expected)
+    def test_pull_requests_check_the_same_way_without_secrets(self):
+        prepare = "      - name: Prepare Tandoor and bundletool without credentials\n"
+        script = [text.split(prepare, 1)[1].split("        run: |\n", 1)[1].split("      - name:", 1)[0]
+                  for text in (JOB, CHECK)]
+        self.assertEqual(*script)
+        self.assertIn("a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29", script[0])
+        self.assertEqual(re.findall("ENGINE_SHA: .*", JOB), re.findall("ENGINE_SHA: .*", CHECK))
+        self.assertIn("tandoor_release.py --check release\n", CHECK)
+        for word in ("secrets.", "github.token", "environment:", "upload", "pull_request_target", "continue-on-error"):
+            self.assertNotIn(word, CHECK.split("\non:\n", 1)[1])
 
     def test_engine_is_built_without_secrets(self):
         for text in ("path: release/app", "path: release/tandoor", "name: Prepare Tandoor"):
@@ -90,9 +86,9 @@ class PublishTest(unittest.TestCase):
                 path.unlink()
             self.output.rmdir()
 
-    def test_a_blocked_comparison_stages_nothing(self):
+    def test_a_blocked_release_stages_nothing(self):
         with self.assertRaises(ValueError):
-            self.publish(side_effect=ValueError("comparison blocked"))
+            self.publish(side_effect=ValueError("release blocked"))
         self.assertFalse(self.output.exists())
 
     def test_missing_mapping_or_existing_output_blocks(self):

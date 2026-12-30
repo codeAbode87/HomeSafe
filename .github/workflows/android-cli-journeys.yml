@@ -52,6 +52,8 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -64,7 +66,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$ENGINE_SHA"
           test "$(git -C "$GITHUB_WORKSPACE/app" rev-parse HEAD)" = "$GITHUB_SHA"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
           docker pull --quiet "$APKSIM_IMAGE"
 
       - name: Require a headless first frame and a live fake Frigate
@@ -79,7 +80,7 @@ jobs:
             GRADLE_USER_HOME="$scratch/gradle" TANDOOR_STORE="$scratch/store" TANDOOR_CMDLINE_TOOLS=24.0 \
             TANDOOR_STRICT_IMPORT=1 TANDOOR_THREADS=2 APKSIM_IMAGE="$APKSIM_IMAGE" \
             python3 -B -m scripts.ci.tandoor_journeys
-          python3 -I -B scripts/ci/tandoor_benchmark_smoke.py
+          python3 -I -B scripts/ci/tandoor_server_port.py
           nohup env -i RUNNER_TRACKING_ID="$RUNNER_TRACKING_ID" PATH="$PATH" HOME="$scratch/home" "$JAVA_HOME/bin/java" \
             -cp "$(cat "$scratch/tmp/server.classpath")" com.meticulouscreations.homesafe.fakefrigate.MainKt \
             --port 8971 --host :: --advertise localhost </dev/null > "$scratch/server.log" 2>&1 &

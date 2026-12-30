@@ -1,4 +1,4 @@
-name: Tandoor preview APK comparison
+name: Tandoor preview APK
 
 on:
   workflow_dispatch:
@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   preview:
-    name: Compare preview APKs without release credentials
+    name: Build and check the preview APK without release credentials
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 90
     outputs:
       apk-sha256: ${{ steps.gate.outputs.sha256 }}
     steps:
@@ -34,6 +34,8 @@ jobs:
           ref: de836ea7f5ee6bc67dba7ef469336a0f89134a77
           path: tandoor
           persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -46,13 +48,12 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = de836ea7f5ee6bc67dba7ef469336a0f89134a77
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
 
-      - name: Test preview comparison and delivery
+      - name: Test the preview check and delivery
         working-directory: app
         run: python3 -B -m unittest scripts.ci.test_tandoor_preview scripts.ci.test_tandoor_preview_delivery
 
-      - name: Verify both preview APKs, first frames and offline notifications
+      - name: Build and check the preview APK, its first frame and offline notifications
         id: gate
         working-directory: app
         env:
@@ -64,7 +65,7 @@ jobs:
           trap 'echo "::error::Preview failed during $stage" >&2' ERR
           mkdir -m 700 "$RUNNER_TEMP/preview-export"
           apk="$RUNNER_TEMP/preview-export/HomeSafe-Preview-pr$PREVIEW_PR.apk"
-          stage='APK parity, offline checks and export'
+          stage='APK build, offline checks and export'
           python3 -I -B scripts/ci/tandoor_preview.py gate "$PWD" --first-frame --offline-notifications \
             --tandoor "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" \
             --build-tools 36.0.0 --version-code "$GITHUB_RUN_NUMBER" --release-pr "$PREVIEW_PR" \
@@ -76,8 +77,10 @@ jobs:
           digest=$(sha256sum < "$apk" | cut -d' ' -f1)
           jq -ers --arg digest "$digest" --argjson code "$GITHUB_RUN_NUMBER" '
             .[0].checks as $c | select(length == 1 and (.[0] | .ok == true and .credential_free == true and
-              .checks.version_code == $code and .checks.debug_signing_verified_and_matched == true and
-              .checks.play_upload_cert_rejected == true and .checks.apksim_first_frame == true and
+              .checks.version_code == $code and
+              .checks.debug_signing_verified == true and
+              .checks.play_upload_cert_rejected == true and .checks.resources_shrunk == true and
+              .checks.apksim_first_frame == true and
               .checks.apksim_offline_notifications == true and .checks.exported_sha256 == $digest and
               (.checks.abis | type == "array") and (.checks.native_libraries | type == "number"))) |
             "Verified versionCode=\($code) ABIs=\($c.abis | length) native_libs=\($c.native_libraries) first_frame=passed offline_notifications=passed"

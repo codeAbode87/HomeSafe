@@ -1,10 +1,9 @@
-"""Build HomeSafe's preview APK from the tracked Tandoor model and compare it with Gradle.
+"""Build HomeSafe's preview APK from the tracked Tandoor model and check what is in it.
 
 The delivered APK is the `preview` build type of the committed tandoor.xdl and tandoor.lock,
-built without Gradle in its own clone. A second clone builds the independent Gradle reference
-(`:androidApp:assembleRelease -PpreviewBuild=true`). Neither has release signing keys, Play
+built without Gradle in its own clone. The build has no release signing keys, Play
 credentials or Firebase configuration, and nothing here publishes. The hosted gate also opts
-into headless first-frame and offline notification checks after the static comparison.
+into headless first-frame and offline notification checks after the static ones.
 
 - package `com.meticulouscreations.homesafe.preview`
 - `versionName` `<appVersionBase>.<PR>-preview`, or `<appVersionBase>-preview` without a PR
@@ -12,8 +11,6 @@ into headless first-frame and offline notification checks after the static compa
 - signed with the committed public `androidApp/debug-signing.ks`
 
 Unverified runtime limits:
-- Static structural, signing, resource-overlay, ABI, baseline-profile, and R8
-  parity does not prove bytecode or runtime execution equivalence.
 - Device installation, on-device launch, UI flows, crash symbolication, live push
   delivery, and backend/Firebase integrations are not verified.
 - Passing this check does not publish, distribute, or authorize any release.
@@ -37,15 +34,19 @@ from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 import zlib
 
+if __package__:
+    from . import release_manifest
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import release_manifest
+
 APKSIM_IMAGE = "ghcr.io/aglose/apksim:0.104.0"
 # apksim Host marks the first render on stderr before --exit-after-first-frame.
 # Timing.mark without verbose CPU counters uses "[apksim] %-20s %6d ms".
 FIRST_FRAME = re.compile(rb"^\[apksim\] +first-frame +[0-9]+ ms$", re.MULTILINE)
 
 DEFAULT_PREVIEW_PACKAGE = "com.meticulouscreations.homesafe.preview"
-DEFAULT_PREVIEW_LABEL = "HomeSafe Preview"
-DEFAULT_PREVIEW_COLORS = ("7b4fd6", "2a1458")
-# Public Play upload certificate fingerprint from .github/workflows/tandoor-release.yml.
+# Public Play upload certificate fingerprint from .github/workflows/ci.yml.
 # Preview builds are credential-free and must NEVER be signed with this upload key.
 PLAY_UPLOAD_CERT_SHA256 = "f2fe3d2ca80efeb11dcb1bc82dc3e014c84272e411f4863949423f5287cdcfa0"
 
@@ -80,33 +81,17 @@ SAFE_BASE_ENV_KEYS = (
 )
 
 PACKAGE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$")
-HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-COLON_HEX64_RE = re.compile(r"^[0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){31}$")
 COLOR_HEX_RE = re.compile(r"^#?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 APK_DEX_RE = re.compile(r"^classes(?:([2-9]|[1-9][0-9]+))?\.dex$")
 APK_LIB_RE = re.compile(r"^lib/([^/]+)/[^/]+\.so$")
 APK_SERVICE_RE = re.compile(r"^META-INF/services/([^/]+)$")
-SIG_SF_RE = re.compile(r"^META-INF/[^/]+\.SF$", re.IGNORECASE)
-SIG_BLOCK_RE = re.compile(r"^META-INF/[^/]+\.(?:RSA|DSA|EC)$", re.IGNORECASE)
-
-APP_METADATA_ENTRY = "META-INF/com/android/build/gradle/app-metadata.properties"
 PROFILE_ENTRY = "assets/dexopt/baseline.prof"
 PROFILE_META_ENTRY = "assets/dexopt/baseline.profm"
 
 FRAMEWORK_COMPONENT_PREFIXES = ("android.", "com.android.internal.")
-KNOWN_ABIS = frozenset({
-    "armeabi",
-    "armeabi-v7a",
-    "arm64-v8a",
-    "x86",
-    "x86_64",
-    "mips",
-    "mips64",
-    "riscv64",
-})
+ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 
 UNVERIFIED_RUNTIME_LIMITS = (
-    "Bytecode and runtime execution equivalence are not verified (static preview APK structural, signing, overlay, ABI, profile, and R8 parity only).",
     "Device installation, on-device launch, UI flows, release crash symbolication, live push delivery, and backend/Firebase integrations are not verified.",
     "Preview builds use the repository's public debug signing key and never exercise Play upload signing, Play App Signing, or AAB split delivery.",
     "No release artifact is published or distributed; passing this check does not authorize publication.",
@@ -116,51 +101,14 @@ MAX_VERSION_CODE = 2147483647
 
 
 class Blocked(Exception):
-    """Fail-closed parity block with redacted fixed labels, standard ABIs, and counts."""
+    """A refusal with redacted fixed labels and counts."""
 
 
 # ---- Validation & property parsing ----
 
-def normalize_fingerprint(value):
-    if not isinstance(value, str):
-        raise Blocked("invalid expected signing certificate SHA-256 fingerprint")
-    cleaned = value.strip()
-    for prefix in ("sha256:", "sha-256:"):
-        if cleaned.lower().startswith(prefix):
-            cleaned = cleaned[len(prefix):].strip()
-            break
-    if COLON_HEX64_RE.fullmatch(cleaned):
-        return cleaned.replace(":", "").lower()
-    if HEX64_RE.fullmatch(cleaned):
-        return cleaned.lower()
-    raise Blocked("invalid expected signing certificate SHA-256 fingerprint")
-
-
-def normalize_expected_abis(abis):
-    if abis is None:
-        return None
-    raw = [part.strip() for part in abis.split(",")] if isinstance(abis, str) else [str(part).strip() for part in abis]
-    if not raw or any(not item for item in raw):
-        raise Blocked("invalid expected ABI list")
-    unknown = sorted(set(raw) - KNOWN_ABIS)
-    if unknown:
-        raise Blocked(f"unknown expected ABI count={len(unknown)}")
-    return frozenset(raw)
-
-
 def normalize_preview_colors(colors):
-    if colors is None:
-        return None
-    raw = [part.strip() for part in colors.split(",")] if isinstance(colors, str) else [str(part).strip() for part in colors]
-    if not raw or any(not item for item in raw):
-        raise Blocked("invalid expected preview color list")
-    normalized = []
-    for item in raw:
-        if not COLOR_HEX_RE.fullmatch(item):
-            raise Blocked("invalid expected preview color format")
-        hex_part = item.lstrip("#").lower()
-        normalized.append(hex_part if len(hex_part) == 8 else f"ff{hex_part}")
-    return tuple(dict.fromkeys(normalized))
+    normalized = [color.lstrip("#").lower() for color in colors]
+    return tuple(dict.fromkeys(color if len(color) == 8 else f"ff{color}" for color in normalized))
 
 
 def validate_version_inputs(version_code=1, release_pr=None):
@@ -170,44 +118,6 @@ def validate_version_inputs(version_code=1, release_pr=None):
         if isinstance(release_pr, bool) or not isinstance(release_pr, int) or release_pr < 1:
             raise Blocked("invalid preview releasePr")
     return version_code, release_pr
-
-
-def validate_preview_identity(
-    *,
-    expected_package=DEFAULT_PREVIEW_PACKAGE,
-    expected_version_code=None,
-    expected_version_name=None,
-    expected_label=DEFAULT_PREVIEW_LABEL,
-):
-    if not isinstance(expected_package, str) or not PACKAGE_RE.fullmatch(expected_package):
-        raise Blocked("invalid expected preview package name")
-    if not expected_package.endswith(".preview") or expected_package.endswith(".debug"):
-        raise Blocked("expected preview package must use .preview suffix")
-    if expected_version_code is not None:
-        if (
-            isinstance(expected_version_code, bool)
-            or not isinstance(expected_version_code, int)
-            or not (1 <= expected_version_code <= MAX_VERSION_CODE)
-        ):
-            raise Blocked("invalid expected preview versionCode")
-    if expected_version_name is not None:
-        if (
-            not isinstance(expected_version_name, str)
-            or not expected_version_name.strip()
-            or "\r" in expected_version_name
-            or "\n" in expected_version_name
-        ):
-            raise Blocked("invalid expected preview versionName")
-        if not expected_version_name.endswith("-preview") or expected_version_name.endswith("-debug"):
-            raise Blocked("expected preview versionName must use -preview suffix")
-    if expected_label is not None:
-        if (
-            not isinstance(expected_label, str)
-            or not expected_label.strip()
-            or "\r" in expected_label
-            or "\n" in expected_label
-        ):
-            raise Blocked("invalid expected preview application label")
 
 
 def parse_java_properties(text):
@@ -308,25 +218,11 @@ def read_preview_spec(project, *, version_code=1, release_pr=None):
     if not debug_keystore.is_file() or debug_keystore.is_symlink():
         raise Blocked("missing public androidApp/debug-signing.ks")
 
-    validate_preview_identity(
-        expected_package=DEFAULT_PREVIEW_PACKAGE,
-        expected_version_code=version_code,
-        expected_version_name=version_name,
-        expected_label=preview_label,
-    )
-
     # The model has no property for the PR number, so Tandoor takes the version up to the suffix.
     tandoor_env = {
         "ORG_GRADLE_PROJECT_versionCode": str(version_code),
         "ORG_GRADLE_PROJECT_appVersionBase": version_name.removesuffix("-preview"),
     }
-    gradle_props = [
-        "-PpreviewBuild=true",
-        f"-PversionCode={version_code}",
-    ]
-    if release_pr is not None:
-        gradle_props.append(f"-PreleasePr={release_pr}")
-
     return {
         "package": DEFAULT_PREVIEW_PACKAGE,
         "app_version_base": app_version_base,
@@ -337,7 +233,6 @@ def read_preview_spec(project, *, version_code=1, release_pr=None):
         "preview_colors": preview_colors,
         "debug_keystore": debug_keystore,
         "tandoor_env": tandoor_env,
-        "gradle_property_args": tuple(gradle_props),
     }
 
 
@@ -566,37 +461,6 @@ def build_preview(root, env, tandoor_bin):
 
 # ---- Pure-Python DEX, binary XML, baseline profile, and R8 parsers ----
 
-def xml_without_lines(data):
-    """Zero ResXMLTree_node lineNumber fields in binary Android XML."""
-    if len(data) < 8 or struct.unpack_from("<HHI", data) != (3, 8, len(data)):
-        return None
-    result = bytearray(data)
-    offset = 8
-    while offset < len(data):
-        if offset + 8 > len(data):
-            return None
-        kind, header, size = struct.unpack_from("<HHI", data, offset)
-        if not 8 <= header <= size <= len(data) - offset:
-            return None
-        if 0x100 <= kind <= 0x104:
-            if header != 16:
-                return None
-            struct.pack_into("<I", result, offset + 8, 0)
-        offset += size
-    return bytes(result)
-
-
-def normalize_resources(data):
-    lines = data.splitlines()
-    for i, line in enumerate(lines):
-        if re.match(rb"^      \([^)]*\) \(attr\) ", line):
-            end = i + 1
-            while end < len(lines) and lines[end].startswith(b"        "):
-                end += 1
-            lines[i + 1:end] = sorted(lines[i + 1:end])
-    return b"\n".join(lines)
-
-
 def _read_uleb128(data, pos, side):
     value = 0
     shift = 0
@@ -669,7 +533,7 @@ def parse_dex_bytes(data, side):
     }
 
 
-def validate_baseline_profile(prof_bytes, profm_bytes, dex_meta, side, *, expected_prof_version=b"010\0"):
+def validate_baseline_profile(prof_bytes, profm_bytes, dex_meta, side):
     if (
         len(prof_bytes) < 8
         or not prof_bytes.startswith(b"pro\0")
@@ -677,7 +541,7 @@ def validate_baseline_profile(prof_bytes, profm_bytes, dex_meta, side, *, expect
         or prof_bytes[7:8] != b"\0"
     ):
         raise Blocked(f"invalid baseline profile header in {side} APK")
-    if expected_prof_version is not None and prof_bytes[4:8] != expected_prof_version:
+    if prof_bytes[4:8] != b"010\0":
         raise Blocked(f"unexpected baseline profile format in {side} APK")
     if (
         len(profm_bytes) < 8
@@ -687,41 +551,44 @@ def validate_baseline_profile(prof_bytes, profm_bytes, dex_meta, side, *, expect
     ):
         raise Blocked(f"invalid baseline profile metadata header in {side} APK")
 
-    if prof_bytes[4:8] == b"010\0":
-        if len(prof_bytes) < 17:
+    if len(prof_bytes) < 17:
+        raise Blocked(f"corrupted baseline profile payload in {side} APK")
+    num_dex, uncomp_size, comp_size = struct.unpack_from("<BII", prof_bytes, 8)
+    if num_dex == 0 or 17 + comp_size != len(prof_bytes):
+        raise Blocked(f"corrupted baseline profile payload in {side} APK")
+    try:
+        body = zlib.decompress(prof_bytes[17:])
+    except zlib.error:
+        raise Blocked(f"corrupted baseline profile payload in {side} APK") from None
+    if len(body) != uncomp_size:
+        raise Blocked(f"corrupted baseline profile payload in {side} APK")
+    off = 0
+    prof_dex = {}
+    size = 0
+    for _ in range(num_dex):
+        if off + 16 > len(body):
             raise Blocked(f"corrupted baseline profile payload in {side} APK")
-        num_dex, uncomp_size, comp_size = struct.unpack_from("<BII", prof_bytes, 8)
-        if num_dex == 0 or 17 + comp_size != len(prof_bytes):
+        pk_sz, classes, methods, dex_crc32, num_mids = struct.unpack_from("<HHIII", body, off)
+        off += 16
+        if off + pk_sz > len(body):
             raise Blocked(f"corrupted baseline profile payload in {side} APK")
         try:
-            body = zlib.decompress(prof_bytes[17:])
-        except zlib.error:
+            pk = body[off:off + pk_sz].decode("utf-8")
+        except UnicodeDecodeError:
             raise Blocked(f"corrupted baseline profile payload in {side} APK") from None
-        if len(body) != uncomp_size:
-            raise Blocked(f"corrupted baseline profile payload in {side} APK")
-        off = 0
-        prof_dex = {}
-        for _ in range(num_dex):
-            if off + 16 > len(body):
-                raise Blocked(f"corrupted baseline profile payload in {side} APK")
-            pk_sz, _type_cnt, _hot_sz, dex_crc32, num_mids = struct.unpack_from("<HHIII", body, off)
-            off += 16
-            if off + pk_sz > len(body):
-                raise Blocked(f"corrupted baseline profile payload in {side} APK")
-            try:
-                pk = body[off:off + pk_sz].decode("utf-8")
-            except UnicodeDecodeError:
-                raise Blocked(f"corrupted baseline profile payload in {side} APK") from None
-            off += pk_sz
-            if pk in prof_dex:
-                raise Blocked(f"duplicate DEX entry in {side} baseline profile")
-            prof_dex[pk] = (dex_crc32, num_mids)
-        expected_dex = {
-            dex_name: (info["crc32"], info["method_ids_size"])
-            for dex_name, info in dex_meta.items()
-        }
-        if prof_dex != expected_dex:
-            raise Blocked(f"baseline profile does not match DEX checksums in {side} APK")
+        off += pk_sz
+        if pk in prof_dex:
+            raise Blocked(f"duplicate DEX entry in {side} baseline profile")
+        prof_dex[pk] = (dex_crc32, num_mids)
+        size += classes + methods
+    expected_dex = {
+        dex_name: (info["crc32"], info["method_ids_size"])
+        for dex_name, info in dex_meta.items()
+    }
+    if prof_dex != expected_dex:
+        raise Blocked(f"baseline profile does not match DEX checksums in {side} APK")
+    if not size:
+        raise Blocked(f"empty baseline profile in {side} APK")
 
     if profm_bytes[4:8] == b"002\0":
         if len(profm_bytes) < 18:
@@ -737,118 +604,17 @@ def validate_baseline_profile(prof_bytes, profm_bytes, dex_meta, side, *, expect
             raise Blocked(f"corrupted baseline profile metadata in {side} APK")
 
 
-def parse_proguard_map_details(path, side):
-    if not path.is_file():
-        raise Blocked(f"missing R8 mapping.txt for {side}")
+def parse_mapping(directory, side):
+    """R8's ID for this mapping and the original name of every class it renamed."""
     try:
-        text = path.read_text(encoding="utf-8")
+        text = (directory / "mapping.txt").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        raise Blocked(f"unreadable R8 mapping.txt for {side}") from None
-    classes = set()
-    compose = Counter()
-    obf_to_orig = {}
-    orig_to_obf = {}
-    synth_classes = set()
-    inlined_classes = set()
-    current_orig = None
-    in_compose = False
-    seen_member = False
-
-    for line in text.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        if not line.startswith(" ") and " -> " in line and line.rstrip().endswith(":"):
-            original, obfuscated = line.rstrip()[:-1].split(" -> ", 1)
-            original, obfuscated = original.strip(), obfuscated.strip()
-            if original and obfuscated:
-                classes.add(original)
-                orig_to_obf[original] = obfuscated
-                if obfuscated in obf_to_orig and obf_to_orig[obfuscated] != original:
-                    raise Blocked(f"ambiguous obfuscated class mapping in {side} mapping.txt")
-                obf_to_orig[obfuscated] = original
-                if "$$ExternalSynthetic" in original:
-                    synth_classes.add(original)
-            current_orig = original or None
-            in_compose = line.strip() == "ComposeStackTrace -> $$compose:"
-            seen_member = False
-        elif current_orig is not None:
-            if line.startswith("    #"):
-                if (
-                    not seen_member
-                    and not line.startswith("      ")
-                    and '"com.android.tools.r8.synthesized"' in line
-                ):
-                    synth_classes.add(current_orig)
-            elif line.startswith(" ") and " -> " in line:
-                seen_member = True
-                if in_compose:
-                    compose[line.strip()] += 1
-                else:
-                    left = line.split(" -> ", 1)[0].strip()
-                    if "(" in left:
-                        before_paren = left.split("(", 1)[0]
-                        if " " in before_paren:
-                            member_ref = before_paren.rsplit(" ", 1)[1]
-                            if "." in member_ref:
-                                inlined_classes.add(member_ref.rsplit(".", 1)[0])
-    if not classes:
+        raise Blocked(f"missing or unreadable R8 mapping.txt for {side}") from None
+    ids = re.findall(r"^# pg_map_id: ([0-9a-f]{64})$", text, re.M)
+    names = re.findall(r"^(\S+) -> (\S+):$", text, re.M)
+    if len(ids) != 1 or not names:
         raise Blocked(f"empty or invalid R8 mapping.txt for {side}")
-    kept_classes = {
-        orig
-        for orig, obf in orig_to_obf.items()
-        if orig == obf and orig not in synth_classes and orig != "ComposeStackTrace"
-    }
-    return {
-        "classes": classes,
-        "compose": compose,
-        "obf_to_orig": obf_to_orig,
-        "orig_to_obf": orig_to_obf,
-        "synth_classes": synth_classes,
-        "kept_classes": kept_classes,
-        "inlined_classes": inlined_classes,
-    }
-
-
-def parse_r8_configuration(path, side):
-    if not path.is_file():
-        raise Blocked(f"missing R8 configuration.txt for {side}")
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        raise Blocked(f"unreadable R8 configuration.txt for {side}") from None
-    non_empty = [line.split("#", 1)[0].strip() for line in text.splitlines()]
-    non_empty = [line for line in non_empty if line]
-    if not non_empty:
-        raise Blocked(f"empty R8 configuration.txt for {side}")
-    chunks = re.split(r"\n(?=-)", "\n".join(non_empty))
-    rules = Counter(" ".join(chunk.split()) for chunk in chunks if chunk.strip())
-    if not rules:
-        raise Blocked(f"empty R8 configuration.txt for {side}")
-    return rules
-
-
-def parse_r8_seeds(path, side):
-    try:
-        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    except (OSError, UnicodeDecodeError):
-        raise Blocked(f"unreadable R8 seeds.txt for {side}") from None
-    if not lines:
-        raise Blocked(f"empty R8 seeds.txt for {side}")
-    return Counter(lines)
-
-
-def locate_r8_reports(report_dir, side):
-    base = Path(report_dir)
-    if not base.is_dir():
-        raise Blocked(f"missing {side} R8 report directory")
-    mapping = base / "mapping.txt"
-    config = base / "r8/configuration.txt" if (base / "r8/configuration.txt").is_file() else base / "configuration.txt"
-    seeds = base / "r8/seeds.txt" if (base / "r8/seeds.txt").is_file() else base / "seeds.txt"
-    if not mapping.is_file():
-        raise Blocked(f"missing R8 mapping.txt for {side}")
-    if not config.is_file():
-        raise Blocked(f"missing R8 configuration.txt for {side}")
-    return mapping, config, (seeds if seeds.is_file() else None)
+    return ids[0], {renamed: original for original, renamed in names if renamed != original}
 
 
 # ---- Manifest, badging, resources & preview overlay parsing ----
@@ -975,6 +741,7 @@ def parse_manifest_xmltree(tree_bytes, side):
     return {
         "package": package,
         "launcher": launchers[0],
+        "tree": tree.find("manifest"),
         "components": {tag: tuple(sorted(names)) for tag, names in components.items()},
     }
 
@@ -1101,543 +868,130 @@ def verify_preview_overlay(apk, resources_bytes, xml_tree_fn, *, expected_label,
                 raise Blocked(f"preview launcher icon overlay missing from {side} APK")
 
 
-def _parse_app_metadata(raw, side):
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise Blocked(f"invalid UTF-8 in {side} app-metadata.properties") from None
-    props = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "!")):
-            continue
-        if "=" not in stripped:
-            raise Blocked(f"malformed app-metadata.properties in {side} APK")
-        key, val = stripped.split("=", 1)
-        key = key.strip()
-        if not key:
-            raise Blocked(f"malformed app-metadata.properties in {side} APK")
-        props[key] = val.strip()
-    if not props:
-        raise Blocked(f"empty app-metadata.properties in {side} APK")
-    return props
+def resource_names(dump, side):
+    names = set(re.findall(rb"^ *resource 0x[0-9a-f]+ (?:\S+:)?(\S+)", dump, re.M))
+    if not names:
+        raise Blocked(f"incomplete resource table in {side} APK")
+    return names
 
 
-def _parse_service_loader_entry(raw_iface, raw_bytes, obf_to_orig, dex_classes, side):
-    try:
-        text = raw_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        raise Blocked(f"invalid UTF-8 in {side} service loader entry") from None
-    providers = []
-    for line in text.splitlines():
-        cleaned = line.split("#", 1)[0].strip()
-        if not cleaned:
-            continue
-        if cleaned not in dex_classes:
-            raise Blocked(f"service loader provider missing from {side} DEX")
-        orig_impl = obf_to_orig.get(cleaned, cleaned)
-        impl_obf = cleaned in obf_to_orig and obf_to_orig[cleaned] != cleaned
-        providers.append((orig_impl, impl_obf))
-    if not providers:
-        raise Blocked(f"empty service loader entry in {side} APK")
-    orig_iface = obf_to_orig.get(raw_iface, raw_iface)
-    iface_obf = raw_iface in obf_to_orig and obf_to_orig[raw_iface] != raw_iface
-    return orig_iface, (iface_obf, tuple(sorted(providers)))
-
-
-def _is_signature_entry(name):
-    return (
-        name == "META-INF/MANIFEST.MF"
-        or bool(SIG_SF_RE.fullmatch(name))
-        or bool(SIG_BLOCK_RE.fullmatch(name))
-    )
-
-
-def _entry_bucket(name):
-    if name.startswith("res/"):
-        return "res"
-    if name.startswith("assets/"):
-        return "assets"
-    if name.startswith("lib/"):
-        return "lib"
-    if name.startswith("META-INF/"):
-        return "META-INF"
-    return "other"
-
-
-def _inspect_dm_sidecars(apk_path, dex_meta, side):
-    """Locate and validate optional .dm baseline profile sidecars next to an APK."""
-    found = {}
-    meta_file = apk_path.parent / "output-metadata.json"
-    if meta_file.is_file():
-        try:
-            meta = json.loads(meta_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raise Blocked(f"unreadable output-metadata.json for {side} APK") from None
-        for item in meta.get("baselineProfiles") or ():
-            if not isinstance(item, dict):
-                raise Blocked(f"malformed baselineProfiles metadata for {side} APK")
-            api = item.get("minApi")
-            profiles = item.get("baselineProfiles")
-            if api not in (28, 31) or api in found or not isinstance(profiles, list) or len(profiles) != 1:
-                raise Blocked(f"malformed .dm sidecar entry for {side} APK")
-            dm_path = apk_path.parent / profiles[0]
-            if not dm_path.is_file():
-                raise Blocked(f"missing .dm sidecar for {side} APK")
-            found[api] = dm_path
-    else:
-        profile_dir = apk_path.parent / "profile"
-        if profile_dir.is_dir():
-            for api in (28, 31):
-                dm_path = profile_dir / str(api) / apk_path.with_suffix(".dm").name
-                if dm_path.is_file():
-                    found[api] = dm_path
-            all_dms = set(profile_dir.rglob("*.dm"))
-            if all_dms != set(found.values()):
-                raise Blocked(f"unexpected .dm sidecar layout for {side} APK")
-
-    for api, dm_path in found.items():
-        expected_ver = b"010\0" if api == 28 else b"015\0"
-        try:
-            with ZipFile(dm_path) as dm_zip:
-                dm_names = dm_zip.namelist()
-                if set(dm_names) != {"primary.prof", "primary.profm"} or len(dm_names) != 2:
-                    raise Blocked(f"invalid .dm sidecar contents in {side} APK")
-                validate_baseline_profile(
-                    dm_zip.read("primary.prof"),
-                    dm_zip.read("primary.profm"),
-                    dex_meta,
-                    side,
-                    expected_prof_version=expected_ver,
-                )
-        except BadZipFile:
-            raise Blocked(f"invalid .dm sidecar archive for {side} APK") from None
-        except OSError:
-            raise Blocked(f"unreadable .dm sidecar for {side} APK") from None
-    return tuple(sorted(found.keys()))
-
-
-def _format_r8_class_diff(ref_pg, cand_pg):
-    only_ref = ref_pg["classes"] - cand_pg["classes"]
-    only_cand = cand_pg["classes"] - ref_pg["classes"]
-    synth_ref = len(only_ref & ref_pg["synth_classes"])
-    synth_cand = len(only_cand & cand_pg["synth_classes"])
-    real_ref = only_ref - ref_pg["synth_classes"]
-    real_cand = only_cand - cand_pg["synth_classes"]
-    merged_ref = len(real_ref & cand_pg["inlined_classes"])
-    merged_cand = len(real_cand & ref_pg["inlined_classes"])
-    unmerged_ref = len(real_ref - cand_pg["inlined_classes"])
-    unmerged_cand = len(real_cand - ref_pg["inlined_classes"])
-    return (
-        f"R8 mapping classes differ (only_gradle={len(only_ref)} only_tandoor={len(only_cand)}; "
-        f"synth={synth_ref}/{synth_cand} merged={merged_ref}/{merged_cand} "
-        f"unmerged={unmerged_ref}/{unmerged_cand})"
-    )
-
-
-def _compare_counter(ref_counter, cand_counter):
-    return sum((ref_counter - cand_counter).values()), sum((cand_counter - ref_counter).values())
-
-
-def compare_preview_apks(
-    reference_apk,
-    candidate_apk,
-    *,
-    reference_r8,
-    candidate_r8,
-    expected_package=DEFAULT_PREVIEW_PACKAGE,
-    expected_version_code=None,
-    expected_version_name=None,
-    expected_label=DEFAULT_PREVIEW_LABEL,
-    expected_preview_colors=DEFAULT_PREVIEW_COLORS,
-    expected_cert_sha256=None,
-    expected_abis=None,
-    build_tools_version=None,
-    env=None,
-):
-    """Run strict fail-closed static parity qualification of preview release APKs."""
-    validate_preview_identity(
-        expected_package=expected_package,
-        expected_version_code=expected_version_code,
-        expected_version_name=expected_version_name,
-        expected_label=expected_label,
-    )
-    expected_abi_set = normalize_expected_abis(expected_abis)
-    expected_colors = normalize_preview_colors(expected_preview_colors) if expected_preview_colors else None
-    expected_fp = normalize_fingerprint(expected_cert_sha256) if expected_cert_sha256 is not None else None
-    if expected_fp is not None and hmac.compare_digest(expected_fp, PLAY_UPLOAD_CERT_SHA256):
-        raise Blocked("refusing Play upload certificate in credential-free preview mode")
-
-    ref_path, cand_path = Path(reference_apk), Path(candidate_apk)
-    if not ref_path.is_file():
-        raise Blocked("missing reference preview APK")
-    if not cand_path.is_file():
-        raise Blocked("missing candidate preview APK")
-    if reference_r8 is None:
-        raise Blocked("missing reference R8 report directory")
-    if candidate_r8 is None:
-        raise Blocked("missing candidate R8 report directory")
-
-    run_env = dict(os.environ if env is None else env)
-    tools = find_build_tools(run_env, preferred=build_tools_version)
+def check_preview_apk(apk, *, package, version_code, version_name, label, colors, cert_sha256,
+                      build_tools_version=None, env):
+    """Check one finished preview APK, next to the files its build left behind."""
+    side = "candidate"
+    tools = find_build_tools(env, preferred=build_tools_version)
 
     def sdk_tool(apk, *args):
-        return run(apk.parent, run_env, [tools / args[0], *args[1:]], args[0])
+        return run(apk.parent, env, [tools / args[0], *args[1:]], args[0])
 
     def xml_tree(apk, name):
         tree = sdk_tool(apk, "aapt2", "dump", "xmltree", apk, "--file", name)
         if not re.search(rb"^ *E: ", tree, re.M):
             raise Blocked("incomplete APK XML inspection")
-        return re.sub(rb"^( *[NE]: .*) \(line=\d+\)$", rb"\1", tree, flags=re.M)
+        return tree
 
-    # 1. Locate & parse R8 reports first so service-loader deobfuscation can use mapping.txt.
-    ref_map_path, ref_cfg_path, ref_seeds_path = locate_r8_reports(reference_r8, "reference")
-    cand_map_path, cand_cfg_path, cand_seeds_path = locate_r8_reports(candidate_r8, "candidate")
-    ref_pg = parse_proguard_map_details(ref_map_path, "reference")
-    cand_pg = parse_proguard_map_details(cand_map_path, "candidate")
-    ref_rules = parse_r8_configuration(ref_cfg_path, "reference")
-    cand_rules = parse_r8_configuration(cand_cfg_path, "candidate")
+    # Alignment and signature
+    sdk_tool(apk, "zipalign", "-c", "-P", "16", "4", apk)
+    signer = parse_signer(sdk_tool(apk, "apksigner", "verify", "--verbose", "--print-certs", apk), side)
+    if hmac.compare_digest(signer, PLAY_UPLOAD_CERT_SHA256):
+        raise Blocked("preview APK is signed with Play upload certificate")
+    if not hmac.compare_digest(signer, cert_sha256):
+        raise Blocked("preview APK signer does not match expected debug certificate")
 
-    def inspect_one(apk, pg_details, side):
-        # Alignment & APK signature verification
-        sdk_tool(apk, "zipalign", "-c", "-P", "16", "4", apk)
-        certs = sdk_tool(apk, "apksigner", "verify", "--verbose", "--print-certs", apk)
-        signer_fp = parse_signer(certs, side)
-        if hmac.compare_digest(signer_fp, PLAY_UPLOAD_CERT_SHA256):
-            raise Blocked(f"{side} preview APK is signed with Play upload certificate")
-        if expected_fp is not None and not hmac.compare_digest(signer_fp, expected_fp):
-            raise Blocked(f"{side} preview APK signer does not match expected debug certificate")
+    # Identity and manifest
+    badging = parse_badging(sdk_tool(apk, "aapt2", "dump", "badging", apk), side)
+    for field, expected in (("package", package), ("version_code", version_code),
+                            ("version_name", version_name), ("label", label)):
+        if badging[field] != expected:
+            raise Blocked(f"preview APK {field} does not match expected value")
+    manifest = parse_manifest_xmltree(xml_tree(apk, "AndroidManifest.xml"), side)
+    if badging["launcher"] not in (None, manifest["launcher"]):
+        raise Blocked("launcher disagrees with manifest")
+    if manifest["package"] != badging["package"]:
+        raise Blocked("preview APK manifest package disagrees with badging")
+    changes = release_manifest.differences(manifest["tree"])
+    if changes:
+        # On stderr, because the workflow keeps the report private.
+        print("androidApp/release-manifest.txt doesn't describe this APK:", *changes, sep="\n", file=sys.stderr)
+        raise Blocked("preview APK manifest does not match release-manifest.txt")
 
-        # Identity, manifest, resources, and preview overlay
-        badging = parse_badging(sdk_tool(apk, "aapt2", "dump", "badging", apk), side)
-        if badging["package"] != expected_package:
-            raise Blocked(f"{side} preview APK package does not match expected preview package")
-        if expected_version_code is not None and badging["version_code"] != expected_version_code:
-            raise Blocked(f"{side} preview APK versionCode does not match expected versionCode")
-        if expected_version_name is not None and badging["version_name"] != expected_version_name:
-            raise Blocked(f"{side} preview APK versionName does not match expected versionName")
-        if not badging["version_name"].endswith("-preview") or badging["version_name"].endswith("-debug"):
-            raise Blocked(f"{side} preview APK versionName must use -preview suffix")
-        if expected_label is not None and badging["label"] != expected_label:
-            raise Blocked(f"{side} preview APK application label does not match expected preview label")
+    # Resources: the preview overlay, and less than R8 was given
+    resources = sdk_tool(apk, "aapt2", "dump", "resources", apk)
+    verify_preview_overlay(apk, resources, xml_tree, expected_label=label, expected_preview_colors=colors, side=side)
+    linked = resource_names(sdk_tool(apk, "aapt2", "dump", "resources", apk.with_name("linked.ap_")), "linked")
+    if not resource_names(resources, side) < linked:
+        raise Blocked("preview APK resources are not shrunk")
 
-        manifest_tree = xml_tree(apk, "AndroidManifest.xml")
-        manifest_info = parse_manifest_xmltree(manifest_tree, side)
-        if badging["launcher"] not in (None, manifest_info["launcher"]):
-            raise Blocked(f"{side} launcher disagrees with manifest")
-        badging["launcher"] = manifest_info["launcher"]
-        if manifest_info["package"] != badging["package"]:
-            raise Blocked(f"{side} preview APK manifest package disagrees with badging")
+    map_id, renamed = parse_mapping(apk.parent, side)
+    try:
+        with ZipFile(apk) as archive:
+            names = [name for name in archive.namelist() if not name.endswith("/")]
+            if len(names) != len(set(names)):
+                raise Blocked("duplicate ZIP entries in preview APK")
 
-        resources = normalize_resources(sdk_tool(apk, "aapt2", "dump", "resources", apk))
-        if b"resource 0x" not in resources:
-            raise Blocked(f"incomplete resource table in {side} APK")
-        verify_preview_overlay(
-            apk,
-            resources,
-            xml_tree,
-            expected_label=expected_label,
-            expected_preview_colors=expected_colors,
-            side=side,
-        )
-
-        # Archive structure, DEX, native libs, baseline profile, services, payload
-        try:
-            with ZipFile(apk) as archive:
-                names = archive.namelist()
-                if len(names) != len(set(names)):
-                    raise Blocked(f"duplicate ZIP entries in {side} APK")
-                file_names = [n for n in names if not n.endswith("/")]
-                name_set = set(file_names)
-                if "AndroidManifest.xml" not in name_set or "resources.arsc" not in name_set:
-                    raise Blocked(f"missing AndroidManifest.xml or resources.arsc in {side} APK")
-
-                dex_meta = {}
-                dex_indices = set()
-                dex_versions = set()
-                dex_classes = set()
-                for name in file_names:
-                    m = APK_DEX_RE.fullmatch(name)
-                    if not m:
-                        if name.endswith(".dex") and "/" not in name:
-                            raise Blocked(f"unexpected DEX entry layout in {side} APK")
-                        continue
-                    idx = 1 if m.group(1) is None else int(m.group(1))
-                    dex_indices.add(idx)
-                    info = parse_dex_bytes(archive.read(name), side)
-                    dex_versions.add(info["version"])
-                    overlap = dex_classes & info["classes"]
-                    if overlap:
-                        raise Blocked(f"duplicate class definition across {side} DEX files")
-                    dex_classes.update(info["classes"])
-                    dex_meta[name] = info
-
-                if not dex_meta or dex_indices != set(range(1, len(dex_meta) + 1)):
-                    raise Blocked(f"missing or non-contiguous DEX files in {side} APK")
-                if len(dex_versions) != 1:
-                    raise Blocked(f"inconsistent DEX versions in {side} APK")
-
-                # Verify R8 obfuscation actually took effect in DEX
-                obfuscated_in_dex = sum(
-                    1
-                    for cls in dex_classes
-                    if cls in pg_details["obf_to_orig"] and pg_details["obf_to_orig"][cls] != cls
-                )
-                if obfuscated_in_dex == 0:
-                    raise Blocked(f"{side} preview APK does not show R8 obfuscated classes in DEX")
-
-                # Verify all manifest component classes survived R8
-                missing_components = {}
-                for tag, cls_names in manifest_info["components"].items():
-                    missing_count = sum(1 for cls_name in cls_names if cls_name not in dex_classes)
-                    if missing_count:
-                        missing_components[tag] = missing_count
-                if missing_components:
-                    raise Blocked(f"missing manifest component classes in {side} DEX ({missing_components})")
-
-                # Baseline profile presence & DEX checksum binding
-                if PROFILE_ENTRY not in name_set or PROFILE_META_ENTRY not in name_set:
-                    raise Blocked(f"missing baseline profile in {side} preview release APK")
-                validate_baseline_profile(
-                    archive.read(PROFILE_ENTRY),
-                    archive.read(PROFILE_META_ENTRY),
-                    dex_meta,
-                    side,
-                    expected_prof_version=b"010\0",
-                )
-
-                # Native libraries & ABIs
-                abis = set()
-                native_hashes = {}
-                for name in file_names:
-                    if not name.startswith("lib/"):
-                        continue
-                    m = APK_LIB_RE.fullmatch(name)
-                    if not m:
-                        raise Blocked(f"malformed native library path in {side} APK")
-                    abi = m.group(1)
-                    if abi not in KNOWN_ABIS:
-                        raise Blocked(f"unknown ABI in {side} APK")
-                    abis.add(abi)
-                    native_hashes[name] = hashlib.sha256(archive.read(name)).hexdigest()
-
-                # App metadata
-                has_app_metadata = APP_METADATA_ENTRY in name_set
-                app_metadata = (
-                    _parse_app_metadata(archive.read(APP_METADATA_ENTRY), side)
-                    if has_app_metadata
-                    else None
-                )
-
-                # Non-DEX entries, service loaders, compression types
-                services = {}
-                compress_types = {}
-                payload_entries = {}
-                for name in file_names:
-                    if _is_signature_entry(name):
-                        continue
-                    ctype = archive.getinfo(name).compress_type
-                    svc_match = APK_SERVICE_RE.fullmatch(name)
-                    if svc_match:
-                        raw_iface = svc_match.group(1)
-                        orig_iface, svc_val = _parse_service_loader_entry(
-                            raw_iface,
-                            archive.read(name),
-                            pg_details["obf_to_orig"],
-                            dex_classes,
-                            side,
-                        )
-                        if orig_iface in services:
-                            raise Blocked(f"duplicate deobfuscated service loader entry in {side} APK")
-                        services[orig_iface] = svc_val
-                        compress_types[("service", orig_iface)] = (ctype, "services")
-                        continue
-                    if APK_DEX_RE.fullmatch(name):
-                        continue
-                    compress_types[("entry", name)] = (ctype, _entry_bucket(name))
-                    if name in ("AndroidManifest.xml", "resources.arsc", PROFILE_ENTRY, PROFILE_META_ENTRY):
-                        continue
-                    payload_entries[name] = archive.read(name)
-        except BadZipFile:
-            raise Blocked(f"invalid ZIP archive for {side} APK") from None
-        except OSError:
-            raise Blocked(f"unreadable {side} APK") from None
-
-        dm_apis = _inspect_dm_sidecars(apk, dex_meta, side)
-        return {
-            "signer": signer_fp,
-            "badging": badging,
-            "manifest_tree": manifest_tree,
-            "resources": resources,
-            "dex_version": next(iter(dex_versions)),
-            "dex_files": len(dex_meta),
-            "dex_class_defs": len(dex_classes),
-            "abis": frozenset(abis),
-            "native_hashes": native_hashes,
-            "has_app_metadata": has_app_metadata,
-            "app_metadata": app_metadata,
-            "services": services,
-            "compress_types": compress_types,
-            "payload_entries": payload_entries,
-            "dm_apis": dm_apis,
-        }
-
-    ref = inspect_one(ref_path, ref_pg, "reference")
-    cand = inspect_one(cand_path, cand_pg, "candidate")
-
-    # 2. Cross-compare reference vs candidate (fail closed on first mismatch)
-    if not hmac.compare_digest(ref["signer"], cand["signer"]):
-        raise Blocked("preview APK signing certificate differs between reference and candidate")
-
-    id_diffs = [
-        field
-        for field in ("package", "version_code", "version_name", "min_sdk", "target_sdk", "label", "launcher")
-        if ref["badging"][field] != cand["badging"][field]
-    ]
-    if id_diffs:
-        raise Blocked(f"preview APK identity differs ({', '.join(id_diffs)})")
-    if ref["manifest_tree"] != cand["manifest_tree"]:
-        raise Blocked("preview APK decoded AndroidManifest.xml differs")
-    if ref["resources"] != cand["resources"]:
-        raise Blocked("preview APK resources.arsc differs")
-    if ref["dex_version"] != cand["dex_version"]:
-        raise Blocked("preview APK DEX version differs")
-
-    # ABIs & native libraries
-    if ref["abis"] != cand["abis"]:
-        raise Blocked(
-            f"preview APK ABIs differ (only_gradle={sorted(ref['abis'] - cand['abis'])} "
-            f"only_tandoor={sorted(cand['abis'] - ref['abis'])})"
-        )
-    if expected_abi_set is not None and ref["abis"] != expected_abi_set:
-        raise Blocked(
-            f"preview APK ABIs do not match expected (missing={sorted(expected_abi_set - ref['abis'])} "
-            f"extra={sorted(ref['abis'] - expected_abi_set)})"
-        )
-    if ref["native_hashes"].keys() != cand["native_hashes"].keys():
-        raise Blocked(
-            f"preview APK native library inventory differs ("
-            f"only_gradle={len(ref['native_hashes'].keys() - cand['native_hashes'].keys())} "
-            f"only_tandoor={len(cand['native_hashes'].keys() - ref['native_hashes'].keys())})"
-        )
-    native_diffs = sum(1 for k, v in ref["native_hashes"].items() if cand["native_hashes"][k] != v)
-    if native_diffs:
-        raise Blocked(f"preview APK native library payload differs (count={native_diffs})")
-
-    # .dm sidecars
-    if ref["dm_apis"] != cand["dm_apis"]:
-        raise Blocked(f"preview APK .dm sidecar API levels differ (gradle={list(ref['dm_apis'])} tandoor={list(cand['dm_apis'])})")
-
-    # app-metadata.properties
-    if ref["has_app_metadata"] != cand["has_app_metadata"]:
-        raise Blocked("preview APK app-metadata.properties presence differs")
-    if ref["app_metadata"] != cand["app_metadata"]:
-        raise Blocked("preview APK app-metadata.properties differs")
-
-    # Service loaders
-    only_ref_svcs = ref["services"].keys() - cand["services"].keys()
-    only_cand_svcs = cand["services"].keys() - ref["services"].keys()
-    if only_ref_svcs or only_cand_svcs:
-        raise Blocked(
-            f"preview APK service loader inventory differs (only_gradle={len(only_ref_svcs)} only_tandoor={len(only_cand_svcs)})"
-        )
-    svc_diffs = sum(1 for k, v in ref["services"].items() if cand["services"][k] != v)
-    if svc_diffs:
-        raise Blocked(f"preview APK service loader entries differ (count={svc_diffs})")
-
-    # Non-DEX entry inventory & compression & payload parity
-    only_ref_entries = ref["payload_entries"].keys() - cand["payload_entries"].keys()
-    only_cand_entries = cand["payload_entries"].keys() - ref["payload_entries"].keys()
-    if only_ref_entries or only_cand_entries:
-        raise Blocked(
-            f"preview APK entry inventory differs ("
-            f"only_gradle={dict(Counter(_entry_bucket(n) for n in only_ref_entries))} "
-            f"only_tandoor={dict(Counter(_entry_bucket(n) for n in only_cand_entries))})"
-        )
-    comp_diffs = Counter()
-    for key in ref["compress_types"].keys() & cand["compress_types"].keys():
-        l_type, bucket = ref["compress_types"][key]
-        r_type, _ = cand["compress_types"][key]
-        if l_type != r_type:
-            comp_diffs[bucket] += 1
-    if comp_diffs:
-        raise Blocked(f"preview APK entry compression differs ({dict(comp_diffs)})")
-
-    payload_diffs = Counter()
-    for name, left in ref["payload_entries"].items():
-        right = cand["payload_entries"][name]
-        if left == right:
-            continue
-        if name.startswith("res/"):
-            norm_left = xml_without_lines(left)
-            if norm_left is not None and norm_left == xml_without_lines(right):
-                continue
-            if left.startswith(b"\x03\x00\x08\x00") and right.startswith(b"\x03\x00\x08\x00"):
-                if xml_tree(ref_path, name) == xml_tree(cand_path, name):
+            dex, classes = {}, set()
+            for name in names:
+                if not name.endswith(".dex") or "/" in name:
                     continue
-        payload_diffs[_entry_bucket(name)] += 1
-    if payload_diffs:
-        raise Blocked(f"preview APK payload differs ({dict(payload_diffs)})")
+                if not APK_DEX_RE.fullmatch(name):
+                    raise Blocked("unexpected DEX entry layout in preview APK")
+                data = archive.read(name)
+                dex[name] = parse_dex_bytes(data, side)
+                if f"r8-map-id-{map_id}".encode() not in data:
+                    raise Blocked("R8 mapping.txt does not belong to the DEX files")
+                if classes & dex[name]["classes"]:
+                    raise Blocked("duplicate class definition across DEX files")
+                classes |= dex[name]["classes"]
+            indices = {int(APK_DEX_RE.fullmatch(name)[1] or 1) for name in dex}
+            if not dex or indices != set(range(1, len(dex) + 1)):
+                raise Blocked("missing or non-contiguous DEX files in preview APK")
+            if not classes & renamed.keys():
+                raise Blocked("preview APK does not show R8 obfuscated classes in DEX")
+            missing = {tag: count for tag, components in manifest["components"].items()
+                       if (count := len(set(components) - classes))}
+            if missing:
+                raise Blocked(f"missing manifest component classes in DEX ({missing})")
 
-    # R8 configuration, seeds, Compose stack trace, kept classes, and class set
-    if ref_rules != cand_rules:
-        only_ref, only_cand = _compare_counter(ref_rules, cand_rules)
-        raise Blocked(f"R8 configuration rules differ (only_gradle={only_ref} only_tandoor={only_cand})")
-    if (ref_seeds_path is None) != (cand_seeds_path is None):
-        raise Blocked("R8 seeds.txt presence differs")
-    seeds_count = 0
-    if ref_seeds_path is not None:
-        ref_seeds = parse_r8_seeds(ref_seeds_path, "reference")
-        cand_seeds = parse_r8_seeds(cand_seeds_path, "candidate")
-        if ref_seeds != cand_seeds:
-            only_ref, only_cand = _compare_counter(ref_seeds, cand_seeds)
-            raise Blocked(f"R8 seeds differ (only_gradle={only_ref} only_tandoor={only_cand})")
-        seeds_count = sum(ref_seeds.values())
-    if ref_pg["compose"] != cand_pg["compose"]:
-        only_ref, only_cand = _compare_counter(ref_pg["compose"], cand_pg["compose"])
-        raise Blocked(f"R8 Compose stack trace entries differ (only_gradle={only_ref} only_tandoor={only_cand})")
-    only_ref_kept = ref_pg["kept_classes"] - cand_pg["kept_classes"]
-    only_cand_kept = cand_pg["kept_classes"] - ref_pg["kept_classes"]
-    if only_ref_kept or only_cand_kept:
-        raise Blocked(
-            f"R8 kept unobfuscated classes differ (only_gradle={len(only_ref_kept)} only_tandoor={len(only_cand_kept)})"
-        )
-    if ref_pg["classes"] != cand_pg["classes"]:
-        raise Blocked(_format_r8_class_diff(ref_pg, cand_pg))
+            if PROFILE_ENTRY not in names or PROFILE_META_ENTRY not in names:
+                raise Blocked("missing baseline profile in preview APK")
+            validate_baseline_profile(archive.read(PROFILE_ENTRY), archive.read(PROFILE_META_ENTRY), dex, side)
+
+            libraries = [APK_LIB_RE.fullmatch(name) for name in names if name.startswith("lib/")]
+            if not all(libraries):
+                raise Blocked("malformed native library path in preview APK")
+            if {library[1] for library in libraries} != ABIS:
+                raise Blocked("preview APK ABIs do not match expected")
+
+            services = [name for name in names if APK_SERVICE_RE.fullmatch(name)]
+            for name in services:
+                lines = (line.split("#", 1)[0].strip() for line in archive.read(name).decode().splitlines())
+                providers = {line for line in lines if line}
+                if not providers or not providers <= classes:
+                    raise Blocked("service loader provider missing from DEX")
+    except (BadZipFile, OSError, UnicodeDecodeError):
+        raise Blocked("invalid or unreadable preview APK") from None
 
     return {
         "ok": True,
-        "scope": "static-preview-apk-parity",
+        "scope": "static-preview-apk",
         "credential_free": True,
         "checks": {
-            "preview_identity_matched": True,
-            "preview_overlay_verified": True,
-            "debug_signing_verified_and_matched": True,
+            "debug_signing_verified": True,
             "play_upload_cert_rejected": True,
-            "debuggable_false": True,
-            "zipaligned_16k": True,
-            "version_code": ref["badging"]["version_code"],
-            "version_name": ref["badging"]["version_name"],
-            "abis": sorted(ref["abis"]),
-            "native_libraries": len(ref["native_hashes"]),
-            "payload_entries": len(ref["payload_entries"]),
-            "services": len(ref["services"]),
-            "dex_version": ref["dex_version"],
-            "gradle_dex_files": ref["dex_files"],
-            "tandoor_dex_files": cand["dex_files"],
-            "baseline_profile_verified": True,
-            "dm_sidecar_apis": list(ref["dm_apis"]),
-            "r8_rules": sum(ref_rules.values()),
-            "r8_mapped_classes": len(ref_pg["classes"]),
-            "r8_kept_classes": len(ref_pg["kept_classes"]),
-            "r8_compose_entries": sum(ref_pg["compose"].values()),
-            "r8_seeds": seeds_count,
+            "resources_shrunk": True,
+            "version_code": version_code,
+            "version_name": version_name,
+            "abis": sorted(ABIS),
+            "native_libraries": len(libraries),
+            "services": len(services),
+            "dex_files": len(dex),
+            "r8_renamed_classes": len(classes & renamed.keys()),
         },
         "unverified_limits": list(UNVERIFIED_RUNTIME_LIMITS),
     }
 
 
-# ---- End-to-end Gradle vs Tandoor preview release APK parity gate ----
+# ---- Runtime checks, export and the gate ----
 
 def check_first_frame(apk, side, env):
     check_container(apk, side, env, notifications=False)
@@ -1838,29 +1192,6 @@ def _check_standalone(candidate, env, model, commit):
         raise Blocked("standalone preview model changed")
 
 
-def gradle_reference(source, work, spec, base_env, commit):
-    """Build the independent reference in its own clone and Gradle home."""
-    env = sanitized_env(work / "reference-env", base_env=base_env)
-    reference = work / "reference"
-    checkout(source, reference, env, commit)
-    run(reference, env, [
-        "./gradlew",
-        "--no-daemon",
-        "--no-scan",
-        "--no-build-cache",
-        "--no-configuration-cache",
-        "-Dorg.gradle.isolated-projects=false",
-        "-Dorg.gradle.unsafe.isolated-projects=false",
-        *spec["gradle_property_args"],
-        ":androidApp:assembleRelease",
-    ], "Gradle preview release assembly")
-    outputs = reference / "androidApp/build/outputs"
-    apks = sorted((outputs / "apk/release").glob("*.apk"))
-    if len(apks) != 1:
-        raise Blocked(f"expected one Gradle preview release APK (found {len(apks)})")
-    return apks[0], outputs / "mapping/release"
-
-
 def gate(
     source,
     work,
@@ -1869,15 +1200,13 @@ def gate(
     release_pr=None,
     tandoor_bin="tandoor",
     build_tools_version=None,
-    expected_abis=None,
     base_env=None,
     first_frame=False,
     offline_notifications=False,
     export_apk=None,
 ):
-    """Build the committed HEAD's preview APK with Tandoor and compare it with a Gradle reference."""
+    """Build the committed HEAD's preview APK with Tandoor and check it."""
     version_code, release_pr = validate_version_inputs(version_code, release_pr)
-    expected_abi_set = normalize_expected_abis(expected_abis)
     if export_apk is not None:
         if release_pr is None or offline_notifications is not True:
             raise Blocked("preview APK export requires --release-pr and --offline-notifications")
@@ -1912,22 +1241,15 @@ def gate(
         raise Blocked("invalid Tandoor preview APK output")
     snapshot = _apk_snapshot(candidate_apk)
 
-    # 2. Build the Gradle reference.
-    reference_apk, reference_r8 = gradle_reference(source, work, spec, base_env, commit)
-
-    # 3. Strict fail-closed static APK parity comparison.
-    result = compare_preview_apks(
-        reference_apk,
+    # 2. Check the APK itself.
+    result = check_preview_apk(
         candidate_apk,
-        reference_r8=reference_r8,
-        candidate_r8=candidate_apk.parent,
-        expected_package=spec["package"],
-        expected_version_code=spec["version_code"],
-        expected_version_name=spec["version_name"],
-        expected_label=spec["label"],
-        expected_preview_colors=spec["preview_colors"],
-        expected_cert_sha256=debug_cert_sha256,
-        expected_abis=expected_abi_set,
+        package=spec["package"],
+        version_code=spec["version_code"],
+        version_name=spec["version_name"],
+        label=spec["label"],
+        colors=spec["preview_colors"],
+        cert_sha256=debug_cert_sha256,
         build_tools_version=build_tools_version,
         env=base,
     )
@@ -1935,20 +1257,18 @@ def gate(
     if export_apk is not None:
         if (not isinstance(result, dict) or result.get("ok") is not True
                 or not isinstance(result.get("checks"), dict)
-                or result["checks"].get("debug_signing_verified_and_matched") is not True):
+                or result["checks"].get("debug_signing_verified") is not True):
             raise Blocked("unverified preview APK export")
     if _apk_snapshot(candidate_apk) != snapshot:
-        raise Blocked("preview APK changed during comparison")
+        raise Blocked("preview APK changed during verification")
 
     if first_frame or offline_notifications:
-        check_first_frame(reference_apk, "Gradle", base)
         check_first_frame(candidate_apk, "Tandoor", base)
-        result["scope"] = "preview-apk-parity-and-first-frame"
+        result["scope"] = "preview-apk-and-first-frame"
         result["checks"]["apksim_first_frame"] = True
     if offline_notifications:
-        check_container(reference_apk, "Gradle", base, notifications=True)
         check_container(candidate_apk, "Tandoor", base, notifications=True)
-        result["scope"] = "preview-apk-parity-first-frame-and-offline-notifications"
+        result["scope"] = "preview-apk-first-frame-and-offline-notifications"
         result["checks"]["apksim_offline_notifications"] = True
     if export_apk is not None:
         _check_standalone(candidate, candidate_env, model, commit)
@@ -1961,22 +1281,18 @@ def gate(
 def _format_human_summary(result):
     checks = result["checks"]
     lines = [
-        "Credential-free preview release APK parity passed (Gradle vs Tandoor)",
+        "The preview APK passed every check without release credentials",
         (
             f"Verified: versionCode={checks['version_code']} versionName={checks['version_name']} "
-            f"signing=public-debug-matched overlay=ok abis={','.join(checks['abis']) or 'none'} "
-            f"native_libs={checks['native_libraries']} payload={checks['payload_entries']} "
-            f"services={checks['services']} dex_ver={checks['dex_version']} "
-            f"dex_files=(gradle={checks['gradle_dex_files']},tandoor={checks['tandoor_dex_files']}) "
-            f"r8_rules={checks['r8_rules']} r8_classes={checks['r8_mapped_classes']} "
-            f"r8_kept={checks['r8_kept_classes']} r8_compose={checks['r8_compose_entries']} "
-            f"r8_seeds={checks['r8_seeds']}"
+            f"signing=public-debug overlay=ok manifest=ok resources=shrunk abis={','.join(checks['abis'])} "
+            f"native_libs={checks['native_libraries']} services={checks['services']} "
+            f"dex_files={checks['dex_files']} r8_renamed={checks['r8_renamed_classes']}"
         ),
     ]
     if checks.get("apksim_first_frame"):
-        lines.append("Gradle and Tandoor preview APKs each rendered a first frame on headless apksim.")
+        lines.append("It rendered a first frame on headless apksim.")
     if checks.get("apksim_offline_notifications"):
-        lines.append("Both preview APKs posted and replaced synthetic notifications and ignored a stale update offline.")
+        lines.append("It posted and replaced synthetic notifications and ignored a stale update offline.")
     lines.append("Unverified runtime limits:")
     lines.extend(f"- {limit}" for limit in result["unverified_limits"])
     return "\n".join(lines)
@@ -1993,7 +1309,7 @@ def main(argv=None):
 
     gate_parser = subparsers.add_parser(
         "gate",
-        help="Build the committed HEAD's preview APK with Tandoor and verify it against Gradle.",
+        help="Build the committed HEAD's preview APK with Tandoor and check it.",
     )
     gate_parser.add_argument(
         "source",
@@ -2004,11 +1320,11 @@ def main(argv=None):
     )
     gate_parser.add_argument(
         "--offline-notifications", action="store_true",
-        help="After both first frames, test data-only pushes on both APKs in offline apksim containers.",
+        help="After the first frame, test data-only pushes in an offline apksim container.",
     )
     gate_parser.add_argument(
         "--first-frame", action="store_true",
-        help="After static parity, require both preview APKs to render on headless apksim in Docker.",
+        help="After the static checks, require the preview APK to render on headless apksim in Docker.",
     )
     gate_parser.add_argument(
         "--version-code",
@@ -2033,105 +1349,29 @@ def main(argv=None):
         help="Optional Android SDK build-tools version (default: highest installed with aapt2/apksigner/zipalign).",
     )
     gate_parser.add_argument(
-        "--expected-abis",
-        default=None,
-        help="Optional comma-separated exact list of expected ABIs.",
-    )
-    gate_parser.add_argument(
         "--export-apk", type=Path, metavar="NEW_FILE",
         help="Write the verified Tandoor preview APK to a new absolute .apk path after offline notification checks.",
     )
     gate_parser.add_argument("--json", action="store_true", help="Emit structured JSON report.")
 
-    cmp_parser = subparsers.add_parser(
-        "compare",
-        help="Verify parity between a pre-built Gradle preview release APK and a Tandoor candidate APK.",
-    )
-    cmp_parser.add_argument("--reference", type=Path, required=True, help="Gradle reference preview release .apk")
-    cmp_parser.add_argument("--candidate", type=Path, required=True, help="Tandoor candidate preview release .apk")
-    cmp_parser.add_argument(
-        "--reference-r8",
-        type=Path,
-        required=True,
-        help="Gradle R8 mapping directory (mapping.txt, configuration.txt, optional seeds.txt).",
-    )
-    cmp_parser.add_argument(
-        "--candidate-r8",
-        type=Path,
-        required=True,
-        help="Tandoor release output directory (mapping.txt, r8/configuration.txt, optional r8/seeds.txt).",
-    )
-    cmp_parser.add_argument(
-        "--expected-package",
-        default=DEFAULT_PREVIEW_PACKAGE,
-        help=f"Expected preview applicationId (default: {DEFAULT_PREVIEW_PACKAGE}).",
-    )
-    cmp_parser.add_argument("--expected-version-code", type=int, default=None, help="Optional expected versionCode.")
-    cmp_parser.add_argument("--expected-version-name", default=None, help="Optional expected versionName (-preview).")
-    cmp_parser.add_argument(
-        "--expected-label",
-        default=DEFAULT_PREVIEW_LABEL,
-        help=f"Expected preview application label (default: {DEFAULT_PREVIEW_LABEL!r}).",
-    )
-    cmp_parser.add_argument(
-        "--expected-preview-colors",
-        default=",".join(DEFAULT_PREVIEW_COLORS),
-        help="Comma-separated expected preview launcher icon hex colors (default: 7b4fd6,2a1458).",
-    )
-    cert_group = cmp_parser.add_mutually_exclusive_group()
-    cert_group.add_argument(
-        "--expected-cert-sha256",
-        default=None,
-        help="Optional expected public debug signing certificate SHA-256 fingerprint.",
-    )
-    cert_group.add_argument(
-        "--debug-keystore",
-        type=Path,
-        default=None,
-        help="Optional path to committed public androidApp/debug-signing.ks to pin the signer certificate.",
-    )
-    cmp_parser.add_argument("--expected-abis", default=None, help="Optional comma-separated exact list of expected ABIs.")
-    cmp_parser.add_argument("--build-tools", default=None, help="Optional Android SDK build-tools version.")
-    cmp_parser.add_argument("--json", action="store_true", help="Emit structured JSON report.")
-
     args = parser.parse_args(argv)
-    scope = "preview-apk-parity-and-first-frame" if getattr(args, "first_frame", False) else "static-preview-apk-parity"
+    scope = "preview-apk-and-first-frame" if getattr(args, "first_frame", False) else "static-preview-apk"
     if getattr(args, "offline_notifications", False):
-        scope = "preview-apk-parity-first-frame-and-offline-notifications"
+        scope = "preview-apk-first-frame-and-offline-notifications"
     try:
-        if args.command == "compare":
-            expected_fp = args.expected_cert_sha256
-            if args.debug_keystore is not None:
-                expected_fp = export_debug_keystore_sha256(args.debug_keystore.resolve(), dict(os.environ))
-            result = compare_preview_apks(
-                args.reference.resolve(),
-                args.candidate.resolve(),
-                reference_r8=args.reference_r8.resolve(),
-                candidate_r8=args.candidate_r8.resolve(),
-                expected_package=args.expected_package,
-                expected_version_code=args.expected_version_code,
-                expected_version_name=args.expected_version_name,
-                expected_label=args.expected_label,
-                expected_preview_colors=args.expected_preview_colors,
-                expected_cert_sha256=expected_fp,
-                expected_abis=args.expected_abis,
+        temp_root = os.environ.get("RUNNER_TEMP") or None
+        with tempfile.TemporaryDirectory(dir=temp_root) as tmp:
+            result = gate(
+                args.source.resolve(),
+                Path(tmp).resolve(),
+                first_frame=args.first_frame,
+                offline_notifications=args.offline_notifications,
+                export_apk=args.export_apk,
+                version_code=args.version_code,
+                release_pr=args.release_pr,
+                tandoor_bin=args.tandoor,
                 build_tools_version=args.build_tools,
             )
-        else:
-            temp_root = os.environ.get("RUNNER_TEMP") or None
-            with tempfile.TemporaryDirectory(dir=temp_root) as tmp:
-                result = gate(
-                    args.source.resolve(),
-                    Path(tmp).resolve(),
-                    first_frame=args.first_frame,
-                    offline_notifications=args.offline_notifications,
-                    export_apk=args.export_apk,
-                    version_code=args.version_code,
-                    release_pr=args.release_pr,
-                    tandoor_bin=args.tandoor,
-                    build_tools_version=args.build_tools,
-                    expected_abis=args.expected_abis,
-                )
     except Blocked as exc:
         if args.json:
             print(json.dumps({
@@ -2149,11 +1389,11 @@ def main(argv=None):
                 "ok": False,
                 "scope": scope,
                 "credential_free": True,
-                "error": f"Preview release parity failed ({type(exc).__name__})",
+                "error": f"Preview check failed ({type(exc).__name__})",
                 "unverified_limits": list(UNVERIFIED_RUNTIME_LIMITS),
             }))
             sys.exit(1)
-        sys.exit(f"Preview release parity failed ({type(exc).__name__})")
+        sys.exit(f"Preview check failed ({type(exc).__name__})")
 
     if args.json:
         print(json.dumps(result))

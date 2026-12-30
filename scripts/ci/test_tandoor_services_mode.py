@@ -4,8 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from scripts.ci.tandoor_debug_services import synthetic_config
-from scripts.ci.tandoor_services_mode import classify, stage
+from scripts.ci.tandoor_services_mode import classify, stage, synthetic_config
 
 
 class ServicesModeTest(unittest.TestCase):

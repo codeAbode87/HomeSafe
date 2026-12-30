@@ -38,9 +38,9 @@ class AxiomInventory(unittest.TestCase):
             lock.append(f"[compile {module}@test{' debug release' if not server else ''}]")
             task = "test" if server else "testAndroidHostTest"
             out = self.root / ".tandoor/debug" / (project.name + "@test")
-            for folder in (project / "build/test-results" / task, out / "results"):
-                folder.mkdir(parents=True)
-                (folder / "TEST-PrivateClass.xml").write_text(XML)
+            project.mkdir(parents=True)
+            (out / "results").mkdir(parents=True)
+            (out / "results/TEST-PrivateClass.xml").write_text(XML)
             modules.append(dict(module=module, xml=str(out / "results"), same=False, passed=2, failed=0, skipped=0))
             classes = out / "kotlin"
             classes.mkdir()
@@ -59,7 +59,7 @@ class AxiomInventory(unittest.TestCase):
         self.git("-c", "user.name=test", "-c", "user.email=test@example.com",
                  "commit", "-qm", "fixture", "--no-gpg-sign")
         self.sha = self.git("rev-parse", "HEAD").strip()
-        self.reference = parity.collect(self.root, "full", self.sha)
+        self.reference = parity.collect(self.root, self.sha, self.host)
         self.ref.write_text(json.dumps(self.reference))
 
     def git(self, *args):
@@ -78,10 +78,8 @@ class AxiomInventory(unittest.TestCase):
         self.assertNotIn("home", output.getvalue().lower())
         return output.getvalue()
 
-    def test_matching_full_and_capture_with_repeated_cases(self):
-        for plan in ("full", "capture"):
-            self.ref.write_text(json.dumps(parity.collect(self.root, plan, self.sha)))
-            self.assertIn("2 Android host tasks, 1 JVM task and 6 passing host cases", self.run_cli(0))
+    def test_matching_runs_with_repeated_cases(self):
+        self.assertIn("2 Android host tasks, 1 JVM task and 6 passing host cases", self.run_cli(0))
 
     def test_preparation_requires_exact_locked_modules_and_no_test_execution(self):
         report = self.root / "prepare.json"
@@ -135,7 +133,7 @@ class AxiomInventory(unittest.TestCase):
         self.run_cli(0, capture=True)
         self.run_cli()
         with self.assertRaises(ValueError):
-            parity.collect(self.root, "native", self.sha, self.host)
+            parity.collect(self.root, self.sha, self.host)
         capture.rename(ordinary)
         capture.symlink_to(ordinary)
         self.run_cli(capture=True)
@@ -152,9 +150,8 @@ class AxiomInventory(unittest.TestCase):
         package = folder / "org/example"
         package.mkdir(parents=True)
         (package / "Nested$Test.class").touch()
-        for xml in (self.xml, self.root / "features/home/build/test-results/testAndroidHostTest" / self.xml.name):
-            xml.write_text(XML.replace("PrivateClass", "org.example.Nested$Test"))
-        self.ref.write_text(json.dumps(parity.collect(self.root, "full", self.sha)))
+        self.xml.write_text(XML.replace("PrivateClass", "org.example.Nested$Test"))
+        self.ref.write_text(json.dumps(parity.collect(self.root, self.sha, self.host)))
         self.run_cli(0)
 
     def test_sidecar_and_changed_lock(self):
@@ -181,7 +178,7 @@ class AxiomInventory(unittest.TestCase):
             self.run_cli()
 
     def test_invalid_reference_and_wrong_checkout(self):
-        for update in (dict(sha="0" * 40), dict(plan="selected"), dict(passed=5)):
+        for update in (dict(sha="0" * 40), dict(plan="native"), dict(passed=5)):
             self.ref.write_text(json.dumps(dict(self.reference, **update)))
             self.run_cli()
         self.sha = "0" * 40

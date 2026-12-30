@@ -5,7 +5,7 @@ JDK keytool, keystore access, device launch, or network.
 """
 
 import base64
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
@@ -26,13 +26,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.ci import preview_notifications as notifications  # noqa: E402
-from scripts.ci import tandoor_preview as kp  # noqa: E402
+from scripts.ci import release_manifest, tandoor_preview as kp  # noqa: E402
 
 SYNTHETIC_DEBUG_FP = "1122334455667788" * 4
 OTHER_FP = "8877665544332211" * 4
+MAP_ID = "ab" * 32
 
 
-def make_dex(class_names, *, version=b"039", method_ids_size=12):
+def make_dex(class_names, *, version=b"039", method_ids_size=12, map_id=MAP_ID):
     """Build a minimal structurally valid DEX file with exact class_defs and method_ids_size."""
     descriptors = sorted(f"L{name.replace('.', '/')};".encode("utf-8") for name in class_names)
     n = len(descriptors)
@@ -51,6 +52,7 @@ def make_dex(class_names, *, version=b"039", method_ids_size=12):
         string_blob.append(length)
         string_blob.extend(desc)
         string_blob.append(0)
+    string_blob.extend(b"r8-map-id-" + map_id.encode())
 
     file_size = data_off + len(string_blob)
     buf = bytearray(file_size)
@@ -67,14 +69,14 @@ def make_dex(class_names, *, version=b"039", method_ids_size=12):
     return bytes(buf)
 
 
-def make_baseline_profile(dex_entries, *, prof_version=b"010\0", profm_version=b"002\0"):
+def make_baseline_profile(dex_entries, *, prof_version=b"010\0", profm_version=b"002\0", classes=1):
     """Build valid baseline.prof (P/010 or S/015) and baseline.profm (002) bound to DEX entries."""
     body = bytearray()
     for name, dex_bytes in dex_entries.items():
         crc = zlib.crc32(dex_bytes) & 0xFFFFFFFF
         method_ids_size, = struct.unpack_from("<I", dex_bytes, 88)
         name_bytes = name.encode("utf-8")
-        body.extend(struct.pack("<HHIII", len(name_bytes), 0, 0, crc, method_ids_size))
+        body.extend(struct.pack("<HHIII", len(name_bytes), classes, 0, crc, method_ids_size))
         body.extend(name_bytes)
     comp = zlib.compress(bytes(body))
     prof = b"pro\0" + prof_version + struct.pack("<BII", len(dex_entries), len(body), len(comp)) + comp
@@ -84,39 +86,19 @@ def make_baseline_profile(dex_entries, *, prof_version=b"010\0", profm_version=b
     return prof, profm
 
 
-def make_binary_xml(line_number):
-    """Build a minimal ResXMLTree binary chunk whose lineNumber varies."""
-    node = struct.pack("<HHIII", 0x0102, 16, 16, line_number, 0xFFFFFFFF)
-    header = struct.pack("<HHI", 3, 8, 8 + len(node))
-    return header + node
-
-
-def make_r8_dir(
-    directory,
-    *,
-    tandoor_layout=False,
-    mapping_text=None,
-    config_text="-keep class com.meticulouscreations.homesafe.MainActivity\n-keep class org.webrtc.** { *; }\n",
-    seeds_text="com.meticulouscreations.homesafe.MainActivity\n",
-):
+def make_mapping(directory, *, map_id=MAP_ID, helper="a.b"):
     directory.mkdir(parents=True, exist_ok=True)
-    if mapping_text is None:
-        mapping_text = (
-            "# compiler: R8\n"
-            "com.meticulouscreations.homesafe.HomeSafeApplication -> com.meticulouscreations.homesafe.HomeSafeApplication:\n"
-            "com.meticulouscreations.homesafe.MainActivity -> com.meticulouscreations.homesafe.MainActivity:\n"
-            "com.meticulouscreations.homesafe.InternalHelper -> a.b:\n"
-            "com.meticulouscreations.homesafe.ServiceApi -> c.d:\n"
-            "com.meticulouscreations.homesafe.ServiceImpl -> c.e:\n"
-            "ComposeStackTrace -> $$compose:\n"
-            "    1:1:void Screen():10:10 -> $m$0\n"
-        )
-    (directory / "mapping.txt").write_text(mapping_text, encoding="utf-8")
-    cfg_dir = directory / "r8" if tandoor_layout else directory
-    cfg_dir.mkdir(parents=True, exist_ok=True)
-    (cfg_dir / "configuration.txt").write_text(config_text, encoding="utf-8")
-    if seeds_text is not None:
-        (cfg_dir / "seeds.txt").write_text(seeds_text, encoding="utf-8")
+    (directory / "mapping.txt").write_text(
+        "# compiler: R8\n"
+        f"# pg_map_id: {map_id}\n"
+        "com.meticulouscreations.homesafe.HomeSafeApplication -> com.meticulouscreations.homesafe.HomeSafeApplication:\n"
+        "com.meticulouscreations.homesafe.MainActivity -> com.meticulouscreations.homesafe.MainActivity:\n"
+        f"com.meticulouscreations.homesafe.InternalHelper -> {helper}:\n"
+        "    1:1:void run():10:10 -> a\n"
+        "com.meticulouscreations.homesafe.ServiceApi -> c.d:\n"
+        "com.meticulouscreations.homesafe.ServiceImpl -> c.e:\n",
+        encoding="utf-8",
+    )
 
 
 def make_preview_apk(
@@ -129,15 +111,13 @@ def make_preview_apk(
         "c.e",
     ),
     service_entry=("c.d", "c.e\n"),
-    res_xml_line=10,
-    native_bytes=b"\x7fELFdemo",
-    native_compress=ZIP_STORED,
+    libraries=tuple(f"lib/{abi}/libdemo.so" for abi in sorted(kp.ABIS)),
     include_profile=True,
     corrupt_profile_crc=False,
-    app_metadata="appMetadataVersion=1.1\nandroidGradlePluginVersion=9.6.0-alpha08\n",
+    map_id=MAP_ID,
     extra_entries=None,
 ):
-    dex = make_dex(dex_classes)
+    dex = make_dex(dex_classes, map_id=map_id)
     dex_for_profile = dex if not corrupt_profile_crc else make_dex(["x.y"])
     prof, profm = make_baseline_profile({"classes.dex": dex_for_profile})
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,14 +125,11 @@ def make_preview_apk(
         zf.writestr("AndroidManifest.xml", b"manifest", compress_type=ZIP_DEFLATED)
         zf.writestr("resources.arsc", b"arsc", compress_type=ZIP_STORED)
         zf.writestr("classes.dex", dex, compress_type=ZIP_STORED)
-        zf.writestr("res/ab.xml", make_binary_xml(res_xml_line), compress_type=ZIP_DEFLATED)
-        zf.writestr("res/cd.xml", make_binary_xml(res_xml_line), compress_type=ZIP_DEFLATED)
-        zf.writestr("lib/arm64-v8a/libdemo.so", native_bytes, compress_type=native_compress)
+        for name in libraries:
+            zf.writestr(name, b"\x7fELFdemo", compress_type=ZIP_STORED)
         if include_profile:
             zf.writestr(kp.PROFILE_ENTRY, prof, compress_type=ZIP_STORED)
             zf.writestr(kp.PROFILE_META_ENTRY, profm, compress_type=ZIP_STORED)
-        if app_metadata is not None:
-            zf.writestr(kp.APP_METADATA_ENTRY, app_metadata.encode("utf-8"), compress_type=ZIP_DEFLATED)
         if service_entry is not None:
             iface, providers = service_entry
             zf.writestr(f"META-INF/services/{iface}", providers.encode("utf-8"), compress_type=ZIP_DEFLATED)
@@ -183,62 +160,37 @@ def make_fake_sdk(root):
 
 def make_sdk_tool_responder(
     *,
-    ref_apk,
-    cand_apk,
-    ref_signer=SYNTHETIC_DEBUG_FP,
-    cand_signer=SYNTHETIC_DEBUG_FP,
-    ref_package=kp.DEFAULT_PREVIEW_PACKAGE,
-    cand_package=kp.DEFAULT_PREVIEW_PACKAGE,
-    ref_version_code=42,
-    cand_version_code=42,
-    ref_version_name="1.0.357-preview",
-    cand_version_name="1.0.357-preview",
-    ref_label="HomeSafe Preview",
-    cand_label="HomeSafe Preview",
-    ref_debuggable=False,
-    cand_debuggable=False,
-    ref_test_only=False,
-    cand_test_only=False,
-    ref_icon_colors=("0xff7b4fd6", "0xff2a1458"),
-    cand_icon_colors=("0xff7b4fd6", "0xff2a1458"),
-    ref_extra_component=None,
-    cand_extra_component=None,
+    signer=SYNTHETIC_DEBUG_FP,
+    package=kp.DEFAULT_PREVIEW_PACKAGE,
+    version_code=42,
+    version_name="1.0.357-preview",
+    label="HomeSafe Preview",
+    debuggable=False,
+    test_only=False,
+    icon_colors=("0xff7b4fd6", "0xff2a1458"),
+    extra_component=None,
+    linked_resources=("raw/unused",),
 ):
-    def side_for(apk_arg):
-        return "ref" if Path(apk_arg).resolve() == Path(ref_apk).resolve() else "cand"
-
     def fake_run(cwd, env, args, stage):
         tool = Path(args[0]).name
         if tool == "zipalign":
             return b""
         if tool == "apksigner":
-            side = side_for(args[-1])
-            fp = ref_signer if side == "ref" else cand_signer
-            return f"Number of signers: 1\nSigner #1 certificate SHA-256 digest: {fp}\n".encode("ascii")
+            return f"Number of signers: 1\nSigner #1 certificate SHA-256 digest: {signer}\n".encode("ascii")
         if tool == "aapt2":
             sub = args[2]
-            apk_arg = args[3]
-            side = side_for(apk_arg)
-            pkg = ref_package if side == "ref" else cand_package
-            vc = ref_version_code if side == "ref" else cand_version_code
-            vn = ref_version_name if side == "ref" else cand_version_name
-            lbl = ref_label if side == "ref" else cand_label
-            dbg = ref_debuggable if side == "ref" else cand_debuggable
-            test_only = ref_test_only if side == "ref" else cand_test_only
-            colors = ref_icon_colors if side == "ref" else cand_icon_colors
-            extra_comp = ref_extra_component if side == "ref" else cand_extra_component
-
+            linked = Path(args[3]).name == "linked.ap_"
             if sub == "badging":
                 return (
-                    f"package: name='{pkg}' versionCode='{vc}' versionName='{vn}'\n"
+                    f"package: name='{package}' versionCode='{version_code}' versionName='{version_name}'\n"
                     "sdkVersion:'33'\n"
                     "targetSdkVersion:'37'\n"
-                    f"application-label:'{lbl}'\n"
+                    f"application-label:'{label}'\n"
                     "launchable-activity: name='com.meticulouscreations.homesafe.AppIconClassic' label='' icon=''\n"
                 ).encode("utf-8")
             if sub == "resources":
                 return (
-                    f"Package name={pkg} id=7f\n"
+                    f"Package name={package} id=7f\n"
                     "  type drawable id=07\n"
                     "    resource 0x7f070001 drawable/ic_launcher_background\n"
                     "      () (file) res/ab.xml type=XML\n"
@@ -246,23 +198,24 @@ def make_sdk_tool_responder(
                     "      () (file) res/cd.xml type=XML\n"
                     "  type string id=0e\n"
                     "    resource 0x7f0e0001 string/app_name\n"
-                    f'      () "{lbl}"\n'
+                    f'      () "{label}"\n'
+                    + "".join(f"    resource 0x7f0f000{i} {name}\n" for i, name in enumerate(linked_resources) if linked)
                 ).encode("utf-8")
             if sub == "xmltree":
                 target = args[5]
                 if target == "AndroidManifest.xml":
-                    dbg_line = "      A: android:debuggable(0x0101000f)=(type 0x12)0xffffffff\n" if dbg else ""
+                    dbg_line = "      A: android:debuggable(0x0101000f)=(type 0x12)0xffffffff\n" if debuggable else ""
                     test_line = "      A: android:testOnly(0x01010272)=true\n" if test_only else ""
                     extra_lines = (
-                        f"      E: service (line=99)\n"
-                        f'        A: android:name(0x01010003)="{extra_comp}" (Raw: "{extra_comp}")\n'
-                        if extra_comp
+                        "      E: service (line=99)\n"
+                        f'        A: android:name(0x01010003)="{extra_component}" (Raw: "{extra_component}")\n'
+                        if extra_component
                         else ""
                     )
                     return (
                         "N: android=http://schemas.android.com/apk/res/android (line=1)\n"
                         "  E: manifest (line=2)\n"
-                        f'    A: package="{pkg}" (Raw: "{pkg}")\n'
+                        f'    A: package="{package}" (Raw: "{package}")\n'
                         "    E: application (line=10)\n"
                         f"{dbg_line}{test_line}"
                         '      A: android:name(0x01010003)="com.meticulouscreations.homesafe.HomeSafeApplication" '
@@ -287,7 +240,7 @@ def make_sdk_tool_responder(
                     items = "\n".join(
                         f"    E: item (line={i + 1})\n"
                         f"      A: http://schemas.android.com/apk/res/android:color(0x010101a5)=(type 0x1c){color}"
-                        for i, color in enumerate(colors)
+                        for i, color in enumerate(icon_colors)
                     )
                     return f"N: android=http://schemas.android.com/apk/res/android\n  E: gradient (line=1)\n{items}\n".encode("utf-8")
                 return b"E: vector (line=1)\n"
@@ -308,17 +261,12 @@ class PreviewSpecAndEnvTests(unittest.TestCase):
             spec["tandoor_env"],
             {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "1.0.357"},
         )
-        self.assertEqual(
-            spec["gradle_property_args"],
-            ("-PpreviewBuild=true", "-PversionCode=42", "-PreleasePr=357"),
-        )
 
         default_spec = kp.read_preview_spec(REPO_ROOT)
         self.assertEqual(default_spec["version_code"], 1)
         self.assertEqual(default_spec["version_name"], "1.0-preview")
         self.assertEqual(default_spec["tandoor_env"],
                          {"ORG_GRADLE_PROJECT_versionCode": "1", "ORG_GRADLE_PROJECT_appVersionBase": "1.0"})
-        self.assertEqual(default_spec["gradle_property_args"], ("-PpreviewBuild=true", "-PversionCode=1"))
 
     def test_rejects_invalid_version_inputs_and_missing_preview_diffs(self):
         for bad_vc in (0, -1, True, kp.MAX_VERSION_CODE + 1):
@@ -479,67 +427,44 @@ class CheckoutAndTandoorTests(unittest.TestCase):
                 kp.build_preview(Path("/"), {}, "tandoor")
 
 
-class ComparePreviewApksTests(unittest.TestCase):
+class CheckPreviewApkTests(unittest.TestCase):
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         self.root = Path(td.name)
         self.env = make_fake_sdk(self.root)
-        self.ref_apk = self.root / "gradle/androidApp-release.apk"
-        self.cand_apk = self.root / "tandoor/androidApp-release.apk"
-        self.ref_r8 = self.root / "gradle/mapping"
-        self.cand_r8 = self.root / "tandoor"
+        self.apk = self.root / "tandoor/androidApp-preview.apk"
+        pinned = patch.object(release_manifest, "differences", return_value=[])
+        self.differences = pinned.start()
+        self.addCleanup(pinned.stop)
 
-    def _build_matching_pair(self):
-        make_r8_dir(self.ref_r8, tandoor_layout=False)
-        # Candidate uses different obfuscated names for service loader to prove deobfuscated parity.
-        cand_map = (
-            "# compiler: R8\n"
-            "com.meticulouscreations.homesafe.HomeSafeApplication -> com.meticulouscreations.homesafe.HomeSafeApplication:\n"
-            "com.meticulouscreations.homesafe.MainActivity -> com.meticulouscreations.homesafe.MainActivity:\n"
-            "com.meticulouscreations.homesafe.InternalHelper -> x.y:\n"
-            "com.meticulouscreations.homesafe.ServiceApi -> z.a:\n"
-            "com.meticulouscreations.homesafe.ServiceImpl -> z.b:\n"
-            "ComposeStackTrace -> $$compose:\n"
-            "    1:1:void Screen():10:10 -> $m$0\n"
-        )
-        make_r8_dir(self.cand_r8, tandoor_layout=True, mapping_text=cand_map)
-        make_preview_apk(self.ref_apk, res_xml_line=10)
-        make_preview_apk(
-            self.cand_apk,
-            dex_classes=(
-                "com.meticulouscreations.homesafe.HomeSafeApplication",
-                "com.meticulouscreations.homesafe.MainActivity",
-                "x.y",
-                "z.b",
-            ),
-            service_entry=("z.a", "z.b\n"),
-            res_xml_line=42,  # Differing binary XML line numbers normalize equal.
-        )
+    def check(self, blocked=None, *, tools=None, mapping=None, version_name="1.0.357-preview", **apk):
+        make_mapping(self.apk.parent, **(mapping or {}))
+        make_preview_apk(self.apk, **apk)
+        with patch.object(kp, "run", side_effect=make_sdk_tool_responder(**(tools or {}))):
+            return self.verify(blocked, version_name)
 
-    def test_matching_preview_apks_pass_all_static_checks(self):
-        self._build_matching_pair()
-        responder = make_sdk_tool_responder(ref_apk=self.ref_apk, cand_apk=self.cand_apk)
-        with patch.object(kp, "run", side_effect=responder):
-            result = kp.compare_preview_apks(
-                self.ref_apk,
-                self.cand_apk,
-                reference_r8=self.ref_r8,
-                candidate_r8=self.cand_r8,
-                expected_version_code=42,
-                expected_version_name="1.0.357-preview",
-                expected_cert_sha256=SYNTHETIC_DEBUG_FP,
-                expected_abis="arm64-v8a",
-                env=self.env,
-            )
+    def verify(self, blocked=None, version_name="1.0.357-preview"):
+        def check():
+            return kp.check_preview_apk(
+                self.apk, package=kp.DEFAULT_PREVIEW_PACKAGE, version_code=42, version_name=version_name,
+                label="HomeSafe Preview", colors=("ff7b4fd6", "ff2a1458"), cert_sha256=SYNTHETIC_DEBUG_FP, env=self.env)
+
+        if blocked is None:
+            return check()
+        with self.assertRaisesRegex(kp.Blocked, blocked):
+            check()
+
+    def test_a_complete_preview_passes(self):
+        result = self.check()
         self.assertTrue(result["ok"])
         self.assertTrue(result["credential_free"])
-        self.assertEqual(result["scope"], "static-preview-apk-parity")
-        self.assertTrue(result["checks"]["preview_overlay_verified"])
-        self.assertTrue(result["checks"]["baseline_profile_verified"])
         self.assertEqual(result["checks"]["services"], 1)
-        self.assertEqual(result["checks"]["abis"], ["arm64-v8a"])
-        self.assertGreaterEqual(len(result["unverified_limits"]), 3)
+        self.assertEqual(result["checks"]["abis"], sorted(kp.ABIS))
+        self.assertEqual(result["checks"]["r8_renamed_classes"], 2)
+        manifest, = self.differences.call_args.args
+        self.assertEqual((manifest.tag, manifest.get("package")), ("manifest", kp.DEFAULT_PREVIEW_PACKAGE))
+        self.assertEqual(manifest.find("application/activity-alias").get("exported"), "true")
 
     def test_build_tools_37_and_invalid_signer_reports(self):
         count = b"Number of signers: 1\n"
@@ -553,8 +478,8 @@ class ComparePreviewApksTests(unittest.TestCase):
                 kp.parse_signer(bad, "test")
 
     def test_alias_only_launcher_and_hex_colors(self):
-        self._build_matching_pair()
-        respond = make_sdk_tool_responder(ref_apk=self.ref_apk, cand_apk=self.cand_apk)
+        self.check()
+        respond = make_sdk_tool_responder()
 
         def alias_only(*args):
             result = respond(*args)
@@ -563,154 +488,59 @@ class ComparePreviewApksTests(unittest.TestCase):
             )
 
         with patch.object(kp, "run", side_effect=alias_only):
-            result = kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8,
-                expected_cert_sha256=SYNTHETIC_DEBUG_FP, env=self.env,
-            )
-        self.assertTrue(result["ok"])
+            self.assertTrue(self.verify()["ok"])
 
-    def test_rejects_play_upload_cert_and_signer_mismatch(self):
-        self._build_matching_pair()
-        with self.assertRaisesRegex(kp.Blocked, "Play upload certificate"):
-            kp.compare_preview_apks(
-                self.ref_apk,
-                self.cand_apk,
-                reference_r8=self.ref_r8,
-                candidate_r8=self.cand_r8,
-                expected_cert_sha256=kp.PLAY_UPLOAD_CERT_SHA256,
-                env=self.env,
-            )
-
-        responder = make_sdk_tool_responder(
-            ref_apk=self.ref_apk,
-            cand_apk=self.cand_apk,
-            ref_signer=kp.PLAY_UPLOAD_CERT_SHA256,
-            cand_signer=kp.PLAY_UPLOAD_CERT_SHA256,
-        )
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "Play upload"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        responder = make_sdk_tool_responder(
-            ref_apk=self.ref_apk, cand_apk=self.cand_apk, ref_signer=SYNTHETIC_DEBUG_FP, cand_signer=OTHER_FP
-        )
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "signing certificate differs"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-    def test_rejects_debuggable_missing_overlay_and_wrong_label(self):
-        self._build_matching_pair()
-        for label, kwargs, pattern, exp_vn in (
-            ("debuggable", {"cand_debuggable": True}, "debuggable=true", "1.0.357-preview"),
-            ("testOnly", {"ref_test_only": True}, "testOnly=true", "1.0.357-preview"),
-            ("wrong_label", {"cand_label": "HomeSafe"}, "application label", "1.0.357-preview"),
-            ("missing_violet_icon", {"cand_icon_colors": ("0xff34322f", "0xff131312")}, "launcher icon overlay", "1.0.357-preview"),
-            ("wrong_package", {"cand_package": "com.meticulouscreations.homesafe"}, "expected preview package", "1.0.357-preview"),
-            ("wrong_version_code", {"cand_version_code": 43}, "expected versionCode", "1.0.357-preview"),
-            ("wrong_version_name_expected", {"cand_version_name": "1.0.357"}, "expected versionName", "1.0.357-preview"),
-            ("missing_preview_suffix", {"cand_version_name": "1.0.357"}, "-preview", None),
-            ("missing_component", {"cand_extra_component": "com.meticulouscreations.homesafe.MissingService"}, "manifest component", "1.0.357-preview"),
+    def test_rejects_wrong_identity_signer_manifest_and_resources(self):
+        for blocked, tools in (
+            ("Play upload certificate", {"signer": kp.PLAY_UPLOAD_CERT_SHA256}),
+            ("expected debug certificate", {"signer": OTHER_FP}),
+            ("debuggable=true", {"debuggable": True}),
+            ("testOnly=true", {"test_only": True}),
+            ("label does not match", {"label": "HomeSafe"}),
+            ("launcher icon overlay", {"icon_colors": ("0xff34322f", "0xff131312")}),
+            ("package does not match", {"package": "com.meticulouscreations.homesafe"}),
+            ("version_code does not match", {"version_code": 43}),
+            ("version_name does not match", {"version_name": "1.0.357"}),
+            ("manifest component", {"extra_component": "com.meticulouscreations.homesafe.MissingService"}),
+            ("resources are not shrunk", {"linked_resources": ()}),
         ):
-            with self.subTest(label):
-                responder = make_sdk_tool_responder(ref_apk=self.ref_apk, cand_apk=self.cand_apk, **kwargs)
-                with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, pattern):
-                    kp.compare_preview_apks(
-                        self.ref_apk,
-                        self.cand_apk,
-                        reference_r8=self.ref_r8,
-                        candidate_r8=self.cand_r8,
-                        expected_version_code=42,
-                        expected_version_name=exp_vn,
-                        env=self.env,
-                    )
+            with self.subTest(blocked):
+                self.check(blocked, tools=tools)
 
-    def test_rejects_missing_profile_corrupt_profile_native_diff_and_r8_diff(self):
-        cand_dex = (
-            "com.meticulouscreations.homesafe.HomeSafeApplication",
-            "com.meticulouscreations.homesafe.MainActivity",
-            "x.y",
-            "z.b",
-        )
-        responder = make_sdk_tool_responder(ref_apk=self.ref_apk, cand_apk=self.cand_apk)
+    def test_names_unexpected_manifest_entries(self):
+        self.differences.return_value = ["+ uses-permission android.permission.CAMERA"]
+        with redirect_stderr(io.StringIO()) as err:
+            self.check("release-manifest.txt")
+        self.assertIn(self.differences.return_value[0], err.getvalue())
 
-        # Unminified/unobfuscated candidate DEX (no obfuscated classes matching mapping.txt)
-        self._build_matching_pair()
-        make_preview_apk(
-            self.cand_apk,
-            dex_classes=(
-                "com.meticulouscreations.homesafe.HomeSafeApplication",
-                "com.meticulouscreations.homesafe.MainActivity",
-            ),
-            service_entry=None,
-        )
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "R8 obfuscated classes"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
+    def test_rejects_wrong_code_profile_libraries_and_services(self):
+        app = ("com.meticulouscreations.homesafe.HomeSafeApplication", "com.meticulouscreations.homesafe.MainActivity")
+        for blocked, apk in (
+            ("R8 obfuscated classes", {"dex_classes": app, "service_entry": None}),
+            ("does not belong to the DEX", {"map_id": "cd" * 32}),
+            ("does not belong to the DEX", {"mapping": {"map_id": "cd" * 32}}),
+            ("invalid R8 mapping.txt", {"mapping": {"map_id": "private"}}),
+            ("missing baseline profile", {"include_profile": False}),
+            ("DEX checksums", {"corrupt_profile_crc": True}),
+            ("ABIs do not match", {"libraries": ("lib/arm64-v8a/libdemo.so",)}),
+            ("ABIs do not match", {"libraries": ()}),
+            ("malformed native library", {"extra_entries": {"lib/x86/nested/libdemo.so": b""}}),
+            ("service loader provider", {"service_entry": ("c.d", "c.missing\n")}),
+            ("service loader provider", {"service_entry": ("c.d", "# none\n")}),
+            ("unexpected DEX", {"extra_entries": {"other.dex": b""}}),
+        ):
+            with self.subTest(blocked, apk=apk):
+                self.check(blocked, **apk)
+        self.apk.write_bytes(b"not a ZIP")
+        with patch.object(kp, "run", side_effect=make_sdk_tool_responder()):
+            self.verify("unreadable preview APK")
 
-        # Missing baseline profile
-        self._build_matching_pair()
-        make_preview_apk(self.cand_apk, dex_classes=cand_dex, service_entry=("z.a", "z.b\n"), include_profile=False)
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "missing baseline profile"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        # Baseline profile bound to wrong DEX CRC
-        self._build_matching_pair()
-        make_preview_apk(self.cand_apk, dex_classes=cand_dex, service_entry=("z.a", "z.b\n"), corrupt_profile_crc=True)
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "DEX checksums"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        # Native library byte diff
-        self._build_matching_pair()
-        make_preview_apk(
-            self.cand_apk,
-            dex_classes=cand_dex,
-            service_entry=("z.a", "z.b\n"),
-            native_bytes=b"\x7fELFdiff",
-        )
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "native library payload"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        # ZIP compression diff on native library
-        self._build_matching_pair()
-        make_preview_apk(
-            self.cand_apk,
-            dex_classes=cand_dex,
-            service_entry=("z.a", "z.b\n"),
-            native_compress=ZIP_DEFLATED,
-        )
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "compression differs"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        # R8 configuration rule diff
-        self._build_matching_pair()
-        (self.cand_r8 / "r8/configuration.txt").write_text("-keep class com.meticulouscreations.homesafe.MainActivity\n", encoding="utf-8")
-        with patch.object(kp, "run", side_effect=responder), self.assertRaisesRegex(kp.Blocked, "R8 configuration rules differ"):
-            kp.compare_preview_apks(
-                self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-            )
-
-        # R8 mapped class diff is redacted (no private class names in error)
-        self._build_matching_pair()
-        extra_map = (self.cand_r8 / "mapping.txt").read_text(encoding="utf-8") + "com.secret.PrivateClass -> q.r:\n"
-        (self.cand_r8 / "mapping.txt").write_text(extra_map, encoding="utf-8")
-        with patch.object(kp, "run", side_effect=responder):
-            with self.assertRaises(kp.Blocked) as ctx:
-                kp.compare_preview_apks(
-                    self.ref_apk, self.cand_apk, reference_r8=self.ref_r8, candidate_r8=self.cand_r8, env=self.env
-                )
-            self.assertIn("R8 mapping classes differ", str(ctx.exception))
-            self.assertNotIn("PrivateClass", str(ctx.exception))
+    def test_an_empty_profile_is_not_enough(self):
+        dex = make_dex(["a.b"])
+        metadata = {"classes.dex": kp.parse_dex_bytes(dex, "test")}
+        kp.validate_baseline_profile(*make_baseline_profile({"classes.dex": dex}), metadata, "test")
+        with self.assertRaisesRegex(kp.Blocked, "empty baseline profile"):
+            kp.validate_baseline_profile(*make_baseline_profile({"classes.dex": dex}, classes=0), metadata, "test")
 
 
 class GateOrchestrationTests(unittest.TestCase):
@@ -757,7 +587,7 @@ class GateOrchestrationTests(unittest.TestCase):
             work = root / "work"
             work.mkdir()
 
-            recorded = {"steps": [], "gradle": None, "compare": None}
+            recorded = {"steps": [], "checked": None}
 
             def fake_build(proj, kenv, tandoor_bin):
                 recorded["steps"].append("tandoor")
@@ -767,44 +597,30 @@ class GateOrchestrationTests(unittest.TestCase):
                     self.assertFalse(os.path.lexists(proj / name), name)
                 self.assertEqual(list(Path(kenv["GRADLE_USER_HOME"]).iterdir()), [])
                 out_dir = proj / ".tandoor/preview/androidApp"
-                make_r8_dir(out_dir, tandoor_layout=True)
+                make_mapping(out_dir)
                 apk = out_dir / "androidApp-preview.apk"
-                make_preview_apk(apk, res_xml_line=42)
+                make_preview_apk(apk)
                 report = {"ok": True, "signed": True, "apk": str(apk)}
                 changed = fault(proj, kenv, report) if fault else None
                 return changed if isinstance(changed, dict) else report
 
-            real_run = kp.run
+            check = kp.check_preview_apk
 
-            def fake_run(cwd, renv, args, stage):
-                if str(args[0]) == "./gradlew":
-                    self.assertTrue((cwd / "gradlew").is_file())
-                    recorded["steps"].append("gradle")
-                    recorded["reference"] = cwd
-                    recorded["gradle"] = (list(args), dict(renv))
-                    out = Path(cwd) / "androidApp/build/outputs"
-                    make_r8_dir(out / "mapping/release", tandoor_layout=False)
-                    make_preview_apk(out / "apk/release/androidApp-release.apk")
-                    return b""
-                return real_run(cwd, renv, args, stage)
-
-            compare = kp.compare_preview_apks
-
-            def fake_compare(ref, cand, **kwargs):
-                recorded["compare"] = (ref, cand, kwargs)
-                tools = make_sdk_tool_responder(ref_apk=ref, cand_apk=cand, ref_signer=signer, cand_signer=signer)
-                with patch.object(kp, "run", side_effect=tools):
-                    return compare(ref, cand, **kwargs)
+            def fake_check(apk, **kwargs):
+                recorded["steps"].append("check")
+                recorded["checked"] = (apk, kwargs)
+                with patch.object(kp, "run", side_effect=make_sdk_tool_responder(signer=signer)), \
+                        patch.object(release_manifest, "differences", return_value=[]):
+                    return check(apk, **kwargs)
 
             with (
                 patch.object(kp, "export_debug_keystore_sha256", return_value=signer),
                 patch.object(kp, "build_preview", side_effect=fake_build),
-                patch.object(kp, "run", side_effect=fake_run),
-                patch.object(kp, "compare_preview_apks", side_effect=fake_compare),
+                patch.object(kp, "check_preview_apk", side_effect=fake_check),
                 patch.object(kp, "check_container") as container,
                 patch.object(kp, "check_first_frame", wraps=kp.check_first_frame) as launch,
             ):
-                options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env, expected_abis="arm64-v8a")
+                options = dict(version_code=42, release_pr=357, tandoor_bin=fake_tandoor, base_env=env)
                 yield root, src, options, recorded, container, launch
 
     def test_candidate_builds_the_committed_model_in_its_own_checkout(self):
@@ -813,18 +629,17 @@ class GateOrchestrationTests(unittest.TestCase):
             tracked = (src / "androidApp/tandoor.xdl").read_bytes()
             (src / "androidApp/tandoor.xdl").write_text("uncommitted")
             kp.gate(src, root / "work", **options)
-            reference, candidate = recorded["reference"], recorded["candidate"]
-            self.assertEqual(len({reference, candidate, src}), 3)
+            candidate = recorded["candidate"]
+            self.assertNotEqual(candidate, src)
             revisions = {subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=folder)
-                         for folder in (src, reference, candidate)}
+                         for folder in (src, candidate)}
             self.assertEqual(len(revisions), 1)
             self.assertFalse((candidate / "untracked").exists())
-            self.assertTrue((reference / "androidApp/build/outputs").is_dir())
-            self.assertTrue(recorded["compare"][1].is_relative_to(candidate))
+            self.assertTrue(recorded["checked"][0].is_relative_to(candidate))
             self.assertEqual((candidate / "androidApp/tandoor.xdl").read_bytes(), tracked)
-            built, gradle = recorded["build_env"], recorded["gradle"][1]
+            built = recorded["build_env"]
             for key in ("HOME", "TMPDIR", "ANDROID_USER_HOME", "GRADLE_USER_HOME", "TANDOOR_STORE"):
-                self.assertNotEqual(built[key], gradle[key])
+                self.assertTrue(Path(built[key]).is_relative_to(root / "work"))
             self.assertEqual(built["TANDOOR_STRICT_IMPORT"], "1")
 
     def reject_candidate(self, **faults):
@@ -834,8 +649,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 kp.gate(src, root / "work", offline_notifications=True, export_apk=dest, **options)
             self.assertFalse(dest.exists())
             self.assertIn("candidate", seen)
-            self.assertIsNone(seen["gradle"])
-            self.assertIsNone(seen["compare"])
+            self.assertIsNone(seen["checked"])
             container.assert_not_called()
 
     def test_gradle_attempts_are_blocked_even_if_exit_is_ignored(self):
@@ -878,68 +692,51 @@ class GateOrchestrationTests(unittest.TestCase):
 
         self.reject_candidate(fault=commit)
 
-    def test_gate_passes_exact_preview_properties_and_runs_apk_parity(self):
+    def test_gate_checks_the_expected_preview_before_launching_it(self):
         with self.preview_gate() as (root, src, options, recorded, container, launch):
-            work = root / "work"
-            static = kp.gate(src, work, **options)
+            static = kp.gate(src, root / "work", **options)
             launch.assert_not_called()
             self.assertNotIn("apksim_first_frame", static["checks"])
             self.assertNotIn("exported_sha256", static["checks"])
-            with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
+            with patch.object(kp, "check_preview_apk", side_effect=kp.Blocked("static mismatch")):
                 with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
                     kp.gate(src, root / "mismatch", first_frame=True, **options)
             launch.assert_not_called()
-            with patch.object(kp, "check_first_frame", side_effect=[None, kp.Blocked("no frame")]):
+            with patch.object(kp, "check_first_frame", side_effect=kp.Blocked("no frame")):
                 with self.assertRaisesRegex(kp.Blocked, "no frame"):
                     kp.gate(src, root / "failed-frame", offline_notifications=True, **options)
             container.assert_not_called()
             recorded["steps"].clear()
             res = kp.gate(src, root / "launch", offline_notifications=True, **options)
-            ref, cand, _ = recorded["compare"]
-            self.assertEqual([c.args[:2] for c in launch.call_args_list], [(ref, "Gradle"), (cand, "Tandoor")])
+            apk, expected = recorded["checked"]
+            self.assertTrue(res["ok"])
             self.assertTrue(res["checks"]["apksim_first_frame"])
             self.assertTrue(res["checks"]["apksim_offline_notifications"])
-            self.assertEqual(res["scope"], "preview-apk-parity-first-frame-and-offline-notifications")
-            self.assertEqual([(c.args[0], c.kwargs["notifications"]) for c in container.call_args_list],
-                             [(ref, False), (cand, False), (ref, True), (cand, True)])
-            for c in launch.call_args_list:
-                self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", c.args[2])
-
-            self.assertTrue(res["ok"])
-            self.assertEqual(recorded["steps"], ["tandoor", "gradle"])
+            self.assertEqual(res["scope"], "preview-apk-first-frame-and-offline-notifications")
+            self.assertEqual([(c.args[:2], c.kwargs["notifications"]) for c in container.call_args_list],
+                             [((apk, "Tandoor"), False), ((apk, "Tandoor"), True)])
+            self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", launch.call_args.args[2])
+            self.assertEqual(recorded["steps"], ["tandoor", "check"])
             self.assertEqual({k: v for k, v in recorded["build_env"].items() if k.startswith("ORG_GRADLE_PROJECT_")},
                              {"ORG_GRADLE_PROJECT_versionCode": "42", "ORG_GRADLE_PROJECT_appVersionBase": "1.0.357"})
-            # Gradle receives exact preview properties and never requireReleaseSigning.
-            gradle_args, gradle_env = recorded["gradle"]
-            self.assertIn("-PpreviewBuild=true", gradle_args)
-            self.assertIn("-PversionCode=42", gradle_args)
-            self.assertIn("-PreleasePr=357", gradle_args)
-            self.assertIn(":androidApp:assembleRelease", gradle_args)
-            self.assertFalse(any("requireReleaseSigning" in a for a in gradle_args))
-            self.assertNotIn("ANDROID_KEYSTORE_PASSWORD", gradle_env)
-            # Compare receives derived preview identity & pinned public debug cert.
-            _, _, cmp_kwargs = recorded["compare"]
-            self.assertEqual(cmp_kwargs["expected_package"], "com.meticulouscreations.homesafe.preview")
-            self.assertEqual(cmp_kwargs["expected_version_code"], 42)
-            self.assertEqual(cmp_kwargs["expected_version_name"], "1.0.357-preview")
-            self.assertEqual(cmp_kwargs["expected_label"], "HomeSafe Preview")
-            self.assertEqual(cmp_kwargs["expected_cert_sha256"], SYNTHETIC_DEBUG_FP)
+            del expected["env"], expected["build_tools_version"]
+            self.assertEqual(expected, {
+                "package": "com.meticulouscreations.homesafe.preview", "version_code": 42,
+                "version_name": "1.0.357-preview", "label": "HomeSafe Preview",
+                "colors": ("ff7b4fd6", "ff2a1458"), "cert_sha256": SYNTHETIC_DEBUG_FP})
 
-    def test_export_delivers_exact_candidate_only_after_both_runtime_checks(self):
+    def test_export_delivers_the_checked_apk_only_after_both_runtime_checks(self):
         with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, recorded, container, _):
             dest = root / "preview.apk"
 
             def observe(apk, side, env, *, notifications):
-                ref, candidate, _ = recorded["compare"]
-                self.assertEqual(apk, ref if side == "Gradle" else candidate)
+                self.assertEqual(apk, recorded["checked"][0])
                 self.assertFalse(dest.exists())
 
             container.side_effect = observe
             report = kp.gate(src, root / "work", export_apk=dest, offline_notifications=True, **options)
-            ref, candidate, _ = recorded["compare"]
-            self.assertEqual([(c.args[1], c.kwargs["notifications"]) for c in container.call_args_list],
-                             [("Gradle", False), ("Tandoor", False), ("Gradle", True), ("Tandoor", True)])
-            self.assertNotEqual(candidate.read_bytes(), ref.read_bytes())
+            candidate = recorded["checked"][0]
+            self.assertEqual([c.kwargs["notifications"] for c in container.call_args_list], [False, True])
             self.assertEqual(dest.read_bytes(), candidate.read_bytes())
             self.assertFalse(dest.is_symlink() or dest.samefile(candidate))
             self.assertEqual(report["checks"]["exported_sha256"], hashlib.sha256(dest.read_bytes()).hexdigest())
@@ -957,7 +754,7 @@ class GateOrchestrationTests(unittest.TestCase):
                 self.assertFalse(dest.exists())
             container.assert_not_called()
 
-    def test_export_rejects_unpinned_debug_signer_and_incomplete_parity(self):
+    def test_export_rejects_unpinned_debug_signer_and_incomplete_checks(self):
         with self.preview_gate() as (root, src, options, _, container, _):
             dest = root / "preview.apk"
             with self.assertRaises(kp.Blocked):
@@ -966,9 +763,9 @@ class GateOrchestrationTests(unittest.TestCase):
             container.assert_not_called()
         with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
             dest = root / "preview.apk"
-            for i, result in enumerate((dict(ok=False, checks={"debug_signing_verified_and_matched": True}),
+            for i, result in enumerate((dict(ok=False, checks={"debug_signing_verified": True}),
                                         dict(ok=True, checks={}), dict(ok=True))):
-                with patch.object(kp, "compare_preview_apks", return_value=result), self.assertRaises(kp.Blocked):
+                with patch.object(kp, "check_preview_apk", return_value=result), self.assertRaises(kp.Blocked):
                     kp.gate(src, root / f"incomplete-{i}", export_apk=dest, offline_notifications=True, **options)
                 self.assertFalse(dest.exists())
             container.assert_not_called()
@@ -977,12 +774,12 @@ class GateOrchestrationTests(unittest.TestCase):
         with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, _, container, _):
             dest = root / "preview.apk"
             options.update(offline_notifications=True, export_apk=dest)
-            with patch.object(kp, "compare_preview_apks", side_effect=kp.Blocked("static mismatch")):
+            with patch.object(kp, "check_preview_apk", side_effect=kp.Blocked("static mismatch")):
                 with self.assertRaisesRegex(kp.Blocked, "static mismatch"):
                     kp.gate(src, root / "static", **options)
             container.assert_not_called()
             self.assertFalse(dest.exists())
-            for i in range(4):
+            for i in range(2):
                 container.side_effect = [None] * i + [kp.Blocked("runtime failure")]
                 with self.subTest(step=i), self.assertRaisesRegex(kp.Blocked, "runtime failure"):
                     kp.gate(src, root / f"failed-{i}", **options)
@@ -992,24 +789,24 @@ class GateOrchestrationTests(unittest.TestCase):
         with self.preview_gate(kp.PUBLIC_DEBUG_CERT_SHA256) as (root, src, options, recorded, container, _):
             dest = root / "preview.apk"
 
-            def changed_after_static(ref, candidate, **options):
+            def changed_after_static(candidate, **options):
                 candidate.write_bytes(b"changed after static verification")
-                return dict(ok=True, checks={"debug_signing_verified_and_matched": True})
+                return dict(ok=True, checks={"debug_signing_verified": True})
 
-            with patch.object(kp, "compare_preview_apks", side_effect=changed_after_static):
+            with patch.object(kp, "check_preview_apk", side_effect=changed_after_static):
                 with self.assertRaises(kp.Blocked):
                     kp.gate(src, root / "static", export_apk=dest, offline_notifications=True, **options)
             container.assert_not_called()
             self.assertFalse(dest.exists())
 
             def replace_candidate(apk, side, env, *, notifications):
-                if side == "Tandoor" and notifications:
-                    recorded["compare"][1].write_bytes(b"unverified")
+                if notifications:
+                    recorded["checked"][0].write_bytes(b"unverified")
 
             container.side_effect = replace_candidate
             with self.assertRaises(kp.Blocked):
                 kp.gate(src, root / "work", export_apk=dest, offline_notifications=True, **options)
-            self.assertEqual(container.call_count, 4)
+            self.assertEqual(container.call_count, 2)
             self.assertFalse(dest.exists())
 
     def test_export_rejects_unsafe_destinations(self):
@@ -1266,14 +1063,14 @@ class FirstFrameTests(unittest.TestCase):
 
     def test_launch_failure_has_its_own_cli_scope(self):
         buf = io.StringIO()
-        with patch.object(kp, "gate", side_effect=kp.Blocked("Gradle preview first frame missing")) as gate:
+        with patch.object(kp, "gate", side_effect=kp.Blocked("Tandoor preview first frame missing")) as gate:
             with redirect_stdout(buf), self.assertRaises(SystemExit) as ctx:
                 kp.main(["gate", str(REPO_ROOT), "--first-frame", "--json"])
         self.assertTrue(gate.call_args.kwargs["first_frame"])
         self.assertEqual(ctx.exception.code, 1)
         payload = json.loads(buf.getvalue())
-        self.assertEqual(payload["scope"], "preview-apk-parity-and-first-frame")
-        self.assertEqual(payload["error"], "Gradle preview first frame missing")
+        self.assertEqual(payload["scope"], "preview-apk-and-first-frame")
+        self.assertEqual(payload["error"], "Tandoor preview first frame missing")
 
 
 if __name__ == "__main__":

@@ -42,6 +42,8 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: .journey-engine
           persist-credentials: false
+      - uses: ./.github/actions/tandoor-engine
+        with: { path: '.journey-engine' }
       - name: Prepare pinned Tandoor and Android tools
         run: |
           set -euo pipefail
@@ -52,7 +54,6 @@ jobs:
           mv .journey-engine "$scratch/tandoor"
           cd "$scratch/tandoor/engine"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
       - run: docker pull "$APKSIM_IMAGE"
       - name: Verify the locked debug APK and prepare the model journey launcher
         run: |

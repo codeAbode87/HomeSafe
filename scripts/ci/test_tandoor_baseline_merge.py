@@ -1,4 +1,4 @@
-"""Offline baseline merge contract. Set PROFILE_TEST_GRADLE_HOME for the real cached task."""
+"""Offline baseline merge contract. Set PROFILE_TEST_ANDROIDX to a folder with both downloads for the real task."""
 import os
 from pathlib import Path
 import subprocess
@@ -47,7 +47,7 @@ class Merge(unittest.TestCase):
         (merged / "startup-prof.txt").write_bytes(START.rstrip())
 
     def test_separate_private_merge_leaves_validated_originals(self):
-        with patch.object(gate, "cached", return_value=(None, None)), patch.object(gate, "merge", self.simulate):
+        with patch.object(gate, "tools", return_value=(None, None)), patch.object(gate, "merge", self.simulate):
             self.assertEqual(set(self.compare()), {self.startup, self.baseline})
         self.assertEqual(self.startup.read_bytes(), START)
         self.assertEqual(self.baseline.read_bytes(), BASE)
@@ -72,20 +72,36 @@ class Merge(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.inventory(self.inputs)
 
-    def test_reject_missing_or_tampered_cache(self):
+    def test_reject_missing_or_tampered_downloads(self):
         with patch.object(gate, "merge") as run:
             with self.assertRaises(ValueError):
                 self.compare()
-            cache = self.work / "gradle"
-            dist = cache / "wrapper/dists" / (gate.DIST + "-bin") / "hash"
-            (dist / gate.DIST / "lib").mkdir(parents=True)
-            (dist / (gate.DIST + "-bin.zip.ok")).touch()
-            folder = cache / "caches/modules-2/files-2.1/androidx.benchmark" / gate.PLUGIN / gate.VERSION / "hash"
-            folder.mkdir(parents=True)
-            (folder / f"{gate.PLUGIN}-{gate.VERSION}.jar").write_bytes(b"changed")
+            folder = self.work / "androidx"
+            folder.mkdir()
+            for name in gate.DOWNLOADS:
+                (folder / name).write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 self.compare()
             run.assert_not_called()
+
+    def test_downloads_are_checked_and_see_no_private_environment(self):
+        def fetch(args, **options):
+            self.assertIn("=https", args)
+            self.assertEqual(set(options["env"]), {"HOME", "PATH"})
+            Path(args[args.index("--output") + 1]).write_bytes(b"data")
+
+        digest = "3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7"
+        for checksum in (digest, "0" * 64):
+            with self.subTest(checksum), patch.object(subprocess, "run", side_effect=fetch), \
+                    patch.dict(gate.DOWNLOADS, {name: (url, checksum) for name, (url, _) in gate.DOWNLOADS.items()}):
+                work = self.work / checksum[:4]
+                work.mkdir()
+                if checksum == digest:
+                    gate.download(work, dict(self.env, HOME="/home"))
+                    self.assertEqual({path.name for path in (work / "androidx").iterdir()}, set(gate.DOWNLOADS))
+                else:
+                    with self.assertRaises(ValueError):
+                        gate.download(work, dict(self.env, HOME="/home"))
 
     def test_reject_output_difference_and_input_mutation(self):
         for target in ("merged/baseline-prof.txt", "merged/startup-prof.txt",
@@ -95,13 +111,13 @@ class Merge(unittest.TestCase):
                 with (root / target).open("ab") as stream:
                     stream.write(b"\n")
 
-            with self.subTest(target=target), patch.object(gate, "cached", return_value=(None, None)), \
+            with self.subTest(target=target), patch.object(gate, "tools", return_value=(None, None)), \
                     patch.object(gate, "merge", change), self.assertRaises(ValueError):
                 self.compare()
             self.baseline.write_bytes(BASE)
 
     def test_child_logs_private_and_credentials_excluded(self):
-        with patch.object(gate, "cached", return_value=(self.work, b"jar")), \
+        with patch.object(gate, "tools", return_value=(self.work, b"jar")), \
                 patch.object(subprocess, "run") as run, self.assertRaisesRegex(ValueError, "^AndroidX baseline merge comparison failed$"):
             run.return_value.returncode = 1
             self.compare()
@@ -110,11 +126,12 @@ class Merge(unittest.TestCase):
         for fd in ("stdin", "stdout", "stderr"):
             self.assertEqual(args[fd], subprocess.DEVNULL)
 
-    @unittest.skipUnless(os.environ.get("PROFILE_TEST_GRADLE_HOME"), "requires cached plugin and Gradle distribution")
+    @unittest.skipUnless(os.environ.get("PROFILE_TEST_ANDROIDX"), "requires both downloads")
     def test_real_androidx_merge(self):
         self.env = dict(JAVA_HOME=os.environ["JAVA_HOME"], PATH=os.environ["PATH"])
-        tools = gate.cached(Path(os.environ["PROFILE_TEST_GRADLE_HOME"]).resolve())
-        with patch.object(gate, "cached", return_value=tools):
+        folder = Path(os.environ["PROFILE_TEST_ANDROIDX"]).resolve()
+        real = gate.tools
+        with patch.object(gate, "tools", lambda _, root: real(folder, root)):
             self.assertEqual(set(self.compare()), {self.startup, self.baseline})
             self.baseline.unlink()
             (self.output / "baseline-prof.txt").write_bytes(START.rstrip())

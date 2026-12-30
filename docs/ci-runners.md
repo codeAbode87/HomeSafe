@@ -21,3 +21,12 @@ The Linux guest needs Rust, the Android SDK, and Docker inside the guest for apk
 Both jobs provision JDK 21. Keep the Linux guest isolated from host mounts and Windows interop.
 Runner labels route jobs and do not enforce access control. Review workflow changes before
 authorizing any external contributor workflow. Keep release comparison and Play publishing on hosted runners.
+
+## Prebuilt Tandoor
+
+CI compiles each pinned Tandoor commit once and keeps the binary in the Actions cache
+(`.github/actions/tandoor-engine`). Compiling takes about three minutes. The first run after a change to
+`tandoor.version` does it, and jobs that start together may each do it once.
+
+Three jobs always compile their own: the Play publish job and its rehearsal in `tandoor-release.yml`, so that nothing
+from a cache comes near the upload key, and the lock job in `dependency-updates.yml`, whose result is committed.

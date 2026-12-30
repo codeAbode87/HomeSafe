@@ -1,6 +1,7 @@
 """Exercise the workflow shell with disposable Git repositories and fake tools."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,14 @@ SCRIPT = textwrap.dedent(WORKFLOW.rsplit("        run: |\n", 1)[1])
 
 
 class AxiomWorkflow(unittest.TestCase):
+    def test_relocation_only_reads_variables_the_job_passes(self):
+        # Its env -i drops everything else, and a missing one fails after half an hour of builds.
+        script = (Path(__file__).parent / "tandoor_axiom_relocation.py").read_text()
+        needed = re.findall(r'"([A-Z_]+)"', script.split("env = {k: os.environ[k] for k in (", 1)[1].split(")}", 1)[0])
+        self.assertIn("GRADLE_USER_HOME", needed)
+        passed = WORKFLOW.split("env -i ", 1)[1].split("bash -euo pipefail", 1)[0]
+        self.assertEqual([name for name in needed if f"{name}=" not in passed], [])
+
     def test_scope_pins_and_permissions(self):
         self.assertIn("  workflow_dispatch:\n  pull_request:\n    paths:", WORKFLOW)
         self.assertIn("'.github/workflows/tandoor-axiom.yml'", WORKFLOW)
@@ -37,7 +46,7 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
         self.assertIn("version: v0.14.0", WORKFLOW)
         for line in WORKFLOW.splitlines():
-            if "uses:" in line:
+            if "uses:" in line and "uses: ./app/.github/actions/" not in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} ")
         for forbidden in ("pull_request_target", "secrets.", "upload-artifact", "actions/cache",
                           "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "continue-on-error", "self-hosted"):
@@ -46,8 +55,7 @@ class AxiomWorkflow(unittest.TestCase):
     def test_commands(self):
         self.assertIn("working-directory: app", WORKFLOW)
         self.assertIn("python3 -B -m unittest discover -s scripts/ci -p 'test_tandoor_axiom*.py'", WORKFLOW)
-        for command in ("testAndroidHostTest :fake-frigate:test", "export --plan full",
-                        "tandoor test --capture-axiom", "--locked --again --once --variant debug --json",
+        for command in ("tandoor_host_parity.py --host", "tandoor test --capture-axiom", "--locked --again --once --variant debug --json",
                         'TANDOOR_OUT="$PWD/build/classes/tandoor"', "axiom snapshot --repo . --target android",
                         'axiom pack --golden "$scratch/golden.axg"', "tandoor prepare-axiom --locked",
                         'axiom select --repo . --target android --manifest "$scratch/$2.tsv"'):
@@ -85,18 +93,6 @@ class AxiomWorkflow(unittest.TestCase):
             tools.mkdir()
             # The stub log lives outside the disposable clones so we can check
             # the exact sequence even after the workflow has cleaned up.
-            (app / "gradlew").write_text("""#!/bin/bash
-set -eu
-echo "private test name" >&2
-echo "private test name"
-test "$PWD" = "$scratch/reference"
-test -z "${PRIVATE_SENTINEL:-}"
-# Gradle may drain stdin and exit successfully. Even so, a failed
-# selection below must fail the job, and no parent input may leak in.
-cat > "$AXIOM_HOME/stdin"
-echo gradle >> "$AXIOM_HOME/log"
-""")
-            (app / "gradlew").chmod(0o755)
             repo = Path(__file__).resolve().parents[2]
             for path in (control.SOURCE, control.TEST, Path("scripts/ci/tandoor_axiom_control.py")):
                 (app / path).parent.mkdir(parents=True, exist_ok=True)
@@ -113,6 +109,13 @@ esac
 echo "private test name" >&2
 case "$*" in
   *host_parity.py*) test "$PWD" = "$scratch/reference"; stage=reference ;;
+  test\ --locked*)
+    test "$PWD" = "$scratch/reference"
+    test -z "${TANDOOR_OUT-}${PRIVATE_SENTINEL-}"
+    # A build may drain stdin and exit successfully. Even so, a failed
+    # selection below must fail the job, and no parent input may leak in.
+    cat > "$AXIOM_HOME/stdin"
+    stage=ordinary ;;
   *suite.py*)
     test "$PWD" = "$scratch/native"
     test "$*" = "-B scripts/ci/tandoor_axiom_suite.py $3 $scratch"
@@ -140,7 +143,7 @@ case "$*" in
     test ! -e "$scratch/relocated/build"
     test ! -e "$scratch/relocated/.git/objects/info/alternates"
     for tree in reference native; do
-      test ! "$scratch/relocated/gradlew" -ef "$scratch/$tree/gradlew"
+      test ! "$scratch/relocated/scripts/ci/tandoor_axiom_control.py" -ef "$scratch/$tree/scripts/ci/tandoor_axiom_control.py"
     done
     echo "private test name"
     if [[ $(cat "$AXIOM_HOME/mode") == relocation ]]; then exit 1; fi
@@ -229,7 +232,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                     env["GITHUB_SHA"] = "0" * 40 if mode == "stale" else sha
                     script = SCRIPT
                     if mode == "truncated":
-                        # Simulate a shell that stops after Gradle without failing.
+                        # Simulate a shell that stops after the reference without failing.
                         script = SCRIPT.replace('cd "$scratch/native"', "exit 0")
                     result = subprocess.run(["bash", "-c", script], cwd=root, env=env,
                                             input="parent input", capture_output=True, text=True)
@@ -260,7 +263,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                     if mode != "stale":
                         self.assertEqual((tools / "stdin").read_bytes(), b"")
                     if mode == "truncated":
-                        self.assertEqual(stages, ["gradle", "reference"])
+                        self.assertEqual(stages, ["ordinary", "reference"])
                     elif mode == "stale":
                         self.assertFalse(stages)
                     if mode == "extra":
@@ -268,7 +271,7 @@ echo "$stage" >> "$AXIOM_HOME/log"
                         self.assertIn("code-change=1", result.stdout)
                         self.assertIn("code-change=2", result.stdout)
                     if mode in ("empty", "extra"):
-                        self.assertEqual(stages, ["gradle", "reference", "test", "inventory", "snapshot", "pack",
+                        self.assertEqual(stages, ["ordinary", "reference", "test", "inventory", "snapshot", "pack",
                                                   "prepare-axiom", "inventory", "select", "unchanged-suite",
                                                   "prepare-axiom", "inventory", "select", "edited-suite",
                                                   "execution", "clean-suite", "relocation"])

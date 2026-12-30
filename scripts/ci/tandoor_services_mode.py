@@ -113,3 +113,20 @@ def stage(source: Path, project: Path) -> str:
         return mode
     except (ValueError, TypeError, KeyError, OSError, RuntimeError):
         raise ValueError("Cannot stage Google Services input") from None
+
+
+def synthetic_config():
+    """A made-up file with a release and a debug client, for checks that can't use HomeSafe's own."""
+    def client(package, variant):
+        return {
+            "client_info": {
+                "android_client_info": {"package_name": package},
+                "mobilesdk_app_id": f"1:123456789:android:{variant}",
+            },
+            "api_key": [{"current_key": f"synthetic-{variant}"}],
+        }
+
+    package = "com.meticulouscreations.homesafe"
+    # Release first so selecting the first client cannot pass accidentally.
+    return {"project_info": {"project_number": "123456789", "project_id": "synthetic"},
+            "client": [client(package, "release"), client(package + ".debug", "debug")]}

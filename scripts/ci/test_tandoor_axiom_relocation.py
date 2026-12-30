@@ -32,7 +32,7 @@ class Relocation(unittest.TestCase):
         sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         env = {key: str(self.scratch / key) for key in ("HOME", "TMPDIR", "JAVA_HOME", "ANDROID_HOME",
                "GRADLE_USER_HOME", "AXIOM_HOME")}
-        self.enterContext(patch.dict(os.environ, **env, JAVA_TOOL_OPTIONS="", GRADLE_OPTS="",
+        self.enterContext(patch.dict(os.environ, **env, JAVA_TOOL_OPTIONS="",
                                      TANDOOR_OUT=str(self.native / "build/classes/tandoor"), TANDOOR_THREADS="2",
                                      TANDOOR_HEAP="1g", TANDOOR_STRICT_IMPORT="1", TANDOOR_CMDLINE_TOOLS="24.0",
                                      sha=sha, SECRET="private"))

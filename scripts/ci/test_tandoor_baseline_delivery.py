@@ -74,7 +74,6 @@ class Delivery(unittest.TestCase):
         proof = self.session / "qualified.json"
         proof.write_text(json.dumps(dict(sha=self.sha, pair=self.pair, lock=gate.digest(self.lock),
                                          **gate.inputs(self.app))))
-        (self.session / "reference.sha256").write_text(gate.digest(proof) + "\n")
         folder = self.session / "capture"
         dated = folder / "inputs/dated.txt"
 
@@ -164,7 +163,7 @@ class Delivery(unittest.TestCase):
     def test_rejects_stale_capture(self):
         self.capture()
         self.send("weekly", fail=True)
-        for path in (self.receipt, self.session / "qualified.json", self.session / "reference.sha256",
+        for path in (self.receipt, self.session / "qualified.json",
                      self.lock, *self.paths.values(), self.session / "profiles/startup-prof.txt"):
             with self.subTest(path=path.name):
                 original = path.read_bytes()

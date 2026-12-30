@@ -61,7 +61,7 @@ def export(session, destination, sha, mode):
     require(session.is_dir() and not destination.is_relative_to(session) and not os.path.lexists(destination))
     require(not any(os.path.lexists(session / p) for p in ("capture", "replay")))
     stamp = gate.digest(session / "qualified.json")
-    proof = gate.verified_reference(session, gate.environment(session))
+    proof = gate.verified_inputs(session, gate.environment(session))
     require(proof["sha"] == sha and proof["weather"] is None)
     weather = gate.weather.WEATHER_API
     require(read(session / "app" / weather) == git("show", f"{sha}:{weather}"))

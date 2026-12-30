@@ -88,7 +88,7 @@ def run(scratch):
     sha = os.environ["sha"]
     require(re.fullmatch("[a-f0-9]{40}", sha))
     env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "JAVA_HOME", "ANDROID_HOME", "JAVA_TOOL_OPTIONS",
-                                      "GRADLE_USER_HOME", "GRADLE_OPTS", "AXIOM_HOME", "TANDOOR_STRICT_IMPORT",
+                                      "GRADLE_USER_HOME", "AXIOM_HOME", "TANDOOR_STRICT_IMPORT",
                                       "TANDOOR_THREADS", "TANDOOR_HEAP", "TANDOOR_CMDLINE_TOOLS")}
     env.update(TANDOOR_OUT=str(root / "build/classes/tandoor"), TANDOOR_CACHE="off")
     checkout(native, env, sha)

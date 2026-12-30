@@ -28,7 +28,7 @@ else:
 def inventory(scratch):
     root = scratch / "native"
     # Capture XML survives normal test runs. Recheck module roots, the locked
-    # task list and the full Gradle case hashes before consuming any names.
+    # task list and the ordinary run's case hashes before consuming any names.
     manifest = scratch / "capture/classpaths.tsv"
     capture.check(root, os.environ["sha"], manifest, scratch / "host.json", scratch / "reference.json", True)
     for row in control.lines(manifest):

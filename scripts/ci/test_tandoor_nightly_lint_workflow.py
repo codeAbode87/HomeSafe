@@ -11,7 +11,6 @@ import unittest
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 NIGHT = (WORKFLOWS / "android-lint-nightly.yml").read_text()
-PR = (WORKFLOWS / "tandoor-lint-parity.yml").read_text()
 
 
 def shell(name):
@@ -20,43 +19,27 @@ def shell(name):
 
 
 class NightlyLintWorkflow(unittest.TestCase):
-    def test_pin_permissions_order_and_artifact(self):
-        pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", PR).group(1)
-        self.assertIn(f"ENGINE_SHA: {pin}\n", NIGHT)
+    def test_pins_permissions_and_order(self):
+        native = (WORKFLOWS / "tandoor-native.yml").read_text()
+        for line in NIGHT.splitlines():
+            if line.strip().startswith(("- uses:", "ENGINE_SHA:", "python3 tests/install_sdk.py")) and "- uses: ./" not in line:
+                self.assertIn(line.strip().removeprefix("ENGINE_SHA: "), native)
         self.assertEqual(NIGHT.count("persist-credentials: false"), 2)
         self.assertEqual(NIGHT.count("secrets."), 1)
         self.assertIn("github.repository == 'codeAbode87/HomeSafe' && github.ref == 'refs/heads/main'", NIGHT)
-        self.assertNotIn("pull_request", NIGHT)
-        self.assertNotIn("continue-on-error", NIGHT)
-        order = ('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', 'cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"',
+        self.assertIn("if: github.event_name != 'pull_request' || "
+                      "github.event.pull_request.head.repo.full_name == github.repository", NIGHT)
+        for forbidden in ("continue-on-error", "upload-artifact", "gradlew", "setup-gradle"):
+            self.assertNotIn(forbidden, NIGHT)
+        order = ("uses: ./.github/actions/tandoor-engine", 'test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', 'cd "$RUNNER_TEMP/nightly-lint/tandoor/engine"',
                  'test "$(git rev-parse HEAD)" = "$ENGINE_SHA"', "python3 tests/install_sdk.py",
-                 "cargo build --target-dir target --locked --release -j 2 -p tandoor", "secrets.GOOGLE_SERVICES_JSON",
-                 "id: lint", "id: gate", "id: parity", "Remove private inputs", "upload-artifact", "Report in an issue")
+                 "id: greenlight",
+                 "secrets.GOOGLE_SERVICES_JSON", "id: lint", "Remove private inputs", "Report in an issue")
         positions = [NIGHT.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(NIGHT.count("run: ./gradlew :androidApp:lintDebug"), 1)
-        self.assertIn("!cancelled() && env.NATIVE_ONLY != 'true' && steps.lint.outcome != 'skipped'", NIGHT)
-        self.assertIn("--imported-only --require-imports --import-lint androidApp/build/reports/lint-results-debug.xml", NIGHT)
         self.assertIn("if: failure() && github.event_name == 'schedule'", NIGHT)
-        self.assertIn("name: lint-reports\n          path: androidApp/build/reports/lint-results-debug.*\n"
-                      "          retention-days: 14", NIGHT)
-        self.assertEqual(NIGHT.count("upload-artifact"), 1)
-        self.assertEqual(NIGHT.count("uses: aglose/greenlight@"), 2)
-        self.assertEqual(NIGHT.count("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0"), 2)
-        self.assertIn("version: v0.6.0", NIGHT)
-        self.assertIn("GREENLIGHT_BIN: ${{ steps.gate.outputs.binary-path || steps.standalone.outputs.binary-path }}", NIGHT)
-        self.assertIn("GREENLIGHT_VERSION: ${{ steps.gate.outputs.version || steps.standalone.outputs.version }}", NIGHT)
-
-    def test_gradle_and_its_reports_only_when_asked_for_by_hand(self):
-        self.assertIn("type: choice\n        default: native-only\n        options:\n          - native-only\n          - parity", NIGHT)
-        self.assertIn("NATIVE_ONLY: ${{ github.event_name != 'workflow_dispatch' || inputs.mode != 'parity' }}", NIGHT)
-        self.assertIn("uses: gradle/actions/setup-gradle@v6\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
-        self.assertIn("id: lint\n        if: env.NATIVE_ONLY != 'true'", NIGHT)
-        self.assertIn("uses: actions/upload-artifact@v7\n        if: always() && env.NATIVE_ONLY != 'true'", NIGHT)
-        install = NIGHT.split("id: standalone", 1)[1].split("      - name:", 1)[0]
-        self.assertIn("if: env.NATIVE_ONLY == 'true'", install)
-        self.assertIn("version: v0.6.0\n          cache: 'false'\n          args: ''", install)
-        self.assertLess(NIGHT.index("id: standalone"), NIGHT.index("secrets.GOOGLE_SERVICES_JSON"))
+        self.assertIn("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0\n        with:\n"
+                      "          version: v0.6.0\n          cache: 'false'\n          args: ''", NIGHT)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -69,7 +52,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         greenlight = self.root / "greenlight"
         greenlight.write_text("#!/bin/bash\nexit 1\n")
         greenlight.chmod(0o700)
-        self.env = dict(NATIVE_ONLY="false", GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
+        self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
                         PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
                         JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
 
@@ -83,17 +66,13 @@ class NightlyLintWorkflow(unittest.TestCase):
         key = "homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}"
         self.assertIn(action, native)
         self.assertIn(key, native)
-        for workflow, lock in ((NIGHT, "tandoor.lock"), (PR, "app/tandoor.lock")):
-            self.assertEqual(workflow.count("actions/cache"), 1)
-            self.assertNotIn("restore-keys", workflow)
-            self.assertNotIn("fail-on-cache-miss", workflow)
-            self.assertIn("path: ${{ runner.temp }}/tandoor-store/files\n          key: "
-                          + key.replace("app/tandoor.lock", lock) + "\n", workflow)
-            self.assertLess(workflow.index("Reserve fresh download staging"), workflow.index(action))
-            self.assertLess(workflow.index(action), workflow.index("scripts.ci.tandoor_nightly_lint --engine"))
-            guard = workflow.split("- name: Reserve fresh download staging", 1)[1].split("      - uses:", 1)[0]
-            self.assertEqual(textwrap.dedent(guard.split("        run: |\n")[1]).strip(),
-                             shell("Reserve fresh").replace("tandoor.lock", lock).strip())
+        self.assertEqual(NIGHT.count("actions/cache"), 1)
+        self.assertNotIn("restore-keys", NIGHT)
+        self.assertNotIn("fail-on-cache-miss", NIGHT)
+        self.assertIn("path: ${{ runner.temp }}/tandoor-store/files\n          key: "
+                      + key.replace("app/tandoor.lock", "tandoor.lock") + "\n", NIGHT)
+        self.assertLess(NIGHT.index("Reserve fresh download staging"), NIGHT.index(action))
+        self.assertLess(NIGHT.index(action), NIGHT.index("scripts.ci.tandoor_nightly_lint --engine"))
         self.assertLess(NIGHT.index(action), NIGHT.index("secrets.GOOGLE_SERVICES_JSON"))
 
     def test_download_staging_requires_lock_and_fresh_directory(self):
@@ -124,7 +103,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         self.services.unlink()
         self.assertNotEqual(self.invoke(step, GOOGLE_SERVICES_JSON="!").returncode, 0)
 
-    def test_compare_refuses_missing_or_shadowed_greenlight(self):
+    def test_lint_refuses_missing_or_shadowed_greenlight(self):
         binary = self.scratch / "tandoor/engine/target/release/python3"
         binary.parent.mkdir(parents=True)
         binary.write_text("#!/bin/bash\ntouch invoked\n")
@@ -137,7 +116,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         self.assertNotEqual(self.invoke("Run locked").returncode, 0)
         self.assertFalse((self.app / "invoked").exists())
 
-    def test_compare_without_inherited_tokens_and_cleanup_after_failure(self):
+    def test_lint_without_inherited_tokens_and_cleanup_after_failure(self):
         binary = self.scratch / "tandoor/engine/target/release/python3"
         binary.parent.mkdir(parents=True)
         self.services.write_text("synthetic")
@@ -160,12 +139,12 @@ exit 17
         self.assertFalse(self.services.exists())
         self.assertFalse(self.scratch.exists())
 
-    def test_native_lint_private_without_reference_and_propagates_failure(self):
+    def test_lint_is_private_and_propagates_failure(self):
         binary = self.scratch / "tandoor/engine/target/release/python3"
         wrapper = """#!/bin/bash
 set -eu
-test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${NATIVE_ONLY-}${GRADLE_USER_HOME-}"
-test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --downloads $(dirname "$(dirname "$HOME")")/tandoor-store/files --native-only"
+test -z "${GOOGLE_SERVICES_JSON-}${GH_TOKEN-}${GRADLE_USER_HOME-}"
+test "$*" = "-B -m scripts.ci.tandoor_nightly_lint --engine $(dirname "$HOME")/tandoor/engine --sha %s --downloads $(dirname "$(dirname "$HOME")")/tandoor-store/files"
 test "$TANDOOR_STRICT_IMPORT" = 1
 test -d "$TMPDIR"
 test ! -e androidApp/build
@@ -173,7 +152,7 @@ if [[ -e androidApp/google-services.json ]]; then
     echo "Nightly native lint failed during Greenlight import" >&2
     exit 17
 fi
-echo '{"mode": "native-only", "warnings": 3}'
+echo '{"warnings": 3}'
 """ % self.env["GITHUB_SHA"]
         for expected in (0, 17):
             binary.parent.mkdir(parents=True)
@@ -181,14 +160,14 @@ echo '{"mode": "native-only", "warnings": 3}'
             binary.chmod(0o700)
             if expected:
                 self.services.write_text("synthetic")
-            result = self.invoke("Run locked", NATIVE_ONLY="true", GOOGLE_SERVICES_JSON="unused",
+            result = self.invoke("Run locked", GOOGLE_SERVICES_JSON="unused",
                                  GH_TOKEN="unused", GRADLE_USER_HOME="unused")
             self.assertEqual(result.returncode, expected)
             if expected:
                 self.assertEqual(result.stderr.strip(), "Nightly native lint failed during Greenlight import")
                 self.assertEqual(result.stdout, "")
             else:
-                self.assertEqual(result.stdout.strip(), '{"mode": "native-only", "warnings": 3}')
+                self.assertEqual(result.stdout.strip(), '{"warnings": 3}')
                 self.assertEqual(result.stderr, "")
             self.assertEqual(self.invoke("Remove private").returncode, 0)
             self.assertFalse(self.services.exists())

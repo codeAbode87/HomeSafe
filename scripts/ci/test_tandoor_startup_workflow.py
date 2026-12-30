@@ -34,7 +34,6 @@ class StartupWorkflow(unittest.TestCase):
         self.assertIn("fetch-depth: 0", JOB)
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
         self.assertEqual(pin, tandoor_startup.ENGINE_SHA)
-        self.assertIn(f"ENGINE_SHA: {pin}\n", (ROOT / ".github/workflows/tandoor-benchmark.yml").read_text())
         steps = JOB.split("\n      - ")[1:]
         for gradle in ("setup-gradle@", "actions/cache", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)
@@ -215,7 +214,8 @@ exit "$STATUS" """)
         pin = self.commit(engine / "pin", cwd=engine)
         for binary in ("llvm-strip", "llvm-objcopy"):
             executable(self.root / "sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin" / binary, ":")
-        executable(self.root / "cargo", 'mkdir -p "$3/release"\necho fixture > "$3/release/tandoor"')
+        # What .github/actions/tandoor-engine leaves behind; this step no longer compiles.
+        executable(engine / "engine/target/release/tandoor", ":")
         self.assertNotIn("gradlew", shell("Build both benchmark APKs"))
         (self.app / "scripts/ci/tandoor_startup_server.py").write_text('''import os, sys
 from pathlib import Path

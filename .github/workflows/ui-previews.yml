@@ -65,6 +65,8 @@ jobs:
           ref: ${{ env.ENGINE_SHA }}
           path: .tandoor-engine
           persist-credentials: false
+      - uses: ./.github/actions/tandoor-engine
+        with: { path: '.tandoor-engine' }
       - name: Build Tandoor
         run: |
           set -euo pipefail
@@ -72,7 +74,6 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/tandoor" rev-parse HEAD)" = "$ENGINE_SHA"
           cd "$RUNNER_TEMP/tandoor/engine"
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
           echo "$RUNNER_TEMP/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
       - name: Find the pull request and the merge base
