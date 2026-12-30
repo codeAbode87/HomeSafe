@@ -1,5 +1,6 @@
 """What scripts/ci/ios_on_linux.py makes of the test executable's and the runner's answers."""
 from pathlib import Path
+import contextlib
 import importlib.util
 import plistlib
 import tempfile
@@ -81,38 +82,229 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(self.run_with(None, listing="")[1]), 1)
 
 
-class AppTest(unittest.TestCase):
-    SIGN_IN = " ".join(map(script.string, ("connection_connect", "connection_all_apps", "weather_drawer_title")))
+class StringTest(unittest.TestCase):
+    def test_the_arguments_go_in_their_places(self):
+        self.assertEqual(script.string("camera_action_clip_description", "Back Yard"), "Clip a video from Back Yard")
+        self.assertEqual(script.plural("settings_cameras_summary_all", 3, 3), "Detection on for all 3 cameras")
+        self.assertEqual(script.plural("settings_cameras_summary_all", 1, 1), "Detection on for 1 camera")
 
-    def drive(self, sign_in=SIGN_IN, drawer=script.string(script.ONLY_IN_DRAWER), **answers):
-        screens = [sign_in, drawer]
-        given = {"tap-text": "tapped 1,2", "settle": "settled", "shot": "ok", "gaps": "none", **answers}
+    def test_a_key_that_is_gone_is_an_error(self):
+        with self.assertRaises(KeyError):
+            script.string("no_such_key")
 
-        def control(command):
-            verb = command.split()[0]
-            if verb == "tap-text" and given[verb].startswith("tapped"):
-                screens.pop(0)
-            return screens[0] if verb == "nodes" else given[verb]
-        return script.drive(control, "/out/app.png")
 
-    def test_the_drawer_opens(self):
-        self.assertEqual(self.drive(), [])
+class NodesTest(unittest.TestCase):
+    def test_what_the_runner_answers_is_read(self):
+        found = script.nodes('[48,-5,738,1133] clickable offscreen text="Say \\"hi; [1,2,3,4] \\\\" id="a_b" role="Button" actions="click" ; '
+                             '[0,0,786,1704] id="home_feed" role="AccessibilityElement" ; [1,2,3,4] clickable role="Button" actions="click" ; ')
+        self.assertEqual([(node.left, node.top, node.right, node.bottom, node.offscreen) for node in found],
+                         [(48, -5, 738, 1133, True), (0, 0, 786, 1704, False), (1, 2, 3, 4, False)])
+        self.assertEqual(found[0].values, {"text": 'Say "hi; [1,2,3,4] \\', "id": "a_b", "role": "Button", "actions": "click"})
 
-    def test_a_tap_that_opens_nothing_fails(self):
-        with mock.patch.object(script.time, "monotonic", side_effect=range(0, 10000, 15)), mock.patch.object(script.time, "sleep"):
-            self.assertIn("never came", self.drive(drawer=self.SIGN_IN)[0])
+    def test_only_all_of_the_words_or_the_id_are_the_node(self):
+        node, = script.nodes('[0,0,1,1] text="Driveway, Connecting" id="card" ; ')
+        self.assertTrue(node.is_("Driveway, Connecting") and node.is_("#card"))
+        self.assertFalse(node.is_("Driveway") or node.is_("card") or node.is_("#car"))
 
-    def test_a_sign_in_screen_with_the_drawers_words_fails(self):
-        self.assertIn("on the sign-in screen too", self.drive(sign_in=f"{self.SIGN_IN} {script.string(script.ONLY_IN_DRAWER)}")[0])
 
-    def test_a_gap_fails(self):
-        self.assertIn("setAutomationElements", self.drive(gaps="setAutomationElements:")[0])
+S = script.string
+PERSON = S("moments_title_in_zone", S("moments_label_person"), "porch")
+NOT_NOW, BACK, CONNECT = S("connection_biometric_not_now"), S("common_back"), S("connection_connect")
+NAV = ["#bottom_nav_home", "#bottom_nav_moments", "#bottom_nav_settings"]
+FIELDS = {"#sign_in_server_url": S("connection_server_url_placeholder"), "#sign_in_username": S("connection_username_placeholder"),
+          "#sign_in_password": S("connection_password_placeholder")}
 
-    def test_a_button_that_cannot_be_tapped_fails(self):
-        self.assertIn("not found", self.drive(**{"tap-text": "not found: x"})[0])
 
-    def test_a_missing_picture_fails(self):
-        self.assertIn("No screenshot", self.drive(shot="error: no")[0])
+class App:
+    """The runner's control channel with HomeSafe behind it, as far as the journeys go. A test breaks one thing in it."""
+
+    def __init__(self, **answers):
+        self.answers, self.commands = answers, []
+        self.screens = {
+            "form": [CONNECT, "#sign_in_connect", "#sign_in_apps"],
+            "drawer": [S("weather_drawer_subtitle")],
+            "offer": [NOT_NOW],
+            "home": ["#home_feed", *script.CAMERAS, *NAV],
+            "moments": [S("moments_filter_all_cameras"), PERSON, *NAV],
+            "settings": [S("presence_title"), script.plural("settings_cameras_summary_all", 3, 3), *NAV],
+            "camera": [BACK, "Back Yard", S("camera_action_clip_description", "Back Yard"), S("camera_previous_detection"), *NAV],
+        }
+        self.taps = {"#sign_in_apps": "drawer", "#sign_in_connect": "offer", NOT_NOW: "home", "#bottom_nav_home": "home",
+                     "#bottom_nav_moments": "moments", "#bottom_nav_settings": "settings", "Back Yard": "camera", BACK: "home"}
+        self.kept = ""  # the last server signed in to
+        self.launch()
+
+    def launch(self):
+        self.screen, self.typed, self.focus = "form", {"#sign_in_server_url": self.kept}, None
+
+    def nodes(self):
+        """Each thing on a line of its own."""
+        found = [(what, "") for what in self.screens[self.screen]]
+        if self.screen == "form":
+            found += [(field, self.typed.get(field) or hint) for field, hint in FIELDS.items()]
+        return found
+
+    def __call__(self, command):
+        self.commands.append(command)
+        verb, _, rest = command.partition(" ")
+        if verb in self.answers:
+            return self.answers[verb]
+        if verb == "nodes":
+            return "".join(f'[0,{10 * i},100,{10 * i + 10}] ' + (f'id="{what[1:]}" ' + (f'desc="{value}" ' if value else "") if what[0] == "#" else f'text="{what}" ') + "; "
+                           for i, (what, value) in enumerate(self.nodes())).rstrip()
+        if verb == "tap":
+            what = self.nodes()[int(rest.split()[1]) // 10][0]
+            if what in FIELDS:
+                self.focus = what
+            elif what == CONNECT:
+                raise AssertionError("tapped the words, not the button")
+            else:
+                if what == "#sign_in_connect":
+                    self.kept = self.typed["#sign_in_server_url"]
+                self.screen = self.taps.get(what, self.screen)
+        elif command == "key ENTER":
+            self.focus = list(FIELDS)[list(FIELDS).index(self.focus) + 1]
+        elif verb == "type":
+            self.typed[self.focus] = "•" * len(rest) if self.focus == "#sign_in_password" else self.typed.get(self.focus, "") + rest
+        elif verb == "restart":
+            self.launch()
+        return {"settle": "settled", "gaps": "none", "display": "786x1704 @2x"}.get(verb, "ok")
+
+
+class JourneyTest(unittest.TestCase):
+    def setUp(self):
+        now = iter(range(10**9))
+        for name, does in (("monotonic", lambda: next(now)), ("sleep", lambda _: None)):
+            patch = mock.patch.object(script.time, name, side_effect=does)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def drive(self, journey, app=None):
+        app = app or App()
+        screen = script.Screen(app, "/out")
+        journey(screen)
+        return app, screen
+
+    def fails(self, journey, app, *words):
+        with self.assertRaises(script.Failed) as raised:
+            self.drive(journey, app)
+        for each in words:
+            self.assertIn(each, str(raised.exception))
+
+    def test_every_journey_passes_with_a_picture_of_each_step(self):
+        pictures = {script.cold_launch: ["cold-launch"], script.drawer: ["drawer"], script.sign_in: ["sign-in-filled", "home"],
+                    script.tabs: ["tab-moments", "tab-settings", "tab-home"], script.camera: ["camera", "camera-back"], script.restart: ["restart"]}
+        self.assertEqual(set(pictures), set(script.OFFLINE + script.SIGNED_IN))
+        for journey, names in pictures.items():
+            with self.subTest(journey.__name__):
+                app, _ = self.drive(journey)
+                for name in names:
+                    self.assertIn(f"shot /out/{name}.png", app.commands)
+
+    def test_a_form_that_offers_a_server_at_first_fails(self):
+        app = App()
+        app.typed["#sign_in_server_url"] = "http://example.org"
+        self.fails(script.cold_launch, app, FIELDS["#sign_in_server_url"], "never came")
+
+    def test_a_drawer_that_does_not_open_fails(self):
+        app = App()
+        app.taps["#sign_in_apps"] = "form"
+        self.fails(script.drawer, app, S("weather_drawer_subtitle"), "never came")
+
+    def test_words_that_were_there_before_prove_nothing(self):
+        app = App()
+        app.screens["form"].append(S("weather_drawer_subtitle"))
+        self.fails(script.drawer, app, "was on the screen before")
+
+    def test_a_field_with_something_else_in_it_fails(self):
+        app = App()
+        app.typed["#sign_in_username"] = "x"
+        self.fails(script.sign_in, app, "#sign_in_username", "never had “admin”")
+
+    def test_a_server_that_refuses_the_login_fails(self):
+        app = App()
+        app.taps["#sign_in_connect"] = "form"
+        self.fails(script.sign_in, app, NOT_NOW, "never came", "#sign_in_connect", "never went")
+
+    def test_a_missing_camera_fails(self):
+        app = App()
+        app.screens["home"].remove("Driveway")
+        self.fails(script.sign_in, app, "“Driveway” never came")
+
+    def test_a_tab_whose_page_has_nothing_from_the_server_fails(self):
+        for screen, content in (("moments", PERSON), ("settings", script.plural("settings_cameras_summary_all", 3, 3))):
+            app = App()
+            app.screens[screen].remove(content)
+            self.fails(script.tabs, app, content, "never came")
+
+    def test_a_tab_that_does_not_open_fails(self):
+        for tab, stays, names in (("#bottom_nav_moments", "home", "#home_feed"), ("#bottom_nav_settings", "moments", PERSON)):
+            app = App()
+            app.taps[tab] = stays
+            self.fails(script.tabs, app, names, "never went")
+
+    def test_another_camera_than_the_one_tapped_fails(self):
+        app = App()
+        app.screens["camera"][2] = S("camera_action_clip_description", "Driveway")
+        self.fails(script.camera, app, "Clip a video from Back Yard", "never came")
+
+    def test_a_back_button_that_does_nothing_fails(self):
+        app = App()
+        app.taps[BACK] = "camera"
+        self.fails(script.camera, app, S("camera_previous_detection"), "never went")
+
+    def test_a_camera_without_its_recordings_fails(self):
+        app = App()
+        app.screens["camera"].remove(S("camera_previous_detection"))
+        self.fails(script.camera, app, S("camera_previous_detection"), "never came")
+
+    def test_a_restart_that_forgets_the_server_fails(self):
+        app = App()
+        with mock.patch.object(app, "launch", side_effect=lambda: (setattr(app, "kept", ""), App.launch(app))):
+            self.fails(script.restart, app, script.SERVER, "never had")
+
+    def test_a_restart_that_does_nothing_fails(self):
+        self.fails(script.restart, App(restart="ok"), "#home_feed", "never went")
+
+    def test_a_missing_picture_or_a_tap_that_is_refused_fails(self):
+        self.fails(script.cold_launch, App(shot="error: no"), "No picture")
+        self.fails(script.drawer, App(tap="error: no"), "could not be tapped")
+
+    def test_the_gaps_from_before_a_restart_are_kept(self):
+        _, screen = self.drive(script.restart, App(gaps="function f; UIView g"))
+        self.assertEqual(screen.gaps, {"function f", "UIView g"})
+
+
+class RunAppTest(unittest.TestCase):
+    def run_app(self, failing=(), server=contextlib.nullcontext):
+        ran = []
+
+        def run(journey, image, app, out, online):
+            ran.append((journey, online))
+            return script.Journey(journey.__doc__, ["no"] if journey in failing else [], [])
+        with mock.patch.object(script, "fake_server", side_effect=lambda *_: server()):
+            return script.run_app("image", Path("HomeSafe.app"), Path("server"), Path("out"), run), ran
+
+    def test_only_the_journeys_that_sign_in_have_a_server(self):
+        journeys, ran = self.run_app()
+        self.assertEqual(ran, [(j, False) for j in script.OFFLINE] + [(j, True) for j in script.SIGNED_IN])
+        self.assertFalse(any(journey.problems for journey in journeys))
+
+    def test_a_journey_that_fails_hides_no_other(self):
+        journeys, ran = self.run_app({script.drawer, script.tabs})
+        self.assertEqual(len(ran), 6)
+        self.assertEqual([journey.title for journey in journeys if journey.problems], [script.drawer.__doc__, script.tabs.__doc__])
+
+    def test_what_needs_a_login_is_not_a_pass_without_one(self):
+        journeys, ran = self.run_app({script.sign_in})
+        self.assertEqual(len(ran), 3)
+        self.assertEqual(len(journeys), 6)
+        self.assertTrue(all("Did not run" in journey.problems[0] for journey in journeys[3:]))
+
+    def test_a_server_that_does_not_start_is_no_pass(self):
+        journeys, ran = self.run_app(server=mock.Mock(side_effect=script.Failed("no server")))
+        self.assertEqual(len(ran), 2)
+        self.assertEqual([journey.problems for journey in journeys[2:]], [["no server"]] * 4)
 
 
 class PackageTest(unittest.TestCase):
@@ -130,10 +322,13 @@ class PackageTest(unittest.TestCase):
 
 class SummaryTest(unittest.TestCase):
     def test_it_names_what_failed(self):
-        text = script.summary({"a.T.x": "passed", "a.T.y": "wrong\nat z", "a.T.z": "ignored"}, ["Part 1 ended"], [])
+        text = script.summary({"a.T.x": "passed", "a.T.y": "wrong\nat z", "a.T.z": "ignored"}, ["Part 1 ended"],
+                              [script.Journey("One", [], [], 3.2), script.Journey("Two", ["broke"], ["function f"], 4)])
         self.assertIn("1 passed, 1 failed, 1 ignored", text)
         self.assertIn("- `a.T.y`: wrong\n", text)
         self.assertIn("- Part 1 ended", text)
+        self.assertIn("1 passed, 1 failed\n\n- One: passed (3 s)\n- Two: failed (4 s)\n  - broke\n", text)
+        self.assertIn("does not have:** function f", text)
 
 
 if __name__ == "__main__":
