@@ -1,10 +1,12 @@
 # Saves what Tandoor compiles on main, so that the checks of a pull request compile only what it changes
 # (.github/actions/tandoor-outputs, docs/ci-compiled-outputs.md). Nothing else saves compiled outputs.
+# It also saves the benchmarkRelease APK, the base that later cold launches are compared with. startup-perf in ci.yml
+# saves it too, but a newer merge cancels that run, and never this one.
 #
 # - A push to main that can change the app builds both variants from nothing, compares every result with
 #   what was saved before, and saves its own.
 # - Every night the same, and then builds the app again from the saved outputs, unchanged and with an edit.
-#   Each APK must be identical to the clean one.
+#   Each APK must be identical to the clean one, also when nothing that the cold launch job leaves out is left out.
 # - A difference deletes all saved outputs, so that pull requests compile everything again, and opens an issue.
 # - A pull request that changes this machinery, or a run by hand on a branch, does the nightly check and
 #   writes the times and sizes in its summary. It saves nothing.
@@ -30,7 +32,10 @@ on:
       - .github/actions/tandoor-outputs/action.yml
       - .github/actions/tandoor-engine/**
       - scripts/ci/tandoor_outputs*.py
-      - scripts/ci/tandoor_startup.py
+      # What the key of a startup APK covers.
+      - scripts/ci/tandoor_startup*.py
+      - scripts/ci/tandoor_benchmark_native.py
+      - scripts/ci/startup-build.sh
   schedule:
     - cron: '7 9 * * *'
   workflow_dispatch:
@@ -40,12 +45,15 @@ on:
       - .github/actions/tandoor-outputs/action.yml
       - scripts/ci/tandoor_outputs*.py
       - scripts/ci/test_tandoor_outputs*.py
+      - scripts/ci/tandoor_startup_*.py
+      - scripts/ci/tandoor_benchmark_native.py
       - tandoor.version
 
 permissions:
   contents: read
 
-# On main a run finishes: cancelling it for each merge would save nothing on a busy day.
+# On main a run finishes: cancelling it for each merge would save nothing on a busy day. Of the merges that wait
+# meanwhile, GitHub keeps the newest, which contains the others.
 concurrency:
   group: tandoor-outputs-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -115,9 +123,30 @@ jobs:
           mv "$EARLIER" "$RUNNER_TEMP/earlier" 2>/dev/null || mkdir "$RUNNER_TEMP/earlier"
           options=()
           if [[ "$GITHUB_EVENT_NAME" != push ]]; then options=(--full); fi
+          if [[ "$FAMILY" == benchmarkRelease ]]; then
+            mkdir -m 700 "$RUNNER_TEMP/startup-saved"
+            options+=(--apk "$RUNNER_TEMP/startup-saved/head.apk")
+          fi
           python3 -B -m scripts.ci.tandoor_outputs_check --family "$FAMILY" --engine "$GITHUB_WORKSPACE/tandoor" \
             --sha "$GITHUB_SHA" --restored "$RUNNER_TEMP/earlier" --output "$EARLIER" "${options[@]}"
-      # Reached only if everything above agreed. The action saves on main alone.
+      # Reached only if everything above agreed. The same builder, tools and key as startup-perf in ci.yml: the key
+      # covers them all, so an APK made in another way would have another name.
+      - name: Identify what the startup APK is built from
+        id: startup
+        if: matrix.family == 'benchmarkRelease'
+        working-directory: app
+        env:
+          SDK_PACKAGES: ${{ matrix.packages }}
+        run: IMAGE="${ImageOS:-$RUNNER_OS}" python3 -I -B scripts/ci/tandoor_startup_key.py --head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      # If main already has this key, the action says so and keeps the first.
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: >-
+          matrix.family == 'benchmarkRelease' && steps.startup.outputs.head-key != '' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        with:
+          path: ${{ runner.temp }}/startup-saved
+          key: ${{ steps.startup.outputs.head-key }}
+      # The action saves on main alone.
       - uses: ./app/.github/actions/tandoor-outputs
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with: { mode: save, family: '${{ matrix.family }}', engine: 'tandoor' }

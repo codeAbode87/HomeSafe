@@ -3,37 +3,36 @@
 Two commits with the same fingerprint build the same app, so the cold-launch job
 (startup-perf in ci.yml) can use one APK for both. tandoor_startup.py deletes the
 ignored paths from its private checkout before it builds, so a build that needs
-one of them fails instead of using an APK made from other contents.
+one of them fails instead of using an APK made from other contents. A build that
+quietly does without one gives the APK the key stands for, but not the real app's:
+every night tandoor_outputs_check.py compares with a build of the whole checkout.
 
-    tandoor_startup_inputs.py --base SHA --head SHA    base-key= and head-key= for the Actions cache
+Anything this can't judge has no fingerprint, and is built.
 
-Anything this can't judge has no fingerprint and an empty key, and is built.
+tandoor_startup_key.py makes the key of a saved APK from this and the tools. Only
+fingerprint() and prune() know HomeSafe: an engine command can take their place.
 """
-import argparse
 import hashlib
 import os
-from pathlib import Path
-import platform
 import re
 import shutil
 import subprocess
-import sys
 
 
-# Top-level folders and files that no Android module reads. Every other path,
+# Folders and top-level files that the app isn't built from. Every other path,
 # also one nobody has thought of yet, is an input.
 IGNORED_FOLDERS = (".claude", ".github", "design", "desktopApp", "docs", "iosApp", "journeys", "relay", "scripts",
-                   "server", "tools")
+                   "server", "tools",
+                   # The app that drives this one to record profiles. The app ships androidApp's recorded ones.
+                   "baselineprofile/src")
 # Both sides build with the head's engine, which has its own place in the key.
 IGNORED_FILES = ("AGENTS.md", "CLAUDE.md", "README.md", "tandoor.version")
 # The fake sign-in compiled into the APK is read from here, before anything is deleted.
 FIXTURE = "scripts/ci/startup-build.sh"
-# What else decides how an APK is built and checked.
-BUILDER = ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py")
 
 
 def ignored(path):
-    return path in IGNORED_FILES or path != FIXTURE and path.partition("/")[0] in IGNORED_FOLDERS and "/" in path
+    return path in IGNORED_FILES or path != FIXTURE and path.startswith(tuple(name + "/" for name in IGNORED_FOLDERS))
 
 
 def git(root, *args):
@@ -81,37 +80,3 @@ def prune(project):
             shutil.rmtree(project / name)
     for name in IGNORED_FILES:
         (project / name).unlink(missing_ok=True)
-
-
-def toolchain(env):
-    """The builder, engine, JDK, SDK packages and runner image an APK was made with."""
-    parts = [platform.system(), platform.machine(), env["IMAGE"], env["ENGINE_SHA"], env["SDK_PACKAGES"]]
-    if not all(parts) or not re.fullmatch("[0-9a-f]{40}", env["ENGINE_SHA"]):
-        raise ValueError
-    files = [Path(env["JAVA_HOME"]) / "release", *(Path(__file__).resolve().with_name(name) for name in BUILDER)]
-    parts += [hashlib.sha256(path.read_bytes()).hexdigest() for path in files]
-    return "\0".join(parts)
-
-
-def key(root, commit, env):
-    inputs = fingerprint(root, commit)
-    if inputs is None:
-        return ""
-    try:
-        tools = toolchain(env)
-    except (KeyError, OSError, ValueError):
-        return ""
-    return "startup-apk-v2-" + hashlib.sha256(f"{tools}\0{inputs}".encode()).hexdigest()
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--base", required=True)
-    parser.add_argument("--head", required=True)
-    args = parser.parse_args()
-    for side in ("base", "head"):
-        print(f"{side}-key={key(Path.cwd(), getattr(args, side), os.environ)}")
-
-
-if __name__ == "__main__":
-    main()

@@ -3,6 +3,7 @@
     python3 -B -m scripts.ci.tandoor_outputs_check --family debug --engine DIR --sha SHA --output DIR
         [--restored DIR]   entries main saved earlier: each one this build made too must be identical
         [--full]           also build again from the saved outputs, unchanged and with an edit, and compare the APKs
+        [--apk FILE]       keep the clean benchmarkRelease APK, for main to save as the cold launch comparison's base
 
 Run it from the checkout (.github/workflows/tandoor-outputs.yml). --output receives this build's own entries, for main to
 save. Every build has its own clone and an empty store, downloads included, as each CI job does. It holds no
@@ -24,6 +25,7 @@ from scripts.ci import tandoor_device_apks as device
 from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_previews as previews
 from scripts.ci import tandoor_startup as startup
+from scripts.ci import tandoor_startup_build as benchmark
 from scripts.ci.tandoor_startup_inputs import fingerprint
 
 RESTORED = "restored from the action cache"
@@ -69,7 +71,7 @@ def tandoor(project, env, *args):
     return report
 
 
-def build_debug(source, sha, work, store, engine, everything):
+def build_debug(source, sha, work, store, engine, everything, whole):
     """The app alone, as the previews need it, or also what device and host tests compile."""
     project = clone(source, sha, work / "app")
     env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "RUNNER_OS") if key in os.environ}
@@ -96,25 +98,24 @@ def build_debug(source, sha, work, store, engine, everything):
     return Built(seconds, report["steps"], apks)
 
 
-def build_benchmark(source, sha, work, store, engine, everything):
-    """As the cold-launch job builds one side, with its checks of the finished APK."""
-    driver = startup.load_driver(engine)
+def build_benchmark(source, sha, work, store, engine, everything, whole):
+    """As the cold-launch job builds one side, with its checks of the finished APK. `whole` keeps what it deletes first."""
+    driver = benchmark.load_driver(engine)
     reports, run = [], driver.tandoor
 
     def recorded(*args):
         reports.append(run(*args))
         return reports[-1]
 
-    settings = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME")}
-    settings.update(PATH=str(engine / "engine/target/release") + os.pathsep + settings["PATH"], TANDOOR_CMDLINE_TOOLS="24.0")
-    env = driver.environment(work, settings)
-    env.update(TANDOOR_STORE=str(store), TANDOOR_CACHE="on", TANDOOR_THREADS="4", TANDOOR_HEAP="6g")
+    env = benchmark.environment(driver, work, engine)
+    if Path(env["TANDOOR_STORE"]) != store:
+        raise ValueError("unexpected store")
     (work / "side").mkdir()
     driver.tandoor = recorded
     try:
         with startup.private_logs():
-            startup.build_one(driver, source, sha, work / "side", env, work / "head.apk", "head", None,
-                              fingerprint(source, sha) is not None)
+            benchmark.build_one(driver, source, sha, work / "side", env, work / "head.apk", "head", None,
+                                fingerprint(source, sha) is not None and not whole)
     finally:
         driver.tandoor = run
     report, = reports
@@ -157,16 +158,20 @@ def packed(folder):
     return size
 
 
-def check(family, source, engine, sha, output, restored=None, full=False, say=print):
+def check(family, source, engine, sha, output, restored=None, full=False, apk=None, say=print):
     build = BUILD[family]
 
-    def run(name, tree, commit, start=None, keep=None, everything=False):
+    def run(name, tree, commit, start=None, keep=None, everything=False, whole=False, take=None):
         with TemporaryDirectory(prefix="outputs-") as scratch:
             work = Path(scratch).resolve()
             store = work / "store"
             if start is not None:
                 outputs.transfer(start, store / "actions")
-            built = build(tree, commit, work, store, engine, everything)
+            built = build(tree, commit, work, store, engine, everything, whole)
+            if take is not None:
+                shutil.copyfile(work / "head.apk", take)
+                if sha256(take) != built.apks["androidApp"]:
+                    raise ValueError("the kept APK is not the one that was checked")
             if keep is not None:
                 outputs.transfer(store / "actions", keep, limit=outputs.LIMIT)
         say(f"| {name} | {built.seconds:.0f} | {built.restored} of {len(built.steps)} |")
@@ -179,7 +184,7 @@ def check(family, source, engine, sha, output, restored=None, full=False, say=pr
             raise ValueError(f"{what}: nothing was restored, so nothing was compared")
 
     say(f"### Tandoor outputs, {family}\n\n| Build of the app | Seconds | Steps restored |\n|---|---:|---:|")
-    clean = run("Clean", source, sha, keep=output, everything=True)
+    clean = run("Clean", source, sha, keep=output, everything=True, take=apk)
     count, size = len(list(outputs.entries(output))), sum((output / n).stat().st_size for n in outputs.entries(output))
     if not count:
         raise ValueError("the clean build left no outputs")
@@ -190,7 +195,8 @@ def check(family, source, engine, sha, output, restored=None, full=False, say=pr
         notes.append(f"{both} of {mine} results were already saved by an earlier build of main, with identical files.")
     if full:
         start = restored if has_saved else output
-        reused = run("From main's outputs" if has_saved else "From the clean build's outputs", source, sha, start=start)
+        # From the whole checkout: what the clean benchmark build deleted first must not matter to the APK.
+        reused = run("From main's outputs" if has_saved else "From the clean build's outputs", source, sha, start=start, whole=True)
         slowest = sorted((s for s in reused.steps if s["why"] != RESTORED), key=lambda s: -s["seconds"])[:8]
         same_app = {"androidApp": clean.apks["androidApp"]}
         same(Built(0, [], same_app), reused, "same commit")
@@ -218,7 +224,10 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--restored", type=Path)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--apk", type=Path)
     args = parser.parse_args(argv)
+    if args.apk and args.family != "benchmarkRelease":
+        parser.error("--apk needs the benchmarkRelease family")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
 
     def say(text):
@@ -229,8 +238,8 @@ def main(argv=None):
 
     try:
         check(args.family, Path.cwd().resolve(), args.engine.resolve(strict=True), args.sha, args.output, args.restored,
-              args.full, say)
-    except (Mismatch, ValueError, OSError, subprocess.CalledProcessError, startup.StageError) as error:
+              args.full, args.apk, say)
+    except (Mismatch, ValueError, OSError, subprocess.CalledProcessError, benchmark.StageError) as error:
         print(f"::error::Tandoor outputs, {args.family}: {str(error).splitlines()[0]}", flush=True)
         print(error, file=sys.stderr)
         return 1

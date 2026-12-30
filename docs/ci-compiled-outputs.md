@@ -39,11 +39,33 @@ there when the pull request already passed on the same tree. The cold launch gat
 `tandoor-outputs.yml` runs on pushes to `main` that can change the app, every night, and by hand. Each run
 builds with an empty store and saves only its own results, so nothing passes from entry to entry.
 
+### The base of cold launches
+
+The `benchmarkRelease` run also saves its APK, for the [cold launch check](webrtc-live.md) to compare with. Every
+build there comes from `tandoor_startup_build.py`, so this is the APK that check would have built itself, inspected in
+the same way. The key holds everything it is made from, and only an exact match is used.
+
+Before, that check alone saved it, at the end of its job on `main`. All 24 lookups on 2026-12-30 missed:
+
+| Lookups | Why | Now |
+|---:|---|---|
+| 10 | The change brought its own Tandoor engine, 4 of them with other build scripts too | Can't be saved before. One build if the app is the same, else the second reuses steps of the first |
+| 7 | The change edited the build scripts | Only the scripts that decide how an APK is built count |
+| 4 | A newer merge had cancelled `main`'s run, or was about to | This workflow isn't cancelled. Of the merges that wait, the newest runs |
+| 2 | `main`'s run for that commit was still going | Still possible for the 7 minutes or so (estimated) that this workflow takes |
+| 1 | The base was a commit of another branch | Found if `main` has built the same app |
+
+The JDK, the SDK packages and the runner image never differed. In 20 of the 24 the two sides are the same app by
+today's rules, so one build or none is enough. In 3 they aren't, and one commit is no longer at hand. All four runs of
+#540 built two only because a journey that records profiles had changed.
+
 A build may save at most 2 GB before compression. On every push to `main` and once a day,
-[`cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml) keeps the two newest entries per family.
-GitHub allows 10 GB for all caches together, and 7.7 GB was in use on 2026-12-30. Of that, 4.9 GB were two
-pull requests' copies of the API 34 emulator. If the limit is reached, GitHub drops the caches unused for
-longest, and a job without an entry only takes longer.
+[`cache-cleanup.yml`](../.github/workflows/cache-cleanup.yml) keeps the two newest entries per family
+and the six newest startup APKs (68 MB each).
+GitHub allows 10 GB for all caches together. On 2026-12-30 they reached 10.6 GB, 7.2 GB of it three pull
+requests' copies of the API 34 emulator. Those are no longer kept: restoring one took 18 to 40 s, and making
+one takes 44 to 59 s. If the limit is reached, GitHub drops the caches unused for longest, and a job without
+an entry only takes longer.
 
 ## Why this can be trusted
 
@@ -54,8 +76,9 @@ longest, and a job without an entry only takes longer.
 - The engine checks each entry's checksums, key and paths. That finds damage, not a dishonest author.
 - Every run on `main` compares each result it shares with the previous entry. The nightly run also builds
   the app from the saved outputs, once unchanged and once with an edit in `:shared`. Both APKs must be
-  identical to clean ones.
-- Any failure of that workflow on `main` deletes all entries and opens an issue. It can be a real
+  identical to clean ones. The unchanged one is built from the whole checkout, so it also proves that what the startup
+  key leaves out doesn't matter to the APK.
+- Any failure of that workflow on `main` deletes all entries and saved startup APKs, and opens an issue. It can be a real
   difference, or just a failed build or download.
 
 What remains: `pr-autopilot.yml` and `dependency-updates.yml` have `workflow_run` jobs that handle pull

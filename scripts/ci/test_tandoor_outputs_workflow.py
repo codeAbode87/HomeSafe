@@ -3,6 +3,8 @@ from pathlib import Path
 import re
 import unittest
 
+from scripts.ci import tandoor_startup_key
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = (ROOT / ".github/actions/tandoor-outputs/action.yml").read_text()
@@ -93,7 +95,11 @@ class Seeding(unittest.TestCase):
 
     def test_saves_last_and_only_after_the_comparison(self):
         steps = re.split(r"\n      - ", JOBS[SEED])
-        self.assertIn("mode: save,", steps[-1])
+        self.assertIn("mode: save,", steps.pop())
+        # Before it, the startup APK is named and saved (Base, below).
+        self.assertIn("actions/cache/save@", steps[-1])
+        self.assertIn("id: startup\n", steps[-2])
+        steps = [*steps[:-2], JOBS[SEED].rsplit("\n      - ", 1)[1]]
         self.assertIn("if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", steps[-1])
         self.assertIn("scripts.ci.tandoor_outputs_check", steps[-2])
         self.assertNotIn("continue-on-error", JOBS[SEED])
@@ -102,6 +108,52 @@ class Seeding(unittest.TestCase):
         job = JOBS["tandoor-outputs.yml", "distrust"]
         self.assertIn("if: failure() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", job)
         self.assertIn("output_caches.py --all\n", job)
+
+
+class Base(unittest.TestCase):
+    """The APK main saves here must be the one startup-perf would build, under the name it looks for."""
+    SEED = JOBS[SEED]
+    USER = JOBS["ci.yml", "startup-perf"]
+
+    def test_both_jobs_use_the_same_tools_and_name(self):
+        packages, = re.findall(r"SDK_PACKAGES: (platforms;.+)", self.USER)
+        self.assertIn(f"- family: benchmarkRelease\n            packages: {packages}\n", self.SEED)
+        self.assertIn("SDK_PACKAGES: ${{ matrix.packages }}\n", self.SEED)
+        for pattern in (r"ENGINE_SHA: (\w{40})", r"java-version: (.+)", r"distribution: (.+)", r'run: (IMAGE="\S+ python3 -I -B \S+)'):
+            seed, user = ({*re.findall(pattern, job)} for job in (self.SEED, self.USER))
+            self.assertEqual((seed, len(seed)), (user, 1), pattern)
+        # GitHub finds an entry only under the path it was saved from.
+        for job in (self.SEED, self.USER):
+            self.assertEqual({*re.findall(r"path: (.*startup-saved.*)", job)}, {"${{ runner.temp }}/startup-saved"})
+        self.assertIn('--apk "$RUNNER_TEMP/startup-saved/head.apk"', self.SEED)
+        self.assertIn('--saved-base "$RUNNER_TEMP/startup-saved/head.apk"', self.USER)
+
+    def test_only_main_saves_it(self):
+        save, = [step for step in re.split(r"\n      - ", self.SEED) if "actions/cache/save@" in step]
+        self.assertIn("steps.startup.outputs.head-key != '' && github.ref == 'refs/heads/main' &&\n          (github.event_name == "
+                      "'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')\n", save)
+        savers = [job for job, text in JOBS.items() if re.search(r"actions/cache(/save)?@[^\n]*(?:\n(?! +- ).*)*startup-saved", text)
+                  and "actions/cache/save@" in text]
+        self.assertEqual({*savers}, {SEED, ("ci.yml", "startup-perf")})
+
+    def test_every_part_of_the_name_starts_a_run_and_no_merge_cancels_one(self):
+        text = Seeding.TEXT
+        push = text.split("  push:\n", 1)[1].split("  schedule:\n", 1)[0]
+        paths = re.findall(r"(?m)^      - '?([^'\n]+)", push)
+
+        def starts(file):
+            found = False
+            for pattern in paths:
+                glob = re.escape(pattern.lstrip("!")).replace(r"\*\*/", "(.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+                if re.fullmatch(glob, file):
+                    found = not pattern.startswith("!")
+            return found
+        for name in (*tandoor_startup_key.BUILDER, "tandoor_startup_key.py", "startup-build.sh"):
+            self.assertTrue(starts("scripts/ci/" + name), name)
+        for name in ("tandoor.version", "tandoor.lock", "shared/src/commonMain/kotlin/A.kt", ".github/workflows/tandoor-outputs.yml"):
+            self.assertTrue(starts(name), name)
+        self.assertFalse(starts("docs/a.md"))
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
 
 
 if __name__ == "__main__":

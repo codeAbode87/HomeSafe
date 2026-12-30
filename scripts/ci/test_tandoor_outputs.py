@@ -1,5 +1,5 @@
 """Compiled outputs that cross CI runs: what is carried, how it is checked, and what is deleted."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -87,7 +87,7 @@ class Carrying(Scratch):
 class Checking(Scratch):
     def setUp(self):
         super().setUp()
-        self.builds, self.said = [], []
+        self.builds, self.whole, self.said = [], [], []
         self.wrong = lambda number, start: False
         self.earlier = self.root / "earlier"
         patches = (patch.dict(checks.BUILD, debug=self.build), patch.object(checks, "edit", return_value="edited"),
@@ -96,9 +96,11 @@ class Checking(Scratch):
             item.start()
             self.addCleanup(item.stop)
 
-    def build(self, source, sha, work, store, engine, everything):
+    def build(self, source, sha, work, store, engine, everything, whole):
         restored = any(outputs.entries(store / "actions"))
         self.builds.append((sha, restored, everything))
+        self.whole.append(whole)
+        (work / "head.apk").write_text(sha)
         if not restored:
             self.entry(store / "actions", "a")
         apk = sha + ("!" if self.wrong(len(self.builds), restored) else "")
@@ -120,8 +122,20 @@ class Checking(Scratch):
         self.check(restored=self.earlier, full=True)
         self.assertEqual(self.builds, [("main", False, True), ("main", True, False), ("edited", False, False),
                                        ("edited", True, False)])
+        # One build keeps what the fingerprint leaves out, and must make the same APK.
+        self.assertEqual(self.whole, [False, True, False, False])
         self.assertIn("| From main's outputs | 1 | 2 of 2 |", self.said)
         self.assertIn("| The same edit, from those outputs | 1 | 1 of 2 |", self.said)
+
+    def test_the_kept_apk_is_the_checked_clean_one(self):
+        kept = self.root / "startup-saved.apk"
+        with self.assertRaisesRegex(ValueError, "not the one"):
+            self.check(apk=kept)
+        with patch.object(checks, "sha256", return_value="main"), TemporaryDirectory(dir=self.root) as folder:
+            checks.check("debug", self.root, self.root, "main", Path(folder) / "output", full=True, apk=kept, say=self.said.append)
+        self.assertEqual(kept.read_text(), "main")
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            checks.main(["--family", "debug", "--engine", ".", "--sha", "a", "--output", "b", "--apk", "c"])
 
     def test_without_an_earlier_entry_the_clean_outputs_are_tried(self):
         self.check(restored=self.earlier, full=True)
@@ -170,14 +184,19 @@ class Deleting(unittest.TestCase):
                    created_at=f"2026-12-{day:02}T00:00:00Z")
               for i, (family, day) in enumerate([("debug", 3), ("debug", 1), ("benchmarkRelease", 1), ("debug", 4)])]
 
-    def run_with(self, keep, failing=()):
+    APKS = [dict(id=100 + i, key=f"startup-apk-v{version}-{i}", size_in_bytes=10**8, created_at=f"2026-12-{day:02}T00:00:00Z")
+            for i, (version, day) in enumerate([(2, 1), (3, 9), (3, 8), (3, 7), (3, 6), (3, 5), (3, 4), (1, 2)])]
+
+    def run_with(self, everything, failing=()):
         deleted = []
 
         def api(*args):
             if args[0] == "--paginate":
-                self.assertIn("&ref=refs/heads/main&key=homesafe-tandoor-outputs-", args[1])
-                others = [dict(self.CACHES[0], id=9, key="startup-apk-v2-1")]
-                return "".join(json.dumps(cache) + "\n" for cache in self.CACHES + others)
+                prefix = args[1].split("&ref=refs/heads/main&key=")[1]
+                self.assertIn(prefix, ("homesafe-tandoor-outputs-", "startup-apk-"))
+                others = [dict(self.CACHES[0], id=9, key="homesafe-tandoor-files-v1-Linux")]
+                return "".join(json.dumps(cache) + "\n" for cache in
+                               [c for c in self.CACHES + self.APKS if c["key"].startswith(prefix)] + others)
             self.assertEqual(args[:2], ("--method", "DELETE"))
             number = int(args[2].rsplit("/", 1)[1])
             if number in failing:
@@ -186,13 +205,14 @@ class Deleting(unittest.TestCase):
             return ""
 
         with patch.object(cleanup, "api", api), redirect_stdout(io.StringIO()):
-            return deleted, cleanup.main("owner/repo", keep)
+            return deleted, cleanup.main("owner/repo", everything)
 
-    def test_keeps_the_two_newest_of_each_family(self):
-        self.assertEqual(self.run_with(cleanup.KEEP), ([1], 0))
+    def test_keeps_the_two_newest_of_each_family_and_six_startup_apks(self):
+        self.assertEqual(self.run_with(False), ([1, 107, 100], 0))
 
     def test_distrust_deletes_every_output_and_nothing_else(self):
-        self.assertEqual(self.run_with(0, failing={0}), ([3, 1, 2], 1))
+        deleted, failed = self.run_with(True, failing={0})
+        self.assertEqual((sorted(deleted), failed), ([1, 2, 3, *range(100, 108)], 1))
 
 
 if __name__ == "__main__":
