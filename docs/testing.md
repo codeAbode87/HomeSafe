@@ -227,8 +227,11 @@ Docker on an Apple silicon Mac, a runner image and an app built for the simulato
 ```bash
 ./gradlew :app:linkAllDebugTestIosSimulatorArm64 :fake-frigate:installDist
 scripts/ci/ios_on_linux.py apksim-ios-linux --tests app/build/bin/iosSimulatorArm64/allDebugTest \
-  --app path/to/HomeSafe.app --out build/ios-on-linux
+  --app path/to/HomeSafe.app --out build/ios-on-linux --parts 4
 ```
+
+`--parts` is how many test processes run at once. Without it there is one for each of the Mac's processors, which is too
+much for Docker's virtual machine when that has less: it kills some of them, and their tests are listed as "never ran".
 
 The Activity `runComposeUiTest` hosts every UI test and journey in is declared in
 `shared/src/androidDeviceTest/AndroidManifest.xml` with the same `configChanges` as `MainActivity`, so a change to the
