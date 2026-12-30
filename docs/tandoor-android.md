@@ -85,6 +85,8 @@ those with its own, so a part that was skipped or lost blocks the merge.
 The required Compose stability gate builds the debug APK with the stability
 analyzer in the compiler. `ci-green` also requires the
 [same compiled classes](tandoor-stability.md) as the native build without it.
+On a pull request the analyzer runs only in the modules the change can affect.
+The others use the [reports `main` saved](tandoor-stability.md#reports-from-main).
 
 ## Cold-launch benchmark model
 

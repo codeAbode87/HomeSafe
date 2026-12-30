@@ -6,8 +6,9 @@
         [--apk FILE]       keep the clean benchmarkRelease APK, for main to save as the cold launch comparison's base
 
 Run it from the checkout (.github/workflows/tandoor-outputs.yml). --output receives this build's own entries, for main to
-save. Every build has its own clone and an empty store, downloads included, as each CI job does. It holds no
-credentials, so a failed build may show its errors.
+save. For the debug family it also receives the Compose stability reports of the same commit (tandoor_stability_reuse.py).
+Every build has its own clone and an empty store, downloads included, as each CI job does. It holds no credentials, so a
+failed build may show its errors.
 """
 import argparse
 from collections import Counter
@@ -24,6 +25,8 @@ import time
 from scripts.ci import tandoor_device_apks as device
 from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_previews as previews
+from scripts.ci import tandoor_stability_native as stability
+from scripts.ci import tandoor_stability_reuse as reuse
 from scripts.ci import tandoor_startup as startup
 from scripts.ci import tandoor_startup_build as benchmark
 from scripts.ci.tandoor_startup_inputs import fingerprint
@@ -31,6 +34,11 @@ from scripts.ci.tandoor_startup_inputs import fingerprint
 RESTORED = "restored from the action cache"
 # Every other module compiles against this one, so an edit in it is a demanding case.
 EDITED = "shared/src/commonMain/kotlin"
+ADDED = "private fun outputsCheckEdit(value: Int): Int = value * 31"
+# For the stability reports the edit is in a module that only :app uses, and it is something the analyzer reports.
+ANALYZED = "features/finance"
+COMPOSABLE = """@androidx.compose.runtime.Composable
+internal fun OutputsCheckEdit(values: MutableList<Int>): Int = values.size"""
 
 
 # R8's log of why it kept each resource. When several references keep one, its threads decide which is named, so two
@@ -59,8 +67,8 @@ def sha256(path):
 
 
 class Built:
-    def __init__(self, seconds, steps, apks):
-        self.seconds, self.steps, self.apks = seconds, steps, apks
+    def __init__(self, seconds, steps, apks, classes=None):
+        self.seconds, self.steps, self.apks, self.classes = seconds, steps, apks, classes
 
     @property
     def restored(self):
@@ -76,9 +84,7 @@ def tandoor(project, env, *args):
     return report
 
 
-def build_debug(source, sha, work, store, engine, everything, whole):
-    """The app alone, as the previews need it, or also what device and host tests compile."""
-    project = clone(source, sha, work / "app")
+def environment(work, store, engine):
     env = {key: os.environ[key] for key in ("PATH", "JAVA_HOME", "ANDROID_HOME", "RUNNER_OS") if key in os.environ}
     env["PATH"] = str(engine / "engine/target/release") + os.pathsep + env["PATH"]
     for name, key in (("home", "HOME"), ("tmp", "TMPDIR"), ("gradle", "GRADLE_USER_HOME")):
@@ -87,10 +93,18 @@ def build_debug(source, sha, work, store, engine, everything, whole):
     env.update(TANDOOR_STORE=str(store), TANDOOR_CACHE="on", TANDOOR_STRICT_IMPORT="1", TANDOOR_CMDLINE_TOOLS="24.0",
                TANDOOR_THREADS="4", TANDOOR_HEAP="6g",
                JAVA_TOOL_OPTIONS=f'-Duser.home="{work / "home"}" -Djava.io.tmpdir="{work / "tmp"}"')
+    return env
+
+
+def build_debug(source, sha, work, store, engine, everything, whole):
+    """The app alone, as the previews need it, or also what device and host tests compile."""
+    project = clone(source, sha, work / "app")
+    env = environment(work, store, engine)
     started = time.monotonic()
     report = tandoor(project, env, "build", ":androidApp")
     seconds = time.monotonic() - started
     apks = {"androidApp": sha256(device.apk(project, report, "apk", "androidApp"))}
+    classes = reuse.fingerprints(project)
     if everything:
         modules = device.suites(project, (project / "tandoor.lock").read_text())
         reports = tandoor(project, env, "device-test", *(":" + name for name in modules), "--assemble-only")
@@ -100,7 +114,7 @@ def build_debug(source, sha, work, store, engine, everything, whole):
         tandoor(project, env, "prepare-axiom", "--output", str(work / "classpaths.tsv"))
     if git(project, "status", "--porcelain", "--", "tandoor.lock", "*.xdl"):
         raise ValueError("the build changed the locked model")
-    return Built(seconds, report["steps"], apks)
+    return Built(seconds, report["steps"], apks, classes)
 
 
 def build_benchmark(source, sha, work, store, engine, everything, whole):
@@ -130,14 +144,82 @@ def build_benchmark(source, sha, work, store, engine, everything, whole):
 BUILD = {"debug": build_debug, "benchmarkRelease": build_benchmark}
 
 
-def edit(source, sha, project):
-    """A commit that adds one private function to a file of :shared."""
+def edit(source, sha, project, folder=EDITED, added=ADDED):
+    """A commit that adds one function to a file of this folder."""
     clone(source, sha, project)
-    file = min((project / EDITED).rglob("*.kt"))
+    file = min((project / folder).rglob("*.kt"))
     with file.open("a") as out:
-        out.write("\nprivate fun outputsCheckEdit(value: Int): Int = value * 31\n")
+        out.write(f"\n{added}\n")
     git(project, "commit", "--quiet", "--all", "--message", "edit")
     return git(project, "rev-parse", "HEAD")
+
+
+def analyze(source, sha, engine, start, saved=None):
+    """Seconds, class files, reports and analyzed modules of a build with the stability analyzer that starts from `start`."""
+    with TemporaryDirectory(prefix="outputs-") as scratch:
+        work = Path(scratch).resolve()
+        store = work / "store"
+        outputs.transfer(start, store / "actions")
+        env = environment(work, store, engine)
+        # As the stability gate has it, which forces this only where it adds the services.
+        del env["TANDOOR_STRICT_IMPORT"]
+        compiler = stability.artifact(work, "compose-stability-compiler")
+        started = time.monotonic()
+        (work / "analysis").mkdir()
+        made = stability.analyze(work / "analysis", sha, env, compiler, root=source, saved=saved)
+        seconds = time.monotonic() - started
+        reports = {module: (made.reports / module / "stability-info.json").read_bytes() for module in stability.gate.MODULES}
+        return seconds, reuse.fingerprints(made.checkout), reports, made
+
+
+def save_reports(source, sha, engine, output, classes, earlier, full, say):
+    """Put the analyzer's reports of this commit beside its outputs. Returns what to say about them.
+
+    They are only for builds with the same class files, so the analyzer must have left those of the clean build alone.
+    """
+    def write(target, reports, compiled):
+        with TemporaryDirectory(prefix="reports-") as scratch:
+            for module, data in reports.items():
+                path = Path(scratch) / module / "stability-info.json"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            reuse.record(target, source, compiled, Path(scratch))
+
+    def row(name, seconds, made):
+        say(f"| {name} | {seconds:.0f} | {len(made.modules)} of {len(reports)} modules analyzed |")
+
+    seconds, compiled, reports, made = analyze(source, sha, engine, output)
+    row("With the stability analyzer, from the clean build's outputs", seconds, made)
+    if compiled != classes:
+        changed = ", ".join(sorted(name for name in classes if compiled.get(name) != classes[name]))
+        print(f"::warning::The stability analyzer changed classes of {changed}, so its reports aren't saved", flush=True)
+        return "No stability reports are saved: the analyzer changed classes."
+    try:
+        sources, before, saved = reuse.load(earlier / reuse.FOLDER)
+    except (AttributeError, TypeError, ValueError):
+        sources, before, saved = {}, {}, {}
+    now, uses = reuse.sources(source), reuse.models(source)
+    same = [module for module in saved if sources[module] == now[module]
+            and all(before.get(used) == compiled[used] for used in reuse.closure(uses, module))]
+    if wrong := [module for module in same if saved[module] != reports[module]]:
+        raise Mismatch("saved stability reports differ from a clean build's: " + ", ".join(wrong))
+    target = output / reuse.FOLDER
+    write(target, reports, compiled)
+    if full:
+        with TemporaryDirectory(prefix="outputs-edit-") as scratch:
+            tree = Path(scratch).resolve() / "app"
+            commit = edit(source, sha, tree, ANALYZED + "/src/commonMain/kotlin", COMPOSABLE)
+            seconds, whole, expected, made = analyze(tree, commit, engine, output)
+            row(f"One edit in {ANALYZED}, with the analyzer", seconds, made)
+            seconds, part, found, made = analyze(tree, commit, engine, output, target)
+            row("The same edit, with the saved reports", seconds, made)
+        if made.modules != ("app", ANALYZED):
+            raise ValueError("unexpected modules were analyzed: " + ", ".join(made.modules))
+        if (whole, expected) != (part, found):
+            raise Mismatch("stability reports made with the saved ones differ from those of a full analysis")
+        if found[ANALYZED] == reports[ANALYZED]:
+            raise ValueError("the edit is not in its report, so nothing was compared")
+    return f"{len(reports)} stability reports, {len(same)} of them already saved by an earlier build of main, with identical contents."
 
 
 def contents(actions, result):
@@ -238,6 +320,8 @@ def check(family, source, engine, sha, output, restored=None, full=False, apk=No
     if has_saved:
         both, mine = compare(output, restored)
         notes.append(f"{both} of {mine} results were already saved by an earlier build of main, with identical files.")
+    if family == "debug":
+        notes.append(save_reports(source, sha, engine, output, clean.classes, restored, full, say))
     if full:
         start = restored if has_saved else output
         # From the whole checkout: what the clean benchmark build deleted first must not matter to the APK.

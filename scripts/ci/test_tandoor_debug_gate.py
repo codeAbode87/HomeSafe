@@ -144,17 +144,49 @@ if test -e "$HOME/fail"; then exit 1; fi
         self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
         home = self.temp / "home"
         home.mkdir()
-        for success in (True, False):
+        for success, restored in ((True, ""), (True, "false"), (True, "true"), (False, "true")):
             if not success:
                 (home / "fail").touch()
-            self.shell("Build the stability reports and the debug APK", success=success,
-                       PRIVATE_ENV="private-content", GOOGLE_SERVICES_JSON=self.encoded)
+            self.shell("Build the stability reports and the debug APK", success=success, RESTORED=restored,
+                       OUTPUTS="/main outputs", PRIVATE_ENV="private-content", GOOGLE_SERVICES_JSON=self.encoded)
             args = (home / "args").read_text().splitlines()
-            self.assertEqual(len(args), 11)
-            self.assertEqual(dict(zip(args[3::2], args[4::2])), {
+            expected = {
                 "--sha": self.env["GITHUB_SHA"], "--jars": str(self.temp / "jars"), "--output": str(self.delivery),
-                "--services-root": str(self.temp / "debug-services"),
-            })
+                "--services-root": str(self.temp / "debug-services"), "--times": str(self.temp / "stability-times.txt"),
+            }
+            if restored == "true":
+                expected["--outputs"] = "/main outputs"
+            self.assertEqual(len(args), 3 + 2 * len(expected))
+            self.assertEqual(dict(zip(args[3::2], args[4::2])), expected)
+
+    def test_tools_are_tested_while_the_sdk_installs_and_either_failure_counts(self):
+        name = "Pin the analyzer and comparison tools and test the gate, and install the Android SDK"
+        tools = self.root / "tools"
+        (self.root / "tandoor/engine").mkdir(parents=True)
+        tools.mkdir()
+        python = tools / "python3"
+        python.write_text("""#!/bin/bash
+if [[ "$1" == tests/install_sdk.py ]]; then
+  test "$(basename "$PWD")" = engine && printf '%s\\n' "$@" > "$RUNNER_TEMP/packages"
+  echo installer; test ! -e "$RUNNER_TEMP/no-sdk"; exit
+fi
+if [[ "$*" == *unittest* ]]; then test ! -e "$RUNNER_TEMP/no-tests"; fi
+""")
+        python.chmod(0o700)
+        self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
+        self.shell(name)
+        self.assertEqual((self.temp / "packages").read_text().splitlines()[1:],
+                         ["platforms;android-37.0", "platforms;android-36", "build-tools;36.0.0", "cmdline-tools;24.0"])
+        for failure in ("no-sdk", "no-tests"):
+            (self.temp / failure).touch()
+            self.shell(name, success=False)
+            (self.temp / failure).unlink()
+
+    def test_times_are_shown_after_a_failure_too(self):
+        self.assertIn("if: always()\n", step("Show where the time went"))
+        self.shell("Show where the time went")
+        (self.temp / "stability-times.txt").write_text("clone: 1.0 s\n")
+        self.shell("Show where the time went")
 
     def test_only_complete_exports_are_accepted(self):
         def check(expected, build="failure"):
@@ -221,6 +253,7 @@ if test -e "$HOME/fail"; then exit 1; fi
         self.assertIn("set -o noclobber", decode)
         self.assertNotIn("set -x", decode)
         build = "Build the stability reports and the debug APK"
+        self.assertLess(gate.index("./app/.github/actions/tandoor-outputs"), gate.index("Prepare private debug inputs"))
         self.assertLess(gate.index("Decode trusted debug services"), gate.index(build))
         self.assertLess(gate.index(build), gate.index("Remove private debug inputs"))
         self.assertLess(gate.index("Remove private debug inputs"), gate.index("Check verified exports"))

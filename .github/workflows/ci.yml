@@ -71,10 +71,13 @@ jobs:
           test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
 
-      - name: Pin the analyzer and comparison tools and test the gate
+      # The SDK installs meanwhile. The wait below reports its failure.
+      - name: Pin the analyzer and comparison tools and test the gate, and install the Android SDK
         working-directory: app
         run: |
           set -euo pipefail
+          (cd ../tandoor/engine && exec python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' \
+            'build-tools;36.0.0' 'cmdline-tools;24.0') > "$RUNNER_TEMP/sdk.log" 2>&1 & sdk=$!
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
           import os
           from pathlib import Path
@@ -89,13 +92,16 @@ jobs:
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes \
+            scripts.ci.test_tandoor_stability_reuse \
             scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_debug_gate
+          wait "$sdk" || { cat "$RUNNER_TEMP/sdk.log"; exit 1; }
 
-      - name: Prepare pinned Tandoor and Android tooling
-        working-directory: tandoor/engine
-        run: |
-          set -euo pipefail
-          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+      # On a pull request, main's compiled outputs and the stability reports made with them. On main this does nothing,
+      # so everything is compiled and analyzed there. It is before any service arrives, and this job saves nothing.
+      # See docs/ci-compiled-outputs.md.
+      - uses: ./app/.github/actions/tandoor-outputs
+        id: outputs
+        with: { mode: restore, family: debug, engine: 'tandoor' }
 
       - name: Require a fresh export directory
         run: |
@@ -130,15 +136,21 @@ jobs:
       - name: Build the stability reports and the debug APK
         id: build
         working-directory: app
+        env:
+          RESTORED: ${{ steps.outputs.outputs.restored }}
+          OUTPUTS: ${{ steps.outputs.outputs.path }}
         run: |
           set -euo pipefail
+          options=()
+          if [[ "$RESTORED" == true ]]; then options=(--outputs "$OUTPUTS"); fi
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
             python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
-              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" \
+              --times "$RUNNER_TEMP/stability-times.txt" ${options[@]+"${options[@]}"} >/dev/null 2>&1 || {
                 echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
                 exit 1
               }
@@ -148,6 +160,11 @@ jobs:
         if: always()
         run: |
           rm -rf -- "${RUNNER_TEMP:?}/debug-services"
+
+      # The build itself says nothing, because of the services. This has seconds and step names from before they arrive.
+      - name: Show where the time went
+        if: always()
+        run: if [[ -f "$RUNNER_TEMP/stability-times.txt" ]]; then cat "$RUNNER_TEMP/stability-times.txt"; fi
 
       # The reports are exported before the APK, and both before the comparison, so what a failed
       # build did finish remains reviewable. A successful one must have exported everything.

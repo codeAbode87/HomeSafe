@@ -1,5 +1,6 @@
 """Generate Android stability reports in an isolated copy of a pinned HomeSafe commit."""
 import argparse
+from collections import namedtuple
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import json
@@ -14,11 +15,13 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_stability as gate
 from scripts.ci.tandoor_preview import FORBIDDEN_CHECKOUT_ENTRIES
 from scripts.ci.tandoor_services_mode import classify, stage
 from scripts.ci import tandoor_stability_artifacts as artifacts
 from scripts.ci import tandoor_stability_classes as classes
+from scripts.ci import tandoor_stability_reuse as reuse
 
 PLUGIN = "com.skydoves.compose.stability.compiler"
 # Analyze @Composable function types before Compose rewrites them to regular
@@ -62,13 +65,13 @@ def artifact(directory, name):
     return path
 
 
-def overlay(root, reports, compiler):
+def overlay(root, reports, compiler, modules=gate.MODULES):
     if root.resolve() == gate.ROOT or not reports.is_absolute():
         raise ValueError("expected a disposable checkout and absolute report path")
     anchor = '  compose { stabilityFiles ["compose_stability_config.conf"] }'
     kotlin = '  kotlin { compilerArguments ["-Xexpect-actual-classes"] }'
     ordered = f'  kotlin {{ compilerArguments ["-Xexpect-actual-classes", "{ORDER}"] }}'
-    for module in gate.MODULES:
+    for module in modules:
         model = root / module / "tandoor.xdl"
         if model.resolve() != root.resolve() / module / model.name:
             raise ValueError(f"redirected model {model}")
@@ -87,8 +90,8 @@ def overlay(root, reports, compiler):
         model.write_text(text.replace(kotlin, ordered).replace(anchor, anchor + "\n" + plugin))
 
 
-def verify_lock(original, updated):
-    modules = {":" + Path(module).name for module in gate.MODULES}
+def verify_lock(original, updated, modules=gate.MODULES):
+    modules = {":" + Path(module).name for module in modules}
     for name in modules:
         pin = f"\n[plugin {name} {PLUGIN}]\n{COMPILER}\n"
         if updated.count(pin) != 1:
@@ -141,34 +144,33 @@ def payload(apk):
     return entries
 
 
-def build(checkout, env, expected_lock, *, instrumented, output=None, reports_only=False):
-    # :app depends on all eleven modules with baselines. deliver() builds the APK from them afterwards.
-    if reports_only and (not instrumented or output is not None):
-        raise ValueError("cannot deliver a reports-only build")
-    module = ":app" if reports_only else ":androidApp"
+def tandoor(checkout, env, expected_lock):
+    """Build the locked debug app and return its APK and Tandoor's report."""
     apk = checkout / artifacts.APK
-    if not instrumented:
-        if os.path.lexists(apk):
-            raise ValueError("pre-existing debug APK")
-        env = dict(env, TANDOOR_STRICT_IMPORT="1")
+    if os.path.lexists(apk):
+        raise ValueError("pre-existing debug APK")
     result = subprocess.run(
-        ["tandoor", "build", module, "--variant", "debug", "--locked", "--once", "--json"],
+        ["tandoor", "build", ":androidApp", "--variant", "debug", "--locked", "--once", "--json"],
         cwd=checkout, env=env, stdout=subprocess.PIPE, check=True,
     )
     lock = checkout / "tandoor.lock"
     if lock.is_symlink() or lock.read_bytes() != expected_lock:
         raise ValueError("lock changed during build")
     report = json.loads(result.stdout)
-    if report["ok"] is not True or (not instrumented and report.get("signed") is not True):
+    if report["ok"] is not True or report.get("signed") is not True:
         raise ValueError("debug build failed")
-    if reports_only:
-        # gate.inputs checks the exact set of fresh reports before export.
-        return None
-    if instrumented:
-        print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
     if (checkout / report["apk"] != apk or apk.resolve(strict=True) != apk
             or not apk.is_file() or apk.stat().st_nlink != 1):
         raise ValueError("unexpected debug APK path")
+    return apk, report
+
+
+def build(checkout, env, expected_lock, *, instrumented, output=None):
+    if not instrumented:
+        env = dict(env, TANDOOR_STRICT_IMPORT="1")
+    apk, _ = tandoor(checkout, env, expected_lock)
+    if instrumented:
+        print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
     entries = payload(apk)
     if output is not None and not instrumented:
         artifacts.export_apk(checkout, apk, output, env)
@@ -185,13 +187,14 @@ def prepare_output(path):
     return output
 
 
-def checked_clone(checkout, sha):
-    clone(gate.ROOT, checkout, sha)
+def checked_clone(checkout, sha, root=None):
+    root = root or gate.ROOT
+    clone(root, checkout, sha)
     if (any(os.path.lexists(checkout / name) for name in FORBIDDEN_CHECKOUT_ENTRIES)
             or any(checkout.rglob("google-services.json"))):
         raise ValueError("unexpected tracked credentials or local configuration")
     lock = checkout / "tandoor.lock"
-    if lock.is_symlink() or lock.read_bytes() != (gate.ROOT / "tandoor.lock").read_bytes():
+    if lock.is_symlink() or lock.read_bytes() != (root / "tandoor.lock").read_bytes():
         raise ValueError("unexpected original lock")
     return lock
 
@@ -207,46 +210,104 @@ def tracked_lock(lock):
 PAYLOAD_CHANGED, BYTES_CHANGED = 3, 4
 
 
-def instrument(checkout, lock, original, env, scratch, compiler):
-    """Add the analyzer to a clean checkout. Return its lock, the report folder and a fresh marker."""
-    reports = scratch / "reports"
+class Times:
+    """Seconds of each phase, for the log. Holds fixed words, numbers and step names of builds without services."""
+    def __init__(self):
+        self.lines = []
+
+    @contextmanager
+    def phase(self, name):
+        started = time.monotonic()
+        try:
+            yield
+        finally:
+            self.lines.append(f"{name}: {time.monotonic() - started:.1f} s")
+
+    def steps(self, steps):
+        restored = sum(step["why"] == reuse.RESTORED for step in steps)
+        slowest = sorted((step for step in steps if step["why"] != reuse.RESTORED), key=lambda step: -step["seconds"])[:12]
+        self.lines += [f"  {restored} of {len(steps)} steps restored. Slowest of the others:",
+                       *(f"  {step['seconds']:6.1f} s from {step['start']:6.1f} s  {re.sub(r'[^ -~]', '?', step['step'])[:100]}"
+                         for step in slowest)]
+
+
+def instrument(checkout, lock, original, env, folder, compiler, modules=gate.MODULES):
+    """Add the analyzer to these modules of a clean checkout. Return its lock, the report folder and a fresh marker."""
+    reports = folder / "reports"
     reports.mkdir()
-    overlay(checkout, reports, compiler)
-    subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
-                   check=True, cwd=checkout, env=env)
+    if modules:
+        overlay(checkout, reports, compiler, modules)
+        subprocess.run(["tandoor", "lock", ":androidApp", "--variant", "debug"],
+                       check=True, cwd=checkout, env=env)
     locked = lock.read_bytes()
-    verify_lock(original.decode(), locked.decode())
+    verify_lock(original.decode(), locked.decode(), modules)
     marker = reports / "started"
     marker.touch(exist_ok=False)
     return locked, reports, marker
 
 
-def deliver(args, scratch, env, output, compiler):
-    """Compile once for both the reports and the debug APK, without showing the analyzer the services.
+Analysis = namedtuple("Analysis", "checkout lock reports rows modules")
 
-    The library build runs the analyzer in every module it covers. The services arrive after it, and
-    the app build then reuses those modules, so no third-party plugin runs next to them.
+
+def analyze(folder, sha, env, compiler, *, root=None, saved=None, times=None):
+    """Compile the whole debug app without services, with the analyzer in every module that needs new reports.
+
+    It builds the app and not just its libraries, so that external libraries become dex while Kotlin compiles. That APK
+    is deleted. `saved` holds reports main made with the outputs in the store (tandoor_stability_reuse.py).
     """
-    with tempfile.TemporaryDirectory(dir=scratch) as folder:
-        checkout = Path(folder) / "app"
-        lock = checked_clone(checkout, args.sha)
+    root, times = root or gate.ROOT, times or Times()
+    checkout = folder / "app"
+    with times.phase("clone"):
+        lock = checked_clone(checkout, sha, root)
         original = tracked_lock(lock)
         if classify(checkout) != "absent":
             raise ValueError("unexpected analysis inputs")
-        locked, reports, marker = instrument(checkout, lock, original, env, scratch, compiler)
-        build(checkout, env, locked, instrumented=True, reports_only=True)
-        rows = list(gate.inputs(gate.ROOT, reports, marker))
-        # Published before the APK and the comparison, so a failure of either leaves them to review.
-        artifacts.export_reports(reports, output)
-        written = witness(reports)
-        stage(args.services_root, checkout)
-        build(checkout, env, locked, instrumented=False, output=output)
-        if witness(reports) != written:
-            raise ValueError("the analyzer ran again beside the services")
-        fingerprint = classes.digest(checkout)
-        with (output / CLASSES).open("x") as file:
-            file.write(fingerprint + "\n")
-    return rows
+        reused = reuse.plan(saved, checkout)
+    modules = tuple(module for module in gate.MODULES if module not in reused)
+    with times.phase(f"add the analyzer to {len(modules)} of {len(gate.MODULES)} modules"):
+        locked, reports, marker = instrument(checkout, lock, original, env, folder, compiler, modules)
+    with times.phase("build the app without services"):
+        apk, report = tandoor(checkout, env, locked)
+    times.steps(report["steps"])
+    apk.unlink()
+    with times.phase("check the reports"):
+        if reused:
+            reuse.restore(saved, checkout, report["steps"], reused, reports)
+        rows = list(gate.inputs(root, reports, marker))
+    return Analysis(checkout, locked, reports, rows, modules)
+
+
+def deliver(args, scratch, env, output, compiler, times):
+    """Compile once for both the reports and the debug APK, without showing the analyzer the services.
+
+    The first build runs the analyzer. The services arrive after it, and the second build then reuses all modules but
+    :androidApp, so no third-party plugin runs next to them. It has no cache: nothing made from the services is kept.
+    """
+    saved, first = None, env
+    if args.outputs is not None:
+        with times.phase("take main's outputs"):
+            outputs.transfer(args.outputs, scratch / "store/actions", move=True)
+        saved, first = args.outputs / reuse.FOLDER, dict(env, TANDOOR_CACHE="on")
+    for start in (saved, None):
+        with tempfile.TemporaryDirectory(dir=scratch) as name:
+            try:
+                analysis = analyze(Path(name), args.sha, first, compiler, saved=start, times=times)
+            except reuse.Stale as reason:
+                times.lines.append(f"main's reports don't fit, so every module is analyzed: {reason}")
+                continue
+            # Published before the APK and the comparison, so a failure of either leaves them to review.
+            artifacts.export_reports(analysis.reports, output)
+            written = witness(analysis.reports)
+            stage(args.services_root, analysis.checkout)
+            with times.phase("build the app with services"):
+                build(analysis.checkout, env, analysis.lock, instrumented=False, output=output)
+            if witness(analysis.reports) != written:
+                raise ValueError("the analyzer ran again beside the services")
+            fingerprint = classes.digest(analysis.checkout)
+            with (output / CLASSES).open("x") as file:
+                file.write(fingerprint + "\n")
+            return analysis.rows
+    raise ValueError("no stability reports")
 
 
 def witness(reports):
@@ -269,7 +330,8 @@ def identity(args, scratch, env, output):
         return 0 if delivered.read_bytes() == (checkout / artifacts.APK).read_bytes() else BYTES_CHANGED
 
 
-def run(args):
+def run(args, times=None):
+    times = times or Times()
     if args.dump_dir is not None:
         from scripts.ci import tandoor_stability_export as dumps
         dumps.destination(args.dump_dir)
@@ -281,8 +343,10 @@ def run(args):
         scratch = Path(temp).resolve(strict=True)
         env = dict(os.environ, TANDOOR_STORE=str(scratch / "store"))
         if args.services_root is not None:
-            rows = deliver(args, scratch, env, output, compiler)
-            if gate.compare(rows, comparator, stdlib):
+            rows = deliver(args, scratch, env, output, compiler, times)
+            with times.phase("compare with the baselines"):
+                different = gate.compare(rows, comparator, stdlib)
+            if different:
                 return 1
             return identity(args, scratch, env, output) if args.check_identity else 0
         checkout = scratch / "app"
@@ -291,6 +355,7 @@ def run(args):
         before = build(checkout, env, original, instrumented=False, output=output)
         # Strict import is forced only on the original. The check-only overlay
         # retains any stricter policy explicitly supplied by the caller.
+        (checkout / artifacts.APK).unlink(missing_ok=True)
         locked, reports, marker = instrument(checkout, lock, original, env, scratch, compiler)
         after = build(checkout, env, locked, instrumented=True)
         changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
@@ -347,11 +412,15 @@ def main(argv=None):
     local.add_argument("--services-root", type=Path, help="isolated input directory containing androidApp/")
     parser.add_argument("--check-identity", action="store_true",
                         help="with --services-root, also require the APK a build without the analyzer makes")
+    parser.add_argument("--outputs", type=Path, help="with --services-root, compiled outputs of main to start from")
+    parser.add_argument("--times", type=Path, help="with --services-root, a new file for the seconds of each phase")
     args = parser.parse_args(argv)
-    if args.check_identity and args.services_root is None:
-        parser.error("--check-identity needs --services-root")
     if args.services_root is None:
+        for name in ("check_identity", "outputs", "times"):
+            if getattr(args, name):
+                parser.error(f"--{name.replace('_', '-')} needs --services-root")
         return run(args)
+    times = Times()
     try:
         with private_process():
             source = args.services_root
@@ -361,9 +430,15 @@ def main(argv=None):
             if (args.services_root.is_relative_to(gate.ROOT) or gate.ROOT.is_relative_to(args.services_root)
                     or args.output.resolve().is_relative_to(args.services_root)):
                 raise ValueError("overlapping input directories")
-            result = run(args)
+            if args.outputs is not None:
+                if args.outputs.resolve(strict=True) != args.outputs or not args.outputs.is_dir():
+                    raise ValueError("expected a folder of outputs")
+            result = run(args, times)
     except Exception:
         result = 1
+    if args.times is not None:
+        with args.times.open("x") as file:
+            file.write("\n".join(times.lines) + "\n")
     if result:
         print("Private debug build or stability check failed", file=sys.stderr)
     return result

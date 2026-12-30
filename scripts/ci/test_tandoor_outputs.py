@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -11,6 +12,8 @@ from unittest.mock import patch
 from scripts.ci import output_caches as cleanup
 from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_outputs_check as checks
+from scripts.ci import tandoor_stability_reuse as reuse
+from scripts.ci.tandoor_stability import MODULES, ROOT
 
 
 class Scratch(unittest.TestCase):
@@ -87,11 +90,11 @@ class Carrying(Scratch):
 class Checking(Scratch):
     def setUp(self):
         super().setUp()
-        self.builds, self.whole, self.said = [], [], []
+        self.builds, self.whole, self.said, self.saved = [], [], [], []
         self.wrong = lambda number, start: False
         self.earlier = self.root / "earlier"
         patches = (patch.dict(checks.BUILD, debug=self.build), patch.object(checks, "edit", return_value="edited"),
-                   patch.object(checks, "packed", return_value=10**6))
+                   patch.object(checks, "packed", return_value=10**6), patch.object(checks, "save_reports", self.reports))
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
@@ -107,7 +110,13 @@ class Checking(Scratch):
         steps = [{"step": ":kit kotlin", "why": checks.RESTORED if restored else "first time", "seconds": 3.0}]
         compiled = not restored or sha == "edited"
         steps.append({"step": ":shared kotlin", "why": "first time" if compiled else checks.RESTORED, "seconds": 5.0})
-        return checks.Built(1, steps, {"androidApp": apk})
+        return checks.Built(1, steps, {"androidApp": apk}, {"app": "classes"})
+
+    def reports(self, source, sha, engine, output, classes, earlier, full, say):
+        # After the comparison of outputs, and from this build's own.
+        self.assertTrue(any(outputs.entries(output)))
+        self.saved.append((sha, classes, earlier, full))
+        return "Reports are saved."
 
     def check(self, **options):
         checks.check("debug", self.root, self.root, "main", self.root / "output", say=self.said.append, **options)
@@ -115,6 +124,8 @@ class Checking(Scratch):
     def test_push_builds_once_from_nothing(self):
         self.check()
         self.assertEqual(self.builds, [("main", False, True)])
+        self.assertEqual(self.saved, [("main", {"app": "classes"}, None, False)])
+        self.assertIn("Reports are saved.", self.said[-1])
         self.assertEqual(len(list(outputs.entries(self.root / "output"))), 2)
 
     def test_night_also_builds_from_what_main_saved_unchanged_and_edited(self):
@@ -187,6 +198,86 @@ class Checking(Scratch):
             checks.check("debug", self.root, self.root, "main", Path(folder) / "output", full=True, say=self.said.append)
 
 
+class Reports(Scratch):
+    """main saves the analyzer's reports only for the class files of its clean build."""
+    def setUp(self):
+        super().setUp()
+        self.output, self.earlier = self.root / "output", self.root / "earlier"
+        self.output.mkdir()
+        self.earlier.mkdir()
+        self.classes = {folder: folder for folder in reuse.models(ROOT)}
+        self.runs, self.said = [], []
+        self.change = lambda number, classes, reports: None
+
+    def analyze(self, source, sha, engine, start, saved=None):
+        """As if one composable of finance were edited in the second and third build."""
+        self.runs.append((sha, saved))
+        self.assertEqual(start, self.output)
+        classes, reports = dict(self.classes), {module: self.report(module) for module in MODULES}
+        if sha == "edited":
+            classes["features/finance"] = "edited"
+            reports["features/finance"] = self.report("edited")
+        self.change(len(self.runs), classes, reports)
+        modules = ("app", "features/finance") if saved else MODULES
+        return 1, classes, reports, type("Made", (), {"modules": modules})
+
+    @staticmethod
+    def report(name):
+        return json.dumps({"composables": [dict(qualifiedName=name, simpleName=name, visibility="public", returnType="Unit",
+                                                skippable=True, restartable=True, parameters=[])]}).encode()
+
+    def save(self, full=False):
+        with patch.object(checks, "analyze", self.analyze), patch.object(checks, "edit", return_value="edited"), \
+                redirect_stdout(io.StringIO()) as out:
+            self.note = checks.save_reports(ROOT, "main", ROOT, self.output, self.classes, self.earlier, full,
+                                            self.said.append)
+        return out.getvalue()
+
+    def test_a_push_analyzes_once_and_a_night_checks_an_edit_both_ways(self):
+        self.save()
+        self.assertEqual(self.runs, [("main", None)])
+        self.assertIn("11 stability reports, 0 of them", self.note)
+        saved = self.output / reuse.FOLDER
+        self.assertEqual(set(reuse.plan(saved, ROOT)), set(MODULES))
+        self.assertEqual(reuse.load(saved)[1:], (self.classes, {module: self.report(module) for module in MODULES}))
+        # The next run finds the same.
+        saved.rename(self.earlier / reuse.FOLDER)
+        self.runs.clear()
+        self.save(full=True)
+        self.assertEqual(self.runs, [("main", None), ("edited", None), ("edited", saved)])
+        self.assertIn("11 of them already saved", self.note)
+        self.assertIn("| The same edit, with the saved reports | 1 | 2 of 11 modules analyzed |", self.said)
+
+    def test_nothing_is_saved_if_the_analyzer_changes_a_class(self):
+        self.change = lambda number, classes, reports: classes.update(kit="other")
+        self.assertIn("::warning::The stability analyzer changed classes of kit,", self.save())
+        self.assertFalse((self.output / reuse.FOLDER).exists())
+
+    def test_other_reports_from_the_same_inputs_fail(self):
+        self.save()
+        (self.output / reuse.FOLDER).rename(self.earlier / reuse.FOLDER)
+        self.change = lambda number, classes, reports: reports.update(kit=self.report("other"))
+        with self.assertRaisesRegex(checks.Mismatch, "clean build's: kit$"):
+            self.save()
+        self.assertFalse((self.output / reuse.FOLDER).exists())
+        # Other classes below it explain another report. :shared doesn't use :kit, so it is still compared.
+        self.classes["kit"] = "new"
+        self.save()
+        self.assertIn("4 of them already saved", self.note)
+
+    def test_an_edit_must_give_the_same_with_saved_reports_and_be_visible(self):
+        def same(number, classes, reports):
+            reports["features/finance"] = self.report("features/finance")
+        for number, change in enumerate((
+                (lambda n, classes, reports: reports.update(app=self.report("other")) if n == 3 else None),
+                (lambda n, classes, reports: classes.update(app="other") if n == 3 else None), same)):
+            self.change = change
+            self.runs.clear()
+            with self.subTest(number=number), self.assertRaises((checks.Mismatch, ValueError)):
+                self.save(full=True)
+            shutil.rmtree(self.output / reuse.FOLDER)
+
+
 class Editing(Scratch):
     def test_edit_is_one_commit_on_a_private_clone(self):
         source = self.root / "source"
@@ -201,6 +292,8 @@ class Editing(Scratch):
         self.assertEqual(checks.git(self.root / "tree", "rev-parse", edited + "^"), sha)
         self.assertEqual(checks.git(self.root / "tree", "diff", "--name-only", sha, edited), checks.EDITED + "/A.kt")
         self.assertEqual(file.read_text(), "package a\n")
+        checks.edit(source, sha, self.root / "other", "shared", checks.COMPOSABLE)
+        self.assertEqual((self.root / "other" / checks.EDITED / "A.kt").read_text(), f"package a\n\n{checks.COMPOSABLE}\n")
 
 
 class Deleting(unittest.TestCase):

@@ -1,5 +1,6 @@
 # Saves what Tandoor compiles on main, so that the checks of a pull request compile only what it changes
 # (.github/actions/tandoor-outputs, docs/ci-compiled-outputs.md). Nothing else saves compiled outputs.
+# With the debug outputs it saves the Compose stability reports of the same commit, for the stability gate in ci.yml.
 # It also saves the benchmarkRelease APK, the base that later cold launches are compared with. startup-perf in ci.yml
 # saves it too, but a newer merge cancels that run, and never this one.
 #
@@ -32,6 +33,8 @@ on:
       - .github/actions/tandoor-outputs/action.yml
       - .github/actions/tandoor-engine/**
       - scripts/ci/tandoor_outputs*.py
+      # What the stability reports are made with.
+      - scripts/ci/tandoor_stability*.py
       # What the key of a startup APK covers.
       - scripts/ci/tandoor_startup*.py
       - scripts/ci/tandoor_benchmark_native.py
@@ -45,6 +48,7 @@ on:
       - .github/actions/tandoor-outputs/action.yml
       - scripts/ci/tandoor_outputs*.py
       - scripts/ci/test_tandoor_outputs*.py
+      - scripts/ci/tandoor_stability*.py
       - scripts/ci/tandoor_startup_*.py
       - scripts/ci/tandoor_benchmark_native.py
       - tandoor.version

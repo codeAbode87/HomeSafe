@@ -14,6 +14,7 @@ from urllib.error import HTTPError
 from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability_native as native
+from scripts.ci import tandoor_stability_reuse as reuse
 from scripts.ci.tandoor_services_mode import synthetic_config
 from scripts.ci.tandoor_stability import MODULES, ROOT
 
@@ -72,6 +73,30 @@ class StabilityOverlay(unittest.TestCase):
             native.overlay(self.scratch, self.reports, self.compiler)
         with self.assertRaisesRegex(ValueError, "disposable"):
             native.overlay(ROOT, self.reports, self.compiler)
+
+    def test_only_the_chosen_modules_get_the_analyzer(self):
+        for module in MODULES:
+            target = self.scratch / module / "tandoor.xdl"
+            target.parent.mkdir(parents=True)
+            target.write_bytes((ROOT / module / target.name).read_bytes())
+        native.overlay(self.scratch, self.reports, self.compiler, ("app", "features/home"))
+        for module in MODULES:
+            changed = (self.scratch / module / "tandoor.xdl").read_bytes() != (ROOT / module / "tandoor.xdl").read_bytes()
+            self.assertEqual(changed, module in ("app", "features/home"), module)
+        # The lock may then change for those two alone, and for none if there are none.
+        original = (ROOT / "tandoor.lock").read_text()
+
+        def updated(*names):
+            text = original
+            for name in names:
+                text = re.sub(rf"^({name}(?:@test)?) [a-f0-9]{{16}}$", r"\1 aaaaaaaaaaaaaaaa", text, flags=re.MULTILINE)
+                text += f"\n[plugin {name} {native.PLUGIN}]\n{native.COMPILER}\n"
+            return text
+        native.verify_lock(original, updated(":app", ":home"), ("app", "features/home"))
+        native.verify_lock(original, original, ())
+        for names, modules in (((":app", ":home"), ("app",)), ((":app",), ("app", "features/home")), ((":app",), ())):
+            with self.subTest(names=names, modules=modules), self.assertRaises(ValueError):
+                native.verify_lock(original, updated(*names), modules)
 
     def test_refuse_unexpected_kotlin_options(self):
         model = self.scratch / MODULES[0] / "tandoor.xdl"
@@ -160,6 +185,8 @@ class StabilityOverlay(unittest.TestCase):
         export.assert_called_once_with(self.scratch, apk, self.tmp, run.call_args.kwargs["env"])
         with self.assertRaisesRegex(ValueError, "pre-existing"):
             native.build(self.scratch, env, b"fixture", instrumented=False)
+        with self.assertRaisesRegex(ValueError, "pre-existing"):
+            native.build(self.scratch, env, b"fixture", instrumented=True)
         apk.unlink()
         with self.assertRaisesRegex(ValueError, "lock changed"):
             native.build(self.scratch, env, b"other", instrumented=False)
@@ -172,33 +199,10 @@ class StabilityOverlay(unittest.TestCase):
         native.build(self.scratch, env, b"fixture", instrumented=True, output=self.tmp)
         self.assertEqual(run.call_args.kwargs["env"], env)
         export.assert_called_once()
+        apk.unlink()
         run.side_effect = subprocess.CalledProcessError(1, ["tandoor"])
         with self.assertRaises(subprocess.CalledProcessError):
             native.build(self.scratch, env, b"fixture", instrumented=True)
-
-    @patch.object(native.subprocess, "run")
-    def test_analysis_needs_only_the_locked_app_library(self, run):
-        lock = self.scratch / "tandoor.lock"
-        lock.write_bytes(b"locked")
-        run.return_value.stdout = b'{"ok":true}'
-        def analyze(**kwargs):
-            return native.build(self.scratch, {}, b"locked", reports_only=True, **kwargs)
-
-        with self.assertRaisesRegex(ValueError, "cannot deliver"):
-            analyze(instrumented=False)
-        with self.assertRaisesRegex(ValueError, "cannot deliver"):
-            analyze(instrumented=True, output=self.tmp)
-        run.assert_not_called()
-        self.assertIsNone(analyze(instrumented=True))
-        self.assertEqual(run.call_args.args[0], ["tandoor", "build", ":app", "--variant", "debug",
-                                               "--locked", "--once", "--json"])
-        self.assertTrue(run.call_args.kwargs["check"])
-        run.return_value.stdout = b'{"ok":false}'
-        with self.assertRaisesRegex(ValueError, "build failed"):
-            analyze(instrumented=True)
-        lock.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "lock changed"):
-            analyze(instrumented=True)
 
     def test_export_order_and_failure_boundaries(self):
         original = (ROOT / "tandoor.lock").read_bytes()
@@ -274,38 +278,47 @@ class StabilityOverlay(unittest.TestCase):
                 path.write_bytes(contents)
             events.append(("clone", checkout))
 
-        def overlay(checkout, reports, compiler):
+        def overlay(checkout, reports, compiler, modules):
             self.assertFalse((checkout / config).exists())
+            self.assertEqual(modules, MODULES)
             self.report = reports / "app/stability-info.json"
             (checkout / "instrumented").touch()
 
-        def build(checkout, env, expected, *, instrumented, output=None, reports_only=False):
-            self.assertEqual(reports_only, instrumented)
+        def tandoor(checkout, env, expected):
+            strict = env.get("TANDOOR_STRICT_IMPORT") == "1"
             self.assertEqual(expected, (checkout / "tandoor.lock").read_bytes())
             self.assertNotIn("PRIVATE_TEST", env)
             self.assertNotIn("PRIVATE_TEST", os.environ)
             self.assertEqual(env["TANDOOR_CACHE"], "off")
+            self.assertFalse((checkout / apk).exists())
             print("private diagnostic")
-            kind = "analysis" if instrumented else "delivery"
-            if not (checkout / "instrumented").exists():
-                kind = "plain"
-                self.assertIsNone(output)
-            elif instrumented:
+            kind = "plain" if not (checkout / "instrumented").exists() else "delivery" if strict else "analysis"
+            contents = b"apk"
+            if kind == "analysis":
                 self.assertFalse((checkout / config).exists())
                 self.report.parent.mkdir()
                 self.report.write_text("report")
-            else:
+                contents = b"without services"
+            elif kind == "delivery":
                 self.assertEqual((checkout / config).exists(), mode not in ("absent", "unmatched"))
                 if mode == "again":
                     # The same bytes, but written by an analyzer that ran next to the services.
                     self.report.unlink()
                     self.report.write_text("report")
-                (output / apk.name).write_bytes(b"apk")
-            if kind == "plain":
-                (checkout / apk).parent.mkdir(parents=True)
-                (checkout / apk).write_bytes(b"repacked" if mode == "repacked" else b"apk")
+            elif mode == "repacked":
+                contents = b"repacked"
+            (checkout / apk).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / apk).write_bytes(contents)
             events.append((kind, checkout))
-            return {"classes.dex": b"other" if mode == "payload" else b"dex"}
+            steps = [dict(step=f":{kind} kotlin", why="first time", start=0.5, seconds=2.0)]
+            return checkout / apk, dict(ok=True, warnings=["private diagnostic"], steps=steps)
+
+        def payload(path):
+            return {"classes.dex": b"other" if mode == "payload" and path.parent == self.tmp / mode else b"dex"}
+
+        def export_apk(checkout, source, output, env):
+            self.assertEqual(events[-1][0], "delivery")
+            (output / apk.name).write_bytes(source.read_bytes())
 
         def digest(checkout):
             plain = not (checkout / "instrumented").exists()
@@ -318,10 +331,11 @@ class StabilityOverlay(unittest.TestCase):
         once = ["clone", "analysis", "delivery"]
         both = once + ["clone", "plain"]
         with (patch.object(native, "clone", clone), patch.object(native, "artifact"),
-              patch.object(native, "build", build), patch.object(native, "verify_lock"),
+              patch.object(native, "tandoor", tandoor), patch.object(native, "verify_lock"),
+              patch.object(native.artifacts, "export_apk", export_apk),
               patch.object(native.subprocess, "run"), patch.object(native.gate, "inputs", return_value=["row"]),
               patch.object(native.gate, "compare") as compare, patch.object(native.artifacts, "export_reports", export),
-              patch.object(native.classes, "digest", digest), patch.object(native, "payload", return_value={"classes.dex": b"dex"}),
+              patch.object(native.classes, "digest", digest), patch.object(native, "payload", payload),
               patch.object(native, "overlay", side_effect=overlay) as instrumented,
               patch.dict(os.environ, PRIVATE_TEST="private diagnostic")):
             for mode, content, code, expected in (
@@ -344,7 +358,13 @@ class StabilityOverlay(unittest.TestCase):
                     with redirect_stderr(log), redirect_stdout(log):
                         found = native.main(["--sha", "a" * 40, "--jars", str(self.tmp),
                                              "--services-root", str(source), "--output", str(output),
+                                             "--times", str(self.tmp / f"{mode}.txt"),
                                              *(["--check-identity"] if identity else [])])
+                    times = (self.tmp / f"{mode}.txt").read_text()
+                    self.assertNotIn("private", times)
+                    self.assertEqual(":analysis kotlin" in times, mode != "failure")
+                    # Not a word about the build beside the services but its time.
+                    self.assertNotIn(":delivery", times)
                     self.assertNotIn("private diagnostic", log.getvalue())
                     self.assertEqual(os.environ["PRIVATE_TEST"], "private diagnostic")
                     self.assertEqual(found, code)
@@ -357,10 +377,11 @@ class StabilityOverlay(unittest.TestCase):
                     if content is not None:
                         self.assertEqual((source / config).read_text(), json.dumps(content))
 
-    def test_identity_needs_a_delivery(self):
-        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / "out"), "--check-identity"]
-        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            native.main(args)
+    def test_options_of_a_delivery_need_one(self):
+        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / "out")]
+        for more in (["--check-identity"], ["--outputs", str(self.tmp)], ["--times", str(self.tmp / "times")]):
+            with self.subTest(more=more), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                native.main([*args, *more])
 
     def test_private_delivery_requires_separate_output(self):
         args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--services-root", str(self.scratch)]
