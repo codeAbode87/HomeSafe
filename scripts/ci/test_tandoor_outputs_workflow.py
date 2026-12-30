@@ -3,16 +3,15 @@ from pathlib import Path
 import re
 import unittest
 
-from scripts.ci import tandoor_startup_key
+from scripts.ci import tandoor_stability_reuse, tandoor_startup_key
 
 
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = (ROOT / ".github/actions/tandoor-outputs/action.yml").read_text()
 USE = "/.github/actions/tandoor-outputs"
 # Every job that may start from main's outputs. Adding one is a decision: see docs/ci-compiled-outputs.md.
-# Not ci.yml's `gradle`: it compiles the classes that ci-green compares with what `native` may have restored.
 RESTORING = {("ui-previews.yml", "previews"), ("clip-tests.yml", "clips"), ("android-lint-nightly.yml", "lint"),
-             ("ci.yml", "startup-perf"), ("tandoor-native.yml", "native"), ("tandoor-native.yml", "checks"),
+             ("ci.yml", "gradle"), ("ci.yml", "startup-perf"), ("tandoor-native.yml", "native"), ("tandoor-native.yml", "checks"),
              ("android-cli-journeys.yml", "build")}
 SEED = ("tandoor-outputs.yml", "outputs")
 # What only a job that builds, signs, rehearses or publishes a release contains.
@@ -56,6 +55,15 @@ class Trust(unittest.TestCase):
             steps = [step for step in re.split(r"\n      - ", JOBS[job]) if USE in step]
             self.assertEqual(len(steps), 1, job)
             self.assertIn("mode: restore,", steps[0], job)
+
+    def test_a_job_with_secrets_takes_outputs_before_them_and_saves_nothing(self):
+        private = {job for job in RESTORING if "secrets." in JOBS[job]}
+        self.assertIn(("ci.yml", "gradle"), private)
+        for job in private:
+            text = JOBS[job]
+            if "secrets.GOOGLE_SERVICES_JSON" in text:
+                self.assertLess(text.index(USE), text.index("secrets.GOOGLE_SERVICES_JSON"), job)
+                self.assertNotRegex(text, r"actions/cache(/save)?@", job)
 
     def test_nothing_goes_around_the_action(self):
         for path in [*(ROOT / ".github/workflows").glob("*.yml"), *(ROOT / ".github/actions").glob("*/action.yml")]:
@@ -150,6 +158,8 @@ class Base(unittest.TestCase):
             return found
         for name in (*tandoor_startup_key.BUILDER, "tandoor_startup_key.py", "startup-build.sh"):
             self.assertTrue(starts("scripts/ci/" + name), name)
+        for name in tandoor_stability_reuse.SHARED:
+            self.assertTrue(starts(name), name)
         for name in ("tandoor.version", "tandoor.lock", "shared/src/commonMain/kotlin/A.kt", ".github/workflows/tandoor-outputs.yml"):
             self.assertTrue(starts(name), name)
         self.assertFalse(starts("docs/a.md"))

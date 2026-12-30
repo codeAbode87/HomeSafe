@@ -19,15 +19,23 @@ saved, because the engine checks nothing else when it reads it. Library dexing a
 
 | Family | Made from | Used by |
 |---|---|---|
-| `debug` | the app, its device tests and host tests | UI previews, clip journeys, lint, `tandoor-native` and the CLI journeys |
+| `debug` | the app, its device tests and host tests | UI previews, clip journeys, lint, `tandoor-native`, the CLI journeys and the stability gate |
 | `benchmarkRelease` | the APK for cold launches | cold launch |
 
 R8 reads the whole app and runs again after any change to it, so `benchmarkRelease` mostly saves
 compilation.
 
-The debug delivery (`gradle` in `ci.yml`) restores nothing. Its stability analyzer is a custom compiler
-plugin, which turns the cache off for Kotlin in the modules it covers. `ci-green` also compares the classes
-it compiles with those of `tandoor-native`, so it checks restored ones on every pull request.
+The `debug` entry also holds the [Compose stability reports](tandoor-stability.md#reports-from-main) of the same
+commit, less than 1 MB. The analyzer that makes them is a third-party compiler plugin, and Tandoor doesn't cache a
+compilation with one. With them the stability gate (`gradle` in `ci.yml`) runs the analyzer only in the modules a
+change can affect, and restores the others.
+
+That gate has a secret, the debug services. It takes the outputs before the secret arrives and saves nothing. The
+cache is off in the only build that has the services.
+
+`ci-green` compares the gate's classes with those of `tandoor-native`. Until the gate restored too, that also compared
+restored classes with compiled ones on every pull request. Now it does so only for the modules the gate analyzes. The
+others are compared here, on `main`: every run compares its clean results with the saved ones.
 
 An entry's name holds the family, OS, architecture, engine binary, JDK and commit. A job takes the newest
 one for its own engine and JDK. After an engine or JDK change there is none until `main` has saved again.
@@ -72,6 +80,7 @@ an entry only takes longer.
 - GitHub lets a pull request read `main`'s caches, but not write them. The action also refuses to save
   unless the ref is `main` and the event is a push, a schedule or a manual run. `pull_request_target` and
   `workflow_run` use `main`'s ref with a pull request's code, so they aren't on that list.
+- The stability reports are saved only for the class files of the clean build, and compared with the previous ones.
 - The seeding job has no secrets and builds only commits that are on `main`.
 - The engine checks each entry's checksums, key and paths. That finds damage, not a dishonest author.
 - Every run on `main` compares each result it shares with the previous entry. The nightly run also builds

@@ -120,6 +120,62 @@ split adds. This job itself takes up to 1.5 minutes longer than the slower of th
 The analyzer's options are part of the compile key. They changed none of the APK's 1,199 entries when #474 compared both
 builds in one local run. [Two checks](tandoor-stability.md) now enforce that on every run and on every build change.
 
+### Stability gate from `main`'s outputs
+
+The gate took 246 s on a one-line change to the app (job 163522778260), 209 s of them in its build step. Gradle's median
+was 169 s. Its log says nothing about the build, so only this much is **measured**:
+
+| Seconds | In that job |
+|---|---:|
+| Checkouts, engine and JDK | 10 |
+| Tests of the scripts, pinned tools | 9 |
+| Android SDK | 7 |
+| Build step: clone, lock, build with the analyzer, APK with services, comparison | 209 |
+| Uploads | 7 |
+
+In the same run `tandoor-native` built the same app from `main`'s outputs in 45 s, on another runner. What the gate now
+does differently:
+
+- A pull request [starts from `main`'s outputs and stability reports](tandoor-stability.md#reports-from-main), and
+  analyzes only the modules it can affect.
+- The first build is the whole app, not its libraries. Making dex of the external libraries no longer waits for the last
+  Kotlin module. In run 52819804994 the eight slowest of those steps took 77 s together, on four threads.
+- The SDK installs while the scripts are tested.
+- The log shows the seconds of each phase and the slowest steps.
+
+**Estimated**, to be replaced with what the log shows:
+
+| Change | Modules analyzed | Build step |
+|---|---:|---:|
+| Nothing in the app | 0 | 50 to 70 s |
+| `:app` or one feature | 1 or 2 | 70 to 100 s |
+| `:shared` or below | 11 | 160 to 190 s |
+| `main`, always from nothing | 11 | 180 to 200 s |
+
+Of the last 31 commits on `main` that changed the app or its lock, 7 would analyze nothing, 4 one or two modules and 20
+all of them. Four of the 20 changed the lock or another shared file. The other 16 changed `:shared`, `:core-data`,
+`:resources` or another module near the bottom. Those gain little until Tandoor itself can cache a compilation with a
+plugin whose outputs are declared.
+
+`main` pays with one more build with the analyzer in every `tandoor-outputs.yml` run, about 2 minutes (estimated), and
+two more each night.
+
+Restoring the downloads was left out: [an earlier trial](android-build-times.md#local-measurements) found no gain.
+
+### Not done: `main` draws the previews' base
+
+The previews job (163522798681) spent 312 s on the branch and 250 s on its merge base. With outputs restored, the builds
+took 63 and 1 s. The other 246 s each are 367 pictures in two renderers, so outputs can't help. The base's could come from
+`main`:
+
+- A workflow on `main` with the paths of `ui-previews.yml` draws them and saves them, about 5 minutes per change to the app.
+- The key has to name what is drawn, not the commit, since most merges change no picture: the tree of those paths, the
+  engine, the renderer's pins and scripts, the JDK and the runner image. Only an exact match counts, only complete pictures
+  are saved, and only `main` saves.
+- An entry is about 176 MB, so `output_caches.py` should keep the newest three.
+
+The job isn't required for a merge, and later pushes of a branch already reuse its base.
+
 ## Play internal release
 
 The previous run took 628 s including 149 s of preparation, 401 s building and checking the bundle,
