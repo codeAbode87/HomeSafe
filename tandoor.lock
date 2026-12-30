@@ -17,10 +17,10 @@ library androidx.arch.core:core-common:2.2.0 core-common-2.2.0.jar 65308a06b1c00
 library androidx.arch.core:core-runtime:2.1.0 core-runtime-2.1.0.aar dd77615bd3dd275afb11b62df25bae46b10b4a117cd37943af45bdcbf8755852 google
 library androidx.arch.core:core-runtime:2.2.0 core-runtime-2.2.0.aar a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47 google
 library androidx.autofill:autofill:1.0.0 autofill-1.0.0.aar c9468f56e05006ea151a426c54957cd0799b8b83a579d2846dd22061f33e5ecd google
-library androidx.benchmark:benchmark-common:1.6.0-alpha03 benchmark-common-1.6.0-alpha03.aar b1f970fb25fdaf539b8ab085137f010362005539d45f521b06a8ed6496df6377 google
-library androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha03 benchmark-macro-junit4-1.6.0-alpha03.aar 00b6e06a96fe38a93074244fe9cd45ee69734b79e52f372abfc7a9aa10fbe7c8 google
-library androidx.benchmark:benchmark-macro:1.6.0-alpha03 benchmark-macro-1.6.0-alpha03.aar 014f217db58b15adc8a8847a2d702e623a89a3d67fe74bb4b997c9b2c1f92581 google
-library androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03 benchmark-traceprocessor.aar 64b072960172450628b62a605b9308da18acc6706e7737486c10df3bde9d22e4 google benchmark-traceprocessor-android-1.6.0-alpha03.aar
+library androidx.benchmark:benchmark-common:1.6.0-alpha04 benchmark-common-1.6.0-alpha04.aar f7adf780ab9c5572cc648f9f0efa7895fb35b2afe4fe6300d8e7f750e2e4e613 google
+library androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha04 benchmark-macro-junit4-1.6.0-alpha04.aar db48a2af72f486b9499e215bffe64b005bba99174a8c01249991a52f9cb0bbde google
+library androidx.benchmark:benchmark-macro:1.6.0-alpha04 benchmark-macro-1.6.0-alpha04.aar 6c7e0746b5e2e089d6f9a995e32630308e1873b72c076b5ff4e60ffdb0566e76 google
+library androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha04 benchmark-traceprocessor.aar df5c0cca3e18b30167d38e3f52da1c3720819161a2f80f1ab10b0da7dc11e402 google benchmark-traceprocessor-android-1.6.0-alpha04.aar
 library androidx.biometric:biometric:1.4.0 biometric-1.4.0.aar ef85f69b3f747bdbacd272996ba1a2138df50266b00833e0b83a20727f6518fa google
 library androidx.collection:collection-jvm:1.5.0 collection-jvm-1.5.0.jar 70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341 google
 library androidx.collection:collection-jvm:1.6.0 collection-jvm-1.6.0.jar 839fcec147704611a222159fa84e3e062f68eee80caa549ddd1222d5210a13df google
@@ -1506,10 +1506,10 @@ org.hamcrest:hamcrest-core:1.3
 com.google.guava:listenablefuture:1.0
 
 [compile :baselineprofile benchmarkRelease debug nonMinifiedRelease]
-androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
-androidx.benchmark:benchmark-common:1.6.0-alpha03
-androidx.benchmark:benchmark-macro:1.6.0-alpha03
-androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha03
+androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha04
+androidx.benchmark:benchmark-common:1.6.0-alpha04
+androidx.benchmark:benchmark-macro:1.6.0-alpha04
+androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha04
 androidx.test.ext:junit:1.3.0
 androidx.test.uiautomator:uiautomator:2.4.1
 androidx.test.espresso:espresso-core:3.7.0
@@ -5862,7 +5862,7 @@ bb636861172a2e5c
 :app e215ca702193d2cf
 :atlas 9a95c23418474f55
 :atlas@test d4ae4358b7a59bc8
-:baselineprofile 9c6ffc8fa417110e
+:baselineprofile 7cb8ff6b46a7aabf
 :car3d 8da48a7c80ca37e4
 :car3d@test 69d6b037c9516662
 :charging 938da28f2e057f72
@@ -7077,10 +7077,10 @@ androidx.annotation:annotation-experimental:1.5.0
 androidx.test.espresso:espresso-idling-resource:3.5.0
 
 [manifests :baselineprofile benchmarkRelease debug nonMinifiedRelease]
-androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
-androidx.benchmark:benchmark-macro:1.6.0-alpha03
-androidx.benchmark:benchmark-common:1.6.0-alpha03
-androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha03
+androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha04
+androidx.benchmark:benchmark-macro:1.6.0-alpha04
+androidx.benchmark:benchmark-common:1.6.0-alpha04
+androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha04
 androidx.test.ext:junit:1.3.0
 androidx.test.uiautomator:uiautomator-shell-android:2.4.1
 androidx.test.uiautomator:uiautomator:2.4.1
@@ -13554,10 +13554,10 @@ org.checkerframework:checker-qual:3.43.0
 com.google.j2objc:j2objc-annotations:3.0.0
 
 [runtime :baselineprofile benchmarkRelease debug nonMinifiedRelease]
-androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha03
-androidx.benchmark:benchmark-macro:1.6.0-alpha03
-androidx.benchmark:benchmark-common:1.6.0-alpha03
-androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha03
+androidx.benchmark:benchmark-traceprocessor-android:1.6.0-alpha04
+androidx.benchmark:benchmark-macro:1.6.0-alpha04
+androidx.benchmark:benchmark-common:1.6.0-alpha04
+androidx.benchmark:benchmark-macro-junit4:1.6.0-alpha04
 androidx.test.ext:junit:1.3.0
 androidx.test.uiautomator:uiautomator-shell-android:2.4.1
 androidx.test.uiautomator:uiautomator:2.4.1
