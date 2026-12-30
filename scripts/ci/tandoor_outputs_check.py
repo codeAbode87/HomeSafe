@@ -135,14 +135,48 @@ def edit(source, sha, project):
     return git(project, "rev-parse", "HEAD")
 
 
+def contents(actions, result):
+    """The bytes of every file of a result: its blob holds them one after another."""
+    blob, start, found = (actions / "cas" / result[1][:2] / result[1]).read_bytes(), 0, {}
+    for path, size, _ in result[2]:
+        found[path] = blob[start:start + size]
+        start += size
+    return found
+
+
+def describe(mine, saved):
+    """One line for each file that differs, so that the log says what to look at."""
+    for path in sorted(mine.keys() | saved.keys()):
+        if path not in mine or path not in saved:
+            yield f"{path}: only in {'this build' if path in mine else 'the saved outputs'}"
+        elif mine[path] != saved[path]:
+            text = f"{path}: {len(mine[path])} bytes here, {len(saved[path])} saved"
+            if b"\0" not in mine[path] + saved[path]:
+                here, there = (Counter(files[path].splitlines()) for files in (mine, saved))
+                if here == there:
+                    text += ", the same lines in another order"
+                else:
+                    text += f", {(here - there).total()} lines only here and {(there - here).total()} only saved"
+                    for side, lines in (("here", here - there), ("saved", there - here)):
+                        text += "".join(f"\n    {side}: {line[:160].decode(errors='replace')}" for line in sorted(lines)[:3])
+            yield text
+
+
 def compare(mine, saved):
     """Every key both builds have must stand for the same files. Returns how many those are, and how many this build has."""
-    mine, saved = outputs.results(mine), outputs.results(saved)
-    both = mine.keys() & saved.keys()
-    wrong = Counter(mine[key][0] for key in both if mine[key] != saved[key])
+    one, two = outputs.results(mine), outputs.results(saved)
+    both = one.keys() & two.keys()
+    wrong = [key for key in both if one[key] != two[key]]
     if wrong:
-        raise Mismatch("saved outputs differ from a clean build's: " + ", ".join(f"{n} {k}" for k, n in sorted(wrong.items())))
-    return len(both), len(mine)
+        kinds = Counter(one[key][0] for key in wrong)
+        lines = ["saved outputs differ from a clean build's: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items()))]
+        for key in sorted(wrong)[:5]:
+            try:
+                lines += [f"  {one[key][0]} {line}" for line in describe(contents(mine, one[key]), contents(saved, two[key]))]
+            except OSError:
+                lines.append(f"  {one[key][0]}: its files are missing")
+        raise Mismatch("\n".join(lines))
+    return len(both), len(one)
 
 
 def packed(folder):

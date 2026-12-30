@@ -143,8 +143,16 @@ class Checking(Scratch):
 
     def test_a_bad_entry_fails(self):
         self.entry(self.earlier, "a", content="bad")
-        with self.assertRaisesRegex(checks.Mismatch, "1 kotlin"):
+        with self.assertRaisesRegex(checks.Mismatch, "1 kotlin\n  kotlin A.class: 7 bytes here, 3 saved, 1 lines only here"):
             self.check(restored=self.earlier)
+
+    def test_a_difference_is_described(self):
+        said = lambda mine, saved: list(checks.describe({"r8/usage.txt": mine}, {"r8/usage.txt": saved}))
+        self.assertEqual(said(b"a\nb\n", b"a\nb\n"), [])
+        self.assertIn("the same lines in another order", *said(b"a\nb\n", b"b\na\n"))
+        self.assertIn("1 lines only here and 1 only saved\n    here: b\n    saved: c", *said(b"a\nb\n", b"a\nc\n"))
+        self.assertEqual(said(b"\0a", b"\0bc"), ["r8/usage.txt: 2 bytes here, 3 saved"])
+        self.assertEqual(list(checks.describe({"a": b""}, {"b": b""})), ["a: only in this build", "b: only in the saved outputs"])
 
     def test_a_different_apk_fails_with_and_without_the_edit(self):
         for number in (2, 4):
