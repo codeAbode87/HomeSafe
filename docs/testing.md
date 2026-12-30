@@ -15,7 +15,7 @@ actions, with `testTag` only where text or content descriptions can't pick a nod
 [apksim](https://github.com/aglose/apksim) runs the Android APKs, Android's own framework and all, as one process on
 the JVM. CI runs none of these layers on an Android emulator except two [clip journeys](#clips-end-to-end); see [what apksim can't tell you](#what-apksim-cant-tell-you).
 
-On the JVM (`./gradlew desktopTest`, CI's **Desktop app** workflow) the journeys walk a phone's layout
+On the JVM (`./gradlew desktopTest`, CI's **Desktop journeys** workflow) the journeys walk a phone's layout
 (`JourneyWindow.PHONE`) unless they ask for a laptop's (`JourneyWindow.DESKTOP`), and leave a picture of every step
 under `app/build/journeys/`; see [desktop.md](desktop.md).
 

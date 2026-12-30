@@ -88,7 +88,8 @@ Measured on a busy dev Mac on 29 December 2026, one preview each time: no edit 0
 
 ## In pull requests
 
-The **UI previews** workflow (`.github/workflows/ui-previews.yml`) runs on every push to a branch other than `main`.
+The **UI previews** workflow (`.github/workflows/ui-previews.yml`) runs on a push to a branch other than `main` when
+something a preview is drawn from may have changed (`paths` in the workflow).
 It isn't part of `ci-green`.
 
 1. It builds the pinned Tandoor and draws the branch with `scripts/render-ui-previews.sh`, then the merge base with the same script. The merge

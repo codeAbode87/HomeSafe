@@ -157,7 +157,9 @@ Server side — both applied 2026-09-27:
 The `startup-perf` job in ci.yml (part of `ci-green`) builds the base branch's benchmarkRelease app and
 this branch's, and launches both on [apksim](https://github.com/aglose/apksim) in its Linux image, signed
 in to the fake Frigate (`http://localhost:8971`, `admin`) with go2rtc serving ffmpeg test patterns under the
-fake's stream names (`scripts/ci/go2rtc-testsrc.sh`). `scripts/ci/startup-perf.py` times them: 15 runs of each in
+fake's stream names (`scripts/ci/go2rtc-testsrc.sh`). `main` runs it on every push and publishes nothing to Play
+unless it passed. A pull request runs it only when it changes how the app is built or started, or the comparison
+(`scripts/ci/startup-inputs.py`). `scripts/ci/startup-perf.py` times them: 15 runs of each in
 a shuffled order, each a new process with no app data. It ran on an API 34 emulator until December 2026.
 
 | Metric | What it is | Fails over |
@@ -199,7 +201,10 @@ changes trigger the sign-in smoke test.
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.
-The native gate bypasses the Actions APK cache. A build failure stops the comparison.
+The head APK is always built. The base can be the APK that `main` built and checked for that
+commit, saved in the Actions cache under the commit, the engine and the builder scripts. Only
+`main` saves one, after its whole job passed. Without it, the job builds the base too. A build
+failure stops the comparison.
 
 Fork PRs and manual runs build the same way. A manual run on a branch compares with its merge
 base with `main`. Both APKs run on the same runner.

@@ -63,6 +63,12 @@ class StartupInputsTest(unittest.TestCase):
         self.assertEqual("true", smoke())
         self.assertEqual("true", smoke("missing"))
 
+    def test_ordinary_app_changes_are_compared_on_main_instead(self):
+        self.commit("app/src/commonMain/kotlin/com/x/homesafe/ui/Drawer.kt", "features/home/src/commonMain/Screen.kt",
+                    "core-data/src/commonMain/Repository.kt", "resources/src/commonMain/composeResources/values/s.xml",
+                    "scripts/ci/tandoor_hosts.py", "features/home/src/commonTest/di/Fake.kt")
+        self.assertEqual("false", self.decision())
+
     def test_docs_and_relay_only(self):
         self.commit("README.md", "docs/build.md", "relay/relay.py")
         self.assertEqual("false", self.decision())
@@ -79,21 +85,25 @@ class StartupInputsTest(unittest.TestCase):
                     "features/home/src/desktopMain/Player.kt", "desktopApp/src/main/App.kt")
         self.assertEqual("false", self.decision())
 
-    def test_production_changes_still_run_even_alongside_tests(self):
-        for i, path in enumerate(("app/src/commonMain/Test.kt", "shared/src/skiaMain/Shader.kt",
-                                  "app/src/androidMain/assets/src/commonTest/file", "fake-frigate/src/main/Server.kt",
-                                  "app/build.gradle.kts", "scripts/ci/startup-perf.py",
-                                  "features/home/src/unknown/File.kt", "app/src/commonTestFixtures/Inputs.kt")):
+    def test_startup_changes_still_run_even_alongside_tests(self):
+        for i, path in enumerate(("androidApp/src/main/kotlin/MainActivity.kt", "fake-frigate/src/main/Server.kt",
+                                  "androidApp/src/release/generated/baselineProfiles/startup-prof.txt",
+                                  "app/src/commonMain/kotlin/com/x/homesafe/App.kt",
+                                  "app/src/commonMain/kotlin/com/x/homesafe/di/AppGraph.kt",
+                                  "shared/src/commonMain/kotlin/com/x/homesafe/di/BackgroundServices.kt",
+                                  "app/build.gradle.kts", "features/home/tandoor.xdl", "scripts/ci/startup-perf.py",
+                                  "scripts/ci/go2rtc-testsrc.sh", "scripts/bench-first-live-pixel.py")):
             with self.subTest(path=path):
                 self.commit(path, f"app/src/commonTest/Test{i}.kt")
                 self.assertEqual("true", self.decision())
 
     def test_mixed_and_unusual_paths(self):
-        self.commit("docs/readme.md", "core-data/src/file\nname.kt")
+        self.commit("docs/readme.md", "androidApp/src/main/file\nname.kt")
         self.assertEqual("true", self.decision())
 
     def test_rename_out_of_app(self):
-        (self.root / "app/src/Main.kt").unlink()
+        self.commit("androidApp/src/main/Main.kt")
+        (self.root / "androidApp/src/main/Main.kt").unlink()
         self.commit("docs/Main.kt")
         self.assertEqual("true", self.decision())
 

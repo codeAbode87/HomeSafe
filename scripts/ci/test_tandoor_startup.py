@@ -155,10 +155,11 @@ class StartupPair(unittest.TestCase):
         self.git("commit", "-qm", label)
         return self.git("rev-parse", "HEAD")
 
-    def invoke(self, *, base=None, head=None, fault="", success=False):
+    def invoke(self, *, base=None, head=None, fault="", success=False, saved=None):
         (self.engine / "fault").write_text(fault)
         result = subprocess.run([sys.executable, "-I", "-B", self.adapter, "--engine", self.engine,
-                                 "--base", base or self.base, "--head", head or self.head],
+                                 "--base", base or self.base, "--head", head or self.head,
+                                 *(["--saved-base", saved] if saved else [])],
                                 cwd=self.app, env=self.env, text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode == 0, success, result)
         self.assertNotIn("private-failure-detail", result.stdout + result.stderr)
@@ -180,6 +181,42 @@ class StartupPair(unittest.TestCase):
                 self.assertEqual(z.read("revision").decode(), name)
         self.assertEqual(self.kotlin.read_text(), "dirty")
         self.assertEqual(self.git("rev-parse", "HEAD"), self.head)
+
+    def saved(self, *, libraries=True):
+        path = self.root / "saved/head.apk"
+        path.parent.mkdir(exist_ok=True)
+        with ZipFile(path, "w") as z:
+            z.writestr("revision", "saved base")
+            for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64") if libraries else ():
+                z.writestr("lib/" + abi + "/libfixture.so", b"base")
+        return path
+
+    def test_an_apk_main_saved_replaces_only_the_base_build(self):
+        saved = self.saved()
+        self.assertIn("base saved by main", self.invoke(saved=saved, success=True).stdout)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head"])
+        self.assertEqual((self.engine / "inspected").read_text().splitlines(), ["head"])
+        self.assertEqual((self.output / "base.apk").read_bytes(), saved.read_bytes())
+        with ZipFile(self.output / "head.apk") as z:
+            self.assertEqual(z.read("revision").decode(), "head")
+
+    def test_without_a_saved_apk_the_base_is_built(self):
+        result = self.invoke(saved=self.root / "saved/head.apk", success=True)
+        self.assertIn("base built here", result.stdout)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
+
+    def test_unusable_saved_apk_or_changed_fixture_fails(self):
+        self.assertIn("base: saved APK", self.invoke(saved=self.saved(libraries=False)).stderr)
+        saved = self.saved()
+        saved.write_bytes(b"")
+        self.assertIn("base: saved APK", self.invoke(saved=saved).stderr)
+        saved.unlink()
+        saved.symlink_to(self.root / "missing")
+        self.assertIn("base: saved APK", self.invoke(saved=saved).stderr)
+        saved.unlink()
+        self.assertIn("head: fixture", self.invoke(saved=self.saved(), fault="fixture").stderr)
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.engine / "builds").exists())
 
     def test_base_with_the_old_overlay_builds_from_it(self):
         self.invoke(base=self.overlaid, success=True)

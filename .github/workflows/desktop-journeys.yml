@@ -1,0 +1,81 @@
+name: Desktop journeys
+
+# The app's journeys on the JVM, which draw the desktop's layouts and keep a picture of every step,
+# and the desktop app's own code compiled. The .dmg is desktop-app.yml's.
+#
+# Not part of ci-green: the phones are what ship. This runs beside it on every pull request that
+# could break the desktop, and on main, whose pictures the next pull request is compared with.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # The last match decides.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!relay/**'
+      - '!iosApp/**'
+      - '!androidApp/**'
+      - '!**/src/iosMain/**'
+      - '!**/src/androidDeviceTest/**'
+      - '!.github/**'
+      - '!scripts/**'
+      - .github/workflows/desktop-journeys.yml
+      - scripts/ci/journey-images.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-journeys-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  journeys:
+    name: Desktop journeys (JVM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      # Every module's tests on the JVM: the whole app on a real graph, signed in to the fake
+      # Frigate in a phone's shell and a laptop's window alike, the apps beside the sidebar, and
+      # each module's own; and the desktop app's own code compiled.
+      - name: ./gradlew desktopTest :desktopApp:compileKotlin
+        run: ./gradlew desktopTest :desktopApp:compileKotlin --continue --stacktrace
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/current-journeys
+          key: desktop-checkpoints-linux-${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          restore-keys: desktop-checkpoints-linux-
+      - name: Compare the six window sizes with main
+        run: |
+          if test -d build/current-journeys; then mv build/current-journeys build/previous-journeys; fi
+          python3 -m pip install Pillow==11.3.0
+          python3 scripts/ci/journey-images.py
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        with:
+          path: build/current-journeys
+          key: desktop-checkpoints-linux-${{ github.sha }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: desktop-journeys
+          path: |
+            app/build/journeys/**
+            build/journey-diffs/**
+            */build/reports/tests/desktopTest/**
+            features/*/build/reports/tests/desktopTest/**
+          retention-days: 14

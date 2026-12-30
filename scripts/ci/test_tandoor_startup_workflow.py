@@ -35,8 +35,23 @@ class StartupWorkflow(unittest.TestCase):
         pin = re.search(r"ENGINE_SHA: ([a-f0-9]{40})\n", JOB).group(1)
         self.assertEqual(pin, tandoor_startup.ENGINE_SHA)
         steps = JOB.split("\n      - ")[1:]
-        for gradle in ("setup-gradle@", "actions/cache", "gradlew", "startup-build.sh"):
+        for gradle in ("setup-gradle@", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)
+        # The one cache: the APK main built from the base commit, saved by main alone.
+        restore, save = [s for s in steps if "actions/cache" in s]
+        self.assertTrue(restore.startswith("uses: actions/cache/restore@"))
+        self.assertTrue(save.startswith("uses: actions/cache/save@"))
+        self.assertNotIn("restore-keys", restore)
+        key = ("startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ %s }}-${{ env.ENGINE_SHA }}-${{ hashFiles("
+               "'scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}\n")
+        self.assertIn("key: " + key % "env.BASE_SHA", restore)
+        self.assertIn("key: " + key % "github.sha", save + "\n")
+        for step in (restore, save):
+            self.assertIn("path: ${{ runner.temp }}/startup-saved\n", step)
+        keep = next(s for s in steps if "id: keep" in s)
+        self.assertIn("if: github.ref == 'refs/heads/main' && steps.compare.outcome == 'success'\n", keep)
+        self.assertIn("if: steps.keep.outcome == 'success'\n", save)
+        self.assertLess(JOB.index("name: Require both startup checks"), JOB.index("id: keep"))
         engine = next(s for s in steps if "repository: aglose/tandoor" in s)
         self.assertIn("persist-credentials: false", engine)
         self.assertIn("ref: ${{ env.ENGINE_SHA }}", engine)
@@ -114,12 +129,15 @@ class StartupWorkflow(unittest.TestCase):
         self.assertIn("build=false", self.route("pull_request")[0])
         for event in ("push", "workflow_dispatch"):
             self.assertEqual(self.route(event)[0].splitlines(), ["build=true", "compare=true"])
+        # An ordinary app change is left to main as well.
         self.commit(self.app / "runtime.kt")
+        self.assertIn("build=false", self.route("pull_request")[0])
+        self.commit(self.app / "tandoor.lock")
         self.git("update-ref", "refs/remotes/origin/main", docs)
         for event, ref, expected in (
                 ("pull_request", None, self.base),
                 ("push", None, self.base),
-                ("workflow_dispatch", None, docs),
+                ("workflow_dispatch", None, self.git("rev-parse", "HEAD^")),
                 ("workflow_dispatch", "refs/heads/topic", docs)):
             with self.subTest(event=event, ref=ref):
                 outputs, env = self.route(event, ref=ref)
@@ -256,6 +274,7 @@ assert "HOMESAFE_CACHE_PASSWORD" not in os.environ
 assert os.environ["TANDOOR_CMDLINE_TOOLS"] == "24.0"
 assert sys.argv[1:6] == ["--base", %r, "--head", %r, "--engine"]
 engine = Path(sys.argv[6])
+assert sys.argv[7:] == ["--saved-base", str(engine.parents[1] / "startup-saved/head.apk")]
 assert engine.is_absolute() and not engine.is_relative_to(Path.cwd())
 assert (engine / "engine/target/release/tandoor").is_file()
 out = Path("build/startup-perf")

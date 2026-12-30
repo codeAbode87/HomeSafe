@@ -6,8 +6,8 @@ for a pointer, a keyboard and a wide screen. `:desktopApp` is the app; every oth
 
 ## Installing it on a Mac
 
-Every run of the **Desktop app** workflow (`.github/workflows/desktop-app.yml`, on each pull
-request and on `main`) builds a `.dmg` on an Apple-silicon Mac and keeps it as the run's
+Every run of the **Desktop app** workflow (`.github/workflows/desktop-app.yml`, on `main` and
+on pull requests that change its packaging) builds a `.dmg` on an Apple-silicon Mac and keeps it as the run's
 **HomeSafe-macOS** artifact for 30 days.
 
 1. Open the run in GitHub's Actions tab and download **HomeSafe-macOS** (a zip with the `.dmg` in it).

@@ -21,6 +21,18 @@ and change one thing at a time. Move an entry to *Done* with its measured result
 | 11 | Run only the affected tests on pull requests again | Gradle's jobs used Axiomatic to pick tests. `tandoor-native` runs all host tests (194 to 231 s, with the APK build) and all device suites (325 to 345 s) every time | The nightly Axiom jobs already prove Tandoor's selection is right. They pin Axiomatic 0.14.0; 0.17.0 is out |
 | 12 | Make Android lint faster | 472 to 569 s in `tandoor-native`, against 289 to 479 s for most Gradle runs with a saved cache. "Nightly Android lint" repeats it on pull requests that touch it | Keep the same findings |
 
+## What pull requests leave to `main`
+
+Measured on 155 runs of 55 pull requests that changed the app, November and December 2026.
+
+| Check | Result on pull requests | Where it runs now |
+|---|---|---|
+| Cold launch vs base | 13 failures on 4 pull requests, none for a slower start: the test setup, the harness or a new build system broke | `main`, before every Play release. Pull requests that change startup, the build or the harness |
+| Mac app (.dmg) | 146 runs, 0 failures | `main`. Pull requests that change the packaging |
+| Native Compose stability comparison | Repeats the required stability gate | Pull requests that change the build or its scripts |
+| UI previews | Not required. 14 failures, nearly all the same few previews timing out | Pushes that can change a preview |
+| Desktop journeys | Found real failures on 2 pull requests | Every pull request that can break the desktop |
+
 ## Done
 
 | Change | Before | After |

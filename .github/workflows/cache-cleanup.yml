@@ -1,0 +1,38 @@
+name: Drop caches of closed pull requests
+
+# GitHub keeps 10 GB of Actions caches for a repository and then deletes the ones used longest ago,
+# whether or not they are still useful. A cache that a pull request's run saved can only be read by
+# that pull request, so once it is closed the cache is dead weight: up to 2.4 GB for one emulator.
+# This deletes those, and nothing else. If a closed pull request is reopened, its next run saves
+# them again. Caches of main and of other branches are left alone.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 11 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write # delete caches
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B scripts/ci/closed_pr_caches.py
