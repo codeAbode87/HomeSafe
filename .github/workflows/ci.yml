@@ -984,7 +984,10 @@ jobs:
           echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $RUNNER_TEMP/bundletool.jar" | sha256sum --check
           cd release/tandoor/engine
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-          cargo build --target-dir target --locked --release -j 2 -p tandoor
+          # This engine runs once. Spend less time optimizing Rust while keeping the
+          # release profile's panic behavior. Android compilation and R8 are unchanged.
+          CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            cargo build --target-dir target --locked --release -j 2 -p tandoor
       - name: Build the release and check the finished bundle
         if: env.STILL_NEWEST == 'true'
         env:
