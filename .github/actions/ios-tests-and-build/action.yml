@@ -49,28 +49,6 @@ runs:
       with:
         cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-    # The Mac's disk is shared with everything else done on it, and when it fills, this job is
-    # where it shows: the two links below each write a few gigabytes, and both have failed on
-    # main with nothing but "ld: write() failed, errno=28". Under 15 GB free, what this runner
-    # can rebuild is cleared first (Xcode's derived data and the simulators' caches; ~/.konan
-    # and Gradle's caches are left, they are the slow ones to get back). Under 8 GB after that,
-    # the job stops here and says so, instead of twenty minutes later as a linker error.
-    - name: Check the Mac has room to link
-      if: runner.environment == 'self-hosted'
-      shell: bash
-      run: |
-        free_gb() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }
-        echo "$(free_gb) GB free on the disk holding $HOME."
-        if [ "$(free_gb)" -lt 15 ]; then
-          echo "::warning::Only $(free_gb) GB free on the Mac; clearing this runner's Xcode derived data and simulator caches."
-          rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Developer/CoreSimulator/Caches"
-          echo "$(free_gb) GB free afterwards."
-        fi
-        if [ "$(free_gb)" -lt 8 ]; then
-          echo "::error::The Mac that runs this job has $(free_gb) GB of disk left, too little to link the iOS tests and app. Free some space on it and run this job again."
-          exit 1
-        fi
-
     # Link all module test libraries once in :app. Use the same default
     # JVM heap as gradle.properties (4 GB) so this step and xcodebuild's embedAndSignAppleFrameworkForXcode
     # share one warm Gradle daemon without restarting it. Cap parallel workers to 4 on the 24 GB

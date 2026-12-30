@@ -673,6 +673,26 @@ jobs:
           # Keep module build/ dirs (including kotlin-native-ic-cache) across runs on the
           # self-hosted Mac; ios-tests-and-build cleans everything else and prunes removed modules.
           clean: ${{ needs.ios-runner.outputs.on-mac != 'true' }}
+      # Keep this check outside the composite so the watcher can distinguish
+      # low disk space from a failed build or test in the jobs API.
+      # Linking needs several GB. Clear only rebuildable Xcode and simulator
+      # caches below 15 GB and leave Gradle and Kotlin/Native caches intact.
+      - name: Check the Mac has room to link
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          free_gb() { df -g "$HOME" | awk 'NR == 2 { print $4 }'; }
+          echo "$(free_gb) GB free on the disk holding $HOME."
+          if [ "$(free_gb)" -lt 15 ]; then
+            echo "::warning::Only $(free_gb) GB free on the Mac; clearing this runner's Xcode derived data and simulator caches."
+            rm -rf "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Developer/CoreSimulator/Caches"
+            echo "$(free_gb) GB free afterwards."
+          fi
+          if [ "$(free_gb)" -lt 8 ]; then
+            echo "::error::The Mac that runs this job has $(free_gb) GB of disk left, too little to link the iOS tests and app. The iOS watcher will request a hosted Mac."
+            exit 1
+          fi
+
       - uses: ./.github/actions/ios-tests-and-build
 
   # Watches the ios job from a hosted runner and says how it went (scripts/ci/watch-ios-job.sh):
@@ -680,7 +700,8 @@ jobs:
   # jobs" runs the pair again; or never finished on the Mac, because it sat queued for 15 minutes
   # with the Mac offline (or four hours with it online), or its runner went away partway through
   # (the job then ends with a step still in progress and no log), or the Mac has no iOS simulator
-  # installed. In that last case ios-hosted runs the same work on a GitHub-hosted Mac. A job queued behind other runs' iOS jobs on an
+  # installed or too little free disk space. The hosted fallback runs the same tests and build.
+  # A job queued behind other runs' iOS jobs on an
   # online Mac is waited for, since the Mac takes one at a time; whether it is online comes from
   # RUNNER_STATUS_TOKEN, as in ios-runner. The job left queued on the Mac stays queued until the
   # Mac takes it or GitHub drops it after a day; ci-green doesn't wait for it.
@@ -710,6 +731,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_NAME: iOS tests and build
           SIMULATOR_STEP: Check this Mac has an iOS simulator
+          DISK_STEP: Check the Mac has room to link
           ON_MAC: ${{ needs.ios-runner.outputs.on-mac }}
         run: scripts/ci/watch-ios-job.sh
 
