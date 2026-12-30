@@ -1,9 +1,7 @@
 """Check which commits the cold-launch job may treat as the same app."""
-import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -11,18 +9,17 @@ from scripts.ci import tandoor_startup_inputs as inputs
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = Path(inputs.__file__).resolve()
 MODEL = "androidApp/tandoor.xdl"
 IGNORED = ("docs/notes.md", "README.md", "AGENTS.md", "CLAUDE.md", ".github/workflows/ci.yml", ".claude/settings.json",
            "scripts/ci/tandoor_hosts.py", "scripts/journeys.sh", "iosApp/iosApp/App.swift", "desktopApp/src/main/App.kt",
            "relay/relay.py", "server/README.md", "tools/nines/run.py", "journeys/nines.yaml", "design/icon.png",
-           "tandoor.version")
+           "tandoor.version", "baselineprofile/src/main/kotlin/Journeys.kt")
 INPUTS = ("androidApp/src/main/kotlin/Main.kt", "shared/src/commonMain/kotlin/A.kt", "shared/src/commonTest/kotlin/T.kt",
           "androidApp/src/release/generated/baselineProfiles/startup-prof.txt", "androidApp/proguard-rules.pro",
           "androidApp/debug-signing.ks", "resources/src/commonMain/composeResources/values/s.xml",
           "database/schemas/1.json", "gradle/libs.versions.toml", "gradle.properties", "tandoor.lock", "tandoor.xdl",
           "compose_stability_config.conf", ".gitattributes", "scripts/ci/startup-build.sh", "ci/benchmarkRelease/x",
-          "newmodule/src/New.kt", "unknown.file", "features/home/docs/kept.md", "documents/a.md")
+          "newmodule/src/New.kt", "baselineprofile/tandoor.xdl", "baselineprofile/srcs/A.kt", "unknown.file", "features/home/docs/kept.md", "documents/a.md")
 
 
 class StartupInputs(unittest.TestCase):
@@ -96,6 +93,7 @@ class StartupInputs(unittest.TestCase):
         self.assertIsNone(inputs.fingerprint(self.root / "missing", self.base))
         cases = {
             "file in place of folder": lambda: self.commit({"docs": "input"}),
+            "file in place of a nested folder": lambda: self.commit({"baselineprofile/src": "input"}),
             "folder in place of file": lambda: self.commit({"README.md/a": "input"}),
             "link in ignored folder": lambda: ((self.root / "docs").mkdir(),
                                                 (self.root / "docs/link").symlink_to("../shared"), self.commit({})),
@@ -126,59 +124,6 @@ class StartupInputs(unittest.TestCase):
         self.assertEqual(left, {name for name in tracked if not inputs.ignored(name)} - {inputs.FIXTURE})
         self.assertLessEqual({*names} - {inputs.FIXTURE}, left)
         inputs.prune(self.root)
-
-    def environment(self):
-        java = self.root.parent / "java"
-        java.mkdir(exist_ok=True)
-        (java / "release").write_text('JAVA_VERSION="21.0.1"\n')
-        return dict(PATH=os.environ["PATH"], HOME=str(self.root), JAVA_HOME=str(java), ENGINE_SHA="a" * 40,
-                    SDK_PACKAGES="ndk;1 build-tools;2", IMAGE="ubuntu24")
-
-    def test_key_changes_with_the_engine_and_every_tool(self):
-        env = self.environment()
-        first = inputs.key(self.root, self.base, env)
-        self.assertRegex(first, "^startup-apk-v2-[0-9a-f]{64}$")
-        self.assertEqual(first, inputs.key(self.root, self.commit({"docs/a.md": "a"}), env))
-        seen = {first, inputs.key(self.root, self.commit({"shared/A.kt": "a"}), env)}
-        for name, value in (("ENGINE_SHA", "b" * 40), ("SDK_PACKAGES", "ndk;1 build-tools;3"), ("IMAGE", "ubuntu26")):
-            seen.add(inputs.key(self.root, self.base, dict(env, **{name: value})))
-        (Path(env["JAVA_HOME"]) / "release").write_text('JAVA_VERSION="21.0.2"\n')
-        seen.add(inputs.key(self.root, self.base, env))
-        self.assertEqual(len(seen), 6)
-        self.assertNotIn("", seen)
-
-    def test_key_changes_with_the_builder(self):
-        env = self.environment()
-        ci = self.root.parent / "ci"
-        ci.mkdir()
-        for name in inputs.BUILDER:
-            shutil.copyfile(SCRIPT.with_name(name), ci / name)
-        seen = set()
-        for name in (None, *inputs.BUILDER):
-            if name:
-                with (ci / name).open("a") as out:
-                    out.write("# changed\n")
-            seen.add(self.cli(env, ci / SCRIPT.name))
-        self.assertEqual(len(seen), 1 + len(inputs.BUILDER))
-
-    def cli(self, env, script=SCRIPT, head=None):
-        return subprocess.check_output([sys.executable, "-I", "-B", script, "--base", self.base,
-                                        "--head", head or self.base], cwd=self.root, env=env, text=True)
-
-    def test_command_writes_a_key_for_each_side_and_none_when_unsure(self):
-        env = self.environment()
-        same = self.commit({"docs/a.md": "a"})
-        base, head = (line.split("=", 1) for line in self.cli(env, head=same).splitlines())
-        self.assertEqual((base[0], head[0], base[1]), ("base-key", "head-key", head[1]))
-        self.assertTrue(base[1])
-        (self.root / "shared.kt").symlink_to("docs/a.md")
-        unsure = self.cli(env, head=self.commit({})).splitlines()
-        self.assertEqual(unsure, [f"base-key={base[1]}", "head-key="])
-        nothing = "base-key=\nhead-key=\n"
-        for name in ("JAVA_HOME", "ENGINE_SHA", "SDK_PACKAGES", "IMAGE"):
-            with self.subTest(name=name):
-                self.assertEqual(self.cli({k: v for k, v in env.items() if k != name}), nothing)
-                self.assertEqual(self.cli(dict(env, **{name: ""})), nothing)
 
     def test_this_repository_can_be_judged(self):
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()

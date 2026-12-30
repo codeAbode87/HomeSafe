@@ -222,8 +222,8 @@ class DeviceRouting(unittest.TestCase):
                       "needs.already-tested.outputs.skip != 'true')\n", native)
         # The nightly run on main must never cancel the one a release waits for.
         self.assertIn("  group: tandoor-native-${{ github.workflow }}-${{ github.ref }}\n", NATIVE)
-        publish = CI.split("\n  publish-internal:\n", 1)[1].split("    runs-on:", 1)[0]
-        self.assertIn("needs: [already-tested, gradle, tandoor-native, ", publish)
+        publish = CI.split("\n  sign-internal:\n", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("needs: [publish-internal, already-tested, gradle, tandoor-native, ", publish)
         self.assertIn("&& (needs.tandoor-native.result == 'success'\n      || (needs.tandoor-native.result == 'skipped' && "
                       "needs.already-tested.outputs.skip == 'true'))\n", publish)
 

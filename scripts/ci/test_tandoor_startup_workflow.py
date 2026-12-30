@@ -8,7 +8,7 @@ import tempfile
 import textwrap
 import unittest
 
-from scripts.ci import tandoor_startup
+from scripts.ci import tandoor_startup, tandoor_startup_key
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +38,12 @@ class StartupWorkflow(unittest.TestCase):
         for gradle in ("setup-gradle@", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)
         # The one cache: the APK main built from the base's inputs, saved by main alone.
-        restore, save = [s for s in steps if "actions/cache" in s]
+        restore, newest, save = [s for s in steps if "actions/cache" in s]
+        # An APK of other inputs is never downloaded: only its name, to say what differs.
+        self.assertIn("lookup-only: true", newest)
+        self.assertIn("restore-keys: " + tandoor_startup_key.PREFIX + "\n", newest)
+        self.assertIn("steps.startup-cache.outputs.cache-hit != 'true'\n", newest)
+        self.assertNotIn("startup-newest", JOB.split("id: native-pair", 1)[1])
         self.assertTrue(restore.startswith("uses: actions/cache/restore@"))
         self.assertTrue(save.startswith("uses: actions/cache/save@"))
         self.assertNotIn("restore-keys", restore)
@@ -230,7 +235,7 @@ exit "$STATUS" """)
         self.assertFalse((self.root / "gradle-ran").exists())
 
     def test_equal_inputs_get_one_key_from_the_workflow_step(self):
-        for name in ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py", "tandoor_outputs.py"):
+        for name in (*tandoor_startup_key.BUILDER, "tandoor_startup_key.py"):
             shutil.copyfile(ROOT / "scripts/ci" / name, self.app / "scripts/ci" / name)
         (self.root / "java").mkdir()
         (self.root / "java/release").write_text("21")
@@ -253,12 +258,14 @@ exit "$STATUS" """)
         self.assertEqual(keys[0]["base-key"], keys[1]["base-key"])
         self.assertNotIn(keys[1]["head-key"], ("", keys[1]["base-key"]))
 
-    def native_build(self, hit="true", pair_status=0, server_status=0, restored="false"):
+    def native_build(self, hit="true", pair_status=0, server_status=0, restored="false", ref="refs/pull/123/merge"):
         # Even a partial restore can leave an APK behind. Only an exact hit may use it.
         saved = self.root / "startup-saved/head.apk"
         saved.parent.mkdir()
         saved.write_text("stale")
         args = ["--saved-base", str(saved)] if hit == "true" else []
+        if hit == "true" and ref != "refs/heads/main":
+            args.append("--reuse-head")
         if restored == "true":
             args += ["--outputs", "/main/outputs"]
         head = self.commit(self.app / "runtime.kt")
@@ -335,7 +342,7 @@ for side in ("base", "head"):
 ''' % (self.base, head, args, overlap("pair", "server", pair_status)))
         result = subprocess.run(["bash", "-c", shell("Build both benchmark APKs")], cwd=self.app,
                                 env=dict(self.env, ENGINE_SHA=pin, SDK_PACKAGES="ndk;28 platform-tools", BASE_SHA=self.base, GITHUB_SHA=head,
-                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit,
+                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit, GITHUB_REF=ref,
                                          RESTORED=restored, OUTPUTS="/main/outputs"),
                                 text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, server_status or pair_status, result.stderr)
@@ -345,6 +352,17 @@ for side in ("base", "head"):
     def test_a_pull_request_starts_from_what_main_compiled(self):
         self.assertIn("with: { mode: restore, family: benchmarkRelease, ", JOB)
         self.native_build(restored="true")
+
+    def test_main_never_reuses_a_head(self):
+        self.native_build(ref="refs/heads/main")
+
+    def test_a_miss_is_explained_in_one_notice(self):
+        for name in (*tandoor_startup_key.BUILDER, "tandoor_startup_key.py"):
+            shutil.copyfile(ROOT / "scripts/ci" / name, self.app / "scripts/ci" / name)
+        result = subprocess.run(["bash", "-e", "-c", shell("Say why there is no saved base")], cwd=self.app, text=True,
+                                env=dict(self.env, WANTED="startup-apk-v3-a", NEWEST=""), capture_output=True, check=True)
+        self.assertEqual(result.stdout, "::notice title=Cold launch base::main has no saved APK for the base. "
+                                        "main has saved none that GitHub still keeps.\n")
 
     def test_miss_ignores_stale_apk(self):
         self.native_build(hit="")

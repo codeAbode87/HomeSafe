@@ -95,17 +95,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      # The same booted AVD snapshot the Baseline Profile workflow keeps.
-      - name: AVD snapshot cache
-        id: avd-cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-api${{ env.API_LEVEL }}-google_apis-x86_64
+      # Not kept between runs: a copy is 2.4 GB for each pull request, and three of them pushed everything else out of
+      # GitHub's 10 GB. Making one takes 44 to 59 s, and restoring one took 18 to 40 s.
       - name: Create AVD and snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ env.API_LEVEL }}
@@ -114,7 +106,7 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
+          script: echo "Created the AVD and its snapshot."
 
       - name: Clip journeys
         uses: reactivecircus/android-emulator-runner@v2

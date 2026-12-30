@@ -11,7 +11,7 @@ See the [Android timing comparison](android-build-times.md) for Gradle baselines
 | # | Improvement | Evidence | Watch out for |
 |---|---|---|---|
 | 1 | Restore Tandoor's downloaded libraries in every Tandoor job | Only `tandoor-native.yml` does (`homesafe-tandoor-files`). The other jobs start with an empty store and download and convert the same libraries | Not in the Play build, which always starts with a fresh store and compiled output caching off |
-| 2 | Save fewer caches on pull requests | Two copies of the API 34 emulator image took 4.4 GB of the 10 GB limit. Caches of closed pull requests are now deleted after each merge, but an open one can still fill it | Item 1 needs the room |
+| 2 | Save fewer caches on pull requests | The emulator image, up to 2.4 GB for each, is no longer kept. Eight sets of UI preview pictures (1.4 GB) are the next largest | Item 1 needs the room |
 | 4 | Run the Baseline Profile job less often on pull requests | The longest job: 35 min, 23.6 of them on an emulator | It proves the profile still works. Keep it for changes to startup code, and nightly |
 | 5 | Skip repeat checks on `main` when the pull request passed on the same tree | iOS already does this (`already-tested`). The #519 merge repeated a 26.6 min launch check and a 10.3 min stability gate on an identical tree, before a release | Play publishing relies on these, so the skipped run must be proven to be the same tree |
 | 7 | Share one full host test run | `tandoor-native`, the Axiom inventory (8.4 min) and the host golden job (5.0 min) each run the whole suite | The Axiom job needs independent runs by design |
@@ -51,6 +51,20 @@ Measured on 155 runs of 55 pull requests that changed the app, November and Dece
 # Second round
 
 Compiled outputs from `main`: see [ci-compiled-outputs.md](ci-compiled-outputs.md).
+
+## Cold launch base
+
+Looking up `main`'s APK missed 24 of 24 times, for [these reasons](ci-compiled-outputs.md#the-base-of-cold-launches), so
+runs built one or two optimized APKs of 306 to 495 s each. `tandoor-outputs.yml` now saves it after every change to the
+app. A pull request then builds the head alone, or nothing if the app is the same.
+
+**Estimated** for a run like #540's last (832 s): about 310 s less, because its base and head now count as the same app.
+Its new engine still needs one build. Without a new engine it would need none, about 620 s less. When a new engine comes
+with a changed app, the second build should take between a few seconds and 264 s instead of about 310 s, going by the
+[measured restores](ci-compiled-outputs.md#measuring).
+
+Building both sides in separate jobs was not worth it. It could save up to about 270 s in that last case, 3 of the 24,
+but both APKs must be timed on one runner. That takes a third job, and about a minute of setup more on every run.
 
 ## Required Android checks
 

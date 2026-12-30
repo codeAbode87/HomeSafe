@@ -63,19 +63,25 @@ class DebugGate(unittest.TestCase):
         self.assertIn('del(."tandoor-native", ."tandoor-preview") | to_entries', required)
         self.assertIn('.value.result != "success"', required)
         self.assertNotRegex(required, r'not_run=.*gradle')
-        publish = job("publish-internal")
-        self.assertIn("needs: [already-tested, gradle, tandoor-native, greenlight, relay, journey-audit, startup-perf]", publish)
+        # The bundle is built beside the tests, by a job that can't sign or upload. Every gate is on the one that can.
+        build = job("publish-internal")
+        self.assertNotIn("needs:", build)
+        self.assertIn("    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+                      "&& github.ref == 'refs/heads/main'\n", build)
+        sign = job("sign-internal")
+        self.assertIn("needs: [publish-internal, already-tested, gradle, tandoor-native, greenlight, relay, "
+                      "journey-audit, startup-perf]", sign)
         self.assertIn("""    if: >-
       !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      && needs.publish-internal.result == 'success' && needs.publish-internal.outputs.publish == 'true'
       && needs.gradle.result == 'success' && needs.journey-audit.result == 'success'
       && (needs.tandoor-native.result == 'success'
       || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
       && needs.greenlight.result == 'success'
       && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
-""", publish)
-        self.assertIn("needs: publish-internal", job("sign-internal"))
-        self.assertIn("environment: play-internal", job("sign-internal"))
+""", sign)
+        self.assertIn("environment: play-internal", sign)
         self.assertNotIn("play-internal", job("gradle"))
 
     def test_pinned_checkout_and_native_checks(self):

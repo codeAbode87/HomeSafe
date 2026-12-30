@@ -201,19 +201,29 @@ changes trigger the sign-in smoke test.
 [`tandoor_startup_server.py`](../scripts/ci/tandoor_startup_server.py) uses the head commit’s
 tracked Tandoor lock to build the fake Frigate server. The smoke test and cold launches use
 the same launcher. CI removes its private runtime after the comparison, including on failure.
-The head APK is always built. The base can come from three places, in this order:
+The base can come from three places, in this order:
 
 1. An APK that `main` built and checked from the same inputs, saved in the Actions cache. Only
-   `main` saves one, after its whole job passed.
+   `main` saves one: [`tandoor-outputs.yml`](ci-compiled-outputs.md#the-base-of-cold-launches) after every
+   change to the app, and this job once everything in it passed.
 2. The head's APK, when both commits have the same inputs.
-3. A build of its own.
+3. A build of its own. The head is built first, and the base reuses the steps the change left alone.
+
+`main` always builds its head, from nothing. A pull request whose inputs equal the base's uses the saved
+APK for both sides and builds none.
 
 [`tandoor_startup_inputs.py`](../scripts/ci/tandoor_startup_inputs.py) decides what the same inputs
-are: every tracked file except a short list of folders and files no Android module reads (`docs`,
-`iosApp`, `scripts` and so on). The build deletes those from its checkout first, so an app that starts
-to need one fails to build. Take the folder off the list then. The cache key also covers the engine, the JDK,
-the SDK packages, the runner image and the builder scripts. A commit with a link, a submodule, a
-module in a listed folder or a build constant read from Git can't be judged, and is always built.
+are: every tracked file except a short list of folders and files the app isn't built from (`docs`,
+`iosApp`, `scripts`, the journeys that record profiles and so on). The build deletes those from its checkout
+first, so an app that starts to need one fails to build. Take the folder off the list then. Every night the
+APK is also compared with one built from the whole checkout, in case a build quietly does without. A commit
+with a link, a submodule, a module in a listed folder or a build constant read from Git can't be judged, and
+is always built.
+
+[`tandoor_startup_key.py`](../scripts/ci/tandoor_startup_key.py) makes the cache key from that, the engine,
+the JDK, the SDK packages, the runner image and the scripts that decide how an APK is built
+([`tandoor_startup_build.py`](../scripts/ci/tandoor_startup_build.py)). When no base is saved, the run has a
+notice that says which of these differ from the newest APK `main` saved.
 An APK also carries its commit's hash in `META-INF/version-control-info.textproto`, so a shared one
 names the commit it was built from. The app doesn't read it.
 

@@ -29,7 +29,7 @@ def script(job, text):
 
 class PublishWorkflowTest(unittest.TestCase):
     def test_only_the_checked_bundle_is_uploaded(self):
-        self.assertIn("needs: publish-internal", SIGN)
+        self.assertIn("needs: [publish-internal, ", SIGN)
         self.assertIn("needs.publish-internal.result == 'success'", SIGN)
         self.assertIn("needs.publish-internal.outputs.publish == 'true'", SIGN)
         self.assertIn("environment: play-internal", SIGN)

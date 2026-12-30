@@ -1,8 +1,9 @@
 # Releasing to Play internal testing
 
 Every push to `main` that gets a green CI publishes a signed Android App Bundle to the
-**internal testing** track. In [CI](../.github/workflows/ci.yml), `publish-internal` builds and
-`sign-internal` signs and uploads after the Android, unit-test, greenlight and relay gates pass.
+**internal testing** track. In [CI](../.github/workflows/ci.yml), `publish-internal` builds the
+bundle while the tests run. `sign-internal` signs and uploads it only after the Android, unit-test,
+greenlight and relay gates pass. If one fails, the unsigned bundle is never used.
 No iOS job contributes to the bundle. A slow Mac or a red iOS run can leave
 `ci-green` red without holding the Play build back. A dependency update the automation merges sets off
 no push run (see [dependency-updates.md](dependency-updates.md)), so CI is started on `main` for
