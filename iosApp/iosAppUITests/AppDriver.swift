@@ -87,9 +87,13 @@ final class AppDriver {
         try bringAboveKeyboard(connect, "the Connect button")
         connect.tap()
         let notNow = app.buttons["Not now"]
+        var answered = false
         try waitFor("the tabs in place of the sign-in form") {
-            // The app's offer to remember the login behind Face ID or the passcode.
-            if notNow.exists { notNow.tap() }
+            // The app's offer to remember the login behind Face ID or the passcode. Once: it fades out after the tap.
+            if !answered && notNow.exists {
+                notNow.tap()
+                answered = true
+            }
             return self.button(.home).exists && !self.connect.exists
         }
     }
@@ -114,8 +118,10 @@ final class AppDriver {
 
     func assertSelected(_ tab: Tab) throws {
         try waitFor("the \(tab.rawValue) tab, and no other, to be selected") {
-            let selected = self.app.tabBars.buttons.matching(NSPredicate(format: "selected == true")).allElementsBoundByIndex
-            return !selected.isEmpty && selected.allSatisfy { $0.label == tab.rawValue }
+            // Asked as whole questions: a button may come or go between finding it and reading it.
+            let selected = self.app.tabBars.buttons.matching(NSPredicate(format: "selected == true"))
+            return selected.matching(NSPredicate(format: "label == %@", tab.rawValue)).firstMatch.exists
+                && !selected.matching(NSPredicate(format: "label != %@", tab.rawValue)).firstMatch.exists
         }
     }
 
