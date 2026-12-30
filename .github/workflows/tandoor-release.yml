@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
     outputs:
       artifact: ${{ steps.transfer.outputs.artifact-id }}
       bundle: ${{ steps.build.outputs.bundle }}
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
+      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
       ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
       BUNDLE_SHA256: ${{ needs.build.outputs.bundle }}
       REPORTS_SHA256: ${{ needs.build.outputs.reports }}
