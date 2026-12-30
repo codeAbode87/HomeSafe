@@ -57,10 +57,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f # v0.14.0
+      - uses: aglose/axiomatic@8308606ab9f5f5c6647bc42a2e01c38f7ffccd18 # v0.17.0
         with:
           mode: install
-          version: v0.14.0
+          version: v0.17.0
 
       - name: Test the host record adapters
         working-directory: app
@@ -73,7 +73,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TANDOOR_REV" || { echo '::error::Engine revision mismatch'; exit 1; }
           if [[ -z ${AXIOM_HOME:-} || "$(command -v axiom)" != "$AXIOM_HOME/bin/axiom" ||
                 ! -f "$AXIOM_HOME/libexec/axiom-agent-all.jar" || ! -f "$AXIOM_HOME/libexec/axiom-boot.jar" ||
-                "$(axiom --version)" != 'axiom 0.14.0' ]]; then
+                "$(axiom --version)" != 'axiom 0.17.0' ]]; then
             echo '::error::Axiom installation check failed'
             exit 1
           fi
@@ -94,7 +94,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
           lookup-only: ${{ inputs.mode == 'record' }}
           fail-on-cache-miss: ${{ inputs.mode == 'replay' }}
 
@@ -142,7 +142,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
 
       # A save action can warn and return success on a collision. Require the
       # immutable key to return both files, including this run's receipt.
@@ -156,7 +156,7 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ runner.temp }}/host-record-cache
-          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0
+          key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0
           fail-on-cache-miss: true
 
       - name: Require the exact recorded bytes

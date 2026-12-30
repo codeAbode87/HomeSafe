@@ -159,7 +159,7 @@ class DeviceSnapshot(unittest.TestCase):
 
     def test_no_usable_witnesses_is_not_a_successful_probe(self):
         args = ["--sha", parity.SHA, "--scratch", str(self.scratch), "--started-ns", str(self.started)]
-        with patch.object(probe, "invoke", side_effect=[parity.SHA, "axiom 0.14.0"]), \
+        with patch.object(probe, "invoke", side_effect=[parity.SHA, "axiom 0.17.0"]), \
                 patch.object(probe, "probe_suite", side_effect=lambda *args: (args[-1], set())), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(probe.main(args), 1)
@@ -175,7 +175,7 @@ class DeviceSnapshot(unittest.TestCase):
 
     def test_cli_counts_and_redacted_failure(self):
         args = ["--sha", parity.SHA, "--scratch", str(self.scratch), "--started-ns", str(self.started)]
-        with patch.object(probe, "invoke", side_effect=[parity.SHA, "axiom 0.14.0"] * 2), \
+        with patch.object(probe, "invoke", side_effect=[parity.SHA, "axiom 0.17.0"] * 2), \
                 patch.object(probe, "probe_suite", return_value=(set(), set())) as suite, \
                 contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(probe.main(args), 0)
@@ -190,14 +190,14 @@ class DeviceSnapshot(unittest.TestCase):
             self.assertNotIn("Private", out.getvalue() + err.getvalue())
 
 
-@unittest.skipUnless(os.environ.get("AXIOM_DEVICE_TEST_BIN"), "set AXIOM_DEVICE_TEST_BIN for Axiom 0.14.0")
+@unittest.skipUnless(os.environ.get("AXIOM_DEVICE_TEST_BIN"), "set AXIOM_DEVICE_TEST_BIN for Axiom 0.17.0")
 class AxiomRoundTrip(unittest.TestCase):
     def test_staged_method_change_and_empty_recording(self):
         fixture = staging.DeviceStage()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
         axiom = os.environ["AXIOM_DEVICE_TEST_BIN"]
-        self.assertEqual(probe.invoke(axiom, "--version").strip(), "axiom 0.14.0")
+        self.assertEqual(probe.invoke(axiom, "--version").strip(), "axiom 0.17.0")
         suite = Path("Suite.java")
         suite.write_text("package demo; public class Suite { public void first() {} }")
         shared = Path("Shared.java")

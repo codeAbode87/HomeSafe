@@ -39,7 +39,7 @@ class NativeRecordingWorkflow(unittest.TestCase):
         self.assertIn("fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}", NATIVE)
         self.assertIn("default: false", NATIVE.split("record-device:")[1].split("workflow_call:")[0])
         self.assertEqual(2, NATIVE.count("if: steps.record.outputs.enabled == 'true'"))
-        self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", NATIVE)
+        self.assertIn("aglose/axiomatic@8308606ab9f5f5c6647bc42a2e01c38f7ffccd18", NATIVE)
         self.assertNotIn("upload-artifact", NATIVE.split(DECIDE)[1])
 
     def test_changed_paths_git_errors_and_manual_dispatch(self):
@@ -92,7 +92,7 @@ esac
         for mode in ("wrong-version", "fail-tests", "fail-record", "fail-probe", "fail-control", "success"):
             with self.subTest(mode=mode):
                 (self.root / mode).touch()
-                run = run_script(RECORD, self.root, **self.env, VERSION="0.13.0" if mode == "wrong-version" else "0.14.0",
+                run = run_script(RECORD, self.root, **self.env, VERSION="0.13.0" if mode == "wrong-version" else "0.17.0",
                                  APKSIM_INSTRUMENT="forbidden", GITHUB_STEP_SUMMARY="forbidden")
                 self.assertEqual(run.returncode == 0, mode == "success", run.stderr)
                 self.assertEqual((self.root / "probed").exists(), mode in ("success", "fail-probe", "fail-control"))

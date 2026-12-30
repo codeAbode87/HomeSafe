@@ -225,7 +225,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: aglose/greenlight@v0.6.0
+      - uses: aglose/greenlight@v1.0.1
         with:
           model: true
 

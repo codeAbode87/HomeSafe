@@ -1,6 +1,6 @@
 """Compare two successful full HomeSafe host runs, keeping names and logs local.
 
-Axiomatic v0.14.0 JunitXml.completed writes one case per requested ID, even
+Axiomatic v0.17.0 JunitXml.completed writes one case per requested ID, even
 after a whole-class fallback. Its selected runs cannot prove invocation parity.
 Use a full run or its capture XML, never selected.txt or PR XML.
 """

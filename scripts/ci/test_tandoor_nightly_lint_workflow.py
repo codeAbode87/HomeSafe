@@ -38,8 +38,8 @@ class NightlyLintWorkflow(unittest.TestCase):
         positions = [NIGHT.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
         self.assertIn("if: failure() && github.event_name == 'schedule'", NIGHT)
-        self.assertIn("uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0\n        with:\n"
-                      "          version: v0.6.0\n          cache: 'false'\n          args: ''", NIGHT)
+        self.assertIn("uses: aglose/greenlight@353b1118db8fce0b690501ac1d661298cd4e54fc # v1.0.1\n        with:\n"
+                      "          version: v1.0.1\n          cache: 'false'\n          args: ''", NIGHT)
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -52,7 +52,7 @@ class NightlyLintWorkflow(unittest.TestCase):
         greenlight = self.root / "greenlight"
         greenlight.write_text("#!/bin/bash\nexit 1\n")
         greenlight.chmod(0o700)
-        self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v0.6.0",
+        self.env = dict(GREENLIGHT_BIN=str(greenlight), GREENLIGHT_VERSION="v1.0.1",
                         PATH=f"{self.root}:{os.environ['PATH']}", GITHUB_SHA="ab" * 20, RUNNER_TEMP=str(self.root),
                         JAVA_HOME="java", ANDROID_HOME="sdk", RUNNER_OS="Linux")
 

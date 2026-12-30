@@ -68,7 +68,7 @@ def main(argv=None):
     try:
         checkout(options.scratch, options.sha)
         step = "release"
-        require(snapshot.invoke(options.axiom, "--version").strip() == "axiom 0.14.0")
+        require(snapshot.invoke(options.axiom, "--version").strip() == "axiom 0.17.0")
         step = "recording"
         _, owners, files, seen, always = snapshot.evidence(options.scratch, options.sha, options.started_ns)
         known = {test for test, suite in owners.items() if suite == SUITE}
