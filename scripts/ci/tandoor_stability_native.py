@@ -9,6 +9,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -32,13 +34,25 @@ ARTIFACTS = {
 }
 
 
+def download(url, attempts=5):
+    # Jobs that start together share addresses with other runners, and Maven Central then answers 429.
+    for attempt in range(1, attempts + 1):
+        try:
+            with urlopen(url, timeout=60) as response:
+                return response.read()
+        except (URLError, TimeoutError, ConnectionError) as error:
+            if attempt == attempts or (isinstance(error, HTTPError) and error.code != 429 and error.code < 500):
+                raise
+            asked = error.headers.get("Retry-After", "") if isinstance(error, HTTPError) else ""
+            time.sleep(min(int(asked), 60) if asked.isdigit() else 5 * 2 ** (attempt - 1))
+
+
 def artifact(directory, name):
     group, version, digest = ARTIFACTS[name]
     path = directory / f"{name}-{version}.jar"
     if not path.exists():
         url = f"https://repo.maven.apache.org/maven2/{group}/{name}/{version}/{path.name}"
-        with urlopen(url, timeout=60) as response:
-            data = response.read()
+        data = download(url)
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"unexpected download checksum for {name}")
         with path.open("xb") as jar:

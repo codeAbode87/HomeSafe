@@ -23,6 +23,7 @@ private const val HOME_FEED = "home_feed"
 
 private const val SIGN_IN_TIMEOUT_MS = 30_000L
 private const val UI_TIMEOUT_MS = 5_000L
+private const val OFFER_POLL_MS = 500L
 
 /**
  * Gets from the sign-in form to the Home tab. The benchmarkRelease variant carries the local
@@ -58,7 +59,7 @@ fun MacrobenchmarkScope.signInToHome() {
                 declined = true
             }
         }
-        if (device.wait(Until.hasObject(By.res(HOME_FEED)), minOf(remaining, 500L))) break
+        if (device.wait(Until.hasObject(By.res(HOME_FEED)), minOf(remaining, OFFER_POLL_MS))) break
     }
     device.waitForIdle()
 }

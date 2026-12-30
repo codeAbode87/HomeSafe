@@ -10,11 +10,34 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 from scripts.ci import tandoor_stability_native as native
 from scripts.ci.tandoor_services_mode import synthetic_config
 from scripts.ci.tandoor_stability import MODULES, ROOT
+
+
+class Downloads(unittest.TestCase):
+    def fetch(self, *answers):
+        with patch.object(native, "urlopen", side_effect=answers) as opened, patch.object(native.time, "sleep") as slept:
+            try:
+                return native.download("https://example.invalid/a.jar"), opened.call_count, slept.call_args_list
+            except HTTPError as error:
+                return error.code, opened.call_count, slept.call_args_list
+
+    @staticmethod
+    def refused(code):
+        return HTTPError("https://example.invalid/a.jar", code, "", {}, None)
+
+    def test_waits_out_a_rate_limit(self):
+        limited = HTTPError("https://example.invalid/a.jar", 429, "", {"Retry-After": "7"}, None)
+        data, calls, waits = self.fetch(limited, self.refused(503), io.BytesIO(b"jar"))
+        self.assertEqual((data, calls, [wait.args[0] for wait in waits]), (b"jar", 3, [7, 10]))
+
+    def test_gives_up(self):
+        self.assertEqual(self.fetch(self.refused(404))[:2], (404, 1))
+        self.assertEqual(self.fetch(*[self.refused(429)] * 5)[:2], (429, 5))
 
 
 class StabilityOverlay(unittest.TestCase):
