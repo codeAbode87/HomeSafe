@@ -42,6 +42,8 @@ class StartupWorkflow(unittest.TestCase):
         self.assertTrue(restore.startswith("uses: actions/cache/restore@"))
         self.assertTrue(save.startswith("uses: actions/cache/save@"))
         self.assertNotIn("restore-keys", restore)
+        self.assertIn("id: startup-cache", restore)
+        self.assertIn("BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}", JOB)
         key = ("startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ %s }}-${{ env.ENGINE_SHA }}-${{ hashFiles("
                "'scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}\n")
         self.assertIn("key: " + key % "env.BASE_SHA", restore)
@@ -222,7 +224,12 @@ exit "$STATUS" """)
                 self.assertEqual(result.returncode, status, result.stderr)
         self.assertFalse((self.root / "gradle-ran").exists())
 
-    def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
+    def native_build(self, hit="true", pair_status=0, server_status=0):
+        # Even a partial restore can leave an APK behind. Only an exact hit may use it.
+        saved = self.root / "startup-saved/head.apk"
+        saved.parent.mkdir()
+        saved.write_text("stale")
+        args = ["--saved-base", str(saved)] if hit == "true" else []
         head = self.commit(self.app / "runtime.kt")
         engine = self.app / ".startup-engine-101"
         sdk = engine / "engine/tests/install_sdk.py"
@@ -235,6 +242,19 @@ exit "$STATUS" """)
         # What .github/actions/tandoor-engine leaves behind; this step no longer compiles.
         executable(engine / "engine/target/release/tandoor", ":")
         self.assertNotIn("gradlew", shell("Build both benchmark APKs"))
+        def overlap(side, other, status):
+            return f"""# Neither builder can complete unless the other is already running.
+import time
+Path("{side}-started").touch()
+for _ in range(500):
+    if Path("{other}-started").exists():
+        break
+    time.sleep(0.01)
+assert Path("{other}-started").exists()
+if {status}:
+    sys.exit({status})
+"""
+
         (self.app / "scripts/ci/tandoor_startup_server.py").write_text('''import os, sys
 from pathlib import Path
 assert sys.flags.isolated and sys.dont_write_bytecode
@@ -249,15 +269,14 @@ assert runtime == Path(os.environ["RUNNER_TEMP"]) / "startup-server-101-2"
 for key in ("HOME", "TMPDIR"):
     assert Path(os.environ[key]).is_relative_to(runtime.parent)
     assert not Path(os.environ[key]).is_relative_to(Path.cwd())
-for side in ("base", "head"):
-    assert Path(f"build/startup-perf/{side}.apk").read_text() == side
+%s
 runtime.mkdir(mode=0o700)
 (runtime / "fixture").touch()
 launcher = Path("fake-frigate/build/install/fake-frigate/bin/fake-frigate")
 launcher.parent.mkdir(parents=True)
 launcher.write_text(f'#!/bin/sh\\ntest -f "{runtime}/fixture"\\n')
 launcher.chmod(0o700)
-''' % head)
+''' % (head, overlap("server", "pair", server_status)))
         # Exercise the real discovery glob. Python 3.14 returns 5 for an empty suite.
         (self.app / "scripts/ci/test_tandoor_startup_fixture.py").write_text("""import unittest
 from pathlib import Path
@@ -274,21 +293,36 @@ assert "HOMESAFE_CACHE_PASSWORD" not in os.environ
 assert os.environ["TANDOOR_CMDLINE_TOOLS"] == "24.0"
 assert sys.argv[1:6] == ["--base", %r, "--head", %r, "--engine"]
 engine = Path(sys.argv[6])
-assert sys.argv[7:] == ["--saved-base", str(engine.parents[1] / "startup-saved/head.apk")]
+assert sys.argv[7:] == %r
+%s
 assert engine.is_absolute() and not engine.is_relative_to(Path.cwd())
 assert (engine / "engine/target/release/tandoor").is_file()
 out = Path("build/startup-perf")
 out.mkdir(parents=True)
 for side in ("base", "head"):
     (out / f"{side}.apk").write_text(side)
-''' % (self.base, head))
+''' % (self.base, head, args, overlap("pair", "server", pair_status)))
         result = subprocess.run(["bash", "-c", shell("Build both benchmark APKs")], cwd=self.app,
                                 env=dict(self.env, ENGINE_SHA=pin, BASE_SHA=self.base, GITHUB_SHA=head,
-                                         GITHUB_EVENT_NAME="pull_request"),
-                                text=True, capture_output=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+                                         GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit),
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, server_status or pair_status, result.stderr)
         self.assertTrue((self.app / "fixture-tested").is_file())
         self.assertFalse(list(self.root.glob("startup-pair.*")))
+
+    def test_miss_ignores_stale_apk(self):
+        self.native_build(hit="")
+
+    def test_partial_restore_and_failed_server_block_launches(self):
+        self.native_build(hit="false", server_status=19)
+        self.assertTrue((self.app / "build/startup-perf/head.apk").exists())
+
+    def test_failed_pair_still_waits_for_server(self):
+        self.native_build(pair_status=23)
+        self.assertTrue((self.root / "startup-server-101-2/fixture").exists())
+
+    def test_native_step_keeps_the_locked_server_for_smoke_and_timings(self):
+        self.native_build()
 
         launcher = "fake-frigate/build/install/fake-frigate/bin/fake-frigate"
         self.assertIn(launcher, (ROOT / "journeys/nines.yaml").read_text())

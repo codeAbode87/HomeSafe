@@ -426,6 +426,7 @@ jobs:
       # main saved, but main never reads what a pull request saved, and only main saves here.
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         if: steps.base.outputs.build == 'true'
+        id: startup-cache
         with:
           path: ${{ runner.temp }}/startup-saved
           key: startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.BASE_SHA }}-${{ env.ENGINE_SHA }}-${{ hashFiles('scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}
@@ -433,6 +434,8 @@ jobs:
       - name: Build both benchmark APKs with pinned Tandoor
         id: native-pair
         if: steps.base.outputs.build == 'true'
+        env:
+          BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           scratch=$(mktemp -d "$RUNNER_TEMP/startup-pair.XXXXXXXX")
@@ -454,18 +457,31 @@ jobs:
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
             TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0)
-          "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine" \
-            --saved-base "$RUNNER_TEMP/startup-saved/head.apk"
-          test -s build/startup-perf/base.apk
-          test -s build/startup-perf/head.apk
+          # Ignore partial restores and leftover files on a persistent runner.
+          pair=(--base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine")
+          if [[ "$BASE_CACHE_HIT" == true ]]; then
+            pair+=(--saved-base "$RUNNER_TEMP/startup-saved/head.apk")
+          fi
+
+          # The server has its own checkout, store and runtime. Overlap its build
+          # with the pair, then join both before cleanup or any timed launches.
           # The launcher needs its classpath after the build scratch is removed.
           runtime="$RUNNER_TEMP/startup-server-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           test ! -e "$runtime" && test ! -L "$runtime" || exit 1
           echo "cleanup=true" >> "$GITHUB_OUTPUT"
-          env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
+          TIMEFORMAT='Locked startup server took %3R seconds'
+          time env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp" RUNNER_TEMP="$RUNNER_TEMP" \
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" TANDOOR_CMDLINE_TOOLS=24.0 \
             python3 -I -B scripts/ci/tandoor_startup_server.py --head "$GITHUB_SHA" --engine "$engine" \
-              --runtime "$runtime"
+              --runtime "$runtime" &
+          server=$!
+          pair_status=0
+          TIMEFORMAT='Benchmark APK pair took %3R seconds'
+          time "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py "${pair[@]}" || pair_status=$?
+          wait "$server"
+          if (( pair_status )); then exit "$pair_status"; fi
+          test -s build/startup-perf/base.apk
+          test -s build/startup-perf/head.apk
           test -x fake-frigate/build/install/fake-frigate/bin/fake-frigate
 
       - name: Check for changes to the optimized journey on pull requests
