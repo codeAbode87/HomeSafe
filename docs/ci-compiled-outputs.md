@@ -82,13 +82,13 @@ lists the seconds, how many steps were restored, the slowest steps that still ra
 saves nothing. The transfer from GitHub's cache can only be seen once `main` has saved an entry: look at the
 "Starting from main's outputs" line of a pull request's job, and at the time of its build.
 
-No saving has been measured yet. These are single past runs before the change, and the most each could save:
+Measured on one hosted runner per family, run 52774931945 on 2026-12-30, seconds to build the app. Every
+restored APK was identical to its clean one.
 
-| Job | Building, seconds |
-|---|---:|
-| UI previews, the branch | 154 |
-| Clip journeys, build step | 156 |
-| Lint (estimated share of a 261 s step) | about 120 |
-| Cold launch, both sides | 322 |
+| Family | Clean | Nothing changed, restored | Edit in `:shared`, clean | The same edit, restored | Cache entry |
+|---|---:|---:|---:|---:|---:|
+| `debug` | 128 | 29 | 126 | 80 | 69 MB |
+| `benchmarkRelease` | 319 | 3 | 318 | 264 | 54 MB |
 
-Other caches moved at 44 to 156 MB/s, so an entry of 500 MB would take about 3 to 11 seconds.
+`:shared` is near the bottom of the module graph, so most other edits should reuse more. R8 always reruns
+after an edit. What the jobs themselves save can only be seen once `main` has saved an entry.
