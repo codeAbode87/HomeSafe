@@ -68,8 +68,18 @@ jobs:
             cd "$RUNNER_TEMP/tandoor/engine"
             python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0' 'platform-tools'
           )
+          # Fetch only runtime packages while assembling. The build SDK is
+          # already installed. Let the emulator action recheck packages and
+          # handle missing licenses or a transient download failure as usual.
+          timeout --kill-after=10s 3m "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --install emulator "system-images;android-$API_LEVEL;google_apis;x86_64" --channel=0 >/dev/null &
+          runtime_pid=$!
           export PATH="$RUNNER_TEMP/tandoor/engine/target/release:$PATH"
-          TANDOOR_CMDLINE_TOOLS=24.0 tandoor device-test :app --variant debug --assemble-only --locked --once --json > "$RUNNER_TEMP/clip-apk.json"
+          build_status=0
+          TANDOOR_CMDLINE_TOOLS=24.0 tandoor device-test :app --variant debug --assemble-only --locked --once --json > "$RUNNER_TEMP/clip-apk.json" || build_status=$?
+          # Join even on build failure. Never race another SDK install or boot.
+          wait "$runtime_pid" || echo "::warning::Emulator SDK prefetch failed. The emulator action will retry."
+          if (( build_status )); then exit "$build_status"; fi
           apk=$(jq -er 'select(.ok == true) | .testApk' "$RUNNER_TEMP/clip-apk.json")
           test -s "$apk"
           echo "CLIP_APK=$apk" >> "$GITHUB_ENV"
