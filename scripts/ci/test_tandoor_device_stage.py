@@ -99,7 +99,7 @@ class DeviceStage(unittest.TestCase):
                 for path in (target, fixture):
                     self.assertEqual((repo / path).is_file(), suite == "e2e")
 
-    @unittest.skipUnless(os.environ.get("AXIOM_DEVICE_TEST_BIN"), "set AXIOM_DEVICE_TEST_BIN for Axiom 0.14.0")
+    @unittest.skipUnless(os.environ.get("AXIOM_DEVICE_TEST_BIN"), "set AXIOM_DEVICE_TEST_BIN for Axiom 0.17.0")
     def test_axiom_selects_only_reader_of_changed_compose_string(self):
         # AxiomSoundnessSuiteTest trap 5, across independently staged repos.
         axiom = os.environ["AXIOM_DEVICE_TEST_BIN"]
@@ -107,7 +107,7 @@ class DeviceStage(unittest.TestCase):
         def invoke(*args):
             return subprocess.run(args, check=True, capture_output=True, text=True, timeout=120).stdout
 
-        self.assertEqual(invoke(axiom, "--version").strip(), "axiom 0.14.0")
+        self.assertEqual(invoke(axiom, "--version").strip(), "axiom 0.17.0")
         Path("Suite.java").write_text("package demo; public class Suite {"
                                       "public void readsA() {} public void readsB() {} }")
         Path("Shared.java").write_text("package demo; public class Shared {}")

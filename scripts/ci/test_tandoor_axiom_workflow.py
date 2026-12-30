@@ -43,8 +43,8 @@ class AxiomWorkflow(unittest.TestCase):
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
         self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
         self.assertIn(f"TANDOOR_REV: {REV}\n", WORKFLOW)
-        self.assertIn("aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f", WORKFLOW)
-        self.assertIn("version: v0.14.0", WORKFLOW)
+        self.assertIn("aglose/axiomatic@8308606ab9f5f5c6647bc42a2e01c38f7ffccd18", WORKFLOW)
+        self.assertIn("version: v0.17.0", WORKFLOW)
         for line in WORKFLOW.splitlines():
             if "uses:" in line and "uses: ./app/.github/actions/" not in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} ")

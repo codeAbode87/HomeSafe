@@ -35,7 +35,7 @@ class RecordWorkflow(unittest.TestCase):
         self.assertIn('test "$(git rev-parse HEAD)" = "$TANDOOR_REV"', WORKFLOW)
         self.assertIn("ref: ${{ github.sha }}", WORKFLOW)
         self.assertIn("ref: ${{ env.TANDOOR_REV }}", WORKFLOW)
-        self.assertIn("version: v0.14.0", WORKFLOW)
+        self.assertIn("version: v0.17.0", WORKFLOW)
         self.assertEqual(WORKFLOW.count("persist-credentials: false"), 2)
         for line in WORKFLOW.splitlines():
             if "uses:" in line and "uses: ./app/.github/actions/" not in line:
@@ -48,7 +48,7 @@ class RecordWorkflow(unittest.TestCase):
         for i, entry in enumerate(entries):
             action = "save" if i == 1 else "restore"
             self.assertIn(f"actions/cache/{action}@caa296126883cff596d87d8935842f9db880ef25", entry)
-            self.assertIn("key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.14.0\n",
+            self.assertIn("key: homesafe-host-golden-v1-${{ github.sha }}-${{ env.TANDOOR_REV }}-axiom-0.17.0\n",
                           entry)
             self.assertIn("path: ${{ runner.temp }}/host-record-cache\n", entry)
             condition = MANUAL + (" && inputs.mode == 'record'" if i else "")

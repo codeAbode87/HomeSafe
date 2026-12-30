@@ -54,7 +54,7 @@ def context():
     require(git("ls-files", "--stage", "--", "tandoor.lock") == b"100644 " + oid + b" 0\ttandoor.lock")
     with lock.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return run, dict(repository=env["GITHUB_REPOSITORY"], sha=sha, tandoor=rev, axiom="0.14.0", lock=digest)
+    return run, dict(repository=env["GITHUB_REPOSITORY"], sha=sha, tandoor=rev, axiom="0.17.0", lock=digest)
 
 
 def canonical(data):

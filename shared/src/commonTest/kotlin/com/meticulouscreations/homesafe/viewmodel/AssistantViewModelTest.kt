@@ -1,5 +1,6 @@
 package com.meticulouscreations.homesafe.viewmodel
 
+import androidx.lifecycle.viewModelScope
 import com.meticulouscreations.homesafe.assistant.AnthropicApi
 import com.meticulouscreations.homesafe.assistant.AssistantAgent
 import com.meticulouscreations.homesafe.assistant.AssistantTool
@@ -21,10 +22,14 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -77,8 +82,23 @@ class AssistantViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val viewModels = mutableListOf<AssistantViewModel>()
+
+    /**
+     * A test that ends only once its view models have stopped. A reply is finished by a thread of the
+     * HTTP engine, so a coroutine can still be on the main dispatcher after its answer has shown, and
+     * resetting that dispatcher under it fails this test or the next one.
+     */
+    private fun assistantTest(body: suspend TestScope.() -> Unit) = runTest {
+        try {
+            body()
+        } finally {
+            withContext(NonCancellable) { viewModels.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
+        }
+    }
+
     @Test
-    fun aLockComingBackOnClearsWhatWasReadFromBehindIt() = runTest {
+    fun aLockComingBackOnClearsWhatWasReadFromBehindIt() = assistantTest {
         val viewModel = viewModel(replies = listOf(toolCall("budget"), answer("You've spent 412.18 on groceries."), answer("Hello.")))
 
         viewModel.ask("How much on groceries?", screen = "Finance app, budget tab", picture = null)
@@ -97,7 +117,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun aLockComingBackOnStopsAnAnswerStillBeingWritten() = runTest {
+    fun aLockComingBackOnStopsAnAnswerStillBeingWritten() = assistantTest {
         val gate = CompletableDeferred<Unit>()
         val viewModel = viewModel(replies = listOf(toolCall("budget"), answer("You've spent 412.18 on groceries."), answer("Hello.")), holdReply = 1, gate = gate)
 
@@ -119,7 +139,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun aQuestionAskedOverALockedAwayScreenGoesWhenItsLockComesBackOn() = runTest {
+    fun aQuestionAskedOverALockedAwayScreenGoesWhenItsLockComesBackOn() = assistantTest {
         val screenLock = MutableStateFlow(false)
         val viewModel = viewModel(replies = listOf(answer("That's your checking account."), answer("Hello.")))
 
@@ -137,7 +157,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun aScreenAlreadyLockedHadNothingToHoldBack() = runTest {
+    fun aScreenAlreadyLockedHadNothingToHoldBack() = assistantTest {
         val screenLock = MutableStateFlow(true)
         val viewModel = viewModel(replies = listOf(answer("It's locked.")))
 
@@ -150,7 +170,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun catchesUpWithAKeyForgottenElsewhere() = runTest {
+    fun catchesUpWithAKeyForgottenElsewhere() = assistantTest {
         val keys = InMemoryHouseholdKeys(HouseholdKeys.ANTHROPIC to "sk-test")
         val viewModel = viewModel(replies = emptyList(), keys = keys)
         assertTrue(viewModel.uiState.value.hasKey)
@@ -163,7 +183,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun aKeyGoesToTheHouseholdsVaultAndNeverToThePhone() = runTest {
+    fun aKeyGoesToTheHouseholdsVaultAndNeverToThePhone() = assistantTest {
         val store = InMemoryApiKeyStore()
         val keys = InMemoryHouseholdKeys()
         val viewModel = viewModel(replies = emptyList(), store = store, keys = keys)
@@ -177,7 +197,7 @@ class AssistantViewModelTest {
     }
 
     @Test
-    fun aClosedVaultSaysWhyAndKeepsNothing() = runTest {
+    fun aClosedVaultSaysWhyAndKeepsNothing() = assistantTest {
         val keys = InMemoryHouseholdKeys().apply { set(VaultState.SignedOut) }
         val viewModel = viewModel(replies = emptyList(), keys = keys)
 
@@ -208,7 +228,7 @@ class AssistantViewModelTest {
             respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/event-stream"))
         }
         val api = AnthropicApi(HttpClient(engine))
-        return AssistantViewModel(AssistantAgent(api, setOf(budgetTool)), api, store, keys, clock)
+        return AssistantViewModel(AssistantAgent(api, setOf(budgetTool)), api, store, keys, clock).also { viewModels += it }
     }
 
     /** Waits, in real time (the HTTP engine runs on threads of its own), for the answer under way to finish. */

@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: d8d5cd6611c770aea4d22d2f15a631f4279a8723
+      ENGINE_SHA: bbcd4f0c838366364b3136e41ec790fce19dfa76
     permissions:
       contents: read
       issues: write
@@ -76,9 +76,9 @@ jobs:
 
       - name: Install Greenlight
         id: greenlight
-        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
+        uses: aglose/greenlight@353b1118db8fce0b690501ac1d661298cd4e54fc # v1.0.1
         with:
-          version: v0.6.0
+          version: v1.0.1
           cache: 'false'
           args: ''
 
@@ -116,7 +116,7 @@ jobs:
           set -euo pipefail
           scratch="$RUNNER_TEMP/nightly-lint"
           engine="$scratch/tandoor/engine"
-          test "$GREENLIGHT_VERSION" = v0.6.0
+          test "$GREENLIGHT_VERSION" = v1.0.1
           test -x "$GREENLIGHT_BIN"
           test "$(PATH="$engine/target/release:$PATH" command -v greenlight)" = "$GREENLIGHT_BIN"
           mkdir -m 700 "$scratch/home" "$scratch/tmp"

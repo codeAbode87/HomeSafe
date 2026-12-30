@@ -1166,17 +1166,6 @@
     <issue
         id="RememberReturnType"
         message="`remember` calls must not return `Unit`"
-        errorLine1="    remember(appGraph) { startAppServices(appGraph) }"
-        errorLine2="    ~~~~~~~~">
-        <location
-            file="src/commonMain/kotlin/com/meticulouscreations/homesafe/App.kt"
-            line="58"
-            column="5"/>
-    </issue>
-
-    <issue
-        id="RememberReturnType"
-        message="`remember` calls must not return `Unit`"
         errorLine1="    remember(scene, held) { animator.aim(scene, palette, held) }"
         errorLine2="    ~~~~~~~~">
         <location

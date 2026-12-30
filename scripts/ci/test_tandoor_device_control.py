@@ -71,7 +71,7 @@ class DeviceControl(unittest.TestCase):
             return self.invoke(tool, *args)
         if tool == "axiom":
             self.assertEqual(args, ("--version",))
-            return "axiom 0.14.0"
+            return "axiom 0.17.0"
         self.assertEqual(tool, "tandoor")
         self.assertEqual(args, ("device-test", ":core-model", "--variant", "debug", "--assemble-only",
                                 "--locked", "--offline", "--once", "--json"))

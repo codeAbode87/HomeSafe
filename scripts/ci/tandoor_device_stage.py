@@ -1,4 +1,4 @@
-"""Expose one completed native device build to Axiom 0.14.0 discovery.
+"""Expose one completed native device build to Axiom 0.17.0 discovery.
 
 After clean locked device assembly, use the directory yielded by stage(suite)
 as --repo for the duration of the Axiom call. Use separate snapshots per suite.

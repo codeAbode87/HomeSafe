@@ -1,4 +1,4 @@
-"""Probe Axiom 0.14.0 immediately after a full native recording in a clean checkout.
+"""Probe Axiom 0.17.0 immediately after a full native recording in a clean checkout.
 
 Keep the unrecorded full run in apksim-results/. Supply the private scratch
 directory containing results/ and recording/, and
@@ -162,7 +162,7 @@ def main(argv=None):
         require(re.fullmatch("[0-9a-f]{40}", options.sha))
         require(invoke("git", "rev-parse", "HEAD").strip() == options.sha)
         step = "release"
-        require(invoke(options.axiom, "--version").strip() == "axiom 0.14.0")
+        require(invoke(options.axiom, "--version").strip() == "axiom 0.17.0")
         step = "recording"
         suites, owners, files, seen, always = evidence(options.scratch, options.sha, options.started_ns)
         step = "suite snapshot or selection"

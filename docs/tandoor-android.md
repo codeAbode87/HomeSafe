@@ -36,7 +36,7 @@ Baseline Profile is generated from its `nonMinifiedRelease`.
 A debug build picks up a local `androidApp/google-services.json` if it has a
 client for the debug application ID, which push notifications need.
 
-With Greenlight v0.6.0 and Docker installed, run the remaining checks from
+With Greenlight v1.0.1 and Docker installed, run the remaining checks from
 a checkout without Gradle APK outputs. The adapter stages APKs under build/
 for the same headless runner CI uses. It refuses to overwrite existing APKs.
 
@@ -130,7 +130,7 @@ locked Tandoor lint on `main` every night and gates its reports on
 HomeSafe's Greenlight baselines, without Gradle. It checks a private copy of
 the revision, requires a report from each module and counts the findings the
 baselines suppress. It uses the tracked model and copies the services file only
-if it has a matching debug client. Greenlight v0.6.0 then checks the reports.
+if it has a matching debug client. Greenlight v1.0.1 then checks the reports.
 New warnings are reported without failing the gate. New errors fail it, and the
 adapter also rejects errors before import. Raw reports and Greenlight's output
 stay private.

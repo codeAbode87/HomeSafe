@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: d8d5cd6611c770aea4d22d2f15a631f4279a8723
+          ref: bbcd4f0c838366364b3136e41ec790fce19dfa76
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -84,7 +84,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = d8d5cd6611c770aea4d22d2f15a631f4279a8723
+          test "$(git rev-parse HEAD)" = bbcd4f0c838366364b3136e41ec790fce19dfa76
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       - name: Test CI adapters
@@ -99,7 +99,7 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
 
       - name: Install Greenlight
-        uses: aglose/greenlight@v0.6.0
+        uses: aglose/greenlight@v1.0.1
         with:
           args: ''
 
@@ -319,11 +319,11 @@ jobs:
           fi
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
 
-      - uses: aglose/axiomatic@6cd12f3843db7dc00dcaba9ddb4ef6e43cdb2a7f # v0.14.0
+      - uses: aglose/axiomatic@8308606ab9f5f5c6647bc42a2e01c38f7ffccd18 # v0.17.0
         if: steps.record.outputs.enabled == 'true'
         with:
           mode: install
-          version: v0.14.0
+          version: v0.17.0
 
       - name: Record all native device tests and check per-suite snapshots
         if: steps.record.outputs.enabled == 'true'
@@ -331,7 +331,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z ${AXIOM_HOME:-} || "$(command -v axiom)" != "$AXIOM_HOME/bin/axiom" ||
-                "$(axiom --version 2>/dev/null)" != 'axiom 0.14.0' ]]; then
+                "$(axiom --version 2>/dev/null)" != 'axiom 0.17.0' ]]; then
             echo '::error::Axiom installation check failed'
             exit 1
           fi
