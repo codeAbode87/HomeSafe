@@ -304,6 +304,49 @@ class StabilityOverlay(unittest.TestCase):
                     if content is not None:
                         self.assertEqual((source / config).read_text(), json.dumps(content))
 
+    def test_ci_phases_run_one_build_each(self):
+        def clone(checkout, sha):
+            (checkout / "androidApp").mkdir(parents=True)
+            lock = checkout / "tandoor.lock"
+            lock.write_bytes(b"locked")
+            return lock
+
+        common = ["--sha", "a" * 40, "--output"]
+        with (patch.object(native, "checked_clone", clone), patch.object(native, "artifact") as jar,
+              patch.object(native, "stage") as stage, patch.object(native, "build") as build,
+              patch.object(native, "overlay") as overlay, patch.object(native, "verify_lock") as verify,
+              patch.object(native.subprocess, "run"), patch.object(native.gate, "inputs", return_value=["row"]),
+              patch.object(native.gate, "compare", return_value=1) as compare,
+              patch.object(native.artifacts, "export_reports") as export):
+            apk = self.tmp / "delivery"
+            self.assertEqual(native.main([*common, str(apk), "--phase", "delivery",
+                                          "--services-root", str(self.scratch)]), 0)
+            stage.assert_called_once()
+            build.assert_called_once()
+            self.assertEqual(build.call_args.kwargs, dict(instrumented=False, output=apk))
+            jar.assert_not_called()
+            overlay.assert_not_called()
+            export.assert_not_called()
+            compare.assert_not_called()
+            build.reset_mock()
+            reports = self.tmp / "analysis"
+            self.assertEqual(native.main([*common, str(reports), "--phase", "analysis",
+                                          "--jars", str(self.tmp)]), 1)
+            stage.assert_called_once()
+            build.assert_called_once()
+            self.assertEqual(build.call_args.kwargs, dict(instrumented=True, reports_only=True))
+            overlay.assert_called_once()
+            verify.assert_called_once()
+            export.assert_called_once()
+            self.assertEqual(export.call_args.args[1], reports)
+            compare.assert_called_once()
+
+    def test_ci_phases_reject_misplaced_services(self):
+        args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--output", str(self.tmp / "out")]
+        for flags in (["--phase", "delivery"], ["--phase", "analysis", "--services-root", str(self.scratch)]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                native.main(args + flags)
+
     def test_private_delivery_requires_separate_output(self):
         args = ["--sha", "a" * 40, "--jars", str(self.tmp), "--services-root", str(self.scratch)]
         with patch.object(native, "run") as run, redirect_stderr(io.StringIO()):

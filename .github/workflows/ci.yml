@@ -33,7 +33,12 @@ permissions:
 
 jobs:
   gradle:
-    name: Android build and stability gate
+    name: Android build and stability gate (${{ matrix.phase }})
+    # Both legs must succeed. Preserve each verified export if the other leg fails.
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [delivery, analysis]
     permissions:
       contents: read
     runs-on: ubuntu-24.04
@@ -59,13 +64,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Verify both commits and pin the analyzer and comparison tools
+      - name: Verify both commits
         working-directory: app
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git -C ../tandoor rev-parse HEAD)" = "$ENGINE_SHA"
           mkdir -m 700 "$RUNNER_TEMP/jars" "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+
+      - name: Pin the analyzer and comparison tools and test the gate
+        if: matrix.phase == 'analysis'
+        working-directory: app
+        run: |
+          set -euo pipefail
           STABILITY_JARS="$RUNNER_TEMP/jars" python3 -B - <<'PY'
           import os
           from pathlib import Path
@@ -88,16 +99,21 @@ jobs:
           set -euo pipefail
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
+      - name: Require a fresh export directory
+        run: |
+          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
+
       - name: Prepare private debug inputs
+        if: matrix.phase == 'delivery'
         run: |
           set -euo pipefail
-          test ! -e "$RUNNER_TEMP/stability-output" && test ! -L "$RUNNER_TEMP/stability-output" || exit 1
           mkdir -m 700 "$RUNNER_TEMP/debug-services" "$RUNNER_TEMP/debug-services/androidApp"
 
       # Forks, Dependabot PRs and dispatches on Dependabot branches use the
       # committed no-services model. The secret is scoped to this step only.
       - name: Decode trusted debug services
         if: >-
+          matrix.phase == 'delivery' &&
           !startsWith(github.ref, 'refs/heads/dependabot/') &&
           !startsWith(github.head_ref, 'dependabot/') &&
           github.actor != 'dependabot[bot]' &&
@@ -114,40 +130,45 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" | /usr/bin/base64 --decode > "$RUNNER_TEMP/debug-services/androidApp/google-services.json"
           fi
 
-      - name: Build locked debug and check Compose stability
-        id: delivery
+      - name: Run isolated Android phase
+        id: build
+        env:
+          PHASE: ${{ matrix.phase }}
         working-directory: app
         run: |
           set -euo pipefail
+          case "$PHASE" in
+            delivery) inputs=(--services-root "$RUNNER_TEMP/debug-services") ;;
+            analysis) inputs=(--jars "$RUNNER_TEMP/jars") ;;
+            *) exit 1 ;;
+          esac
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
             TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
-            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
-              --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
+            python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --phase "$PHASE" \
+              "${inputs[@]}" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
                 echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
                 exit 1
               }
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
 
       - name: Remove private debug inputs
-        if: always()
+        if: always() && matrix.phase == 'delivery'
         run: |
           rm -rf -- "${RUNNER_TEMP:?}/debug-services"
 
-      # The adapter verifies the package and public debug signer before it
-      # starts a separate analysis build. Preserve those outputs on a later
-      # failure, while rejecting partial reports, extra files and links.
+      # The adapter exports reports before comparison so failures remain reviewable.
       - name: Check verified exports
         id: exports
-        if: ${{ !cancelled() && (steps.delivery.outcome == 'success' || steps.delivery.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
         working-directory: app
         env:
-          DELIVERY_OUTCOME: ${{ steps.delivery.outcome }}
+          PHASE: ${{ matrix.phase }}
         run: |
           set -euo pipefail
-          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$DELIVERY_OUTCOME" >> "$GITHUB_OUTPUT" <<'PYTHON'
+          env -i PATH="$PATH" python3 -B - "$RUNNER_TEMP/stability-output" "$PHASE" >> "$GITHUB_OUTPUT" <<'PYTHON'
           import os
           from pathlib import Path
           import sys
@@ -168,17 +189,12 @@ jobs:
                           or not path.stat().st_size or (path != apk and path not in reports)):
                       sys.exit("Unexpected debug export")
                   seen.add(path)
-          if apk not in seen:
-              sys.exit("No verified debug APK. Check the locked build, services input and debug signer.")
-          if seen == reports | {apk}:
+          if sys.argv[2] == "delivery" and seen == {apk}:
+              print("apk=true")
+          elif sys.argv[2] == "analysis" and seen == reports:
               print("reports=true")
-              if sys.argv[2] == "failure":
-                  print("Inspect android-reports against the committed stability baselines.", file=sys.stderr)
-          elif seen != {apk} or sys.argv[2] != "failure":
-              sys.exit("Incomplete Compose stability reports")
           else:
-              print("APK verified. Check stability overlay compilation and report validation.", file=sys.stderr)
-          print("apk=true")
+              sys.exit("Incomplete or unexpected Android exports")
           PYTHON
 
       - uses: actions/upload-artifact@v7
