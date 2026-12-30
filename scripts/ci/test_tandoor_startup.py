@@ -55,6 +55,8 @@ def tandoor(project, env, *args):
     folder.mkdir(parents=True)
     apk = folder / "androidApp-benchmarkRelease.apk"
     fault = FAULT if name == "head" else ""
+    if fault == "repository":
+        raise Exception("build: gaps=0 order=0 errors={'repository': 1, 'private-failure-detail': 2}")
     if fault == "lock" or (FAULT == "base-lock" and name == "base"):
         (project / "tandoor.lock").write_text("changed")
     if fault == "gradle":
@@ -238,6 +240,11 @@ class StartupPair(unittest.TestCase):
         base = self.git("rev-parse", "HEAD")
         self.invoke(base=base, head=self.docs_commit(), success=True)
         self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head", "head"])
+
+    def test_only_known_engine_labels_are_logged(self):
+        result = self.invoke(base=self.head, head=self.docs_commit(), fault="repository")
+        self.assertIn("head: locked build (repository)", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_a_failed_shared_build_publishes_nothing(self):
         docs = self.docs_commit()

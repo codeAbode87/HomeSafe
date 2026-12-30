@@ -69,7 +69,18 @@ class StageError(Exception):
 def stage(side, name):
     try:
         yield
-    except Exception:
+    except Exception as error:
+        # The pinned driver summarizes errors and failed steps as counters.
+        # Emit only known labels, even if the driver's format changes.
+        if name == "locked build" and error.args and isinstance(error.args[0], str):
+            detail = error.args[0]
+            if detail.startswith("build: no valid JSON report"):
+                name += " (missing or invalid report)"
+            elif detail.startswith("build: gaps="):
+                labels = [label for label in ("repository", "dependency", "lock", "ksp", "kotlin",
+                                              "java", "resources", "dex", "r8", "package", "sign")
+                          if f"'{label}': " in detail]
+                name += " (" + (", ".join(labels) or "engine error") + ")"
         raise StageError(f"{side}: {name}") from None
 
 
