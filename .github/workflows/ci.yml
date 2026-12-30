@@ -914,23 +914,12 @@ jobs:
 
   publish-internal:
     name: Build the Play internal bundle
-    # Only on main, and only once every job that tests what goes into the Android app has passed:
-    # the same gate as a merge, minus the iOS jobs. Nothing in the bundle is built or tested
-    # there, so a slow or asleep Mac doesn't hold the build off testers' phones, and a red iOS run
-    # leaves ci-green red without stopping Play. A red Android job leaves this skipped.
-    # The results are spelled out because a job that needs a skipped
-    # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
+    # Starts with the run, beside the tests, because it takes as long as they do. It can publish
+    # nothing: it has no upload key and no Play account, and sign-internal waits for every test.
+    # If one fails, or a newer merge takes over, this bundle is thrown away.
     # workflow_dispatch: a merge made by the Dependency updates workflow sets off no push run, so
     # it starts one on main instead, and that build ships like any other merge.
-    needs: [already-tested, gradle, tandoor-native, greenlight, relay, journey-audit, startup-perf]
-    if: >-
-      !cancelled()
-      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-      && needs.gradle.result == 'success' && needs.journey-audit.result == 'success'
-      && (needs.tandoor-native.result == 'success'
-      || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
-      && needs.greenlight.result == 'success'
-      && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -1047,11 +1036,22 @@ jobs:
 
   sign-internal:
     name: Publish to Play internal testing
-    needs: publish-internal
+    # Only on main, and only once every job that tests what goes into the Android app has passed:
+    # the same gate as a merge, minus the iOS jobs. Nothing in the bundle is built or tested
+    # there, so a slow or asleep Mac doesn't hold the build off testers' phones, and a red iOS run
+    # leaves ci-green red without stopping Play. A red Android job leaves this skipped.
+    # The results are spelled out because a job that needs a skipped
+    # one is otherwise skipped too; !cancelled() keeps a cancelled run from publishing.
+    needs: [publish-internal, already-tested, gradle, tandoor-native, greenlight, relay, journey-audit, startup-perf]
     if: >-
-      !cancelled() && needs.publish-internal.result == 'success'
-      && needs.publish-internal.outputs.publish == 'true'
+      !cancelled()
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      && needs.publish-internal.result == 'success' && needs.publish-internal.outputs.publish == 'true'
+      && needs.gradle.result == 'success' && needs.journey-audit.result == 'success'
+      && (needs.tandoor-native.result == 'success'
+      || (needs.tandoor-native.result == 'skipped' && needs.already-tested.outputs.skip == 'true'))
+      && needs.greenlight.result == 'success'
+      && needs.relay.result == 'success' && needs.startup-perf.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: play-internal
