@@ -330,11 +330,11 @@ def prepare(root, apk, renderer, work):
     return layoutlib
 
 
-def start(root, work, layoutlib, **options):
+def start(root, work, layoutlib, *, heap="3g", **options):
     java = Path(os.environ["JAVA_HOME"]) / "bin/java"
     with (work / "server.log").open("wb") as log:
         return subprocess.Popen(
-            [java, "-Xmx3g", "-Djava.awt.headless=true", "-Dlayoutlib.thread.timeout=60000", f"-Dpreview.root={root}",
+            [java, f"-Xmx{heap}", "-Djava.awt.headless=true", "-Dlayoutlib.thread.timeout=60000", f"-Dpreview.root={root}",
              f"-Dpreview.catalogue={work / 'previews.tsv'}", f"-Dpreview.portFile={work / 'port'}",
              "-cp", ":".join(map(str, layoutlib)), SERVER],
             cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -371,6 +371,16 @@ def with_reason(log, ok, work):
     return log
 
 
+def batches(found):
+    """Keep duplicate IDs together, in order. Each server numbers them from one."""
+    groups = {}
+    left, right = [], []
+    for preview in found:
+        key = f"{preview['module']}_{preview['function']}"
+        groups.setdefault(key, left if len(left) <= len(right) else right).append(preview)
+    return [left, right] if right else [left]
+
+
 def draw(root, out, words, renderer):
     started = time.monotonic()
     apk = build(root, "--once")
@@ -380,24 +390,42 @@ def draw(root, out, words, renderer):
     with TemporaryDirectory(prefix="tandoor-previews.") as temp:
         work = Path(temp).resolve()
         layoutlib = prepare(root, apk, renderer, work)
-        (work / "previews.tsv").write_text(catalogue_text(found))
+        drawn = work / "drawn"
         prepared = time.monotonic()
         print(f"Preview catalogue and renderer inputs took {prepared - built:.1f}s", file=sys.stderr)
-        server = start(root, work, layoutlib)
-        try:
-            wait_for(server, work)
-            drawn = work / "drawn"
-            log, ok = render(work, words, drawn)
-        finally:
-            server.kill()
-            server.wait()
-            print(f"Renderer startup and drawing took {time.monotonic() - prepared:.1f}s", file=sys.stderr)
+
+        # Filtered requests need one server to decide whether anything matched.
+        parts = [found] if words else batches(found)
+        # Split the existing heap budget. Layoutlib's native allocations are per process.
+        heap = "1536m" if len(parts) == 2 else "3g"
+
+        def draw_batch(item):
+            index, batch = item
+            folder = work / str(index)
+            folder.mkdir()
+            shutil.copyfile(work / "inputs", folder / "inputs")
+            (folder / "previews.tsv").write_text(catalogue_text(batch))
+            server = start(root, folder, layoutlib, heap=heap)
+            try:
+                wait_for(server, folder)
+                log, ok = render(folder, words, drawn)
+                return with_reason(log, ok, folder), ok
+            except PreviewError as error:
+                return f"error {error}\n", False
+            finally:
+                server.kill()
+                server.wait()
+
+        with ThreadPoolExecutor(max_workers=len(parts)) as pool:
+            results = list(pool.map(draw_batch, enumerate(parts)))
+        log = "".join(message for message, _ in results)
+        ok = all(success for _, success in results)
+        print(f"Renderer startup and drawing took {time.monotonic() - prepared:.1f}s", file=sys.stderr)
         out.mkdir(parents=True, exist_ok=True)
         for name, shown in image_names(found).items():
             if (drawn / f"{name}.png").is_file():
                 shutil.move(drawn / f"{name}.png", out / f"{shown}.png")
                 log = log.replace(f"{drawn / name}.png\n", f"{shown}.png\n")
-        log = with_reason(log, ok, work)
     print(log, end="")
     return ok
 

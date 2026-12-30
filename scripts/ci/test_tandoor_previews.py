@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from threading import Event
+from threading import Barrier, Event
 import time
 import unittest
 from unittest.mock import patch
@@ -59,6 +59,40 @@ class CatalogueTest(unittest.TestCase):
         names = previews.image_names(found)
         self.assertGreater(len(found), 300)
         self.assertEqual(len({name.lower() for name in names.values()}), len(found))
+        left, right = previews.batches(found)
+        self.assertEqual(len(left) + len(right), len(found))
+        self.assertEqual(previews.image_names(left) | previews.image_names(right), names)
+
+
+class DrawTest(unittest.TestCase):
+    def test_two_servers_share_the_build_and_keep_successes_when_one_fails(self):
+        ready = Barrier(2, timeout=5)
+        found = previews.previews_in(SOURCE, "weather", Path("Weather.kt"))
+
+        def prepare(root, apk, renderer, work):
+            (work / "inputs").write_text("prepared")
+            return []
+
+        def render(folder, words, drawn):
+            self.assertEqual((folder / "inputs").read_text(), "prepared")
+            ready.wait()
+            if "WidePreview" in (folder / "previews.tsv").read_text():
+                return "error weather_WidePreview: boom\n", False
+            drawn.mkdir(exist_ok=True)
+            (drawn / "weather_TodayPreview_2.png").write_bytes(b"image")
+            return "", True
+
+        with tempfile.TemporaryDirectory() as temp, patch.object(previews, "build") as build, \
+                patch.object(previews, "catalogue", return_value=found), patch.object(previews, "prepare", prepare), \
+                patch.object(previews, "start") as start, patch.object(previews, "wait_for"), \
+                patch.object(previews, "render", render), redirect_stdout(io.StringIO()) as log, redirect_stderr(io.StringIO()):
+            root = Path(temp)
+            self.assertFalse(previews.draw(root, root / "out", "", root))
+            build.assert_called_once_with(root, "--once")
+            self.assertEqual(start.return_value.kill.call_count, 2)
+            self.assertEqual(start.return_value.wait.call_count, 2)
+            self.assertIn("error weather_WidePreview: boom", log.getvalue())
+            self.assertEqual((root / "out/Weather_TodayPreview_2_Today, (in) Spanish.png").read_bytes(), b"image")
 
 
 class InputsTest(unittest.TestCase):
