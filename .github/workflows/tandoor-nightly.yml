@@ -34,7 +34,7 @@ jobs:
       sharded: ${{ steps.device.outputs.sharded || 'failure' }}
       single: ${{ steps.device.outputs.single || 'failure' }}
     env:
-      ENGINE_SHA: ac87a3805f1751c59086be622bbfa9e921052ed8
+      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

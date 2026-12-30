@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: ac87a3805f1751c59086be622bbfa9e921052ed8
+          ref: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -46,7 +46,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = ac87a3805f1751c59086be622bbfa9e921052ed8
+          test "$(git rev-parse HEAD)" = 86ed5d73526a602e0d370ba61d6ffdf9fb523121
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       - name: Test the preview check and delivery

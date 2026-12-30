@@ -44,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: ac87a3805f1751c59086be622bbfa9e921052ed8
+      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -145,7 +145,7 @@ jobs:
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
-            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=2 TANDOOR_HEAP=3g \
+            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
             python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --phase "$PHASE" \
               "${inputs[@]}" --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {
@@ -372,7 +372,7 @@ jobs:
     env:
       # The release tandoor-native.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ENGINE_SHA: ac87a3805f1751c59086be622bbfa9e921052ed8
+      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       SDK_PACKAGES: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0 platform-tools ndk;28.2.13676358
     steps:
@@ -482,7 +482,7 @@ jobs:
           )
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
-            TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0)
+            TANDOOR_CMDLINE_TOOLS=24.0)
           # Ignore partial restores and leftover files on a persistent runner.
           pair=(--base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine")
           if [[ "$BASE_CACHE_HIT" == true ]]; then
@@ -919,7 +919,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: ac87a3805f1751c59086be622bbfa9e921052ed8
+      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
       # Public upload certificate verified in Play Console.
       UPLOAD_CERT_SHA256: 'F2:FE:3D:2C:A8:0E:FE:B1:1D:CB:1B:C8:2D:C3:E0:14:C8:42:72:E4:11:F4:86:39:49:42:3F:52:87:CD:CF:A0'
     # Holds the release secrets, so they exist on no other job in this workflow. Add required

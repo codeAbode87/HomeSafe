@@ -200,6 +200,9 @@ def build_pair(source, engine, base, head, saved=None):
                     if k in os.environ}
         settings["PATH"] = str(binary.parent) + os.pathsep + settings["PATH"]
         env = driver.environment(work, settings)
+        # The driver's 2 threads and 3g suit any machine. Hosted runners have four cores and
+        # 16 GB, and a paired hosted build took 18 % less time with these, for the same bytes.
+        env.update(TANDOOR_THREADS="4", TANDOOR_HEAP="6g")
         require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         require(shutil.which("tandoor", path=env["PATH"]) == str(binary))
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
