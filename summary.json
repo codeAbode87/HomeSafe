@@ -1,0 +1,18 @@
+{
+  "android": {
+    "compared": false,
+    "changed": [],
+    "new": [],
+    "removed": [],
+    "unchanged": []
+  },
+  "meta": {
+    "repo": "codeAbode87/HomeSafe",
+    "branch": "dependabot/pip/relay/relay-33a89834b7",
+    "head": "a2991179dadf088ed6dab9c1c2ef5ba9794c8fcf",
+    "base": "c381ccadce3b5ef4d396c094ea54a5c385952eac",
+    "base_ref": "main",
+    "run": "https://github.com/codeAbode87/HomeSafe/actions/runs/52654383210",
+    "failed": true
+  }
+}
