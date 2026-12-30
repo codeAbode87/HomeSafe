@@ -117,6 +117,7 @@ hand) live in `:testing`, which only test source sets depend on.
 | One module on a device (unit, screen UI, integration) | `scripts/tandoor device-test :home --variant debug --locked` |
 | End-to-end on the real `MainActivity` | `scripts/tandoor device-test :androidApp --variant debug --locked --orchestrator` |
 | iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
+| The same on Linux (nightly on CI) | `scripts/ci/ios_on_linux.py` ([below](#the-ios-tests-on-linux)) |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
 | Real Android lint (nightly on CI) | `scripts/tandoor lint :androidApp --variant debug --locked` |
@@ -190,6 +191,27 @@ apksim is Android's framework on a desktop JVM. These only an Android device can
   rules.
 - **The system around the app.** Other processes, the launcher, the real permission, notification and biometric UI,
   Play services, Doze and background limits, Bluetooth, GPS and Health Connect are simulated or absent.
+
+### The iOS tests on Linux
+
+Every night the **iOS on Linux** workflow
+([`ios-on-linux-nightly.yml`](../.github/workflows/ios-on-linux-nightly.yml)) runs every iOS test, and opens the app, on
+the Linux iOS runner of [apksim-ios-lab](https://github.com/aglose/apksim-ios-lab): the same simulator builds as
+Apple's simulator runs, with that project's own UIKit, Metal and Objective-C runtime under them, in a container. HomeSafe
+is that experiment's test with a large app, so the workflow takes the runner as its main branch has it that night. A Mac
+builds; the tests need none. The app has to open its drawer from the sign-in screen without using anything the runner
+lacks.
+
+A failure goes in an issue titled "iOS on Linux failed". Look at the runner first: a test that passes on Apple's simulator
+and fails here has most likely found a fault there. Nothing waits for this workflow, and Apple's simulator remains what a
+pull request has to pass. To try a change of the runner, start the workflow from the Actions tab with its branch. With
+Docker on an Apple silicon Mac, a runner image and an app built for the simulator:
+
+```bash
+./gradlew :app:linkAllDebugTestIosSimulatorArm64
+scripts/ci/ios_on_linux.py apksim-ios-linux --tests app/build/bin/iosSimulatorArm64/allDebugTest \
+  --app path/to/HomeSafe.app --out build/ios-on-linux
+```
 
 The Activity `runComposeUiTest` hosts every UI test and journey in is declared in
 `shared/src/androidDeviceTest/AndroidManifest.xml` with the same `configChanges` as `MainActivity`, so a change to the

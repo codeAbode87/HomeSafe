@@ -1,0 +1,174 @@
+# Every iOS test and the iOS app itself on apksim's Linux iOS runner (github.com/aglose/apksim-ios-lab), an experiment
+# that runs simulator builds without a Mac. This is that project's test with a large app: once a night, HomeSafe as main
+# has it and the runner as its own main branch (ios-support) has it. A Mac builds, and an arm64 Linux machine runs
+# (scripts/ci/ios_on_linux.py). Apple's simulator, in ci.yml, stays what a pull request has to pass, and ci-green does
+# not wait for this.
+#
+# A failure turns the run red and goes in an issue ("iOS on Linux failed"), a comment on it while it stays open. To try
+# a change of the runner before it is merged there, run this by hand with its branch as `runner`; such a run files no
+# issue. A pull request that changes what this runs on runs it too.
+name: iOS on Linux
+
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Branch, tag or commit of apksim-ios-lab
+        default: ios-support
+  pull_request:
+    paths:
+      - .github/workflows/ios-on-linux-nightly.yml
+      - scripts/ci/ios_on_linux.py
+
+concurrency:
+  group: ios-on-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build for the simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.1.1.app/Contents/Developer
+    outputs:
+      started: ${{ steps.started.outputs.started }}
+    steps:
+      # GitHub fails a job that it finds no Mac for, which says nothing about HomeSafe or the runner.
+      - id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ios-tests-and-build
+        with:
+          run-tests: 'false'
+      # A tar, as an artifact keeps no file modes. The .dSYM is only for a debugger.
+      - name: Pack the tests and the app
+        run: |
+          mkdir built
+          cp -R app/build/bin/iosSimulatorArm64/allDebugTest built/tests
+          rm -rf built/tests/*.dSYM
+          apps=("$HOME"/Library/Developer/Xcode/DerivedData/iosApp-*/Build/Products/Debug-iphonesimulator/*.app)
+          if [ "${#apps[@]}" != 1 ] || [ ! -d "${apps[0]}" ]; then
+            echo "::error::Expected one app, found: ${apps[*]}"
+            exit 1
+          fi
+          cp -R "${apps[0]}" built/HomeSafe.app
+          tar -czf ios-simulator-build.tar.gz -C built tests HomeSafe.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-simulator-build
+          path: ios-simulator-build.tar.gz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  image:
+    name: Build the runner
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: aglose/apksim-ios-lab
+          ref: ${{ inputs.runner || 'ios-support' }}
+          persist-credentials: false
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build the image
+        run: docker buildx build --load -t apksim-ios-linux -f experimental/ios-linux-macho/Dockerfile .
+      - run: docker save apksim-ios-linux | gzip -1 > ios-runner-image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-runner-image
+          path: ios-runner-image.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  run:
+    name: Run on Linux
+    needs: [build, image]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ios-*
+          merge-multiple: true
+          path: build/ios-on-linux-input
+      - name: Unpack
+        run: |
+          cd build/ios-on-linux-input
+          docker load -i ios-runner-image.tar.gz
+          tar -xzf ios-simulator-build.tar.gz
+          rm ./*.tar.gz
+      - name: Every iOS test, and the app
+        env:
+          RUNNER_COMMIT: ${{ needs.image.outputs.commit }}
+        run: |
+          in=build/ios-on-linux-input
+          status=0
+          python3 scripts/ci/ios_on_linux.py apksim-ios-linux --tests "$in/tests" --app "$in/HomeSafe.app" \
+            --out build/ios-on-linux || status=$?
+          {
+            echo "Runner: aglose/apksim-ios-lab@$RUNNER_COMMIT"
+            echo
+            cat build/ios-on-linux/summary.md || echo "The script ended before it had a summary. See the run's log."
+          } | tee -a "$GITHUB_STEP_SUMMARY" > report.md
+          exit "$status"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: on-linux-results
+          path: |
+            build/ios-on-linux
+            report.md
+          retention-days: 14
+          if-no-files-found: ignore
+
+  report:
+    name: Report
+    needs: [build, image, run]
+    # Only the scheduled run files an issue: any other has somebody who looks at it. A night on which GitHub had no Mac
+    # free is red and files none, unless the runner didn't build either.
+    if: >-
+      ${{ failure() && github.event_name == 'schedule'
+      && (needs.build.outputs.started == 'true' || needs.image.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/ci/report-issue.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: on-linux-results
+        continue-on-error: true
+      - name: Report in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: "build for the simulator: ${{ needs.build.result }}, build the runner: ${{ needs.image.result }}, run: ${{ needs.run.result }}"
+        run: |
+          {
+            echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\` ($RESULTS)."
+            echo
+            cat report.md || true
+          } > body.md
+          scripts/ci/report-issue.sh 'iOS on Linux failed' body.md

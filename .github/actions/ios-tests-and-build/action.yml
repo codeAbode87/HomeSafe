@@ -3,6 +3,11 @@ description: >-
   The iOS simulator unit tests and the iOS app build, on whichever Mac the job got: the
   self-hosted one or a GitHub-hosted one (the ios and ios-hosted jobs in ci.yml both run this).
   Expects the repository checked out.
+inputs:
+  run-tests:
+    description: >-
+      "false" only links the test executable, for a job that runs it elsewhere (ios-on-linux-nightly.yml).
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -57,7 +62,8 @@ runs:
       shell: bash
       env:
         WORKERS: ${{ runner.environment == 'self-hosted' && '4' || '2' }}
-      run: ./gradlew :app:iosSimulatorArm64AllTest --continue --stacktrace --max-workers="$WORKERS"
+        TASK: ${{ inputs.run-tests == 'true' && 'iosSimulatorArm64AllTest' || 'linkAllDebugTestIosSimulatorArm64' }}
+      run: ./gradlew ":app:$TASK" --continue --stacktrace --max-workers="$WORKERS"
 
     - name: Build iOS app
       shell: bash
