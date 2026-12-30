@@ -30,3 +30,11 @@ CI compiles each pinned Tandoor commit once and keeps the binary in the Actions 
 
 Three jobs always compile their own: the Play publish job and its rehearsal in `tandoor-release.yml`, so that nothing
 from a cache comes near the upload key, and the lock job in `dependency-updates.yml`, whose result is committed.
+
+For a Tandoor commit with a published Linux x64 engine, review the SHA-256 from the
+upstream build and put one line `<40-character commit>:<64-character SHA-256>` in
+`.github/actions/tandoor-engine/linux-x64.pin`. The checkout must include
+`engine/install_prebuilt.py`. Matching Linux x64 jobs verify the binary against that digest
+and GitHub build provenance. They skip the Actions binary cache and fail if verification
+or downloading fails. Other revisions and platforms keep the existing source build and cache.
+Remove the pin to return all jobs to that path. Publishing and lock jobs remain separate.

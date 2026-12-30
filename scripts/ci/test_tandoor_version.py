@@ -55,6 +55,47 @@ class PrebuiltTandoorTest(unittest.TestCase):
         # A partial match would be another commit's engine.
         self.assertNotIn("restore-keys", self.ACTION)
 
+    def test_release_requires_a_matching_pin_and_linux_x64(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            git = path / "git"
+            revision = "a" * 40
+            digest = "1" * 64
+            git.write_text("#!/bin/sh\necho " + revision + "\n")
+            git.chmod(0o755)
+            output = path / "outputs"
+            pin = path / "linux-x64.pin"
+            env = dict(PATH=tmp + os.pathsep + os.environ["PATH"], GITHUB_WORKSPACE=tmp,
+                       ENGINE_PATH="engine", GITHUB_ACTION_PATH=tmp, GITHUB_OUTPUT=str(output))
+            for value, system, arch, expected in [
+                (None, "Linux", "X64", False),
+                ("b" * 40 + ":" + digest, "Linux", "X64", False),
+                (revision + ":" + digest, "Linux", "ARM64", False),
+                (revision + ":" + digest, "macOS", "X64", False),
+                (revision + ":" + digest, "Linux", "X64", True),
+            ]:
+                output.write_text("")
+                if value:
+                    pin.write_text(value + "\n")
+                subprocess.run(["bash", "-c", self.step("id: engine")], check=True,
+                               env=dict(env, RUNNER_OS=system, RUNNER_ARCH=arch))
+                self.assertEqual("digest=" + digest in output.read_text().splitlines(), expected)
+            pin.write_text(revision + ":broken")
+            self.assertNotEqual(subprocess.run(["bash", "-c", self.step("id: engine")],
+                                env=dict(env, RUNNER_OS="Linux", RUNNER_ARCH="X64")).returncode, 0)
+
+    def test_release_verification_failure_cannot_use_the_cache_or_cargo(self):
+        self.assertEqual(self.ACTION.count("if: steps.engine.outputs.digest == ''"), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "engine").mkdir()
+            script = root / "engine/install_prebuilt.py"
+            script.write_text("import sys\nassert sys.argv[1:] == ['rev', '--sha256', 'pin']\nsys.exit(3)\n")
+            result = subprocess.run(["bash", "-c", self.step("install_prebuilt.py")],
+                                    env=dict(PATH=os.environ["PATH"], GITHUB_WORKSPACE=tmp,
+                                             ENGINE_PATH=".", REVISION="rev", DIGEST="pin"))
+            self.assertEqual(result.returncode, 3)
+
     def test_compiles_once_and_then_reuses(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
