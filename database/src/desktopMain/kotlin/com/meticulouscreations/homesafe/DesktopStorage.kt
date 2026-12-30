@@ -14,10 +14,11 @@ object DesktopStorage {
     /**
      * The folder the databases live in, made the first time it is asked for. The tests point it
      * (and [preferences]) somewhere of their own with `-Dhomesafe.dataDir`, so a run never touches
-     * the app's real data on the machine it runs on.
+     * the app's real data on the machine it runs on. Tests that run in several processes at once have
+     * a folder and preferences for each, as two of them can't share a database.
      */
     val dataDirectory: File by lazy {
-        System.getProperty("homesafe.dataDir")?.let { return@lazy File(it).apply { mkdirs() } }
+        System.getProperty("homesafe.dataDir")?.let { return@lazy File(it, testProcess).apply { mkdirs() } }
         val home = System.getProperty("user.home")
         val os = System.getProperty("os.name").lowercase()
         val dir = when {
@@ -29,7 +30,12 @@ object DesktopStorage {
     }
 
     /** A node of the app's preferences: one per part of the app, as Android has a SharedPreferences file each. */
-    fun preferences(name: String): Preferences = Preferences.userRoot().node("${System.getProperty("homesafe.preferencesNode") ?: "com/meticulouscreations/homesafe"}/$name")
+    fun preferences(name: String): Preferences = Preferences.userRoot().node(
+        System.getProperty("homesafe.preferencesNode")?.let { "$it/$testProcess/$name" } ?: "com/meticulouscreations/homesafe/$name",
+    )
+
+    /** The number Gradle gives each process that runs tests. The app itself never asks for it. */
+    private val testProcess: String get() = System.getProperty("org.gradle.test.worker") ?: "0"
 }
 
 /** Whether this is a Mac, for the few things only macOS has (its Keychain, `caffeinate`, `open -a`). */
