@@ -204,7 +204,7 @@ jobs:
     permissions:
       contents: read
     env:
-      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

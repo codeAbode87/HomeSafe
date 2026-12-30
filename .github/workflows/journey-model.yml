@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      ENGINE_SHA: 86ed5d73526a602e0d370ba61d6ffdf9fb523121
+      ENGINE_SHA: ff1650e0a0b2702d568b12953b38e5f2756a23d7
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
       NINES_JOBS: '2'
       NINES_APK: ${{ github.workspace }}/.tandoor/debug/androidApp/androidApp-debug.apk
