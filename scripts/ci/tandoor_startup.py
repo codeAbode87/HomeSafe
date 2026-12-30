@@ -1,6 +1,8 @@
 """Build a private pair of benchmarkRelease APKs for the existing cold-launch gate.
 
 Each revision builds from its own tracked Tandoor model with the lock enforced.
+The base may instead be the APK that main's run built and checked as its own
+head, when ci.yml restored one for the same commit, engine and builder.
 """
 import argparse
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
@@ -115,7 +117,7 @@ def use_benchmark_model(project):
     return model(project)
 
 
-def build_one(driver, source, sha, work, env, dest, side, base_fixture):
+def build_one(driver, source, sha, work, env, dest, side, base_fixture, saved=None):
     project = work / "project"
     with stage(side, "checkout"):
         git(source, env, "clone", "--quiet", "--shared", "--no-checkout", "--", str(source), str(project))
@@ -130,6 +132,15 @@ def build_one(driver, source, sha, work, env, dest, side, base_fixture):
     with stage(side, "benchmark model"):
         tracked = use_benchmark_model(project)
         env = isolate(project, env)
+    if saved is not None:
+        # Main inspected this APK, with its R8 reports, before saving it.
+        with stage(side, "saved APK"):
+            before = digest(saved)
+            require(inventory(saved))
+            with saved.open("rb") as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out)
+            require(digest(dest) == before == digest(saved))
+        return fixture, before
     with stage(side, "locked build"):
         require(env.get("TANDOOR_STRICT_IMPORT") == "1")
         report = driver.tandoor(project, env, "build", "benchmarkRelease", ":androidApp", "--once", "--locked")
@@ -151,7 +162,7 @@ def build_one(driver, source, sha, work, env, dest, side, base_fixture):
     return fixture, before
 
 
-def build_pair(source, engine, base, head):
+def build_pair(source, engine, base, head, saved=None):
     require(all(re.fullmatch("[0-9a-f]{40}", sha) for sha in (base, head)) and base != head)
     require(source.resolve(strict=True) == source and engine.resolve(strict=True) == engine)
     binary = engine / "engine/target/release/tandoor"
@@ -181,7 +192,8 @@ def build_pair(source, engine, base, head):
             with tempfile.TemporaryDirectory(dir=work) as directory:
                 dest = Path(stage) / f"{side}.apk"
                 base_fixture, expected[dest] = build_one(
-                    driver, source, sha, Path(directory), env, dest, side, base_fixture)
+                    driver, source, sha, Path(directory), env, dest, side, base_fixture,
+                    saved if side == "base" else None)
         require(git(source, env, "rev-parse", "HEAD") == head.encode())
         require(set(Path(stage).iterdir()) == set(expected))
         require(all(digest(path) == value for path, value in expected.items()))
@@ -210,15 +222,18 @@ def main(argv=None):
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--saved-base", type=Path, help="use this APK as the base if the file exists")
     args = parser.parse_args(argv)
+    saved = args.saved_base if args.saved_base and os.path.lexists(args.saved_base) else None
     try:
         with private_logs():
-            build_pair(Path.cwd(), args.engine, args.base, args.head)
+            build_pair(Path.cwd(), args.engine, args.base, args.head, saved)
     except Exception as error:
         context = str(error) if isinstance(error, StageError) else "pair setup or validation"
         print(f"Tandoor startup APK pair verification failed ({context})", file=sys.stderr)
         return 1
-    print("Verified both locked benchmarkRelease APKs for cold-launch comparison")
+    print("Verified both locked benchmarkRelease APKs for cold-launch comparison "
+          f"(base {'saved by main' if saved else 'built here'})")
     return 0
 
 

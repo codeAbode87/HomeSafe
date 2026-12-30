@@ -240,7 +240,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -419,6 +419,15 @@ jobs:
         if: steps.base.outputs.build == 'true'
         with: { path: '.startup-engine-${{ github.run_id }}' }
 
+      # Main's run for the base commit already built this APK with the same engine and builder,
+      # and checked it. Without a saved one, the next step builds it. A pull request can read what
+      # main saved, but main never reads what a pull request saved, and only main saves here.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.base.outputs.build == 'true'
+        with:
+          path: ${{ runner.temp }}/startup-saved
+          key: startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.BASE_SHA }}-${{ env.ENGINE_SHA }}-${{ hashFiles('scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}
+
       - name: Build both benchmark APKs with pinned Tandoor
         id: native-pair
         if: steps.base.outputs.build == 'true'
@@ -443,7 +452,8 @@ jobs:
           isolated=(env -i PATH="$PATH" HOME="$scratch/home" TMPDIR="$scratch/tmp"
             JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME"
             TANDOOR_THREADS=2 TANDOOR_CMDLINE_TOOLS=24.0)
-          "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine"
+          "${isolated[@]}" python3 -I -B scripts/ci/tandoor_startup.py --base "$BASE_SHA" --head "$GITHUB_SHA" --engine "$engine" \
+            --saved-base "$RUNNER_TEMP/startup-saved/head.apk"
           test -s build/startup-perf/base.apk
           test -s build/startup-perf/head.apk
           # The launcher needs its classpath after the build scratch is removed.
@@ -510,6 +520,22 @@ jobs:
         run: |
           echo "::error::Main requires a native APK pair, an optimized sign-in journey and a cold-launch comparison."
           exit 1
+
+      # The next change is compared with this APK. Saved only once every check above has passed.
+      - name: Keep this APK as the next comparison's base
+        id: keep
+        if: github.ref == 'refs/heads/main' && steps.compare.outcome == 'success'
+        continue-on-error: true
+        run: |
+          rm -rf -- "$RUNNER_TEMP/startup-saved"
+          mkdir -m 700 "$RUNNER_TEMP/startup-saved"
+          cp build/startup-perf/head.apk "$RUNNER_TEMP/startup-saved/head.apk"
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.keep.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/startup-saved
+          key: startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ env.ENGINE_SHA }}-${{ hashFiles('scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}
 
       - name: Remove the locked startup server runtime
         if: always() && steps.native-pair.outputs.cleanup == 'true'
