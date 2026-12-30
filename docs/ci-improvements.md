@@ -17,7 +17,6 @@ and change one thing at a time. Move an entry to *Done* with its measured result
 | 9 | Group Dependabot updates and open them at a quiet hour | A change to `dependabot.yml` opened five pull requests at once. #520's jobs then waited up to 18 min for a runner | |
 | 10 | Let a newer commit replace a run that hasn't started publishing | Merges in quick succession each queue the full set | Never cancel an upload in progress |
 | 11 | Run only the affected device suites on pull requests | All of them run every time: 325 to 383 s | Unit tests aren't worth selecting: all 3,728 take 47 to 61 s in CI, and each merge would need a recording of about 4 min. A working version is on the branch `ci/pr-test-selection` |
-| 12 | Make Android lint faster | 472 to 569 s in `tandoor-native`, against 289 to 479 s for most Gradle runs with a saved cache. "Nightly Android lint" repeats it on pull requests that touch it | Keep the same findings |
 
 ## What pull requests leave to `main`
 
@@ -41,3 +40,5 @@ Measured on 155 runs of 55 pull requests that changed the app, November and Dece
 | Delete the caches of closed pull requests (#529) | 10 GB, full | 3.8 GB deleted by the first run |
 | Use the APK `main` built as the cold launch check's base (#529) | both APKs built, 890 s on #526 | not measured yet |
 | Leave checks that find nothing on pull requests to `main` (#530) | about 114 runner min for an app change, from median job times | about 75, estimated the same way |
+| Lint modules side by side in Tandoor (#528), the lint step in `tandoor-native` | 472 s on #526, 593 s on `main` after #530 | 175 s on #528 |
+| All jobs of a pull request that changes the workflows, so nearly every check runs: #526 before, #528 after #529, #530 and faster lint | 220 runner min | 182 runner min, without the UI previews (12 min on #526), which had run on the commit before |
