@@ -16,6 +16,7 @@ in the checkout, so the next call only compiles and draws what changed.
 It exits non-zero when a preview couldn't be drawn, after drawing the others.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import json
@@ -178,24 +179,27 @@ def digest(path):
 def renderer_jars(pins, folder):
     """Google's renderer and Layoutlib, downloaded once and checked against their pins every time."""
     folder.mkdir(parents=True, exist_ok=True)
-    jars = []
-    for line in pins.read_text().splitlines():
-        if line.startswith("#"):
-            continue
+
+    def fetch(line):
         repository, coordinate, expected = line.split()
         group, artifact, version = coordinate.split(":")
         name = f"{artifact}-{version}.jar"
         jar = folder / name
         if not jar.is_file() or digest(jar) != expected:
             url = f"{REPOSITORIES[repository]}{group.replace('.', '/')}/{artifact}/{version}/{name}"
-            part = folder / (name + ".part")
-            subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", "--proto", "=https",
-                            "--output", part, url], check=True)
-            if digest(part) != expected:
-                raise PreviewError(f"{url} isn't the pinned file")
-            part.replace(jar)
-        jars.append(jar)
-    return jars
+            with TemporaryDirectory(dir=folder) as temp:
+                part = Path(temp) / name
+                subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--retry", "3", "--proto", "=https",
+                                "--output", part, url], check=True)
+                if digest(part) != expected:
+                    raise PreviewError(f"{url} isn't the pinned file")
+                part.replace(jar)
+        return jar
+
+    # map returns the pinned class path order even when a later download finishes first.
+    lines = (line for line in pins.read_text().splitlines() if not line.startswith("#"))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(pool.map(fetch, lines))
 
 
 def runtime(lock):
@@ -368,12 +372,17 @@ def with_reason(log, ok, work):
 
 
 def draw(root, out, words, renderer):
+    started = time.monotonic()
     apk = build(root, "--once")
+    built = time.monotonic()
+    print(f"Preview debug build took {built - started:.1f}s", file=sys.stderr)
     found = catalogue(root)
     with TemporaryDirectory(prefix="tandoor-previews.") as temp:
         work = Path(temp).resolve()
         layoutlib = prepare(root, apk, renderer, work)
         (work / "previews.tsv").write_text(catalogue_text(found))
+        prepared = time.monotonic()
+        print(f"Preview catalogue and renderer inputs took {prepared - built:.1f}s", file=sys.stderr)
         server = start(root, work, layoutlib)
         try:
             wait_for(server, work)
@@ -382,6 +391,7 @@ def draw(root, out, words, renderer):
         finally:
             server.kill()
             server.wait()
+            print(f"Renderer startup and drawing took {time.monotonic() - prepared:.1f}s", file=sys.stderr)
         out.mkdir(parents=True, exist_ok=True)
         for name, shown in image_names(found).items():
             if (drawn / f"{name}.png").is_file():

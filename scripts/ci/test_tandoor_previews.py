@@ -1,11 +1,13 @@
 """The UI previews' catalogue, file names and inputs, and that nothing in their workflow runs Gradle."""
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+from threading import Event
 import time
 import unittest
 from unittest.mock import patch
@@ -68,6 +70,31 @@ class InputsTest(unittest.TestCase):
             previews.runtime(lock.replace("library a:b:1 b-1.aar aa\n", ""))
         with self.assertRaises(previews.PreviewError):
             previews.runtime("")
+
+    def test_parallel_downloads_keep_class_path_order_and_reuse_verified_jars(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            pins = folder / "pins"
+            names = ["z", "a"]
+            pins.write_text("".join(f"google g:{name}:1 {hashlib.sha256(name.encode()).hexdigest()}\n"
+                                    for name in names))
+            second = Event()
+
+            def download(command, check):
+                part = Path(command[command.index("--output") + 1])
+                if part.name == "z-1.jar":
+                    self.assertTrue(second.wait(timeout=5))
+                    part.write_bytes(b"z")
+                else:
+                    part.write_bytes(b"a")
+                    second.set()
+
+            expected = [folder / f"{name}-1.jar" for name in names]
+            with patch.object(previews.subprocess, "run", side_effect=download) as fetch:
+                self.assertEqual(previews.renderer_jars(pins, folder), expected)
+                self.assertEqual(previews.renderer_jars(pins, folder), expected)
+                self.assertEqual(fetch.call_count, 2)
+            self.assertEqual([jar.read_bytes() for jar in expected], [b"z", b"a"])
 
     def test_a_renderer_jar_that_is_not_the_pinned_one_is_refused(self):
         with tempfile.TemporaryDirectory() as temp:
