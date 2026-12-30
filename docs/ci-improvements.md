@@ -83,7 +83,10 @@ difference between cold and warm lint in a hosted benchmark) up to a full debug 
 | Added runner time | 150 to 190 | 145 to 205 | 130 to 205 |
 
 Not counted, because nothing has measured them: four threads and 6 GB instead of two and 3 GB for lint and the device
-APKs, building the app and its device tests in one command, and pulling apksim's image during the build.
+APKs, and pulling apksim's image during the build.
+
+Building the app and its device tests in one command was slower: 350 and 360 s on two runners, because `device-test`
+takes its modules one after another. The app is built first, which compiles them side by side.
 
 Splits that cost more than they save:
 

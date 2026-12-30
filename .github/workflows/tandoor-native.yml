@@ -315,6 +315,11 @@ jobs:
         run: |
           test ! -e apksim-results && test ! -L apksim-results
 
+      # This compiles the modules side by side. device-test, in the next step, takes them one after another.
+      - name: Build the app before its device tests
+        working-directory: app
+        run: tandoor build :androidApp --variant debug --locked --once --json > "$RUNNER_TEMP/device-app.json"
+
       - name: Run every device suite with Tandoor APKs
         id: full
         working-directory: app
