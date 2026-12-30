@@ -119,6 +119,7 @@ jobs:
         working-directory: app
         run: |
           set -euo pipefail
+          started=$(date +%s)
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
@@ -129,6 +130,14 @@ jobs:
                 echo "::error::Locked debug delivery or Compose stability check failed. See verified exports below."
                 exit 1
               }
+          # On Linux the verified APK's final link count change marks the handoff
+          # to the isolated analysis build. Only log elapsed seconds, never tool output.
+          finished=$(date +%s)
+          if delivered=$(stat -c %Z -- "$RUNNER_TEMP/stability-output/androidApp-debug.apk" 2>/dev/null) &&
+             [[ "$delivered" =~ ^[0-9]+$ ]] && (( started <= delivered && delivered <= finished )); then
+            echo "Time through verified debug APK export: $((delivered - started)) s"
+            echo "Time after export for stability analysis and cleanup: $((finished - delivered)) s"
+          fi
           git diff --quiet "$GITHUB_SHA" -- tandoor.lock tandoor.xdl '**/tandoor.xdl'
 
       - name: Remove private debug inputs

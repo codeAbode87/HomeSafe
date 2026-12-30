@@ -51,6 +51,7 @@ class DebugGate(unittest.TestCase):
         self.outputs.unlink(missing_ok=True)
         result = subprocess.run(["bash", "-eo", "pipefail", "-c", script(name)], cwd=self.app,
                                 env=dict(self.env, **extra), capture_output=True, timeout=15)
+        self.last_stdout = result.stdout
         self.assertNotIn(b"private-content", result.stdout + result.stderr)
         self.assertNotIn(self.encoded.encode(), result.stdout + result.stderr)
         self.assertEqual(result.returncode == 0, success, result.stderr)
@@ -133,6 +134,11 @@ if test -e "$HOME/fail"; then exit 1; fi
         git = tools / "git"
         git.write_text("#!/bin/bash\ntest \"$1\" = diff\n")
         git.chmod(0o700)
+        for name, body in (("date", 'if [[ -e "$RUNNER_TEMP/started" ]]; then echo 170; else touch "$RUNNER_TEMP/started"; echo 100; fi'),
+                           ("stat", 'test "$1 $2 $3" = "-c %Z --" && test "$4" = "$RUNNER_TEMP/stability-output/androidApp-debug.apk" && echo 140')):
+            tool = tools / name
+            tool.write_text("#!/bin/bash\n" + body + "\n")
+            tool.chmod(0o700)
         self.env["PATH"] = str(tools) + os.pathsep + self.env["PATH"]
         home = self.temp / "home"
         home.mkdir()
@@ -141,6 +147,11 @@ if test -e "$HOME/fail"; then exit 1; fi
                 (home / "fail").touch()
             self.shell("Build locked debug and check Compose stability", success=success,
                        PRIVATE_ENV="private-content", GOOGLE_SERVICES_JSON=self.encoded)
+            if success:
+                self.assertIn(b"verified debug APK export: 40 s", self.last_stdout)
+                self.assertIn(b"stability analysis and cleanup: 30 s", self.last_stdout)
+            else:
+                self.assertNotIn(b"Time through", self.last_stdout)
             args = (home / "args").read_text().splitlines()
             self.assertEqual(len(args), 11)
             self.assertEqual(dict(zip(args[3::2], args[4::2])), {
