@@ -36,7 +36,12 @@ jobs:
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.1.1.app/Contents/Developer
+    outputs:
+      started: ${{ steps.started.outputs.started }}
     steps:
+      # GitHub fails a job that it finds no Mac for, which says nothing about HomeSafe or the runner.
+      - id: started
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -136,8 +141,11 @@ jobs:
   report:
     name: Report
     needs: [build, image, run]
-    # Only the scheduled run files an issue: any other has somebody who looks at it.
-    if: ${{ failure() && github.event_name == 'schedule' }}
+    # Only the scheduled run files an issue: any other has somebody who looks at it. A night on which GitHub had no Mac
+    # free is red and files none, unless the runner didn't build either.
+    if: >-
+      ${{ failure() && github.event_name == 'schedule'
+      && (needs.build.outputs.started == 'true' || needs.image.result == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
