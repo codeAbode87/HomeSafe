@@ -31,6 +31,7 @@ def environment(work, source):
 
 def prepare(project):
     assert not (project / "private-untracked").exists() and (project / "gradlew").exists()
+    assert (project / "docs/notes.md").exists()
     name = (project / SOURCE).read_text()
     return {"TEST_SERVER_URL": "different" if FAULT == "fixture" and name == "head" else "synthetic"}
 
@@ -42,6 +43,8 @@ def tandoor(project, env, *args):
                                                     "gradlew", "gradlew.bat"))
     assert (project / "gradle/wrapper/gradle-wrapper.properties").read_text() == "tracked"
     assert (project / "local.properties").read_text() == "TEST_SERVER_URL=synthetic\n"
+    # A build sees nothing the fingerprint ignores, unless there is no fingerprint.
+    assert (project / "docs/notes.md").exists() == (project / "link").is_symlink()
     name = (project / SOURCE).read_text()
     for path in ("tandoor.xdl", "androidApp/tandoor.xdl", "baselineprofile/tandoor.xdl", "tandoor.lock"):
         assert (project / path).read_text() == name + " benchmarkRelease: {} " + path
@@ -120,7 +123,7 @@ class StartupPair(unittest.TestCase):
         self.git(*engine, "add", ".")
         self.git(*engine, "commit", "-qm", "engine")
         pin = self.git(*engine, "rev-parse", "HEAD")
-        for name in (*MODEL, "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar",
+        for name in (*MODEL, "docs/notes.md", "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar",
                      "gradle/wrapper/gradle-wrapper.properties"):
             path = self.app / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +132,7 @@ class StartupPair(unittest.TestCase):
         self.old = self.commit("old")
         self.adapter = self.root / "scripts/ci" / ADAPTER.name
         self.adapter.parent.mkdir(parents=True)
-        for name in (ADAPTER.name, "tandoor_benchmark_native.py"):
+        for name in (ADAPTER.name, "tandoor_startup_inputs.py", "tandoor_benchmark_native.py"):
             shutil.copyfile(ADAPTER.with_name(name), self.adapter.with_name(name))
         (self.root / "tandoor.version").write_text(pin + "\n")
         self.overlaid = self.model_commit("overlaid", "ci/benchmarkRelease/{}.snapshot")
@@ -204,6 +207,44 @@ class StartupPair(unittest.TestCase):
         result = self.invoke(saved=self.root / "saved/head.apk", success=True)
         self.assertIn("base built here", result.stdout)
         self.assertEqual((self.engine / "builds").read_text().splitlines(), ["base", "head"])
+
+    def docs_commit(self):
+        (self.app / "docs/notes.md").write_text("more")
+        self.git("add", "docs")
+        self.git("commit", "-qm", "docs")
+        return self.git("rev-parse", "HEAD")
+
+    def test_revisions_with_the_same_inputs_need_one_build(self):
+        docs = self.docs_commit()
+        result = self.invoke(base=self.head, head=docs, success=True)
+        self.assertIn("base the head's, built from the same inputs; head built here", result.stdout)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head"])
+        self.assertEqual((self.engine / "inspected").read_text().splitlines(), ["head"])
+        self.assertEqual({p.name for p in self.output.iterdir()}, {"base.apk", "head.apk"})
+        self.assertEqual((self.output / "base.apk").read_bytes(), (self.output / "head.apk").read_bytes())
+        self.assertFalse((self.output / "base.apk").samefile(self.output / "head.apk"))
+
+    def test_the_head_is_built_even_when_main_saved_the_same_inputs(self):
+        saved = self.saved()
+        result = self.invoke(base=self.head, head=self.docs_commit(), saved=saved, success=True)
+        self.assertIn("base saved by main; head built here", result.stdout)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head"])
+        self.assertEqual((self.output / "base.apk").read_bytes(), saved.read_bytes())
+
+    def test_same_app_that_cannot_be_judged_is_built_twice(self):
+        (self.app / "link").symlink_to("docs/notes.md")
+        self.git("add", "link")
+        self.git("commit", "-qm", "link")
+        base = self.git("rev-parse", "HEAD")
+        self.invoke(base=base, head=self.docs_commit(), success=True)
+        self.assertEqual((self.engine / "builds").read_text().splitlines(), ["head", "head"])
+
+    def test_a_failed_shared_build_publishes_nothing(self):
+        docs = self.docs_commit()
+        for fault in ("lock", "unsigned", "libraries", "inspect", "mutation", "gradle", "xdl"):
+            with self.subTest(fault=fault):
+                self.assertIn("head: ", self.invoke(base=self.head, head=docs, fault=fault).stderr)
+                self.assertFalse(self.output.exists())
 
     def test_unusable_saved_apk_or_changed_fixture_fails(self):
         self.assertIn("base: saved APK", self.invoke(saved=self.saved(libraries=False)).stderr)

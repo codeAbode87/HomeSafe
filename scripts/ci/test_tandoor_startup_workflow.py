@@ -37,22 +37,27 @@ class StartupWorkflow(unittest.TestCase):
         steps = JOB.split("\n      - ")[1:]
         for gradle in ("setup-gradle@", "gradlew", "startup-build.sh"):
             self.assertNotIn(gradle, JOB)
-        # The one cache: the APK main built from the base commit, saved by main alone.
+        # The one cache: the APK main built from the base's inputs, saved by main alone.
         restore, save = [s for s in steps if "actions/cache" in s]
         self.assertTrue(restore.startswith("uses: actions/cache/restore@"))
         self.assertTrue(save.startswith("uses: actions/cache/save@"))
         self.assertNotIn("restore-keys", restore)
         self.assertIn("id: startup-cache", restore)
         self.assertIn("BASE_CACHE_HIT: ${{ steps.startup-cache.outputs.cache-hit }}", JOB)
-        key = ("startup-apk-v1-${{ runner.os }}-${{ runner.arch }}-${{ %s }}-${{ env.ENGINE_SHA }}-${{ hashFiles("
-               "'scripts/ci/tandoor_startup.py', 'scripts/ci/tandoor_benchmark_native.py') }}\n")
-        self.assertIn("key: " + key % "env.BASE_SHA", restore)
-        self.assertIn("key: " + key % "github.sha", save + "\n")
+        for step, side in ((restore, "base"), (save, "head")):
+            self.assertIn("key: ${{ steps.inputs.outputs.%s-key }}\n" % side, step + "\n")
+            self.assertIn("steps.inputs.outputs.%s-key != ''" % side, step)
+        identify = next(s for s in steps if "id: inputs" in s)
+        self.assertIn("if: steps.base.outputs.build == 'true'\n", identify)
+        self.assertIn('--base "$BASE_SHA" --head "$GITHUB_SHA"', identify)
+        self.assertLess(JOB.index("actions/setup-java@"), JOB.index("id: inputs"))
+        self.assertLess(JOB.index("id: inputs"), JOB.index("id: startup-cache"))
         for step in (restore, save):
             self.assertIn("path: ${{ runner.temp }}/startup-saved\n", step)
         keep = next(s for s in steps if "id: keep" in s)
         self.assertIn("if: github.ref == 'refs/heads/main' && steps.compare.outcome == 'success'\n", keep)
-        self.assertIn("if: steps.keep.outcome == 'success'\n", save)
+        self.assertIn("steps.keep.outcome == 'success' && ", save)
+        self.assertNotIn("||", save.split("steps.keep.outcome == 'success'")[1].split("(")[0])
         self.assertLess(JOB.index("name: Require both startup checks"), JOB.index("id: keep"))
         engine = next(s for s in steps if "repository: aglose/tandoor" in s)
         self.assertIn("persist-credentials: false", engine)
@@ -224,6 +229,30 @@ exit "$STATUS" """)
                 self.assertEqual(result.returncode, status, result.stderr)
         self.assertFalse((self.root / "gradle-ran").exists())
 
+    def test_equal_inputs_get_one_key_from_the_workflow_step(self):
+        for name in ("tandoor_startup.py", "tandoor_startup_inputs.py", "tandoor_benchmark_native.py"):
+            shutil.copyfile(ROOT / "scripts/ci" / name, self.app / "scripts/ci" / name)
+        (self.root / "java").mkdir()
+        (self.root / "java/release").write_text("21")
+        (self.app / "androidApp").mkdir()
+        (self.app / "androidApp/tandoor.xdl").write_text("model")
+        self.git("add", "-A")
+        base = self.commit(self.app / "gradle.properties")
+        docs = self.commit(self.app / "README.md")
+        app = self.commit(self.app / "runtime.kt")
+        step = JOB.split("id: inputs", 1)[1].split("        run: ", 1)[1].split("\n", 1)[0]
+        keys = []
+        for head in (docs, app):
+            (self.root / "output").unlink(missing_ok=True)
+            subprocess.run(["bash", "-e", "-c", step], cwd=self.app, check=True,
+                           env=dict(self.env, BASE_SHA=base, GITHUB_SHA=head, ENGINE_SHA="a" * 40,
+                                    SDK_PACKAGES="ndk;28", RUNNER_OS="Linux"))
+            keys.append(dict(line.split("=", 1) for line in (self.root / "output").read_text().splitlines()))
+        self.assertTrue(keys[0]["base-key"])
+        self.assertEqual(keys[0]["base-key"], keys[0]["head-key"])
+        self.assertEqual(keys[0]["base-key"], keys[1]["base-key"])
+        self.assertNotIn(keys[1]["head-key"], ("", keys[1]["base-key"]))
+
     def native_build(self, hit="true", pair_status=0, server_status=0):
         # Even a partial restore can leave an APK behind. Only an exact hit may use it.
         saved = self.root / "startup-saved/head.apk"
@@ -234,7 +263,7 @@ exit "$STATUS" """)
         engine = self.app / ".startup-engine-101"
         sdk = engine / "engine/tests/install_sdk.py"
         sdk.parent.mkdir(parents=True)
-        sdk.write_text("# no SDK downloads")
+        sdk.write_text("import sys\nassert sys.argv[1:] == ['ndk;28', 'platform-tools']  # no SDK downloads")
         self.git("init", "-q", cwd=engine)
         pin = self.commit(engine / "pin", cwd=engine)
         for binary in ("llvm-strip", "llvm-objcopy"):
@@ -303,7 +332,7 @@ for side in ("base", "head"):
     (out / f"{side}.apk").write_text(side)
 ''' % (self.base, head, args, overlap("pair", "server", pair_status)))
         result = subprocess.run(["bash", "-c", shell("Build both benchmark APKs")], cwd=self.app,
-                                env=dict(self.env, ENGINE_SHA=pin, BASE_SHA=self.base, GITHUB_SHA=head,
+                                env=dict(self.env, ENGINE_SHA=pin, SDK_PACKAGES="ndk;28 platform-tools", BASE_SHA=self.base, GITHUB_SHA=head,
                                          GITHUB_EVENT_NAME="pull_request", BASE_CACHE_HIT=hit),
                                 text=True, capture_output=True, timeout=20)
         self.assertEqual(result.returncode, server_status or pair_status, result.stderr)
