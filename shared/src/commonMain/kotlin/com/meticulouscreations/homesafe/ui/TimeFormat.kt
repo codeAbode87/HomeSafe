@@ -24,7 +24,7 @@ fun formatClockTime(epochSeconds: Double, withSeconds: Boolean = false): String 
 fun formatDuration(seconds: Double): String {
     val total = seconds.toLong().coerceAtLeast(0)
     val hours = total / 3600
-    val minutes = (total % 3600) / 60
+    val minutes = total / 60 % 60
     val secs = total % 60
     val mm = minutes.toString().padStart(2, '0')
     val ss = secs.toString().padStart(2, '0')
