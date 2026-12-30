@@ -76,7 +76,7 @@ jobs:
 
       - name: Install Greenlight
         id: greenlight
-        uses: aglose/greenlight@06b1bf87f67e0ac7bc34d598e004e8ad03a555b4 # v0.6.0
+        uses: aglose/greenlight@573c88d8f49e0b3b1eb39f276dafd4c56e78f2e4 # v0.6.1
         with:
           version: v0.6.0
           cache: 'false'
@@ -88,7 +88,7 @@ jobs:
           test -s tandoor.lock && test ! -L tandoor.lock || exit 1
           mkdir -m 700 "$RUNNER_TEMP/tandoor-store"
 
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tandoor-store/files
           key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tandoor.lock') }}
