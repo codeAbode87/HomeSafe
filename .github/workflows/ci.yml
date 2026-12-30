@@ -240,7 +240,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
