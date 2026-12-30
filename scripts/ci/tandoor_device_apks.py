@@ -84,17 +84,20 @@ def assemble(root):
     # The existing runner also discovers old APKs from removed feature suites.
     if any(root.glob("features/*/build/outputs/apk/androidTest/*.apk")):
         raise ValueError("use a clean checkout without feature test APKs")
+    # One locked invocation keeps the compiler warm across device modules.
+    print(f"Assembling {len(modules)} device modules", flush=True)
+    result = subprocess.run(
+        ["tandoor", "device-test", *(":" + name for name in modules), "--variant", "debug",
+         "--assemble-only", "--locked", "--once", "--json"],
+        cwd=root, stdout=subprocess.PIPE, check=True,
+    )
+    if lock.read_bytes() != original:
+        raise ValueError("tandoor.lock changed assembling device APKs")
+    reports = json.loads(result.stdout)
+    if not isinstance(reports, list) or len(reports) != len(modules):
+        raise ValueError("expected one assembly report per device module")
     outputs = []
-    for name, module in modules.items():
-        print(f"Assembling :{name} device APKs", flush=True)
-        result = subprocess.run(
-            ["tandoor", "device-test", f":{name}", "--variant", "debug",
-             "--assemble-only", "--locked", "--once", "--json"],
-            cwd=root, stdout=subprocess.PIPE, check=True,
-        )
-        if lock.read_bytes() != original:
-            raise ValueError(f"tandoor.lock changed assembling {name}")
-        report = json.loads(result.stdout)
+    for (name, module), report in zip(modules.items(), reports, strict=True):
         if not isinstance(report, dict) or report.get("ok") is not True:
             raise ValueError(f"assembly failed for {name}")
         check_instrumentation(root, name, report)
