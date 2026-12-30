@@ -34,12 +34,9 @@ updates:
         update-types: [minor, patch]
     ignore:
       # The Android Gradle Plugin waits for Tandoor, which builds the Android app and accepts only
-      # the versions it has been taught. All the ids the catalog's `agp` version belongs to are
-      # here, since any one of them would move it. To take a new version: docs/dependency-updates.md.
-      - dependency-name: "com.android.application"
+      # the versions it has been taught. This is the one id the catalog's `agp` version belongs to.
+      # To take a new version: docs/dependency-updates.md.
       - dependency-name: "com.android.kotlin.multiplatform.library"
-      - dependency-name: "com.android.lint"
-      - dependency-name: "com.android.test"
       # material3 is numbered after the Compose it is built for, and is still an alpha, so its next
       # minor is proposed while composeMultiplatform stays on the stable one. Taking it brings that
       # whole alpha Compose in over the pinned version. It moves by hand, with composeMultiplatform.

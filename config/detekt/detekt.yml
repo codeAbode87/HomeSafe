@@ -20,7 +20,7 @@ complexity:
     ignoreDefaultParameters: true
   TooManyFunctions:
     # Previews are functions nobody calls, and a screen's file holds its private pieces.
-    ignoreAnnotatedFunctions: ['Preview', 'PreviewTest']
+    ignoreAnnotatedFunctions: ['Preview']
     ignorePrivate: true
 
 naming:
@@ -44,7 +44,7 @@ style:
     ignoreEnums: true
     ignoreRanges: true
     # Sample data, and the sizes a preview is drawn at.
-    ignoreAnnotated: ['Preview', 'PreviewTest']
+    ignoreAnnotated: ['Preview']
     excludes: &tests
       - '**/test/**'
       - '**/commonTest/**'
@@ -56,11 +56,9 @@ style:
       - '**/integrationTest/**'
       - '**/journeysTest/**'
       - '**/uiTest/**'
-      - '**/screenshotTest/**'
-      - '**/screenshotTestDefaultDebug/**'
   # Previews are private functions that only the tooling calls.
   UnusedPrivateFunction:
-    ignoreAnnotated: ['Preview', 'PreviewTest']
+    ignoreAnnotated: ['Preview']
   # An early `return` per guard reads better than the nesting it replaces.
   ReturnCount:
     max: 4

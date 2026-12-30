@@ -35,9 +35,8 @@ fixtures, as the screen UI tests do. See `ui/screens/HomePreviews.kt`.
 - Android Studio draws it in the editor.
 - Layoutlib draws it too, with nothing to register. `scripts/ci/tandoor_previews.py` reads every `@Preview` in
   the `commonMain` and `androidMain` sources of `:shared`, `features/*` and `:app`, with its arguments.
-  `:androidApp:generatePreviewTests` does the same for Gradle, and also writes the `@PreviewTest` wrappers its
-  screenshot suite needs. Previews are called by reflection, so keep them private, as compose-rules wants.
-- Both read source, so a preview must be a top-level function, and its `@Preview` arguments literals or
+  Previews are called by reflection, so keep them private, as compose-rules wants.
+- It reads source, so a preview must be a top-level function, and its `@Preview` arguments literals or
   a `const val` of the same file. Anything else fails the build and names the file.
 
 Give screen previews a phone's size, `@Preview(widthDp = 412, heightDp = 915)`. Without a size, a preview is drawn
@@ -52,30 +51,14 @@ draws through Layoutlib, the renderer behind Android Studio's preview pane, so i
 
 CI runs that tool's renderer directly: `scripts/ci/tandoor_previews.py` gives it the classes, resources and locked
 libraries of Tandoor's debug build. The renderer's own jars are pinned by checksum in
-`config/ui-previews-renderer.txt`, in class path order; after changing the engine version in
-`androidApp/build.gradle.kts`, update them too. On 29 December 2026 all 367 previews matched the Gradle suite's
-pixel for pixel, on one Mac. The Gradle suite is still there to check a new renderer version against:
-`./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` writes its images to
-`androidApp/src/screenshotTestDefaultDebug/reference/`. About that suite:
-
-- It only looks at `@PreviewTest` functions in an Android module's `screenshotTest` source set. It doesn't
-  support Kotlin Multiplatform common code, hence the generated wrappers in `:androidApp`.
-- It draws one frame. Animations show their first frame, and nothing is clicked or scrolled.
-- It needs the Android SDK.
-- It runs as an [AGP test suite](https://developer.android.com/studio/preview/compose-screenshot-testing-with-testsuites):
-  `testOptions.screenshotTests` in `androidApp/build.gradle.kts`, with engine `0.0.1-alpha16`. That needs AGP 9.5
-  (still a preview release) and the experimental `android.experimental.testSuiteSupport` flag. It replaces the
-  deprecated standalone `com.android.compose.screenshot` plugin.
-- `testDebugScreenshotTestDefaultTestSuite` compares against the reference images and writes an HTML diff report
-  to `androidApp/build/reports/tests/`.
-- The reference images aren't committed yet (they're gitignored). To gate merges on them, have CI generate them on
-  Linux, commit those, and add `testDebugScreenshotTestDefaultTestSuite` to `ci.yml`. References made on a Mac
-  won't match Linux exactly.
+`config/ui-previews-renderer.txt`, in class path order. The renderer draws one frame: animations show their first, and
+nothing is clicked or scrolled. On 29 December 2026 all 367 previews matched the Gradle suite's pixel for pixel, on one Mac;
+that suite is gone since, so look the pictures over when you move the renderer to a new version.
 
 ## The preview server
 
-`tools/preview-server/PreviewServer.java` runs the same renderer as the screenshot suite (Google's
-`compose-preview-renderer`, on Layoutlib). `scripts/ci/tandoor_previews.py` builds the app, writes the renderer's
+`tools/preview-server/PreviewServer.java` runs the same renderer as Google's screenshot suite
+(`compose-preview-renderer`, on Layoutlib). `scripts/ci/tandoor_previews.py` builds the app, writes the renderer's
 inputs and starts the server, for CI and for `scripts/preview`, which leaves it running. What the server changes is
 class loading:
 
@@ -100,10 +83,8 @@ Measured on a busy dev Mac on 29 December 2026, one preview each time: no edit 0
   line in your code. Either way the script exits non-zero.
 - **Gradle files:** Tandoor builds from `tandoor.lock` and the `tandoor.xdl` files, so a change to a Gradle file
   shows only once [the model is updated](tandoor-android.md#updating-the-model).
-- **It leans on internals:** the engine's `RendererInput` and the renderer's `RenderEnvironmentBootstrapper`. A
-  screenshot engine upgrade may change them. If `scripts/preview` breaks after one,
-  `./gradlew :androidApp:updateDebugScreenshotTestDefaultTestSuite` with `PREVIEWS=<words>` set still works, at
-  ~15 s a round.
+- **It leans on internals:** the engine's `RendererInput` and the renderer's `RenderEnvironmentBootstrapper`. A new
+  version in `config/ui-previews-renderer.txt` may change them.
 
 ## In pull requests
 

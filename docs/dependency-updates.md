@@ -113,7 +113,8 @@ What it relies on, all of it about `main`:
   otherwise, since the difference would ride along with the update. A new engine can cause it: commit
   the lock it writes together with the new pin.
 - **The `tandoor.xdl` files take their versions from the catalog.** `tandoor lock` can't see that a
-  version written out in one should have moved too. The Gradle comparison in CI is what catches that.
+  version written out in one should have moved too. For the shared modules the Gradle
+  comparison in CI catches that. For the app's own, check by hand.
 
 ### Taking a new Android Gradle Plugin
 
@@ -126,7 +127,7 @@ an engine release supports the one you want:
    out there.
 3. Run `tandoor lock` and commit all of it as one pull request of your own.
 
-To have Dependabot propose them again, delete the four `com.android.*` entries under `ignore` in
+To have Dependabot propose them again, delete the `com.android.*` entry under `ignore` in
 `dependabot.yml`, and the test for them in `scripts/ci/test_dependency_lock.py`. An update to a
 version the engine doesn't know then fails in the lock job and waits for you.
 

@@ -113,14 +113,13 @@ hand) live in `:testing`, which only test source sets depend on.
 | Suite | Command |
 |---|---|
 | Fake Frigate's own tests | `./gradlew :fake-frigate:test` |
-| Unit tests, every module, on the Android host | `./gradlew testAndroidHostTest` |
-| Every module on a device (unit, screen UI, integration) | `./gradlew connectedAndroidDeviceTest` |
-| Only the integration journeys, on a device | `./gradlew :app:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=com.meticulouscreations.homesafe.integration` |
-| End-to-end on the real `MainActivity` | `./gradlew :androidApp:connectedDebugAndroidTest` |
+| Unit tests, every module, on the Android host | `scripts/tandoor test --variant debug --locked` |
+| One module on a device (unit, screen UI, integration) | `scripts/tandoor device-test :home --variant debug --locked` |
+| End-to-end on the real `MainActivity` | `scripts/tandoor device-test :androidApp --variant debug --locked --orchestrator` |
 | iOS simulator (unit and screen UI), every module | `./gradlew :app:iosSimulatorArm64AllTest` |
 | Android CLI journeys | `scripts/run-android-cli-journeys.sh` (see below) |
 | detekt, ktlint, compose-rules and lint's checks | `greenlight model` once, then `greenlight check` (`greenlight fix` formats) |
-| Real Android lint (nightly on CI) | `tandoor lint :androidApp --variant debug --locked` or `./gradlew :androidApp:lintDebug` |
+| Real Android lint (nightly on CI) | `scripts/tandoor lint :androidApp --variant debug --locked` |
 
 The full iOS run compiles each module’s tests with the same access to internal declarations as a
 standalone run. The native linker includes those test libraries in one executable alongside the
@@ -147,8 +146,7 @@ when it finds something greenlight let through. Install it with
 The end-to-end tests use the AndroidX Test Orchestrator with `clearPackageData`. Each test gets its own
 instrumentation and a wiped app, because sign-in history lives in Room and there's one app graph per process.
 
-The two device suites can't share a connected device at the same time, because each covers the other's Activities. The build
-orders the end-to-end suite after the shared module's when you run both.
+Run one device suite at a time on a connected device: each covers the other's Activities.
 
 CI runs them on [apksim](https://github.com/aglose/apksim) in the same job as the unit tests
 ([`.github/workflows/tandoor-native.yml`](../.github/workflows/tandoor-native.yml)): Android's framework on the
@@ -350,15 +348,19 @@ The publishing job uses `BASELINE_PROFILE_TOKEN` so the pull request triggers
 If the token is missing, generation and upload can still succeed. The publishing
 job stops before opening a pull request.
 
-To regenerate by hand instead, run `./gradlew :androidApp:generateBaselineProfile` with a device connected, and with
-`local.credentials.properties` pointing at a Frigate server the device can reach, such as the fake one above.
+To regenerate by hand instead, connect a device and put `TEST_SERVER_URL`, `TEST_USERNAME` and `TEST_PASSWORD` in
+`local.properties`, naming a Frigate server the device can reach, such as the fake one above. Then run
+`scripts/tandoor device-test :baselineprofile --variant nonMinifiedRelease --only
+com.meticulouscreations.homesafe.baselineprofile.BaselineProfileGenerator#generate --profile-output NEW_DIR` and copy
+the two files over the committed ones.
 
 The journey also opens the weather app and scrolls both of its tabs, so the device needs the internet too: a fresh
 install has nowhere to forecast for, and the journey searches Open-Meteo for a place and waits for its forecast.
 
-On a phone that has the real app installed, add `-PbenchmarkAppIdSuffix=.benchmark` to this and to the Macrobenchmark
-runs (`:baselineprofile:connectedBenchmarkReleaseAndroidTest`). The benchmark builds are signed with the debug key and
-can't replace an app from Play; with the suffix they install beside it as `com.meticulouscreations.homesafe.benchmark`.
-`WeatherScrollBenchmarks` takes `-Pandroid.testInstrumentationRunnerArguments.weatherPlace=<city>`: what the sky draws
+The benchmark builds are signed with the debug key and can't replace an app from Play. On a phone that has it, first
+add `applicationIdSuffix ".benchmark"` to `benchmarkRelease` in `androidApp/tandoor.xdl` and set `targetAppId` in
+`baselineprofile/tandoor.xdl` to `com.meticulouscreations.homesafe.benchmark`, and don't commit that. The same goes for
+the Macrobenchmarks (`device-test :baselineprofile --variant benchmarkRelease`).
+`WeatherScrollBenchmarks` takes the runner argument `weatherPlace=<city>` (in `baselineprofile/tandoor.xdl`): what the sky draws
 is that place's weather at that minute, and a wet or a night sky costs more than a clear one, so numbers are only
 comparable for the same place within the hour. See `docs/perf-audit-2026-10-08-weather.md`.

@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
  * The installed app end to end: the real [com.meticulouscreations.homesafe.MainActivity] with
  * its own app graph, edge-to-edge window, system back and intents, against a fake Frigate. Each
  * test starts from a freshly cleared app (the Test Orchestrator's `clearPackageData`, see
- * androidApp/build.gradle.kts), so nothing a previous test signed in to carries over.
+ * androidApp/tandoor.xdl), so nothing a previous test signed in to carries over.
  *
  * The screens themselves are covered in depth by the shared module's integration journeys; these
  * are the few things only the real Activity can show — the Android testing guidance's thin E2E

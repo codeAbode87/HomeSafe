@@ -49,27 +49,28 @@ LOGCAT = """\
 
 
 class StartupBuildTest(unittest.TestCase):
-    def build(self, command, *tasks):
+    def build(self, command):
         with tempfile.TemporaryDirectory() as tmp:
             checkout = Path(tmp) / "base"
             checkout.mkdir()
-            wrapper = checkout / "gradlew"
-            wrapper.write_text("#!/bin/bash\nset -eu\n" + command + "\n")
-            wrapper.chmod(0o755)
+            (checkout / "local.properties").write_text("sdk.dir=/sdk\nTEST_USERNAME=someone\n")
+            tandoor = Path(tmp) / "tandoor"
+            tandoor.write_text("#!/bin/bash\nset -eu\n" + command + "\n")
+            tandoor.chmod(0o755)
             apk = Path(tmp) / "out/base.apk"
-            done = subprocess.run([CI / "startup-build.sh", checkout, apk, *tasks], capture_output=True, text=True, timeout=15)
+            done = subprocess.run([CI / "startup-build.sh", checkout, apk], capture_output=True, text=True, timeout=15,
+                                  env=dict(os.environ, HOMESAFE_TANDOOR=str(tandoor)))
             return done, apk.read_text() if apk.exists() else None
 
     def test_builds_the_checkout_with_the_fakes_sign_in(self):
         done, apk = self.build("""
-            output=androidApp/build/outputs/apk/benchmarkRelease
-            grep -q 'http://localhost:8971' local.credentials.properties
+            output=.tandoor/benchmarkRelease/androidApp
             mkdir -p "$output"
-            echo "$@" > "$output/androidApp-benchmarkRelease.apk"
-        """, ":fake-frigate:installDist")
+            { echo "$@"; cat local.properties; } > "$output/androidApp-benchmarkRelease.apk"
+        """)
         self.assertEqual(0, done.returncode, done)
-        self.assertEqual("-Dorg.gradle.jvmargs=-Xmx4096M -XX:+UseParallelGC -Dfile.encoding=UTF-8 "
-                         ":androidApp:assembleBenchmarkRelease :fake-frigate:installDist --stacktrace\n", apk)
+        self.assertEqual("build :androidApp --variant benchmarkRelease --locked --once\nsdk.dir=/sdk\n"
+                         "TEST_SERVER_URL=http://localhost:8971\nTEST_USERNAME=admin\nTEST_PASSWORD=correct-horse\n", apk)
 
     def test_a_failed_build_leaves_no_apk(self):
         done, apk = self.build("echo 'compile failed' >&2; exit 17")

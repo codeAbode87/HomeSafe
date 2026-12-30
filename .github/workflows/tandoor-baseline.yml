@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
-      ENGINE_SHA: de836ea7f5ee6bc67dba7ef469336a0f89134a77
+      ENGINE_SHA: d8d5cd6611c770aea4d22d2f15a631f4279a8723
       SYSTEM_IMAGE: 'system-images;android-34;google_apis;x86_64'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -34,7 +34,7 @@ class TandoorSelection(unittest.TestCase):
         self.assertEqual(checks(["androidApp/proguard-rules.pro"]), (False, True, False))
         self.assertEqual(checks([".github/workflows/tandoor-preview.yml"]), (False, True, False))
         self.assertEqual(checks(["docs/tandoor-android.md"]), (False, False, False))
-        for name in ("androidApp/build.gradle.kts", "gradle/libs.versions.toml", "scripts/ci/test_tandoor_checks.py",
+        for name in ("gradle/libs.versions.toml", "scripts/ci/test_tandoor_checks.py",
                      "tandoor.lock", "tandoor.xdl", "androidApp/tandoor.xdl",
                      ".github/workflows/ci.yml", "scripts/ci/tandoor_checks.py"):
             self.assertEqual(checks([name]), (True, True, True))
@@ -76,7 +76,7 @@ class TandoorSelection(unittest.TestCase):
                      "shared/src/iosMain/kotlin/Phone.kt", "shared/src/iosTest/kotlin/Test.kt",
                      "app/src/desktopTest/kotlin/Login.kt", "kit/src/skiaMain/kotlin/Icon.kt",
                      "features/home/src/desktopMain/kotlin/Home.kt", "tools/nines/src/main/kotlin/Tool.kt",
-                     "androidApp/src/journeysTest/login.journey.xml", "androidApp/src/screenshotTest/kotlin/Ui.kt",
+                     "androidApp/src/journeysTest/login.journey.xml",
                      "androidApp/src/release/generated/baselineProfiles/baseline-prof.txt"):
             with self.subTest(path=path):
                 self.assertEqual(checks([path]), (False, False, False))
@@ -152,7 +152,7 @@ class TandoorSelection(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, "")
 
-    def test_model_step_checks_every_variant_of_the_committed_checkout(self):
+    def test_model_step_checks_the_shared_modules_of_the_committed_checkout(self):
         root = Path(__file__).resolve().parents[2]
         ci = (root / ".github/workflows/ci.yml").read_text()
         self.assertIn("model: ${{ steps.tandoor.outputs.model }}", ci)
@@ -176,33 +176,22 @@ class TandoorSelection(unittest.TestCase):
             tool = temp / "tandoor"
             env = dict(os.environ, ANDROID_HOME="/sdk", JAVA_HOME="/jdk", TANDOOR_STORE="cached",
                        GH_TOKEN="sentinel", GRADLE_USER_HOME="cached", ANDROID_KEYSTORE_FILE="private")
-            for number, (command, failed) in enumerate((("true", ""), ('test "$5" != preview', " preview"),
-                                                        ("exit 3", " debug preview benchmarkRelease nonMinifiedRelease release"),
-                                                        ("echo drift > tandoor.lock", None))):
+            for number, (command, ok) in enumerate((("true", True), ("exit 3", False), ("echo drift > tandoor.lock", False))):
                 scratch = temp / f"scratch{number}"
                 tool.write_text(f"""#!/bin/bash
 set -eu
-echo "$5" >> "{temp}/ran{number}"
-test "${{*:1:4}}" = 'check --gradle --android-only --variant'
-test "$TANDOOR_STRICT_IMPORT$ORG_GRADLE_PROJECT_previewType" = 1true
-test -z "${{GH_TOKEN-}}${{TANDOOR_STORE-}}"
+echo "$*" > "{temp}/ran{number}"
+test "$TANDOOR_STRICT_IMPORT" = 1
+test -z "${{GH_TOKEN-}}${{TANDOOR_STORE-}}${{ANDROID_KEYSTORE_FILE-}}"
 test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
-if [ "$5" = release ]; then
-  test "$ANDROID_KEYSTORE_FILE" = "$PWD/androidApp/debug-signing.ks"
-  test -f androidApp/google-services.json
-else
-  test -z "${{ANDROID_KEYSTORE_FILE-}}"
-  test ! -e androidApp/google-services.json
-fi
 """ + command + "\n")
                 tool.chmod(0o755)
                 result = subprocess.run([root / "scripts/ci/tandoor_model.sh", tool, sha, scratch],
                                         cwd=app, env=env, capture_output=True, text=True, timeout=15)
-                self.assertEqual((temp / f"ran{number}").read_text().split(),
-                                 ["debug", "preview", "benchmarkRelease", "nonMinifiedRelease", "release"])
-                self.assertEqual(result.returncode, int(failed != ""), result.stderr)
-                if failed:
-                    self.assertIn(f"differs from Gradle for:{failed}\n", result.stderr)
+                self.assertEqual((temp / f"ran{number}").read_text(),
+                                 "check --gradle --android-only --variant debug "
+                                 "--tandoor-only :androidApp --tandoor-only :baselineprofile\n")
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
                 self.assertEqual((app / "tandoor.lock").read_text(), "dirty")
 
     def gate(self, native_result="success", preview_result="success", ref="refs/pull/1/merge",

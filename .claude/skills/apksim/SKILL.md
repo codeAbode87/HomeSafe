@@ -170,15 +170,15 @@ Build the module's test APK, then run one class or one method. A library's `andr
 APK instruments itself, so it is passed as both APKs:
 
 ```bash
-./gradlew :shared:assembleAndroidDeviceTest        # :app, :finance, :weather, :fitness, :atlas, :packages, :charging, :car3d
-A=shared/build/outputs/apk/androidTest/shared-androidTest.apk   # features/X/build/outputs/apk/androidTest/X-androidTest.apk
+scripts/tandoor device-test :shared --assemble-only --variant debug --locked   # any module; prints the APK's path
+A=.tandoor/debug/shared@androidTest/shared@androidTest-debug.apk
 apksim --instrument $A -e class com.meticulouscreations.homesafe.uitest.MomentsFeedUiTest $A                  # 17 tests, ~7 s
 apksim --instrument $A -e class com.meticulouscreations.homesafe.uitest.MomentsFeedUiTest#theTypeChipPicksACategoryFromItsMenu $A   # ~4 s
 ```
 
 - `-e package P`, `-e notPackage P` and `-e class A,B` work as AndroidJUnitRunner's arguments.
-- The end-to-end tests (`:androidApp:assembleDebug :androidApp:assembleDebugAndroidTest`) are two
-  APKs: `apksim --instrument androidApp-debug-androidTest.apk androidApp-debug.apk`.
+- The end-to-end tests (`device-test :androidApp`) are two APKs, the tests' and the app's:
+  `apksim --instrument TEST.apk APP.apk`.
 - A whole suite with JUnit XML, one process per test as the Orchestrator does:
   `python3 "$APKSIM_SCRIPTS/instrument.py" APP TEST --isolate -j 4 --xml out.xml`.
   `scripts/ci/apksim-device-tests.py IMAGE OUT` runs every suite the way CI does, in apksim's

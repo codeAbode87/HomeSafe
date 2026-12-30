@@ -53,30 +53,32 @@ sources, manifests, resources and tests, including inherited common source
 sets, Compose resources, shared UI and integration tests, Room schemas,
 the Compose stability file and the debug keystore. Both sides of a rename
 count. New source sets select native checks by default. Desktop, iOS, Skia,
-release-only app files, CLI journeys and screenshots stay separate.
+release-only app files and CLI journeys stay separate.
 Source changes alone do not run the Gradle model comparison.
 
 Changes to the preview overlay, any manifest, R8 rules or preview workflow require the
 preview APK check. Changes to `tandoor.lock`, the root or Android app
-XDL, the version catalog, Android app build script, preview script
-or CI selector require both. A selected
+XDL, the version catalog, preview script or CI selector require both. A selected
 required job that fails, is cancelled or gets skipped blocks the merge.
 Runs started by hand on a branch other than
 `main` follow the same rules against its merge base with `main`, because the
 PR autopilot and dependency updates merge on them. See [the path rules](../scripts/ci/tandoor_checks.py).
 
+Gradle doesn't know `:androidApp` and `:baselineprofile`. It still builds
+the shared modules for iOS and the desktop, from build files of its own.
 Changes to Gradle scripts, properties, build logic, the wrapper, the
 `gradle/` directory, committed XDL or lock files, or the check's own wiring
 also run the [drift check](../scripts/ci/tandoor_model.sh) as the last native
-step. It compares all five build types with Gradle in a disposable clone of
-the tested commit with a fresh Gradle home and no inherited tokens. Gradle
-downloads its wrapper distribution, daemon JDK and dependencies as needed.
-A mismatch fails the native job. Other native runs stay Gradle-free. That includes the standalone run on `main`, which starts every
-night and after a merge that changes `tandoor.lock`.
+step. It compares the shared modules' Android side with Gradle in a
+disposable clone of the tested commit with a fresh Gradle home and no
+inherited tokens. Gradle downloads its wrapper distribution, daemon JDK and
+dependencies as needed. A mismatch fails the native job. Other native runs
+stay Gradle-free. That includes the standalone run on `main`, which starts
+every night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
-secrets. Gradle still supports the local Compose stability tasks (`stabilityCheck` and `stabilityDump`). CI uses the
-locked Tandoor debug build for its required Compose stability gate.
+secrets. The required Compose stability gate uses the locked Tandoor debug
+build.
 
 ## Cold-launch benchmark model
 
@@ -95,7 +97,7 @@ publishing stay in the [release job](release-to-play.md).
 
 On same-repository PRs, [model input changes](../scripts/ci/startup-inputs.py)
 including the engine pin and startup scripts trigger the sign-in smoke test.
-The drift check above compares the model with Gradle.
+The drift check above compares the shared modules with Gradle.
 
 ## Local Compose stability
 
@@ -156,8 +158,9 @@ report, then matches each directly declared JUnit 4 test method to exactly
 one executed case. Missing, extra or duplicate cases and mismatched totals
 fail the job. Inherited, ignored and parameterized tests are unsupported.
 This check covers tests that reached the compiler. A source omitted from
-the build could be missing from both inventories. The strict model comparison
-with Gradle, which runs on every build change, is what would show that.
+the build could be missing from both inventories. For the shared modules the
+drift check would show that. For `:androidApp` nothing would, so read changes
+to the `sources` in its XDL with care.
 
 Before Gradle's test jobs were removed, pull requests compared the cases
 both ran on the same commit. In the last 99 finished CI runs, all 29
@@ -248,8 +251,8 @@ fail the run. Only scheduled failures open or update an issue.
 
 The model is `tandoor.xdl` at the root and in each module plus one
 `tandoor.lock`. Library versions come from `gradle/libs.versions.toml`, so a
-version bump needs only a new lock. After changing Gradle's build, make the
-same change in the XDL. Then update the lock:
+version bump needs only a new lock. After changing a shared module's Gradle
+build, make the same change in its XDL. Then update the lock:
 
 ```sh
 for variant in debug release preview benchmarkRelease nonMinifiedRelease; do
@@ -257,14 +260,14 @@ for variant in debug release preview benchmarkRelease nonMinifiedRelease; do
 done
 ```
 
-Commit the change and check it against Gradle. This takes a few minutes.
+Commit the change and compare the shared modules with Gradle. This takes a
+few minutes.
 
 ```sh
 scripts/ci/tandoor_model.sh "$(command -v tandoor)" "$(git rev-parse HEAD)" "$(mktemp -d)/model"
 ```
 
-A difference names the field and both values. Gradle knows the `preview`
-build type only with `-PpreviewType=true`, which the script passes. A successful debug build does not qualify a release.
+A difference names the field and both values. A successful debug build does not qualify a release.
 
 ## Baseline Profile qualification
 

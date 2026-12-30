@@ -4,7 +4,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
-    alias(libs.plugins.androidLint)
     alias(libs.plugins.metro)
     alias(libs.plugins.kotlinxSerialization)
 }
@@ -68,12 +67,4 @@ tasks.withType<Test>().configureEach {
     }
 }
 
-lint {
-    ignoreTestSources = true
-}
-
 apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))
-
-tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":core-model:connectedAndroidDeviceTest")
-}

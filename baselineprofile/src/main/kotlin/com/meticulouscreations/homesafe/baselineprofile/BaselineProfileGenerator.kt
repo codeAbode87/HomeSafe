@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
  * app that the journey never visits has no rules at all (the weather app had none until it was
  * added here). The weather leg needs the internet: its forecast is Open-Meteo's.
  *
- * Run with `./gradlew :androidApp:generateBaselineProfile`; the output is committed under
+ * CI runs it weekly (docs/testing.md, "Baseline Profile regeneration"); the output is committed under
  * androidApp/src/release/generated/baselineProfiles/ and packaged as assets/dexopt/baseline.prof.
  */
 @RunWith(AndroidJUnit4::class)

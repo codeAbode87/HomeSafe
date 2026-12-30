@@ -1,5 +1,3 @@
-import com.skydoves.compose.stability.gradle.StabilityCheckTask
-import com.skydoves.compose.stability.gradle.StabilityDumpTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 // The Home, Cameras, Moments, Doors, Cars and Settings screens and their view models. Split out
@@ -8,7 +6,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
-    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
@@ -107,42 +104,12 @@ tasks.matching { it.name == "testAndroidHostTest" }.configureEach {
     }
 }
 
-composeStabilityAnalyzer {
-    stabilityValidation {
-        enabled.set(true)
-        outputDir.set(layout.projectDirectory.dir("stability"))
-        failOnStabilityChange.set(providers.gradleProperty("composeStabilityStrict").orNull?.toBoolean() ?: true)
-    }
-}
-
-val androidStabilityInfo = files(layout.buildDirectory.file("stability/compileAndroidMain/stability-info.json")) {
-    builtBy("compileAndroidMain")
-}
-afterEvaluate {
-    tasks.withType<StabilityDumpTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-    tasks.withType<StabilityCheckTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-}
-
 composeCompiler {
     stabilityConfigurationFiles.add(isolated.rootProject.projectDirectory.file("compose_stability_config.conf"))
     if (providers.gradleProperty("composeCompilerReports").orNull == "true") {
         reportsDestination = layout.buildDirectory.dir("compose_compiler")
         metricsDestination = layout.buildDirectory.dir("compose_compiler")
     }
-}
-
-tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":shared:connectedAndroidDeviceTest")
-}
-
-lint {
-    ignoreTestSources = true
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

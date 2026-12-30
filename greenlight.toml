@@ -26,11 +26,19 @@ include = ["*/src/**/*.kt", "features/*/src/**/*.kt"]
 type-resolution = "off"
 
 [lint]
-# As `./gradlew :androidApp:lintDebug`: every module the app is built from (androidApp's lint { }
-# block, checkDependencies and lint-baseline.xml, is read from its build script), minus the checks
-# whose answer depends on the day (Dependabot's job).
 min-sdk = 33
+# Without the checks whose answer depends on the day (Dependabot's job).
 disable = ["GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "GradleVersion"]
+
+# Greenlight finds modules by their Gradle build scripts, and :androidApp has none. So the modules it
+# is built from are checked as :app and what :app depends on, with the settings and the baseline of
+# the lint { } block in androidApp/tandoor.xdl. It makes no lint finding in androidApp/src itself:
+# real lint covers that in the native job (scripts/ci/tandoor_greenlight.py).
+[[lint.modules]]
+path = "app"
+baseline = "androidApp/lint-baseline.xml"
+check-dependencies = true
+ignore-test-sources = true
 
 [ktlint]
 # ktlint's standard rules, as .editorconfig says, in every module but these three (which never had

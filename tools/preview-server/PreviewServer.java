@@ -107,7 +107,7 @@ public class PreviewServer {
             .getConstructor(String.class, List.class, Map.class, String.class, String.class);
         previewScreenshot = isolated.loadClass("com.android.tools.render.common.PreviewScreenshot");
 
-        // Everything, as the screenshot suite passes it; then which of it is this repository's own
+        // Everything, as Google's screenshot suite passes it; then which of it is this repository's own
         // (the modules' class jars, R classes, androidApp's classes), reloaded on every change.
         Set<String> all = new LinkedHashSet<>();
         for (String getter : List.of("getMainAllClassPath", "getScreenshotAllClassPath")) {

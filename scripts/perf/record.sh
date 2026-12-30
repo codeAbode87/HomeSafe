@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Records one scripted journey: a system trace (Perfetto, journey.pftxt) and, from a build made
-# with -Phomesafe.tracing=true, the app's in-process Tracing 2.0 file (Metro's binding spans, the
-# app's traceSection/traceInstant). docs/perf-tracing.md explains both and how to read them.
+# with IN_PROCESS_TRACING, the app's in-process Tracing 2.0 file (the app's
+# traceSection/traceInstant). docs/perf-tracing.md explains both and how to read them.
 #
 #   scripts/perf/record.sh <out-prefix> [journey args…]
 #
@@ -46,6 +46,6 @@ if [ -n "$newest" ] && [ "${newest%% *}" -ge "$started" ]; then
   adb pull "${newest#* }" "$OUT.inproc.pftrace" > /dev/null && echo "in-process: $OUT.inproc.pftrace"
 else
   rm -f "$OUT.inproc.pftrace"
-  echo "no in-process trace written during this recording (a build without -Phomesafe.tracing=true?)"
+  echo "no in-process trace written during this recording (a build without IN_PROCESS_TRACING?)"
 fi
 echo "system: $OUT.pftrace"

@@ -1,4 +1,4 @@
-"""Draw the UI previews from Tandoor's build, with the renderer Gradle's screenshot suite uses.
+"""Draw the UI previews from Tandoor's build, with the renderer of Google's screenshot tests.
 
     python3 scripts/ci/tandoor_previews.py list
     python3 scripts/ci/tandoor_previews.py draw OUT_DIR [--only WORDS] [--renderer DIR]
@@ -45,7 +45,7 @@ class PreviewError(Exception):
     pass
 
 
-# --- The catalogue: every @Preview in the sources. The rules are :androidApp:generatePreviewTests's.
+# --- The catalogue: every @Preview in the sources. See docs/ui-previews.md.
 
 ANNOTATION = re.compile(r"^[ \t]*@Preview\b(?![\w.])", re.M)
 FUNCTION = re.compile(r"^(?:(?:private|internal|public)\s+)?fun\s+(\w+)\s*\(", re.M)

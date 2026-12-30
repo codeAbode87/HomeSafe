@@ -1,5 +1,5 @@
 # What draws the UI previews: Google's Compose preview renderer and Layoutlib, in class path order.
-# The jars Gradle's screenshot suite resolves for libs.versions.screenshot: update them together.
+# All of them belong to one release of the screenshot engine: update them together.
 # repository group:artifact:version sha256
 google com.android.tools.screenshot:screenshot-validation-junit-engine:0.0.1-alpha17 54e41400d81c96537ca662077ea6bbaf3af8cfc5c01cd3b943c09c34611bcd97
 google com.android.tools.compose:compose-preview-detector:32.6.0-alpha02 e9b6efa9c4f582b821d74de279640d2b3af072a6cd07b064c57b26b1e78a4ade

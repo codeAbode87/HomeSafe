@@ -9,7 +9,7 @@ process start, so the numbers need no clock shared with this machine.
   scripts/bench-first-live-pixel.py --serial <device> --runs 10 --label baseline
 
 Build and install a variant that carries the test credentials first (debug, or benchmarkRelease
-for release bytecode: `./gradlew :androidApp:installBenchmarkRelease`). --serial is required so a
+for release bytecode: `scripts/tandoor run :androidApp --variant benchmarkRelease`). --serial is required so a
 run never drives a phone that happens to be plugged in. Results are appended as JSON lines to
 build/bench/first-live-pixel.jsonl; --compare A B prints two labels side by side, --stages A B ...
 the per-stage medians, and --gate BASE HEAD fails (exit 1) when HEAD regressed past

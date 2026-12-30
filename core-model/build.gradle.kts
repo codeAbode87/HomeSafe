@@ -5,7 +5,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
-    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinxSerialization)
 }
@@ -52,10 +51,6 @@ kotlin {
 
 composeCompiler {
     stabilityConfigurationFiles.add(isolated.rootProject.projectDirectory.file("compose_stability_config.conf"))
-}
-
-lint {
-    ignoreTestSources = true
 }
 
 apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))

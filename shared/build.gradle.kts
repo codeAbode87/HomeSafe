@@ -1,18 +1,14 @@
-import com.skydoves.compose.stability.gradle.StabilityCheckTask
-import com.skydoves.compose.stability.gradle.StabilityDumpTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidMultiplatformLibrary)
-    // Without it a multiplatform library has no lint tasks, and :androidApp's lint (which checks
-    // the modules it depends on) would have nothing of this module's to read.
-    alias(libs.plugins.androidLint)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.metro)
     alias(libs.plugins.kotlinxSerialization)
-    // Compile-time stability baseline + `stabilityCheck` CI gate (see composeStabilityAnalyzer below).
+    // Here for the runtime library it adds, which Tandoor's model names too. The stability check
+    // is scripts/ci/tandoor_stability_native.py's, not this plugin's (docs/tandoor-android.md).
     alias(libs.plugins.composeStabilityAnalyzer)
 }
 
@@ -189,49 +185,12 @@ compose.resources {
     generateResClass = never
 }
 
-composeStabilityAnalyzer {
-    stabilityValidation {
-        enabled.set(true)
-        // The committed baseline lives next to the sources, not under build/, so CI can diff it.
-        outputDir.set(layout.projectDirectory.dir("stability"))
-        // `./gradlew :shared:stabilityCheck` fails when a composable or class becomes less
-        // stable than the committed baseline; refresh the baseline deliberately with
-        // `./gradlew :shared:stabilityDump` (and say why in the PR). Local opt-out:
-        // -PcomposeStabilityStrict=false.
-        failOnStabilityChange.set(providers.gradleProperty("composeStabilityStrict").orNull?.toBoolean() ?: true)
-    }
-}
-
-// The analyzer's dump and check tasks read one report: the first stability-info.json they find
-// under build/stability, which is the Android compilation's. That is the variant that ships, so
-// it is the one the baseline is taken from. The plugin doesn't know that. It makes both tasks
-// depend on every Kotlin compilation in the module (both iOS targets, and each one's KSP run),
-// whose reports are never read, and not on the Android one, whose task name it doesn't
-// recognise in this KMP + AGP 9 layout. So the tasks are handed the one file they read, built
-// by the task that writes it, and nothing else.
-// In afterEvaluate because that is where the plugin adds its dependencies: anything set before
-// then is added to, not replaced.
-val androidStabilityInfo = files(layout.buildDirectory.file("stability/compileAndroidMain/stability-info.json")) {
-    builtBy("compileAndroidMain")
-}
-afterEvaluate {
-    tasks.withType<StabilityDumpTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-    tasks.withType<StabilityCheckTask>().configureEach {
-        setDependsOn(emptyList<Any>())
-        stabilityInputFiles.setFrom(androidStabilityInfo)
-    }
-}
-
 composeCompiler {
     // Third-party types the Compose compiler can't see into but that are immutable in practice
     // (kotlinx.datetime values, kotlin.time.Instant) are declared stable here rather than by
     // wrapping every parameter. Review the file before adding to it.
     stabilityConfigurationFiles.add(isolated.rootProject.projectDirectory.file("compose_stability_config.conf"))
-    // See androidApp/build.gradle.kts: reports land in shared/build/compose_compiler/ and are
-    // read from the *release* android variant.
+    // -PcomposeCompilerReports=true: the Compose compiler's reports, in shared/build/compose_compiler/.
     if (providers.gradleProperty("composeCompilerReports").orNull == "true") {
         reportsDestination = layout.buildDirectory.dir("compose_compiler")
         metricsDestination = layout.buildDirectory.dir("compose_compiler")
@@ -248,12 +207,4 @@ dependencies {
 // No screen is needed: the desktop's tests here draw nothing.
 tasks.matching { it.name == "desktopTest" }.configureEach { (this as Test).systemProperty("java.awt.headless", "true") }
 
-lint {
-    ignoreTestSources = true
-}
-
 apply(from = isolated.rootProject.projectDirectory.file("gradle/ios-test-klib.gradle.kts"))
-
-tasks.matching { it.name == "connectedAndroidDeviceTest" }.configureEach {
-    mustRunAfter(":core-data:connectedAndroidDeviceTest")
-}
