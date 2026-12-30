@@ -124,14 +124,19 @@ def payload(apk):
     return entries
 
 
-def build(checkout, env, expected_lock, *, instrumented, output=None):
+def build(checkout, env, expected_lock, *, instrumented, output=None, reports_only=False):
+    # :app depends on all eleven modules with baselines. The private gate
+    # already exported the original APK and never compares its payload.
+    if reports_only and (not instrumented or output is not None):
+        raise ValueError("cannot deliver a reports-only build")
+    module = ":app" if reports_only else ":androidApp"
     apk = checkout / artifacts.APK
     if not instrumented:
         if os.path.lexists(apk):
             raise ValueError("pre-existing debug APK")
         env = dict(env, TANDOOR_STRICT_IMPORT="1")
     result = subprocess.run(
-        ["tandoor", "build", ":androidApp", "--variant", "debug", "--locked", "--once", "--json"],
+        ["tandoor", "build", module, "--variant", "debug", "--locked", "--once", "--json"],
         cwd=checkout, env=env, stdout=subprocess.PIPE, check=True,
     )
     lock = checkout / "tandoor.lock"
@@ -140,6 +145,9 @@ def build(checkout, env, expected_lock, *, instrumented, output=None):
     report = json.loads(result.stdout)
     if report["ok"] is not True or (not instrumented and report.get("signed") is not True):
         raise ValueError("debug build failed")
+    if reports_only:
+        # gate.inputs checks the exact set of fresh reports before export.
+        return None
     if instrumented:
         print("Check-only overlay changed compiler inputs. Its APK has no Gradle parity claim.")
     if (checkout / report["apk"] != apk or apk.resolve(strict=True) != apk
@@ -219,8 +227,10 @@ def run(args):
         verify_lock(original.decode(), locked.decode())
         marker = reports / "started"
         marker.touch(exist_ok=False)
-        after = build(checkout, env, locked, instrumented=True)
-        if args.services_root is None:
+        if args.services_root is not None:
+            build(checkout, env, locked, instrumented=True, reports_only=True)
+        else:
+            after = build(checkout, env, locked, instrumented=True)
             changed = sum(before.get(k) != after.get(k) for k in before.keys() | after.keys())
             print(f"Normalized debug APK payload changed in {changed} entries "
                   f"({len(before)} original, {len(after)} with analysis)", flush=True)

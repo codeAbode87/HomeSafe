@@ -4,6 +4,8 @@ Ideas found while Android moved from Gradle to Tandoor, with the times that sugg
 of #519 (before) and #520 (after) on 2026-12-29 and vary by a few minutes. Measure again before and after each change,
 and change one thing at a time. Move an entry to *Done* with its measured result.
 
+See the [Android timing comparison](android-build-times.md) for Gradle baselines and sample sizes. The download experiment there supersedes item 1 below. Both native Android and standalone lint already restore downloads. Extending that cache needs a measured gain including transfer time.
+
 ## To do, largest expected gain first
 
 | # | Improvement | Evidence | Watch out for |
