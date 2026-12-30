@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ElementTree
 
 STRINGS = Path(__file__).resolve().parents[2] / "resources/src/commonMain/composeResources/values"
 SCREEN_TESTS = ".uitest."  # each draws a screen, and takes as long as some thirty of the others
+ONLY_IN_DRAWER = "weather_drawer_subtitle"
 UNESCAPED = {"n": "\n", "r": "\r", "'": "'", "|": "|", "[": "[", "]": "]"}
 
 
@@ -165,12 +166,13 @@ def drive(control, screenshot: str) -> list[str]:
             time.sleep(0.25)
         return True
 
-    if shows("connection_connect") and shows("connection_open_apps_hint"):
-        tapped = control(f"tap-text {string('connection_open_apps_hint')}")
-        if not tapped.startswith("tapped"):
+    if shows("connection_connect") and shows("connection_all_apps"):
+        if string(ONLY_IN_DRAWER) in control("nodes"):
+            problems.append(f"“{string(ONLY_IN_DRAWER)}” is on the sign-in screen too, so it can't tell that the drawer opened")
+        elif not (tapped := control(f"tap-text {string('connection_all_apps')}")).startswith("tapped"):
             problems.append(f"The drawer's button could not be tapped: {tapped}")
         else:
-            shows("weather_drawer_title")
+            shows(ONLY_IN_DRAWER)
     control("settle 5000")
     if (answer := control(f"shot {screenshot}")) != "ok":
         problems.append(f"No screenshot: {answer}")

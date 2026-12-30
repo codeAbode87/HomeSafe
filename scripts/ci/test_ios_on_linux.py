@@ -82,8 +82,10 @@ class RunTest(unittest.TestCase):
 
 
 class AppTest(unittest.TestCase):
-    def drive(self, **answers):
-        screens = [f"{script.string('connection_connect')} {script.string('connection_open_apps_hint')}", script.string("weather_drawer_title")]
+    SIGN_IN = " ".join(map(script.string, ("connection_connect", "connection_all_apps", "weather_drawer_title")))
+
+    def drive(self, sign_in=SIGN_IN, drawer=script.string(script.ONLY_IN_DRAWER), **answers):
+        screens = [sign_in, drawer]
         given = {"tap-text": "tapped 1,2", "settle": "settled", "shot": "ok", "gaps": "none", **answers}
 
         def control(command):
@@ -95,6 +97,13 @@ class AppTest(unittest.TestCase):
 
     def test_the_drawer_opens(self):
         self.assertEqual(self.drive(), [])
+
+    def test_a_tap_that_opens_nothing_fails(self):
+        with mock.patch.object(script.time, "monotonic", side_effect=range(0, 10000, 15)), mock.patch.object(script.time, "sleep"):
+            self.assertIn("never came", self.drive(drawer=self.SIGN_IN)[0])
+
+    def test_a_sign_in_screen_with_the_drawers_words_fails(self):
+        self.assertIn("on the sign-in screen too", self.drive(sign_in=f"{self.SIGN_IN} {script.string(script.ONLY_IN_DRAWER)}")[0])
 
     def test_a_gap_fails(self):
         self.assertIn("setAutomationElements", self.drive(gaps="setAutomationElements:")[0])
