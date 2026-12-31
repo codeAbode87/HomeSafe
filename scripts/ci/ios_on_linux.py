@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Runs HomeSafe's simulator builds on apksim's Linux iOS runner (github.com/aglose/apksim-ios-lab): every iOS test, and
+"""Runs HomeSafe's simulator builds on apksim's Linux iOS runner (github.com/aglose/apksim-ios-lab): the Kotlin/Native iOS tests and
 journeys through the app itself. ios-on-linux-nightly.yml does this with the lab as it is that day, so that a change there that breaks a
 large Compose Multiplatform app shows up. Apple's simulator stays what a pull request is judged by.
 
   ./gradlew :fake-frigate:installDist
   ios_on_linux.py IMAGE --tests app/build/bin/iosSimulatorArm64/allDebugTest --app HomeSafe.app --out build/ios-on-linux
+
+Use --xcuitest iosAppUITests.xctest instead of --tests to run the five Swift UI tests separately, in a new --out directory.
 
 IMAGE is the runner's Docker image. Needs Docker on arm64 and Python, and nothing of Apple's. In --out: summary.md,
 results.json, a log of each part and of each journey, and a picture of each step.
@@ -440,6 +442,65 @@ def fake_server(install: Path, out: Path):
         yield
 
 
+# One selection per process. A relaunch within a test needs the data from its first launch.
+XCUI_TESTS = (
+    "testAColdLaunchShowsTheSignInFormAndAsksNothingOfTheServer",
+    "testSigningInOpensHomeWithTheServersCameras",
+    "testEveryTabOpensFromTheNativeTabBar",
+    "testBackFromACameraReturnsToTheCameraList",
+    "testARelaunchOffersTheLastServerSignedInTo",
+)
+
+
+def check_xcuitest(report: Path, method: str, status: int):
+    """One complete JUnit suite for exactly the method we asked for, and a clean exit."""
+    if status:
+        raise Failed(f"Runner exited with {status}. See runner.log and any results.xml.")
+    try:
+        suite = ElementTree.parse(report).getroot()
+    except (OSError, ElementTree.ParseError, LookupError, ValueError) as error:
+        raise Failed(f"No complete results.xml: {error}") from error
+    counts = {"tests": "1", "failures": "0", "errors": "0", "skipped": "0"}
+    if suite.tag != "testsuite" or any(suite.get(k) != v for k, v in counts.items()):
+        raise Failed(f"Expected one pass, no failures, errors or skips. Got {suite.tag} {suite.attrib}.")
+    if len(suite) != 1 or suite[0].tag != "testcase" or len(suite[0]):
+        raise Failed("Expected a single passing testcase in results.xml.")
+    owner, name = suite[0].get("classname"), suite[0].get("name")
+    if owner not in ("AppUITests", "iosAppUITests.AppUITests") or name not in (method, method + "()"):
+        raise Failed(f"Expected AppUITests/{method}, got {owner}/{name}.")
+
+
+def run_xcuitests(image: str, app: Path, bundle: Path, server: Path, out: Path) -> int:
+    """Each method has its own fake, Docker filesystem, app data and reports. A failure hides no later test."""
+    results = {}
+    for method in XCUI_TESTS:
+        case = out / method
+        case.mkdir()  # never read a previous run's report
+        command = container("xcui", image, app, "--xcuitest", "/apps/iosAppUITests.xctest", "--only", f"AppUITests/{method}",
+                            "--fresh", "--ios-version", IOS, "--timeout", "360",
+                            "--junit", "/out/results.xml", "--attachments", "/out/attachments",
+                            docker=["--network", f"container:{NAME}-server", "-e", f"FAKE_FRIGATE_URL={SERVER}",
+                                    "-e", "HOMESAFE_XCUI_FRESH=1", "-v", f"{bundle.resolve()}:/apps/iosAppUITests.xctest:ro",
+                                    "-v", f"{case.resolve()}:/out"])
+        print(f"Starting AppUITests/{method}", flush=True)
+        try:
+            with fake_server(server, case), running("xcui", command, case / "runner.log") as process:
+                status = process.wait(390)
+            check_xcuitest(case / "results.xml", method, status)
+        except (Failed, OSError, subprocess.TimeoutExpired) as error:
+            results[method] = f"failed: {error}"
+        else:
+            results[method] = "passed"
+    passed = sum(result == "passed" for result in results.values())
+    lines = [f"**Linux XCUITest:** {passed} of 5 passed", ""]
+    lines += [f"- `AppUITests/{method}`: {result}" for method, result in results.items()]
+    report = "\n".join(lines) + "\n"
+    (out / "results.json").write_text(json.dumps(results, indent=2))
+    (out / "summary.md").write_text(report)
+    print(report)
+    return int(passed != 5 or len(results) != 5)
+
+
 @dataclass
 class Journey:
     title: str
@@ -510,17 +571,25 @@ def summary(results: dict[str, str], problems: list[str], journeys: list[Journey
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image")
-    parser.add_argument("--tests", type=Path, required=True, help="the folder with all.kexe and compose-resources")
+    tests = parser.add_mutually_exclusive_group(required=True)
+    tests.add_argument("--xcuitest", type=Path, help="the simulator's iosAppUITests.xctest bundle")
+    tests.add_argument("--tests", type=Path, help="the folder with all.kexe and compose-resources")
     parser.add_argument("--app", type=Path, required=True, help="the app that xcodebuild made for the simulator")
     parser.add_argument("--server", type=Path, default=ROOT / "fake-frigate/build/install/fake-frigate",
                         help="the fake Frigate, as :fake-frigate:installDist leaves it")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--parts", type=int, default=os.cpu_count() or 4, help="how many test processes at once")
-    parser.add_argument("--timeout", type=int, default=2400, help="seconds that each may take")
+    parser.add_argument("--timeout", type=int, default=2400, help="seconds that each Kotlin/Native part may take")
     args = parser.parse_args(argv)
     if not list(args.server.glob("lib/fake-frigate*.jar")):
         parser.error(f"There is no fake server in {args.server}. Build it with ./gradlew :fake-frigate:installDist")
-    args.out.mkdir(parents=True, exist_ok=True)
+    if args.xcuitest:
+        for file in (args.xcuitest / "Info.plist", args.xcuitest / "iosAppUITests", args.app / "Info.plist"):
+            if not file.is_file():
+                parser.error(f"Missing simulator product: {file}")
+        if args.out.exists():
+            parser.error(f"XCUITest needs a new output directory: {args.out}")
+    args.out.mkdir(parents=True, exist_ok=args.xcuitest is None)
 
     def stop(number, _):  # not by an exception, which would wait for the tests' threads
         remove_containers()
@@ -528,6 +597,8 @@ def main(argv=None) -> int:
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, stop)
     try:
+        if args.xcuitest:
+            return run_xcuitests(args.image, args.app, args.xcuitest, args.server, args.out)
         journeys = run_app(args.image, args.app, args.server, args.out)  # first, while nothing else keeps the machine busy
         with tempfile.TemporaryDirectory(dir=args.out) as folder:
             results, problems = run_tests(args.image, package(args.tests, Path(folder)), args.out, args.parts, args.timeout)

@@ -9,25 +9,40 @@ final class AppDriver {
     }
 
     let serverURL: String
-    private let resetURL: URL
+    private let resetURL: URL?
     private let app = XCUIApplication()
     private unowned let test: XCTestCase
 
     init(test: XCTestCase) throws {
         let environment = ProcessInfo.processInfo.environment
-        guard let server = environment["FAKE_FRIGATE_URL"], let reset = environment["RESET_URL"].flatMap(URL.init) else {
-            throw XCTSkip("Run these with scripts/ci/ios_ui_tests.py, which starts the fake server they sign in to.")
+        if environment["HOMESAFE_XCUI_FRESH"] == "1" {
+            guard let server = environment["FAKE_FRIGATE_URL"], server == "http://localhost:8971",
+                  environment["RESET_URL"] == nil else {
+                throw Failure(description: "Expected the isolated Linux fake server and no simulator reinstaller")
+            }
+            serverURL = server
+            resetURL = nil
+        } else {
+            guard let server = environment["FAKE_FRIGATE_URL"], let reset = environment["RESET_URL"].flatMap(URL.init) else {
+                throw XCTSkip("Run these with scripts/ci/ios_ui_tests.py, which starts the fake server they sign in to.")
+            }
+            serverURL = server
+            resetURL = reset
         }
-        serverURL = server
-        resetURL = reset
         self.test = test
         app.launchArguments = ["-AppleLanguages", "(en)"]  // the tests read English, whatever the simulator speaks
     }
 
     // MARK: The app and the server
 
-    /// Removes the app with everything it stored and installs it again. Only the Mac can do that, so the script does.
+    /// The Mac reinstalls over HTTP. On Linux each method already has its own container, --fresh and a new fake.
     func reinstall() throws {
+        guard let resetURL else {
+            guard app.state == .notRunning, try requests().isEmpty else {
+                throw Failure(description: "The app or the fake server was already in use before launch")
+            }
+            return
+        }
         var request = URLRequest(url: resetURL, timeoutInterval: 60)
         request.httpMethod = "POST"
         _ = try answer(to: request)

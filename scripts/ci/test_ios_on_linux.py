@@ -3,6 +3,7 @@ from pathlib import Path
 import contextlib
 import importlib.util
 import plistlib
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -349,6 +350,108 @@ class PackageTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in app.iterdir()), ["Info.plist", "all.kexe", "compose-resources"])
             self.assertEqual(plistlib.loads((app / "Info.plist").read_bytes())["CFBundleExecutable"], "all.kexe")
             self.assertTrue((app / "all.kexe").stat().st_mode & 0o100)
+
+
+class XCUITest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.out = Path(temp.name)
+
+    def test_the_five_selections_are_the_actual_swift_methods(self):
+        swift = (script.ROOT / "iosApp/iosAppUITests/AppUITests.swift").read_text()
+        self.assertEqual(len(set(script.XCUI_TESTS)), 5)
+        self.assertCountEqual(script.XCUI_TESTS, re.findall(r"^\s*func (test\w+)\(", swift, re.M))
+
+    def junit(self, method):
+        return ('<testsuite tests="1" failures="0" errors="0" skipped="0">'
+                f'<testcase classname="iosAppUITests.AppUITests" name="{method}"></testcase></testsuite>')
+
+    def test_an_exit_code_or_a_report_alone_cannot_pass(self):
+        method = script.XCUI_TESTS[0]
+        report = self.out / "results.xml"
+        good = self.junit(method)
+        report.with_suffix(".xml.part").write_text(good)
+        with self.assertRaises(script.Failed):
+            script.check_xcuitest(report, method, 0)
+        report.write_text(good)
+        for status in (1, 124, 137):
+            with self.assertRaises(script.Failed):
+                script.check_xcuitest(report, method, status)
+        for bad in ("", good[:-1], "<testsuite/>", good.replace(method, script.XCUI_TESTS[1]),
+                    good.replace("iosAppUITests.", "Other."), good.replace('tests="1"', 'tests="0"'),
+                    good.replace("</testsuite>", good[good.index("<testcase"):]),
+                    *(good.replace(f'{key}="0"', f'{key}="1"') for key in ("skipped", "failures", "errors")),
+                    *(good.replace("</testcase>", f"<{tag}/></testcase>") for tag in ("skipped", "failure", "error"))):
+            with self.subTest(xml=bad), self.assertRaises(script.Failed):
+                report.write_text(bad)
+                script.check_xcuitest(report, method, 0)
+
+    def drive(self, fail=None):
+        commands = []
+
+        @contextlib.contextmanager
+        def run(name, command, log):
+            commands.append(command)
+            if name == "server":
+                log.write_text("listening on 127.0.0.1")
+                yield mock.Mock()
+                return
+            method = log.parent.name
+            (log.parent / "results.xml").write_text(self.junit(method))
+            process = mock.Mock()
+            process.wait.return_value = 0
+            if method == fail:
+                process.wait.side_effect = script.subprocess.TimeoutExpired("runner", 390)
+            yield process
+
+        with mock.patch.object(script, "running", run), mock.patch("builtins.print"):
+            status = script.run_xcuitests("image", Path("HomeSafe.app"), Path("iosAppUITests.xctest"), Path("fake"), self.out)
+        return status, commands
+
+    def test_one_fresh_runner_and_one_isolated_fake_per_method(self):
+        status, commands = self.drive()
+        self.assertEqual(status, 0)
+        self.assertEqual(len(commands), 10)
+        for method, server, app in zip(script.XCUI_TESTS, commands[::2], commands[1::2]):
+            self.assertEqual(server[server.index("--network") + 1], "none")
+            self.assertEqual(server[server.index("--host") + 1], "127.0.0.1")
+            self.assertEqual(app[app.index("--network") + 1], "container:" + server[server.index("--name") + 1])
+            self.assertEqual(app[app.index("--only") + 1], "AppUITests/" + method)
+            self.assertEqual(app[app.index("--xcuitest") + 1], "/apps/iosAppUITests.xctest")
+            self.assertEqual(app[-1], "/apps/HomeSafe.app")
+            for flag in ("--headless", "--fresh", "--junit", "--attachments", "HOMESAFE_XCUI_FRESH=1",
+                         "FAKE_FRIGATE_URL=http://localhost:8971", f"{(self.out / method).resolve()}:/out"):
+                self.assertIn(flag, app)
+
+    def test_a_timeout_fails_even_with_a_pass_report_and_the_others_still_run(self):
+        status, commands = self.drive(fail=script.XCUI_TESTS[0])
+        self.assertEqual(status, 1)
+        self.assertEqual(len(commands), 10)
+        self.assertIn("4 of 5 passed", (self.out / "summary.md").read_text())
+
+    def test_the_dispatch_path_returns_the_failure_and_cleans_up(self):
+        app, bundle, fake = self.out / "HomeSafe.app", self.out / "iosAppUITests.xctest", self.out / "fake"
+        for file in (app / "Info.plist", bundle / "Info.plist", bundle / "iosAppUITests", fake / "lib/fake-frigate.jar"):
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        out = self.out / "results"
+        args = ["image", "--xcuitest", str(bundle), "--app", str(app), "--server", str(fake), "--out", str(out)]
+        with mock.patch.object(script.signal, "signal"), mock.patch.object(script, "remove_containers") as cleanup, \
+                mock.patch.object(script, "run_xcuitests", return_value=1) as dispatched, mock.patch.object(script, "run_app") as journeys:
+            self.assertEqual(script.main(args), 1)
+            cleanup.assert_called_once()
+            dispatched.assert_called_once_with("image", app, bundle, fake, out)
+            journeys.assert_not_called()
+            with mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                script.main(args)  # stale output cannot be reused
+            dispatched.assert_called_once()
+
+    def test_no_fake_server_means_no_pass(self):
+        with mock.patch.object(script, "fake_server", side_effect=script.Failed("no server")), \
+                mock.patch.object(script, "running") as run, mock.patch("builtins.print"):
+            self.assertEqual(script.run_xcuitests("image", Path("app"), Path("bundle"), Path("fake"), self.out), 1)
+            run.assert_not_called()
 
 
 class SummaryTest(unittest.TestCase):

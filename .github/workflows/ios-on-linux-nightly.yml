@@ -1,4 +1,4 @@
-# Every iOS test, and a few journeys through the iOS app itself, on apksim's Linux iOS runner
+# The Kotlin/Native iOS tests, and a few journeys through the iOS app itself, on apksim's Linux iOS runner
 # (github.com/aglose/apksim-ios-lab), an experiment that runs simulator builds without a Mac. This is that project's
 # test with a large app: once a night, HomeSafe as main has it and the runner as its own main branch (ios-support) has
 # it. A Mac builds, and an arm64 Linux machine runs (scripts/ci/ios_on_linux.py). Apple's simulator, in ci.yml, stays
@@ -17,6 +17,10 @@ on:
       runner:
         description: Branch, tag or commit of apksim-ios-lab
         default: ios-support
+      xcuitest:
+        description: Also run the five XCUITests (private repository, trusted runner ref with --xcuitest)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/ios-on-linux-nightly.yml
@@ -39,6 +43,11 @@ jobs:
     outputs:
       started: ${{ steps.started.outputs.started }}
     steps:
+      - name: Keep UI test products and diagnostics private
+        if: github.event_name == 'workflow_dispatch' && inputs.xcuitest && github.event.repository.private != true
+        run: |
+          echo "::error::Dispatch XCUITest only in a private repository."
+          exit 1
       # GitHub fails a job that it finds no Mac for, which says nothing about HomeSafe or the runner.
       - id: started
         run: echo "started=true" >> "$GITHUB_OUTPUT"
@@ -48,19 +57,28 @@ jobs:
       - uses: ./.github/actions/ios-tests-and-build
         with:
           run-tests: 'false'
+          build-ui-tests: ${{ github.event_name == 'workflow_dispatch' && inputs.xcuitest }}
       # A tar, as an artifact keeps no file modes. The .dSYM is only for a debugger.
       - name: Pack the tests and the app
+        env:
+          XCUI: ${{ github.event_name == 'workflow_dispatch' && inputs.xcuitest }}
         run: |
           mkdir built
           cp -R app/build/bin/iosSimulatorArm64/allDebugTest built/tests
           rm -rf built/tests/*.dSYM
-          apps=("$HOME"/Library/Developer/Xcode/DerivedData/iosApp-*/Build/Products/Debug-iphonesimulator/*.app)
+          apps=("$HOME"/Library/Developer/Xcode/DerivedData/iosApp-*/Build/Products/Debug-iphonesimulator/HomeSafe.app)
           if [ "${#apps[@]}" != 1 ] || [ ! -d "${apps[0]}" ]; then
             echo "::error::Expected one app, found: ${apps[*]}"
             exit 1
           fi
           cp -R "${apps[0]}" built/HomeSafe.app
-          tar -czf ios-simulator-build.tar.gz -C built tests HomeSafe.app
+          if [ "$XCUI" = true ]; then
+            # Only our bundle from the same build. Leave the runner app and its frameworks on the Mac.
+            bundle="${apps[0]%/*}/iosAppUITests-Runner.app/PlugIns/iosAppUITests.xctest"
+            mkdir built/iosAppUITests.xctest
+            cp "$bundle/Info.plist" "$bundle/iosAppUITests" built/iosAppUITests.xctest/
+          fi
+          tar -czf ios-simulator-build.tar.gz -C built .
       - uses: actions/upload-artifact@v7
         with:
           name: ios-simulator-build
@@ -123,7 +141,7 @@ jobs:
     name: Run on Linux
     needs: [build, image, server]
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.xcuitest && 105 || 60 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -134,12 +152,13 @@ jobs:
           merge-multiple: true
           path: build/ios-on-linux-input
       - name: Unpack
+        id: unpack
         run: |
           cd build/ios-on-linux-input
           docker load -i ios-runner-image.tar.gz
           tar -xzf ios-simulator-build.tar.gz
           rm ./*.tar.gz
-      - name: The app's journeys, and every iOS test
+      - name: The app's journeys and Kotlin/Native tests
         env:
           RUNNER_COMMIT: ${{ needs.image.outputs.commit }}
         run: |
@@ -152,6 +171,16 @@ jobs:
             echo
             cat build/ios-on-linux/summary.md || echo "The script ended before it had a summary. See the run's log."
           } | tee -a "$GITHUB_STEP_SUMMARY" > report.md
+          exit "$status"
+      - name: Run the installed app's XCUITests
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.xcuitest }}
+        run: |
+          in=build/ios-on-linux-input
+          out=build/ios-on-linux/xcuitest
+          status=0
+          python3 scripts/ci/ios_on_linux.py apksim-ios-linux --xcuitest "$in/iosAppUITests.xctest" \
+            --app "$in/HomeSafe.app" --server "$in/fake-frigate" --out "$out" || status=$?
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
