@@ -32,7 +32,7 @@ PROJECT = ROOT / "iosApp/iosApp.xcodeproj"
 APP = "com.meticulouscreations.homesafe.HomeSafe"
 SIMULATOR = "HomeSafe UI tests"
 OLDEST = (26, 0)  # iOS with the native tab bar
-RUN_LIMIT_S = 900
+RUN_LIMIT_S = 1800  # 443 s on the Mac with three other builds beside it, 2 to 4 minutes on a quiet one
 STOPS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
@@ -192,7 +192,7 @@ def run_tests(device: str, server: str, reset: str, out: Path, only: str | None)
     command = ["xcodebuild", "test-without-building", "-project", str(PROJECT), "-scheme", "iosApp",
                "-destination", f"id={device}", "-parallel-testing-enabled", "NO", "-resultBundlePath", str(bundle),
                "-collect-test-diagnostics", "never",  # a minute of the simulator's own logs for each failure
-               "-test-timeouts-enabled", "YES", "-maximum-test-execution-time-allowance", "180",
+               "-test-timeouts-enabled", "YES", "-maximum-test-execution-time-allowance", "360",
                f"-only-testing:iosAppUITests{f'/AppUITests/{only}' if only else ''}"]
     environment = os.environ | {"TEST_RUNNER_FAKE_FRIGATE_URL": server, "TEST_RUNNER_RESET_URL": reset}
     with (out / "xcodebuild.log").open("w") as log:
