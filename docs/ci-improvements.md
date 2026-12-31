@@ -175,16 +175,20 @@ took 63 and 1 s. The other 246 s each are 367 pictures in two renderers, so outp
 
 The job isn't required for a merge, and later pushes of a branch already reuse its base.
 
-## Engine 297751f0
+## Engine 514e75da
 
-Nothing here is measured in HomeSafe's CI yet. Replace the estimates with what the logs show.
+Measured in [this run](https://github.com/codeAbode87/HomeSafe/actions/runs/52874479170) on engine 297751f0, each family on one runner. 514e75da adds only a
+faster start of clean optimized builds: 5 to 10% less for the APK and the bundle in Tandoor's CI.
 
-| Change | Before | Expected | Where to look |
-|---|---|---|---|
-| Tandoor keeps modules compiled with the stability analyzer, with their reports | Any change below a module meant analyzing it again: 11 modules for a method body in `:shared` | Only modules whose sources or visible declarations changed. In Tandoor's CI an unchanged app took 27 to 30 s instead of 74 to 86 s | "analyzed N of 11 modules" in the stability gate's log |
-| Pull requests reuse lint reports from `main` | 175 s for the lint step on #528, compiled outputs not restored | In Tandoor's CI 123 s became 15 s with nothing changed, 43 s after an edit in a feature, 107 s after one in `:core-model` | "N reports reused from main" in "Host tests, lint and model" |
-| The release bundle is built without a key | A temporary key, a signature and its removal | A few seconds. The gain is a simpler job that never holds a key | "Build the bundle without a key" |
-| Tandoor picks threads and heap itself on hosted runners | `TANDOOR_THREADS=4`, `TANDOOR_HEAP=6g` | The same values | "4 threads, 6g heap" in the stability gate's log |
+| Build | From nothing | Nothing changed | After an edit |
+|---|---:|---:|---|
+| Debug app and device tests | 140 s | 2 s | 67 s, a function in `:shared` |
+| Lint | 125 s | 1 s | 35 s, one feature |
+| Debug app with the stability analyzer | 82 s | | 62 s, 3 of 11 modules analyzed |
+
+What a pull request restores from `main` on another runner isn't measured yet. "analyzed N of 11 modules" in the stability
+gate's log and "N reports reused from main" in "Host tests, lint and model" show it. The release bundle is now built
+without a key, and Tandoor picks threads and heap itself on hosted runners: "4 threads, 6g heap" in the stability gate's log.
 
 What `main` pays: one more job in every `tandoor-outputs.yml` run, about 5 runner minutes (estimated: a compile, lint from
 nothing and the setup), and about 4 more each night. The analyzer build there already existed. The lint entry was 21 MB

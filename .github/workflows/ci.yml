@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -386,7 +386,7 @@ jobs:
     env:
       # The release tandoor-native.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       SDK_PACKAGES: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0 platform-tools ndk;28.2.13676358
     steps:
@@ -958,7 +958,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
     # Only for GOOGLE_SERVICES_JSON, which exists nowhere else. A runner receives only the secrets
     # its job names, so the upload key and Play account never reach this one. A test checks that.
     environment: play-internal
@@ -1095,7 +1095,7 @@ jobs:
       actions: read
       pull-requests: read
     env:
-      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
       ARTIFACT_ID: ${{ needs.publish-internal.outputs.artifact }}
       BUNDLE_SHA256: ${{ needs.publish-internal.outputs.bundle }}
       REPORTS_SHA256: ${{ needs.publish-internal.outputs.reports }}
