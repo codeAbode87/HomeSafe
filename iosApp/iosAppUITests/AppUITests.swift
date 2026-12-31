@@ -11,24 +11,24 @@ import XCTest
 final class AppUITests: XCTestCase {
     private var app: AppDriver!
 
-    override func setUp() async throws {
+    override func setUpWithError() throws {
         continueAfterFailure = false
         app = try AppDriver(test: self)
-        try await app.reinstall()
+        try app.reinstall()
     }
 
-    func testAColdLaunchShowsTheSignInFormAndAsksNothingOfTheServer() async throws {
-        let before = try await app.requests()
+    func testAColdLaunchShowsTheSignInFormAndAsksNothingOfTheServer() throws {
+        let before = try app.requests()
         app.launch()
 
         try app.awaitSignInForm()
         app.screenshot("Sign-in form")
         XCTAssertEqual(app.serverURLField.text, "", "A new install remembers no server")
-        try await app.assertNoRequests(since: before, for: 3)
+        try app.assertNoRequests(since: before, for: 3)
     }
 
-    func testSigningInOpensHomeWithTheServersCameras() async throws {
-        let before = try await app.requests()
+    func testSigningInOpensHomeWithTheServersCameras() throws {
+        let before = try app.requests()
         app.launch()
         try app.signIn()
 
@@ -37,11 +37,11 @@ final class AppUITests: XCTestCase {
             try app.scrollToCamera(camera)
             app.screenshot("Home, \(camera)")
         }
-        let asked = try await app.requests().dropFirst(before.count)
+        let asked = try app.requests().dropFirst(before.count)
         XCTAssertTrue(asked.contains("POST /api/login"), "The login reached the fake server: \(asked)")
     }
 
-    func testEveryTabOpensFromTheNativeTabBar() async throws {
+    func testEveryTabOpensFromTheNativeTabBar() throws {
         app.launch()
         try app.signIn()
 
@@ -51,7 +51,7 @@ final class AppUITests: XCTestCase {
         }
     }
 
-    func testBackFromACameraReturnsToTheCameraList() async throws {
+    func testBackFromACameraReturnsToTheCameraList() throws {
         app.launch()
         try app.signIn()
 
@@ -67,18 +67,18 @@ final class AppUITests: XCTestCase {
         app.screenshot("Back by the swipe")
     }
 
-    func testARelaunchOffersTheLastServerSignedInTo() async throws {
+    func testARelaunchOffersTheLastServerSignedInTo() throws {
         app.launch()
         try app.signIn()
 
         app.terminate()
-        let before = try await app.requests()
+        let before = try app.requests()
         app.launch()
 
         try app.awaitSignInForm()
         try app.waitFor("the address field to hold \(app.serverURL)") { self.app.serverURLField.text == self.app.serverURL }
         app.screenshot("Relaunched")
         XCTAssertEqual(app.field("sign_in_password").text, "", "The password isn't kept")
-        try await app.assertNoRequests(since: before, for: 3)
+        try app.assertNoRequests(since: before, for: 3)
     }
 }

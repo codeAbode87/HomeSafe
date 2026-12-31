@@ -27,11 +27,30 @@ final class AppDriver {
     // MARK: The app and the server
 
     /// Removes the app with everything it stored and installs it again. Only the Mac can do that, so the script does.
-    func reinstall() async throws {
+    func reinstall() throws {
         var request = URLRequest(url: resetURL, timeoutInterval: 60)
         request.httpMethod = "POST"
-        let (body, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "Reinstalling the app: \(String(decoding: body, as: UTF8.self))")
+        _ = try answer(to: request)
+    }
+
+    /// Waits for the answer: XCTest can stop a test at its first failure only when the test isn't `async`.
+    private func answer(to request: URLRequest) throws -> Data {
+        let answered = test.expectation(description: "An answer from \(request.url!)")
+        var result: Result<Data, Error> = .failure(URLError(.timedOut))
+        URLSession.shared.dataTask(with: request) { body, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode
+            DispatchQueue.main.async {
+                if let body, status == 200 {
+                    result = .success(body)
+                } else {
+                    let why = error.map { "\($0)" } ?? String(decoding: body ?? Data(), as: UTF8.self)
+                    result = .failure(Failure(description: "\(request.url!) answered \(status ?? 0): \(why)"))
+                }
+                answered.fulfill()
+            }
+        }.resume()
+        test.wait(for: [answered], timeout: request.timeoutInterval + 5)
+        return try result.get()
     }
 
     func launch() {
@@ -44,36 +63,44 @@ final class AppDriver {
     }
 
     /// What the server has been asked so far, as "GET /path".
-    func requests() async throws -> [String] {
-        let (body, _) = try await URLSession.shared.data(from: URL(string: serverURL + "/fake/requests")!)
-        return try JSONDecoder().decode([String].self, from: body)
+    func requests() throws -> [String] {
+        try JSONDecoder().decode([String].self, from: answer(to: URLRequest(url: URL(string: serverURL + "/fake/requests")!)))
     }
 
-    func assertNoRequests(since before: [String], for seconds: Double) async throws {
+    func assertNoRequests(since before: [String], for seconds: Double) throws {
         let end = Date(timeIntervalSinceNow: seconds)
         repeat {
-            let asked = try await requests().dropFirst(before.count)
+            let asked = try requests().dropFirst(before.count)
             XCTAssertEqual(Array(asked), [], "Asked of the server before anyone pressed Connect")
-            try await Task.sleep(for: .milliseconds(250))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         } while Date() < end
     }
 
     // MARK: Sign-in
 
+    // Compose's test tags arrive as accessibility identifiers. The type of the element is named as well, because
+    // looking through elements of any type takes four times as long: seconds for each look on a busy Mac.
+
     var serverURLField: XCUIElement { field("sign_in_server_url") }
 
-    /// Compose's test tags arrive as accessibility identifiers, on elements whose type is Compose's choice.
-    func field(_ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-    }
+    func field(_ identifier: String) -> XCUIElement { app.textViews[identifier] }
 
-    private var connect: XCUIElement { field("sign_in_connect") }
+    private var connect: XCUIElement { app.buttons["sign_in_connect"] }
 
     func awaitSignInForm() throws {
-        try waitFor("the sign-in form") { self.connect.exists && self.connect.isEnabled && self.serverURLField.exists }
+        try waitFor("the sign-in form") { self.connect.exists && self.connect.isEnabled && self.serverURLField.isHittable }
     }
 
     func signIn() throws {
+        try fillIn()
+        // The form scrolls, and ends at the keyboard, which may be over the button.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        try reach(connect, "the Connect button") { middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -120))) }
+        connect.tap()
+        try awaitTabs()
+    }
+
+    private func fillIn() throws {
         try awaitSignInForm()
         serverURLField.tap()
         for (identifier, text) in [("sign_in_server_url", serverURL), ("sign_in_username", "admin"), ("sign_in_password", "correct-horse")] {
@@ -84,30 +111,18 @@ final class AppDriver {
         }
         screenshot("Filled in")
         XCTAssertEqual(serverURLField.text, serverURL, "The address as typed")
-        try bringAboveKeyboard(connect, "the Connect button")
-        connect.tap()
+    }
+
+    private func awaitTabs() throws {
         let notNow = app.buttons["Not now"]
         var answered = false
         try waitFor("the tabs in place of the sign-in form") {
             // The app's offer to remember the login behind Face ID or the passcode. Once: it fades out after the tap.
-            if !answered && notNow.exists {
+            if !answered && notNow.isHittable {
                 notNow.tap()
                 answered = true
             }
-            return self.button(.home).exists && !self.connect.exists
-        }
-    }
-
-    private var keyboard: XCUIElement { app.keyboards.firstMatch }
-
-    /// The form scrolls, and ends at the keyboard: what is below that has to be pulled up first.
-    private func bringAboveKeyboard(_ element: XCUIElement, _ what: String) throws {
-        try waitFor("\(what) above the keyboard") {
-            let bottom = self.keyboard.exists ? self.keyboard.frame.minY : self.app.frame.maxY
-            if !element.frame.isEmpty && element.frame.maxY <= bottom { return true }
-            let from = self.app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)))
-            return false
+            return self.button(.home).isHittable && !self.connect.exists
         }
     }
 
@@ -144,7 +159,7 @@ final class AppDriver {
 
     // MARK: Cameras
 
-    private var cameraList: XCUIElement { field("home_feed") }
+    private var cameraList: XCUIElement { app.otherElements["home_feed"] }
 
     /// A card is a button that says the camera's name and how its picture is doing: "Back Yard, Connecting".
     private func card(_ camera: String) -> XCUIElement {
@@ -154,11 +169,7 @@ final class AppDriver {
     /// Pulls the list up until the camera's card is on screen: a list makes only the cards it shows.
     func scrollToCamera(_ name: String) throws {
         try waitFor("the camera list") { self.cameraList.exists }
-        try waitFor("the \(name) card") {
-            if self.card(name).isHittable { return true }
-            self.cameraList.swipeUp(velocity: .slow)
-            return false
-        }
+        try reach(card(name), "the \(name) card") { self.cameraList.swipeUp(velocity: .slow) }
     }
 
     private var back: XCUIElement { app.buttons["Back"].firstMatch }
@@ -193,9 +204,25 @@ final class AppDriver {
         while !condition() {
             if Date() > end {
                 screenshot("Failed")
-                throw Timeout(description: "Waited \(Int(timeout)) seconds for \(what). On screen:\n\(app.debugDescription)")
+                throw Failure(description: "Waited \(Int(timeout)) seconds for \(what). On screen:\n\(app.debugDescription)")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+    }
+
+    /// Pulls the page until a touch would reach `element`, and then waits until it has stopped: a page that is still moving
+    /// takes a tap to mean "stop". Where the keyboard is doesn't tell: its frame leaves out the "Passwords" bar above the keys.
+    private func reach(_ element: XCUIElement, _ what: String, pull: () -> Void) throws {
+        var last: CGRect?
+        try waitFor("\(what) to be within reach and still") {
+            guard element.isHittable else {
+                last = nil
+                pull()
+                return false
+            }
+            let now = element.frame
+            defer { last = now }
+            return now == last
         }
     }
 
@@ -207,7 +234,7 @@ final class AppDriver {
     }
 }
 
-struct Timeout: Error, CustomStringConvertible {
+struct Failure: Error, CustomStringConvertible {
     let description: String
 }
 

@@ -228,6 +228,10 @@ When you add a test:
 
 - Wait for something by name with `waitFor`, never for a length of time.
 - Check for words that no other page has. "Back Yard" is on Home and on Moments, and "Tailscale" is on the sign-in form too.
+- Before a tap, ask `isHittable`, not `exists` or a frame, and let a scroll come to rest (`reach` does both). A frame says
+  nothing of what lies over it: the "Passwords" bar above the keyboard isn't in the keyboard's own frame.
+- Name the type of the element (`app.buttons[…]`). Looking through elements of any type takes four times as long.
+- Don't make a test `async`: XCTest then can't stop it at its first failure.
 - Compose's test tags arrive as accessibility identifiers. The tab bar is SwiftUI's and has only its labels.
 
 ### The iOS tests on Linux
