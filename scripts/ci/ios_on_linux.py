@@ -306,7 +306,7 @@ class Screen:
         self.until_right(lambda now: "" if any(node.is_(field) and node.is_(text) for node in now) else f"“{field}” never had “{text}” in it")
 
     def picture(self, name: str):
-        self.control("settle 1500")  # for an animation to end; a camera that connects never stops moving
+        self.control("settle 3000")  # for an animation to end; a camera that connects never stops moving
         if (answer := self.control(f"shot {self.pictures}/{name}.png")) != "ok":
             raise Failed(f"No picture {name}.png: {answer}")
 
