@@ -193,7 +193,7 @@ final class AppDriver {
         while !condition() {
             if Date() > end {
                 screenshot("Failed")
-                throw Timeout(errorDescription: "Waited \(Int(timeout)) seconds for \(what). On screen:\n\(app.debugDescription)")
+                throw Timeout(description: "Waited \(Int(timeout)) seconds for \(what). On screen:\n\(app.debugDescription)")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
         }
@@ -207,8 +207,8 @@ final class AppDriver {
     }
 }
 
-struct Timeout: LocalizedError {
-    let errorDescription: String?
+struct Timeout: Error, CustomStringConvertible {
+    let description: String
 }
 
 extension XCUIElement {
