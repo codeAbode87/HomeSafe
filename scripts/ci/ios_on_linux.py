@@ -163,18 +163,9 @@ class Failed(Exception):
     """What a journey found wrong."""
 
 
-# Runs in the app's container, as nothing outside of it reaches its loopback: a line in, a line back.
-RELAY = """
-import socket, sys
-file = socket.create_connection(("127.0.0.1", 7600), 60).makefile("rw", encoding="utf-8")
-for line in sys.stdin:
-    file.write(line)
-    file.flush()
-    answer = file.readline()
-    if not answer:
-        break
-    print(answer, end="", flush=True)
-"""
+# Runs in the app's container, as nothing outside of it reaches its loopback: a line in, a line back. In bash, as the
+# runner's image has little else. It ends with the app: whoever waits for an answer then hears that there is none.
+RELAY = "exec 3<>/dev/tcp/127.0.0.1/7600 || exit; cat <&0 >&3 & cat <&3; kill $!"
 
 
 class Control:
@@ -183,11 +174,12 @@ class Control:
     def __init__(self, name: str, app: subprocess.Popen, seconds: float = 60):
         end = time.monotonic() + seconds
         while True:  # the container starts before the runner listens
-            self.relay = subprocess.Popen(["docker", "exec", "-i", name, "python3", "-c", RELAY], stdin=subprocess.PIPE,
+            self.relay = subprocess.Popen(["docker", "exec", "-i", name, "bash", "-c", RELAY], stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
             try:
-                self("ping")
-                return
+                if (answer := self("ping")) == "pong":
+                    return
+                raise ConnectionError(f"Not the runner's answer: {answer}")  # Docker puts its own errors here, too
             except OSError:
                 self.close()
                 if app.poll() is not None or time.monotonic() > end:

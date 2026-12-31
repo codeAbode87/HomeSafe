@@ -317,6 +317,27 @@ class RunAppTest(unittest.TestCase):
         self.assertEqual([journey.problems for journey in journeys[2:]], [["no server"]] * 4)
 
 
+class ControlTest(unittest.TestCase):
+    def control(self, answers):
+        """What stands in for `docker exec`: a program that says these lines."""
+        real = script.subprocess.Popen
+        said = lambda command, **options: real(["printf", "%s\\n", *answers], **options)
+        with mock.patch.object(script.subprocess, "Popen", said):
+            control = script.Control("app", mock.Mock(**{"poll.return_value": None}), seconds=0)
+        self.addCleanup(control.close)
+        return control
+
+    def test_an_error_of_dockers_is_not_the_runner(self):  # `docker exec` prints it where the answers come
+        with self.assertRaisesRegex(ConnectionError, "OCI runtime exec failed"):
+            self.control(["OCI runtime exec failed: exec: not found"])
+
+    def test_no_more_answers_means_that_the_app_ended(self):
+        control = self.control(["pong", "none"])
+        self.assertEqual(control("gaps"), "none")
+        with self.assertRaisesRegex(ConnectionError, "`nodes ids`"):
+            control("nodes ids")
+
+
 class PackageTest(unittest.TestCase):
     def test_the_executable_becomes_an_app_with_its_resources(self):
         with tempfile.TemporaryDirectory() as folder:
