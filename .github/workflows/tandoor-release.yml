@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
     outputs:
       artifact: ${{ steps.transfer.outputs.artifact-id }}
       bundle: ${{ steps.build.outputs.bundle }}
@@ -77,7 +77,7 @@ jobs:
           python3 -I release/tandoor/engine/install_prebuilt.py "$ENGINE_SHA" --sha256 "${pin#*:}"
       - name: Prepare the Android SDK
         run: python3 -I release/tandoor/engine/tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-      - name: Build with a temporary key and remove its signature
+      - name: Build the bundle without a key
         id: build
         run: python3 -I -B release/app/scripts/ci/tandoor_release.py --check-build release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -99,7 +99,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
       ARTIFACT_ID: ${{ needs.build.outputs.artifact }}
       BUNDLE_SHA256: ${{ needs.build.outputs.bundle }}
       REPORTS_SHA256: ${{ needs.build.outputs.reports }}

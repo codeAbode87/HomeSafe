@@ -36,16 +36,20 @@ def digest(root):
     return hashlib.sha256("".join(sorted(found)).encode()).hexdigest()
 
 
-def module(root, name):
-    """The same for all classes of one module, also Java's. None if the build didn't make any."""
-    found = []
-    for kind in ("kotlin", "javac"):
-        folder = root / ".tandoor/debug" / name / kind
-        if folder.exists() or folder.is_symlink():
-            if folder.resolve(strict=True) != folder:
-                raise ValueError(f"redirected classes for {name}")
-            found += lines(folder, f"{name}/{kind}")
-    return hashlib.sha256("".join(sorted(found)).encode()).hexdigest() if found else None
+def fingerprints(root):
+    """For each module the build compiled, by name, one digest of all its classes, also Java's."""
+    found = {}
+    for output in sorted((root / ".tandoor/debug").iterdir()):
+        mine = []
+        for kind in ("kotlin", "javac"):
+            folder = output / kind
+            if folder.exists() or folder.is_symlink():
+                if folder.resolve(strict=True) != folder:
+                    raise ValueError(f"redirected classes for {output.name}")
+                mine += lines(folder, f"{output.name}/{kind}")
+        if mine:
+            found[output.name] = hashlib.sha256("".join(sorted(mine)).encode()).hexdigest()
+    return found
 
 
 if __name__ == "__main__":

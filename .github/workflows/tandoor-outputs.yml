@@ -1,13 +1,14 @@
 # Saves what Tandoor compiles on main, so that the checks of a pull request compile only what it changes
 # (.github/actions/tandoor-outputs, docs/ci-compiled-outputs.md). Nothing else saves compiled outputs.
-# With the debug outputs it saves the Compose stability reports of the same commit, for the stability gate in ci.yml.
+# The debug outputs include the modules compiled with the Compose stability analyzer, for the stability gate in ci.yml.
 # It also saves the benchmarkRelease APK, the base that later cold launches are compared with. startup-perf in ci.yml
 # saves it too, but a newer merge cancels that run, and never this one.
 #
-# - A push to main that can change the app builds both variants from nothing, compares every result with
-#   what was saved before, and saves its own.
+# - A push to main that can change the app builds both variants and runs lint from nothing, compares every result
+#   with what was saved before, and saves its own.
 # - Every night the same, and then builds the app again from the saved outputs, unchanged and with an edit.
 #   Each APK must be identical to the clean one, also when nothing that the cold launch job leaves out is left out.
+#   The same goes for every lint and stability report.
 # - A difference deletes all saved outputs, so that pull requests compile everything again, and opens an issue.
 # - A pull request that changes this machinery, or a run by hand on a branch, does the nightly check and
 #   writes the times and sizes in its summary. It saves nothing.
@@ -33,8 +34,9 @@ on:
       - .github/actions/tandoor-outputs/action.yml
       - .github/actions/tandoor-engine/**
       - scripts/ci/tandoor_outputs*.py
-      # What the stability reports are made with.
+      # What the stability reports and the lint results are made with.
       - scripts/ci/tandoor_stability*.py
+      - scripts/ci/tandoor_greenlight.py
       # What the key of a startup APK covers.
       - scripts/ci/tandoor_startup*.py
       - scripts/ci/tandoor_benchmark_native.py
@@ -49,6 +51,7 @@ on:
       - scripts/ci/tandoor_outputs*.py
       - scripts/ci/test_tandoor_outputs*.py
       - scripts/ci/tandoor_stability*.py
+      - scripts/ci/tandoor_greenlight.py
       - scripts/ci/tandoor_startup_*.py
       - scripts/ci/tandoor_benchmark_native.py
       - tandoor.version
@@ -77,7 +80,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
       FAMILY: ${{ matrix.family }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -155,9 +158,82 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with: { mode: save, family: '${{ matrix.family }}', engine: 'tandoor' }
 
+  # Lint results hold the full path of every file. So this job has the folders, tools and variables of `checks` in
+  # tandoor-native.yml, whose lint is the one that looks for them. A test compares the two.
+  lint:
+    name: Clean lint and restored lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TANDOOR_CMDLINE_TOOLS: '24.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: app
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: aglose/tandoor
+          ref: 297751f0aadecab86095f2c7a90fe637edebf1aa
+          path: tandoor
+          persist-credentials: false
+      - uses: ./app/.github/actions/tandoor-engine
+        with: { path: 'tandoor' }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify the commit and test the scripts
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B -m unittest scripts.ci.test_tandoor_outputs_lint scripts.ci.test_tandoor_greenlight
+      - name: Prepare pinned tooling without credentials
+        working-directory: tandoor/engine
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 297751f0aadecab86095f2c7a90fe637edebf1aa
+          python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
+      - name: Use the pinned Tandoor engine
+        run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
+
+      # Only to be compared with: lint starts with a store that holds nothing but downloads.
+      - uses: ./app/.github/actions/tandoor-outputs
+        id: earlier
+        with: { mode: verify, family: lint, engine: 'tandoor' }
+      # Saved after lint by tandoor-native.yml. A library that is missing here is downloaded.
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/tandoor-store/files
+          key: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/tandoor.lock') }}
+          restore-keys: homesafe-tandoor-files-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Verify downloads against the current lock
+        working-directory: app
+        run: |
+          python3 -B scripts/ci/tandoor_downloads.py "$RUNNER_TEMP/tandoor-store/files"
+          echo "TANDOOR_STORE=$RUNNER_TEMP/tandoor-store" >> "$GITHUB_ENV"
+      - name: Lint from nothing and compare
+        working-directory: app
+        env:
+          EARLIER: ${{ steps.earlier.outputs.path }}
+        run: |
+          set -euo pipefail
+          mv "$EARLIER" "$RUNNER_TEMP/earlier" 2>/dev/null || mkdir "$RUNNER_TEMP/earlier"
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then options=(--full); fi
+          python3 -B -m scripts.ci.tandoor_outputs_lint --restored "$RUNNER_TEMP/earlier" --output "$EARLIER" \
+            ${options[@]+"${options[@]}"}
+      # The action saves on main alone.
+      - uses: ./app/.github/actions/tandoor-outputs
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with: { mode: save, family: lint, engine: 'tandoor' }
+
   distrust:
     name: Drop the saved outputs
-    needs: outputs
+    needs: [outputs, lint]
     if: failure() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -179,7 +255,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           {
-            echo "From [this run]($RUN_URL) on \`${GITHUB_SHA::8}\`: a clean build failed, or saved outputs did not match one."
+            echo "From [this run]($RUN_URL) on \`${GITHUB_SHA::8}\`: a clean build or lint failed, or saved outputs did not match one."
             echo "All saved outputs were dropped, so pull requests compile everything until this workflow passes on main."
             echo "If the run says that outputs differ, look for who could write main's caches: docs/ci-compiled-outputs.md."
           } > body.md

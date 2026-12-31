@@ -165,19 +165,18 @@ def without_gradle(work, project, env):
     return env
 
 
-def build_candidate(driver, work, project, signing, store):
+def build_candidate(driver, work, project, env):
     code = "candidate.model"
     try:
         original = model_files(project)
-        env = without_gradle(work, project, signing)
-        # sanitized_env drops tuning variables. Keep the action cache off even
-        # if the pinned driver changes its defaults.
-        env.update(TANDOOR_THREADS="4", TANDOOR_HEAP="6g", TANDOOR_CACHE="off")
+        env = without_gradle(work, project, env)
+        # Keep the action cache off even if the pinned driver changes its defaults.
+        env["TANDOOR_CACHE"] = "off"
         code = "candidate.build"
         report = driver.tandoor(project, env, "build", "release", ":androidApp",
-                                "--bundle", "--once", "--locked")
-        code = "candidate.signed"
-        require(report.get("signed") is True)
+                                "--bundle", "--unsigned", "--once", "--locked")
+        code = "candidate.unsigned"
+        require(report.get("signed") is False)
         code = "candidate.lock"
         require(model_files(project) == original)
         code = "candidate.gradle"
@@ -186,8 +185,7 @@ def build_candidate(driver, work, project, signing, store):
         code = "candidate.output"
         candidate = (project / report["bundle"]).resolve(strict=True)
         require(candidate.is_file() and candidate.is_relative_to(project.resolve()))
-        code = "candidate.cleanup"
-        store.unlink()
+        require(candidate.name.endswith("-unsigned.aab"))
         return candidate
     except Exception as error:
         print(code, flush=True)
@@ -431,13 +429,11 @@ def payload(bundle, *, unsigned):
         return files
 
 
-def stage_unsigned(driver, env, candidate, folder):
-    """Strip the temporary JAR signature. Never transfer the project, linked resources or logs."""
+def stage_unsigned(driver, candidate, folder):
+    """Require a bundle without any signature. Never transfer the project, linked resources or logs."""
     folder.mkdir(mode=0o700)
     unsigned = folder / "unsigned.aab"
     shutil.copyfile(candidate, unsigned)
-    driver.run(folder, env, ["zip", "-qd", str(unsigned), "META-INF/MANIFEST.MF",
-                             "META-INF/TEMP.SF", "META-INF/TEMP.RSA"], "remove temporary signature")
     with ZipFile(unsigned) as archive:
         require(not any(name.upper().startswith("META-INF/") for name in archive.namelist()))
 
@@ -478,14 +474,12 @@ def build(work, workspace, rehearsal):
     check_release_model(driver, project, env)
     (project / "androidApp/google-services.json").write_bytes(services)
 
-    # The locked model requires a key. Give only a fresh disposable one to the compiler.
-    store, password = throwaway(driver, work, env)
-    signing = dict(env, ANDROID_KEYSTORE_FILE=str(store), ANDROID_KEY_ALIAS="temp",
-                   ANDROID_KEYSTORE_PASSWORD=password, ANDROID_KEY_PASSWORD=password)
+    # The model signs releases with the key these variables name. This job has none: --unsigned needs none.
+    require(not env.keys() & set(RELEASE_SIGNING.values()))
     print("Building the locked bundle from the tracked model", flush=True)
-    candidate = build_candidate(driver, work, project, dict(signing, **version.env), store)
+    candidate = build_candidate(driver, work, project, dict(env, **version.env))
     print("Preparing the unsigned bundle", flush=True)
-    stage_unsigned(driver, env, candidate, workspace / "handoff")
+    stage_unsigned(driver, candidate, workspace / "handoff")
 
 
 def sign(driver, work, env, unsigned, candidate, rehearsal):

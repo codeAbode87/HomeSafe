@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
     permissions:
       contents: read
       issues: write

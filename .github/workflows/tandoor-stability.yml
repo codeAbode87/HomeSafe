@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 297751f0aadecab86095f2c7a90fe637edebf1aa
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -81,7 +81,7 @@ jobs:
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes \
-            scripts.ci.test_tandoor_stability_reuse scripts.ci.test_tandoor_services_mode
+            scripts.ci.test_tandoor_services_mode
 
       - name: Prepare pinned Tandoor and Android tooling
         working-directory: tandoor/engine
@@ -104,7 +104,7 @@ jobs:
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
-            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
+            TANDOOR_CMDLINE_TOOLS=24.0 \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
             python3 -B -m "$module" --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
               --output "$RUNNER_TEMP/stability-output" >/dev/null 2>&1 || {

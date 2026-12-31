@@ -1,5 +1,8 @@
 """Small fixtures for the native lint handoff. No Android SDK or Gradle required."""
+from contextlib import redirect_stdout
+import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,7 +23,7 @@ class GreenlightGate(unittest.TestCase):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("original")
-        self.report = {"ok": True, "vital": False, "reports": []}
+        self.report = {"ok": True, "vital": False, "reports": [], "warnings": [], "reused": 0}
         for module in sorted(lint.MODULES):
             xml = self.root / ".tandoor" / "debug" / module / "lint/results.xml"
             xml.parent.mkdir(parents=True)
@@ -38,13 +41,14 @@ class GreenlightGate(unittest.TestCase):
             </issue></issues>''')
 
         def run(command, **kwargs):
-            self.assertTrue(kwargs["check"])
             self.assertEqual(kwargs["cwd"], self.root)
             if command[0] == "tandoor":
-                self.assertIn("--locked", command)
+                self.assertEqual(command, lint.OFFLINE)
+                self.assertTrue({"--locked", "--offline"} <= set(command))
                 return subprocess.CompletedProcess(command, 0, stdout=json.dumps(self.report))
             self.assertEqual(command[:-1], ["greenlight", "check", ".", "--imported-only",
                                             "--require-imports", "--import-lint"])
+            self.assertTrue(kwargs["check"])
             self.assertIsNone(kwargs["env"])
             self.assertIsNone(kwargs["stdout"])
             self.assertIsNone(kwargs["stderr"])
@@ -178,3 +182,54 @@ class GreenlightGate(unittest.TestCase):
         with patch.object(subprocess, "run", side_effect=change) as run, self.assertRaises(ValueError):
             lint.gate(self.root)
         self.assertEqual(run.call_count, 1)
+
+    def gate(self, *answers, ref="refs/pull/1/merge"):
+        """Run the gate with these answers of Tandoor. Returns its commands, whether Greenlight ran, and the log."""
+        commands, answers = [], list(answers)
+
+        def run(command, **kwargs):
+            commands.append(command)
+            code, out = answers.pop(0)
+            if code and kwargs.get("check"):
+                raise subprocess.CalledProcessError(code, command)
+            return subprocess.CompletedProcess(command, code, stdout=out if isinstance(out, bytes) else json.dumps(out).encode())
+        log = io.StringIO()
+        with (patch.object(subprocess, "run", side_effect=run), patch.object(lint, "gate_report") as imported,
+              patch.dict(os.environ, GITHUB_REF=ref), redirect_stdout(log)):
+            try:
+                lint.gate(self.root)
+            except (ValueError, subprocess.CalledProcessError) as error:
+                self.assertFalse(imported.called)
+                return commands, type(error), log.getvalue()
+        self.assertTrue(imported.called)
+        return commands, None, log.getvalue()
+
+    def test_only_a_missing_library_allows_one_run_with_the_network(self):
+        missing = b'{"ok":false,"errors":["a.b:c-d:1.0: c-d-1.0.aar is not on this machine, and with --offline Tandoor does not get it"]}'
+        online = [argument for argument in lint.OFFLINE if argument != "--offline"]
+        commands, error, log = self.gate((1, missing), (0, self.report))
+        self.assertEqual((commands, error), ([lint.OFFLINE, online], None))
+        self.assertIn("to fetch c-d-1.0.aar", log)
+        self.assertEqual(self.gate((1, missing), (1, missing))[:2], ([lint.OFFLINE, online], subprocess.CalledProcessError))
+        # Findings, or anything else, fail at once.
+        self.assertEqual(self.gate((1, b'{"ok":false}'))[:2], ([lint.OFFLINE], subprocess.CalledProcessError))
+        self.assertEqual(self.gate((1, b""))[:2], ([lint.OFFLINE], subprocess.CalledProcessError))
+
+    def test_main_reuses_nothing_and_the_number_is_checked(self):
+        for reused, ref, error in ((0, "refs/heads/main", None), (1, "refs/heads/main", ValueError), (17, "refs/pull/1/merge", None),
+                                   (18, "refs/pull/1/merge", ValueError), (-1, "refs/heads/a", ValueError), (True, "refs/heads/a", ValueError)):
+            with self.subTest(reused=reused, ref=ref):
+                _, found, log = self.gate((0, dict(self.report, reused=reused)), ref=ref)
+                self.assertEqual(found, error)
+                if not error:
+                    self.assertIn(f"{reused} reports reused from main", log)
+
+    def test_reused_reports_are_checked_like_new_ones(self):
+        self.lib.write_text('<issues><issue id="X" message="old" severity="Error"/></issues>')
+        self.assertEqual(self.gate((0, dict(self.report, reused=17)))[1], ValueError)
+
+    def test_says_why_a_result_cannot_be_reused(self):
+        warnings = [":kit: lint runs each time, because LINT_OPTS is set", ":app: lint runs each time, because LINT_OPTS is set", "other"]
+        log = self.gate((0, dict(self.report, warnings=warnings)))[2]
+        self.assertEqual(log.count("Lint can't be reused, because LINT_OPTS is set\n"), 1)
+        self.assertNotIn("other", log)

@@ -25,8 +25,8 @@ itself needs some one-time setup that its API cannot do for you.
 
 1. The hosted builder asks `play-internal` for `GOOGLE_SERVICES_JSON` only. It builds from the tracked
    model with the [pinned, attested engine](ci-runners.md#prebuilt-tandoor), a new dependency
-   store, no compiled output cache and a disposable key. The locked model requires signing, so
-   the builder removes the temporary JAR signature before transfer.
+   store and no compiled output cache. It has no key: `tandoor build --bundle --unsigned` leaves the
+   signature out, and the job stops if the bundle has one.
 2. A one-day Actions artifact carries the unsigned bundle, mapping, public R8 keep rules and
    seed names, and linked resource names. Treat these as public. The app already contains its
    Firebase client values in the signed bundle retained below. The raw JSON, linked resource
@@ -64,7 +64,7 @@ too. The log names the lines to add and remove.
 
 Pull requests that touch the release build run the same build and checks with a throwaway key
 ([`tandoor-release.yml`](../.github/workflows/tandoor-release.yml)). It uses synthetic Firebase data and a
-second disposable key on the signing runner. It never publishes and is separate from `ci-green`.
+disposable key, which only the signing runner makes. It never publishes and is separate from `ci-green`.
 
 ## One-time Play Console setup
 

@@ -17,8 +17,9 @@ import shutil
 import sys
 
 PREFIX = "homesafe-tandoor-outputs-v1"
-# One per set of compiler options. Builds of another variant would find nothing.
-FAMILIES = ("debug", "benchmarkRelease")
+# One per set of compiler options. Builds of another variant would find nothing. `lint` has the debug libraries and host tests
+# compiled where the lint gate has its checkout, and lint's results, which hold only for that place.
+FAMILIES = ("debug", "benchmarkRelease", "lint")
 # Uncompressed. The repository's caches share 10 GB, and an entry this large would push others out.
 LIMIT = 2 * 10**9
 
@@ -50,11 +51,12 @@ def entries(actions):
                 yield path.relative_to(actions)
 
 
-def transfer(source, actions, *, move=False, limit=None):
-    """Puts the entries of one actions folder into a new one. Returns how many files and bytes."""
+def transfer(source, actions, *, move=False, limit=None, without=None):
+    """Puts the entries of one actions folder into a new one, except those `without` has. Returns how many files and bytes."""
     if os.path.lexists(actions):
         raise ValueError("expected a store without an action cache")
-    found = list(entries(source))
+    known = set() if without is None else set(entries(without))
+    found = [name for name in entries(source) if name not in known]
     size = sum((source / name).stat().st_size for name in found)
     if limit is not None and size > limit:
         raise ValueError(f"{size / 1e6:.0f} MB of outputs is more than the {limit / 1e6:.0f} MB CI keeps")
@@ -65,6 +67,18 @@ def transfer(source, actions, *, move=False, limit=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         (shutil.move if move else shutil.copyfile)(source / name, target)
     return len(found), size
+
+
+def merge(source, actions, limit):
+    """Adds the entries of one actions folder that another lacks to it. What is there stays."""
+    known = set(entries(actions))
+    found = [name for name in entries(source) if name not in known]
+    size = sum((folder / name).stat().st_size for folder, names in ((actions, known), (source, found)) for name in names)
+    if size > limit:
+        raise ValueError(f"{size / 1e6:.0f} MB of outputs is more than the {limit / 1e6:.0f} MB CI keeps")
+    for name in found:
+        (actions / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / name, actions / name)
 
 
 def results(actions):
