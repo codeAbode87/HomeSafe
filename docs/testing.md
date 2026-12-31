@@ -283,7 +283,7 @@ much for Docker's virtual machine when that has less: it kills some of them, and
 
 #### The five XCUITests on Linux (manual only)
 
-In a private repository, dispatch **iOS on Linux** with **xcuitest** checked and **runner** set to a trusted
+Dispatch **iOS on Linux** with **xcuitest** checked and **runner** set to a trusted
 apksim-ios-lab ref with `--xcuitest` support (aglose/apksim-ios-lab#28). The Mac uses `build-for-testing` once and sends the same
 `HomeSafe.app` as for the journeys, plus the executable and Info.plist from our `iosAppUITests.xctest`.
 The Xcode runner and its frameworks stay on the Mac. This adds a step to the dispatch. It neither files
@@ -293,7 +293,8 @@ Each `AppUITests` method gets one `--only` invocation, a new container with `--f
 their isolated loopback. Instead of asking a Mac to reinstall, the driver checks that the app is stopped and the
 fake has no requests. The relaunch within the last test keeps the first launch's data. All five methods must exit
 cleanly and each JUnit report must show exactly that method passing. See `build/ios-on-linux/xcuitest/` in `on-linux-results`
-for the summary, reports, attachments and per-test logs.
+for the summary and per-method outcomes. The runner keeps detailed logs and screenshots out of the uploaded
+artifact. Local runs keep those diagnostics under the directory passed to `--out`.
 
 A successful control-channel journey cannot establish that XCTest works. In particular, the bundle must read its
 environment, complete URLSession requests while XCTest waits, query Compose keyboard focus via `hasKeyboardFocus`,

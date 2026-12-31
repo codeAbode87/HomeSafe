@@ -18,7 +18,7 @@ on:
         description: Branch, tag or commit of apksim-ios-lab
         default: ios-support
       xcuitest:
-        description: Also run the five XCUITests (private repository, trusted runner ref with --xcuitest)
+        description: Also run the five XCUITests (use a trusted runner ref with --xcuitest)
         type: boolean
         default: false
   pull_request:
@@ -43,11 +43,6 @@ jobs:
     outputs:
       started: ${{ steps.started.outputs.started }}
     steps:
-      - name: Keep UI test products and diagnostics private
-        if: github.event_name == 'workflow_dispatch' && inputs.xcuitest && github.event.repository.private != true
-        run: |
-          echo "::error::Dispatch XCUITest only in a private repository."
-          exit 1
       # GitHub fails a job that it finds no Mac for, which says nothing about HomeSafe or the runner.
       - id: started
         run: echo "started=true" >> "$GITHUB_OUTPUT"
@@ -176,11 +171,19 @@ jobs:
         if: ${{ !cancelled() && steps.unpack.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.xcuitest }}
         run: |
           in=build/ios-on-linux-input
-          out=build/ios-on-linux/xcuitest
+          out=build/xcuitest
           status=0
           python3 scripts/ci/ios_on_linux.py apksim-ios-linux --xcuitest "$in/iosAppUITests.xctest" \
             --app "$in/HomeSafe.app" --server "$in/fake-frigate" --out "$out" || status=$?
-          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          # Keep per-test logs, attachments and screen captures on this machine.
+          if [ -f "$out/summary.md" ]; then
+            cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            mkdir -p build/ios-on-linux/xcuitest
+            cp "$out/summary.md" "$out/results.json" build/ios-on-linux/xcuitest/
+          else
+            echo "::error::The UI test driver did not produce a summary."
+            exit 1
+          fi
           exit "$status"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
