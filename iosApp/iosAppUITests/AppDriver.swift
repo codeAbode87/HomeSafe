@@ -201,12 +201,15 @@ final class AppDriver {
 
     func waitFor(_ what: String, timeout: Double = 30, _ condition: () -> Bool) throws {
         let end = Date(timeIntervalSinceNow: timeout)
+        var looks = 1
         while !condition() {
-            if Date() > end {
+            // A stalled simulator can take a minute over one look, and that alone mustn't use up the wait.
+            if Date() > end && looks >= 5 {
                 screenshot("Failed")
                 throw Failure(description: "Waited \(Int(timeout)) seconds for \(what). On screen:\n\(app.debugDescription)")
             }
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            looks += 1
         }
     }
 
