@@ -9,6 +9,9 @@ inputs:
       "false" only links the test executable and builds the app, for a job that runs them elsewhere
       (ios-on-linux-nightly.yml).
     default: 'true'
+  build-ui-tests:
+    description: Build the UI test bundle too when another machine runs the tests
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -70,7 +73,7 @@ runs:
     - name: Build iOS app
       shell: bash
       env:
-        ACTION: ${{ inputs.run-tests == 'true' && 'build-for-testing' || 'build' }}
+        ACTION: ${{ (inputs.run-tests == 'true' || inputs.build-ui-tests == 'true') && 'build-for-testing' || 'build' }}
       run: |
         xcodebuild "$ACTION" \
           -project iosApp/iosApp.xcodeproj \
