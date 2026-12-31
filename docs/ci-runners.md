@@ -6,8 +6,9 @@
 | Mac DMG | homesafe-dmg on the ARM MacBook Air | macos-15 |
 | Tandoor Android debug and apksim | homesafe-android inside an isolated Linux x64 guest | ubuntu-24.04 |
 
-Only the device suites use the Linux guest. The host tests, lint and model comparison run next to
-them, always on `ubuntu-24.04`, because one guest would take the two jobs in turn.
+Only the device suites use the Linux guest, and only one of their two parts. The other part, with `:app`'s
+tests and the journeys, and the host tests, lint and model comparison run next to it. They are always on
+`ubuntu-24.04`, because one guest would take the jobs in turn.
 
 The Mac DMG and Tandoor jobs use the hosted selector in build-runner.yml.
 It checks the existing RUNNER_STATUS_TOKEN inventory before queuing a job.

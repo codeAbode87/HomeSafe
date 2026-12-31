@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -29,6 +30,9 @@ class DeviceParity(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.enterContext(contextlib.chdir(tmp.name))
+        # The job that runs these tests may itself be one of the parts.
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("DEVICE_PART", None)
         OUT.mkdir()
         modules = ("shared", "app", "core-model", "core-data", "androidApp")
         Path("tandoor.lock").write_text("[import scope]\nandroid\n" +
@@ -333,6 +337,63 @@ class DeviceParity(unittest.TestCase):
         self.rows["app"].append(("Privateapp", "second", ""))
         self.save()
         self.probe(0)
+
+    def part(self, name):
+        """Leave only a part's results, as its own job has them. The compiled classes stay those of all suites."""
+        os.environ["DEVICE_PART"] = name
+        self.rows = {suite: rows for suite, rows in self.rows.items() if parity.runner.in_part(suite, name)}
+        self.save()
+
+    def test_a_part_reports_all_of_its_suites_and_no_other(self):
+        rows = self.rows
+        found = []
+        for name in parity.runner.PARTS:
+            with self.subTest(part=name):
+                self.rows = rows
+                self.part(name)
+                data = self.export()
+                parity.validate(data, SHA, ("native",))
+                self.assertEqual(set(data["reports"]), set(self.rows))
+                self.assertEqual(data["inventory"], sorted(rows))
+                found += data["reports"]
+                # A missing suite, the other part's, or a report of everything.
+                for wrong in (dict(list(self.rows.items())[1:]), {**self.rows, **rows}):
+                    self.rows = wrong
+                    self.save()
+                    with self.assertRaises((ValueError, OSError)):
+                        self.export()
+                # Neither part can pass for the full run, also not in an exported comparison.
+                del os.environ["DEVICE_PART"]
+                with self.assertRaises(ValueError):
+                    parity.validate(data, SHA, ("native",))
+        self.assertEqual(sorted(found), sorted(rows))
+
+    def test_an_unknown_part_is_an_error(self):
+        for name in ("", "both"):
+            os.environ["DEVICE_PART"] = name
+            with self.assertRaises(ValueError):
+                self.export()
+
+    def test_a_part_still_rejects_a_test_class_that_the_other_part_also_has(self):
+        self.part("app")
+        self.export()
+        self.compile("shared", "Privateapp", True)
+        with self.assertRaises(ValueError):
+            self.export()
+
+    def test_controlled_selection_knows_the_suites_of_the_other_part(self):
+        for suite, rows in self.rows.items():
+            self.compile(suite, rows[0][0], True).write_bytes(b"\xca\xfe\xba\xbeLorg/junit/Test; first second")
+        self.part("other")
+        original, seen = parity.runner.only_selected, []
+
+        def chosen(inputs, requested, baseline, *, native):
+            seen.extend(line.split("\t")[1] for line in baseline.read_text().splitlines())
+            return original(inputs, requested, baseline, native=native)
+
+        with patch.object(parity.runner, "only_selected", chosen):
+            self.probe(0)
+        self.assertEqual(set(seen), set(parity.inventory()))
 
     def test_controlled_selection_rejects_false_success(self):
         original = parity.runner.only_selected

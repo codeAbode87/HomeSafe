@@ -9,12 +9,15 @@ from tempfile import TemporaryDirectory
 import textwrap
 import unittest
 
+from scripts.ci.tandoor_device_parity import runner
+
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 CI = (WORKFLOWS / "ci.yml").read_text()
 NATIVE = (WORKFLOWS / "tandoor-native.yml").read_text()
 SHA = "a" * 40
-EVIDENCE = {"device-full": SHA, "host-lint": SHA, "model": "", "classes": "c" * 64}
+EVIDENCE = {"device-app": SHA, "device-other": SHA, "host-lint": SHA, "model": "",
+            "classes-app": "c" * 64, "classes-other": "c" * 64}
 GATE = textwrap.dedent(CI.split("      - name: Fail unless every job succeeded", 1)[1]
                        .split("        run: |\n", 1)[1].split("      # What already-tested", 1)[0])
 
@@ -52,7 +55,7 @@ class DeviceGate(unittest.TestCase):
         for value in ("", "b" * 40, True, None):
             with self.subTest(value=value):
                 needs = deepcopy(self.needs)
-                needs["tandoor-native"]["outputs"]["device-full"] = value
+                needs["tandoor-native"]["outputs"]["device-other"] = value
                 self.gate(needs)
         for job in ("journey-audit", "tandoor-native"):
             for result in ("failure", "skipped", "cancelled"):
@@ -65,13 +68,13 @@ class DeviceGate(unittest.TestCase):
         self.gate(needs)
         for short in ("", "abc", "0" * 39, "A" * 40):
             needs = deepcopy(self.needs)
-            needs["tandoor-native"]["outputs"]["device-full"] = short
+            needs["tandoor-native"]["outputs"].update({"device-app": short, "device-other": short, "host-lint": short})
             self.gate(needs, GITHUB_SHA=short)
 
     def test_no_part_of_the_split_job_can_go_missing(self):
         # Each part reports the commit it passed on. A successful workflow with a part that was
         # skipped, cancelled or lost has no such report, or another commit's.
-        for part in ("device-full", "host-lint"):
+        for part in ("device-app", "device-other", "host-lint"):
             for value in ("", "b" * 40, True, None):
                 with self.subTest(part=part, value=value):
                     needs = deepcopy(self.needs)
@@ -87,16 +90,16 @@ class DeviceGate(unittest.TestCase):
         self.gate(self.needs, success=True)
 
     def test_the_analyzer_must_not_change_the_debug_classes(self):
-        for job in ("gradle", "tandoor-native"):
+        for job, output in (("gradle", "classes"), ("tandoor-native", "classes-app"), ("tandoor-native", "classes-other")):
             for value in ("", None, "d" * 64):
-                with self.subTest(job=job, value=value):
+                with self.subTest(job=job, output=output, value=value):
                     needs = deepcopy(self.needs)
-                    needs[job]["outputs"]["classes"] = value
+                    needs[job]["outputs"][output] = value
                     self.gate(needs)
         for value in ("", None, "short"):
             needs = deepcopy(self.needs)
-            for job in ("gradle", "tandoor-native"):
-                needs[job]["outputs"]["classes"] = value
+            needs["gradle"]["outputs"]["classes"] = value
+            needs["tandoor-native"]["outputs"].update({"classes-app": value, "classes-other": value})
             self.gate(needs)
         # Nothing to compare with when the change reaches no Android code.
         self.needs["already-tested"]["outputs"]["native"] = "false"
@@ -131,7 +134,8 @@ def native_job(name):
 class SplitJobs(unittest.TestCase):
     def test_both_jobs_always_run_and_report_what_they_proved(self):
         native, checks = native_job("native"), native_job("checks")
-        for output, job in (("device-full", "native"), ("host-lint", "checks"), ("model", "checks"), ("classes", "native")):
+        for output, job in (("device-app", "native"), ("device-other", "native"), ("host-lint", "checks"),
+                            ("model", "checks"), ("classes-app", "native"), ("classes-other", "native")):
             self.assertIn(f"      {output}:\n        value: ${{{{ jobs.{job}.outputs.{output} }}}}\n", NATIVE)
         for job in (native, checks):
             header = job.split("    steps:\n", 1)[0]
@@ -140,10 +144,27 @@ class SplitJobs(unittest.TestCase):
             self.assertEqual("      TANDOOR_THREADS: '4'\n      TANDOOR_HEAP: 6g\n" in header, job is native)
             self.assertIn("scripts/ci/tandoor_downloads.py", job)
         self.assertIn("needs: runner\n", native)
-        self.assertIn("runs-on: ${{ needs.runner.outputs.runner }}\n", native)
+        self.assertIn("runs-on: ${{ matrix.part == 'app' && 'ubuntu-24.04' || needs.runner.outputs.runner }}\n", native)
         # Waiting for the one self-hosted guest would put the jobs one after the other again.
         self.assertNotIn("needs:", checks)
         self.assertIn("runs-on: ubuntu-24.04\n", checks)
+
+    def test_every_part_of_the_suites_has_a_runner_and_an_output(self):
+        # Must be the runner script's own list: a part without a job would leave its suites out.
+        header = native_job("native").split("    steps:\n", 1)[0]
+        parts = re.findall(r"(?m)^          - part: (.+)$", header)
+        self.assertEqual(sorted(parts), sorted(runner.PARTS))
+        self.assertEqual(len(set(re.findall(r"(?m)^            name: (.+)$", header))), len(parts))
+        self.assertIn("      fail-fast: false\n", header)
+        self.assertIn("      DEVICE_PART: ${{ matrix.part }}\n", header)
+        self.assertNotIn("DEVICE_PART:", native_job("checks"))
+        for part in parts:
+            self.assertIn(f"      device-{part}: ${{{{ steps.full.outputs.device-{part} }}}}\n", header)
+            self.assertIn(f"      classes-{part}: ${{{{ steps.classes.outputs.classes-{part} }}}}\n", header)
+            self.assertIn(f'.outputs["device-{part}"] == $sha', GATE)
+            self.assertIn(f'.gradle.outputs.classes == .["tandoor-native"].outputs["classes-{part}"]', GATE)
+        fingerprint = step(NATIVE, "Fingerprint the classes compiled without the stability analyzer")
+        self.assertIn('echo "classes-$DEVICE_PART=$classes" >> "$GITHUB_OUTPUT"', fingerprint)
 
     def test_each_gate_runs_once_and_blocks(self):
         native, checks = native_job("native"), native_job("checks")
@@ -155,7 +176,7 @@ class SplitJobs(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, job)
                 self.assertNotIn(command, other)
-        for name in ("Run every device suite with Tandoor APKs", "Fingerprint the classes compiled without the stability analyzer",
+        for name in ("Run this part's device suites with Tandoor APKs", "Fingerprint the classes compiled without the stability analyzer",
                      "Run all Android host and JVM server tests", "Gate locked lint reports with Greenlight"):
             for word in ("continue-on-error", "\n        if:"):
                 self.assertNotIn(word, "\n" + step(NATIVE, name))
@@ -229,9 +250,7 @@ class DeviceRouting(unittest.TestCase):
                       "needs.already-tested.outputs.skip == 'true'))\n", publish)
 
     def test_full_proof_requires_fresh_complete_execution_and_matching_revision(self):
-        full = step(NATIVE, "Run every device suite with Tandoor APKs")
-        self.assertIn("value: ${{ jobs.native.outputs.device-full }}", NATIVE)
-        self.assertIn("device-full: ${{ steps.full.outputs.device-full }}", NATIVE)
+        full = step(NATIVE, "Run this part's device suites with Tandoor APKs")
         self.assertIn("REQUIRE_DEVICE_FULL: ${{ inputs.check-edited-tests || false }}", full)
         self.assertIn("SAME_REPO_PR: ${{ github.event_name == 'pull_request' && "
                       "github.event.pull_request.head.repo.full_name == github.repository }}", full)
@@ -250,6 +269,9 @@ class DeviceRouting(unittest.TestCase):
         for module in ("device_resources", "compose_values", "device_sources", "device_methods", "device_icons", "icon_link",
                        "device_strings", "string_link"):
             self.assertIn(f"scripts.ci.test_tandoor_{module}", step(NATIVE, "Test CI adapters"))
+        # The jobs of the parts run these too, but there a failure of theirs is only advice.
+        for module in ("device_full", "device_parity", "device_stage"):
+            self.assertRegex(step(NATIVE, "Test CI adapters"), rf"scripts\.ci\.test_tandoor_{module}\b(?!_)")
         self.assertNotIn("continue-on-error", full)
         self.assertNotIn("--selected", full)
         self.assertNotIn("gradlew", full)
@@ -307,14 +329,16 @@ python3() {
                 runner.write_text("""#!/bin/bash
 set -eu
 test -f assembled
-test "$#" -eq 3 && test "$2" = apksim-results && test "$3" = --isolate-e2e || exit 2
+test "$#" -eq 5 && test "$2" = apksim-results && test "$3" = --isolate-e2e || exit 2
+test "$4" = --part && test "$5" = "$DEVICE_PART" || exit 2
 touch ran
 exit "$TEST_RESULT"
 """)
                 runner.chmod(0o700)
                 if fault == "stale":
                     (root / "apksim-results").symlink_to("missing")
-                env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA, RUNNER_TEMP=tmp,
+                part = "app" if fault in ("tests", "validator", "code-only") else "other"
+                env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_SHA=SHA, RUNNER_TEMP=tmp, DEVICE_PART=part,
                            GITHUB_OUTPUT=str(output), SAME_REPO_PR="false" if fault in ("fork", "untrusted") else "true",
                            REQUIRE_DEVICE_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
                            EXPECTED_FULL="false" if fault in ("fallback", "fork", "wiring") else "true",
@@ -338,10 +362,12 @@ exit "$TEST_RESULT"
                 ran = fault not in ("sha", "stale", "untrusted", "bad-route", "empty", "resource", "icon-error", "string-error")
                 self.assertEqual((root / "ran").exists(), ran)
                 self.assertEqual((root / "validated").exists(), ran and fault != "tests")
-                self.assertEqual(output.read_text(), f"device-full={SHA}\n" if publish else "")
+                self.assertEqual(output.read_text(), f"device-{part}={SHA}\n" if publish else "")
 
     def test_reused_run_owns_only_allowlisted_fresh_diagnostics_even_on_failure(self):
-        artifact, = [a for a in NATIVE.split("\n      - ") if "name: apksim-results\n" in a]
+        artifact, = [a for a in NATIVE.split("\n      - ") if "name: apksim-results${{" in a]
+        # Two parts can't upload under one name.
+        self.assertIn("name: apksim-results${{ matrix.part == 'app' && '-app' || '' }}\n", artifact)
         self.assertIn("uses: actions/upload-artifact@", artifact)
         stage = step(NATIVE, "Stage native device diagnostics")
         self.assertIn("if: always() && steps.fresh.outcome == 'success' && steps.full.outcome != 'skipped'", stage)

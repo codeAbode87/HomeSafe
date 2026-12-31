@@ -5,7 +5,7 @@ apksim's Linux image. The same APKs an emulator would install, built beforehand 
 
     scripts/ci/tandoor_device_apks.py
 
-Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [[--isolate-e2e] --record DIR --axiom-home HOME | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
+Usage: scripts/ci/apksim-device-tests.py IMAGE OUT [[--isolate-e2e] [--part PART] [--record DIR --axiom-home HOME] | --one-process | [--isolate-e2e] [--selected FILE --suites FILE]]
        scripts/ci/apksim-device-tests.py --check OUT --selected FILE --suites FILE
 
 IMAGE is apksim's published image (ghcr.io/aglose/apksim:VERSION). Each suite runs in one container
@@ -21,6 +21,11 @@ numShards/shardIndex), and the end-to-end tests run in one process: apksim gives
 Application and data folder already, and one process per test cost a JVM start each (~560
 CPU-seconds of the ~1,300 the whole set took). One journey waits for the feed's real 30-second
 poll, which bounds the journeys however they are split.
+
+--part app|other runs one of the two parts CI gives a runner each: `app` is :app's UI tests and the journeys, which
+share one APK, and `other` is every other suite, so a new one always lands in a part. With a runner almost to
+themselves the journeys take four processes. The end-to-end tests, the longest of the others, start first.
+A sharded suite fails unless every shard reported tests and the report holds them all.
 
 A test that fails is run once more in a process of its own. If it passes then, it counts as
 flaky: the run still passes, and the job summary and a warning name it, so it is seen and fixed
@@ -72,6 +77,9 @@ MAX_RERUNS = 10
 SUITES_AT_ONCE = int(os.environ.get("APKSIM_SUITES_AT_ONCE", "3"))
 # Started first, in this order (the longest); the rest follow in the order they are listed.
 LONGEST = ["journeys", "home", "core-data", "shared", "app", "e2e"]
+# The suites of --part app; --part other is all the rest.
+APP_PART = ("app", "journeys")
+PARTS = ("app", "other")
 # The packages whose code a recording follows: the app's, the Compose resources' accessors and :icons.
 RECORDED_PACKAGES = "com/meticulouscreations;homesafe;androidx/compose/material/icons"
 # Compiled here without code of its own to follow: Metro's markers for its graphs.
@@ -91,6 +99,23 @@ def has_device_tests(feature):
     with contextlib.suppress(FileNotFoundError), open(f"features/{feature}/tandoor.xdl") as build:
         return re.search(r"\bdeviceTest true\b", build.read()) is not None
     return False
+
+
+def in_part(suite, part):
+    """Whether a suite runs in a part. Each is in exactly one, and without a part everything runs."""
+    if part is None:
+        return True
+    if part not in PARTS:
+        raise ValueError("Unknown part of the device suites")
+    return (suite in APP_PART) == (part == "app")
+
+
+def lost_shards(log, shards, cases):
+    """Whether the log lacks a shard's report, a shard ran no test, or the XML's number of cases isn't their sum."""
+    # Not by line: shards that end together can print into each other's lines.
+    found = re.findall(r"  shard (\d+) of (\d+): (\d+) tests in ", log)
+    return (sorted((int(i), int(n)) for i, n, _ in found) != [(i + 1, shards) for i in range(shards)]
+            or any(int(tests) == 0 for *_, tests in found) or sum(int(tests) for *_, tests in found) != cases)
 
 
 def isolation_args(orchestrated):
@@ -117,7 +142,10 @@ def main():
     parser.add_argument("--suites", metavar="FILE")
     parser.add_argument("--one-process", action="store_true")
     parser.add_argument("--isolate-e2e", action="store_true", help="Run the app suite in fresh JVMs for Tandoor")
+    parser.add_argument("--part", choices=PARTS, help="Run only this part of the suites; see the module doc")
     options = parser.parse_args()
+    if options.part and (options.one_process or options.selected or options.suites):
+        parser.error("--part runs every test of its suites, as the full run does")
     if options.isolate_e2e and options.one_process:
         parser.error("--isolate-e2e cannot be combined with --one-process")
     if options.isolate_e2e and options.record is not None and (
@@ -169,7 +197,7 @@ def run(options, stack):
         suites.append(("app", apk, apk, []))
     else:
         suites.append(("app", apk, apk, ["-e", "notPackage", JOURNEYS]))
-        suites.append(("journeys", apk, apk, ["-e", "package", JOURNEYS, "--shards", "2"]))
+        suites.append(("journeys", apk, apk, ["-e", "package", JOURNEYS, "--shards", "4" if options.part else "2"]))
     suites.append(("e2e", "androidApp/build/outputs/apk/debug/androidApp-debug.apk",
                    "androidApp/build/outputs/apk/androidTest/debug/androidApp-debug-androidTest.apk", []))
 
@@ -204,6 +232,8 @@ def run(options, stack):
                                      for path in (seen_root, witness)):
             sys.exit("Unsafe native Axiom agent path")
 
+    # Only now, so that a recording checks the packages of every suite in each part.
+    suites = [suite for suite in suites if in_part(suite[0], options.part)]
     skipped_tests = 0
     if options.selected:
         if options.isolate_e2e:
@@ -250,6 +280,12 @@ def run(options, stack):
         results, seconds = instrument(name, app, test, args)
         if not results:
             results = {("(run)", name): ("failed", "no results: see " + name + ".log")}
+        elif "--shards" in args and not options.selected:  # a selection may leave a shard without tests
+            with open(f"{out}/{name}.log", encoding="utf-8", errors="replace") as log:
+                lost = lost_shards(log.read(), int(args[args.index("--shards") + 1]),
+                                   sum(1 for _ in ET.parse(f"{out}/{name}.xml").iter("testcase")))
+            if lost:
+                results[("(shards)", name)] = ("failed", f"not every shard reported its tests: see {name}.log")
         failed = [k for k, (s, _) in results.items() if s == "failed"]
         rerun = {}
         crashed = any(c.startswith("(") for c, _ in failed)
@@ -268,7 +304,8 @@ def run(options, stack):
         print(f"{name}: done [{seconds:.0f} s]", flush=True)
         return results, rerun, seconds
 
-    order = sorted(suites, key=lambda s: LONGEST.index(s[0]) if s[0] in LONGEST else len(LONGEST))
+    longest = ["e2e", *LONGEST] if options.part else LONGEST
+    order = sorted(suites, key=lambda s: longest.index(s[0]) if s[0] in longest else len(longest))
     with concurrent.futures.ThreadPoolExecutor(SUITES_AT_ONCE) as pool:
         done = dict(zip([s[0] for s in order], pool.map(run_suite, order)))
     for name, app, test, args in suites:  # reported in the usual order, whatever order they finished in

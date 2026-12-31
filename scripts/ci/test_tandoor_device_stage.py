@@ -24,6 +24,8 @@ class DeviceStage(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.enterContext(contextlib.chdir(tmp.name))
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("DEVICE_PART", None)
         sections = ["[import scope]", "android"]
         for name in ("core-model", "core-data", "app", "shared", "androidApp"):
             Path(name).mkdir()

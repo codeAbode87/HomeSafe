@@ -6,6 +6,7 @@ Independent APKs can define different bytecode for the same class name.
 Classes go under build/classes. Packaged resources retain their source paths.
 This helper neither selects nor runs tests.
 """
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -183,16 +184,19 @@ def stage(suite):
         yield repo
 
 
+def check_stage(suite, rows):
+    with stage(suite) as repo:
+        folder = repo / "build/classes"
+        staged = {digest(".".join(path.relative_to(folder).with_suffix("").parts))
+                  for path in folder.rglob("*.class")}
+        require(all(row[0] in staged for row in rows))
+        return len(staged)
+
+
 def check_stages(reports):
-    total = 0
-    for suite, rows in reports.items():
-        with stage(suite) as repo:
-            folder = repo / "build/classes"
-            staged = {digest(".".join(path.relative_to(folder).with_suffix("").parts))
-                      for path in folder.rglob("*.class")}
-            require(all(row[0] in staged for row in rows))
-            total += len(staged)
-    return total
+    # Copying the classes takes one or two seconds per suite, and no suite needs another's.
+    with ProcessPoolExecutor(min(4, len(reports))) as pool:
+        return sum(pool.map(check_stage, reports, reports.values()))
 
 
 def main():

@@ -19,7 +19,7 @@ saved, because the engine checks nothing else when it reads it. Library dexing a
 
 | Family | Made from | Used by |
 |---|---|---|
-| `debug` | the app, its device tests and host tests | UI previews, clip journeys, the nightly lint, the device job of `tandoor-native`, the CLI journeys and the stability gate |
+| `debug` | the app, its device tests and host tests | UI previews, clip journeys, the nightly lint, the device jobs of `tandoor-native`, the CLI journeys and the stability gate |
 | `benchmarkRelease` | the APK for cold launches | cold launch |
 | `lint` | the libraries and host tests, and lint | host tests and lint in `tandoor-native` |
 

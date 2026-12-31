@@ -1,4 +1,7 @@
-"""Require fresh evidence from every suite of an unfiltered native apksim run."""
+"""Require fresh evidence from every suite of an unfiltered native apksim run.
+
+With DEVICE_PART it is every suite of that part. ci-green requires both parts, and each suite is in one of them.
+"""
 from itertools import permutations
 import json
 import os
@@ -58,13 +61,13 @@ def summary(path, reports):
     return total, flaky
 
 
-def verify_edits(compiled, reports):
+def verify_edits(compiled, suites, reports):
     # Keep the normal class-level proof for untouched tests. For edited tests,
     # source declarations, actual JVM annotations and XML must agree exactly.
     seen = set()
     apps = None
     for suite, cls, names in route.changed_tests():
-        require(cls not in seen and suite in reports and names and len(names) == len(set(names)))
+        require(cls not in seen and suite in suites and names and len(names) == len(set(names)))
         seen.add(cls)
         require(cls in compiled and set(compiled[cls]) == {suite})
         require(methods.declared(compiled[cls][suite], cls) == set(names))
@@ -78,6 +81,8 @@ def verify_edits(compiled, reports):
             # JUnit appends [APP] or [FROM to TO] to each declared method.
             # Opposite directions are separate cases. Self-switches never run.
             cases = (f"{method}[{' to '.join(case)}]" for method in names for case in permutations(apps, arity))
+        if suite not in reports:
+            continue  # The other part of the suites ran it, and matches its cases there.
         owner = parity.digest(cls)
         observed = [row[1] for row in reports[suite] if row[0] == owner]
         require(sorted(observed) == sorted(parity.digest(cls + "#" + name) for name in cases))
@@ -110,18 +115,19 @@ def verify(started, sha):
     # appear in the execution evidence. Helper classes can be unexecuted.
     compiled = parity.runner.strict_compiled_classes(data["inventory"], native=True)
     if os.environ.get("REQUIRE_DEVICE_FULL") == "true":
-        verify_edits(compiled, reports)
+        verify_edits(compiled, data["inventory"], reports)
     observed = {name: {row[0] for row in cases} for name, cases in reports.items()}
     e2e_classes = set()
     for cls, owners in compiled.items():
         for suite, path in owners.items():
-            if b"Lorg/junit/Test;" in path.read_bytes():
+            if suite in reports and b"Lorg/junit/Test;" in path.read_bytes():
                 require(parity.digest(cls) in observed[suite])
                 if suite == "e2e":
                     e2e_classes.add(parity.digest(cls))
-    require(e2e_classes and e2e_classes == observed["e2e"])
+    if "e2e" in reports:
+        require(e2e_classes and e2e_classes == observed["e2e"])
     total, flaky = summary(folder / "summary.md", reports)
-    return dict(suites=len(reports), tests=total, flaky=flaky, e2e=len(reports["e2e"]))
+    return dict(suites=len(reports), tests=total, flaky=flaky, e2e=len(reports.get("e2e", [])))
 
 
 def main():

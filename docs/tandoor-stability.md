@@ -32,7 +32,7 @@ Kotlin’s snapshot leaves out method bodies. Until December 2026 the job also r
 
 The plugin is part of each module’s compile key, so this build and one without the plugin never reuse each other’s compiled modules, also not from `main`’s outputs. It must not change what they hold, and two checks enforce that:
 
-- `ci-green` compares a [fingerprint](../scripts/ci/tandoor_stability_classes.py) of every file the Kotlin compiler wrote for the 11 modules with the one from `tandoor-native`, which builds the same commit without the plugin. Every later build step sees the plugin’s effect only through those files. This runs whenever the native tests do. It would fail, for example, if a composable were annotated with `@TraceRecomposition`, because the plugin adds code there.
+- `ci-green` compares a [fingerprint](../scripts/ci/tandoor_stability_classes.py) of every file the Kotlin compiler wrote for the 11 modules with the ones from `tandoor-native`, whose two device jobs each build the same commit without the plugin. Every later build step sees the plugin’s effect only through those files. This runs whenever the native tests do. It would fail, for example, if a composable were annotated with `@TraceRecomposition`, because the plugin adds code there.
 - `Native Compose stability comparison` builds the whole signed APK both ways with made-up services and requires the same bytes. It reports separately when only the packaging differs.
 
 ## Local runs
