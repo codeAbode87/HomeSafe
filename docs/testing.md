@@ -206,7 +206,7 @@ The journeys each launch the app anew:
 - a cold launch shows the sign-in form, with no server in it;
 - the drawer opens from there, without a server;
 - signing in to the fake Frigate opens Home with its three cameras;
-- each tab opens its page, with something on it that came from the server;
+- each tab of the native tab bar opens its page, with something on it that came from the server;
 - a camera opens with its recordings, and its Back button returns to the list;
 - after a restart the form has the last server in it.
 
@@ -215,9 +215,12 @@ picture of each step beside it. Look at the pictures when you change a journey: 
 is easily written. `Screen.turns` helps with that. It fails when what it waits for was there before the tap.
 
 The app can reach nothing but the fake server. That one runs in a container without a network, and the app runs in the
-same container's network, so the two share a loopback and nothing more. Two things differ from a phone. The runner says
-that it is an iOS older than 26, so the app draws its own tab bar and not SwiftUI's (`ContentView.swift`). And the fake
-server has no live video, so the cameras stay at "Connecting".
+same container's network, so the two share a loopback and nothing more. The fake server has no live video, so the cameras
+stay at "Connecting".
+
+The runner is told to be iOS 26 (`--ios-version`), because the app has SwiftUI's tab bar only from there on
+(`ContentView.swift`). Below that it draws a bar of its own with the same words, so the journey finds the tabs by the
+system's class for them, `UITabBarButton`.
 
 A failure goes in an issue titled "iOS on Linux failed". Look at the runner first: a test that passes on Apple's simulator
 and fails here has most likely found a fault there. Nothing waits for this workflow, and Apple's simulator remains what a

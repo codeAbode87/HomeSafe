@@ -110,7 +110,7 @@ class NodesTest(unittest.TestCase):
 S = script.string
 PERSON = S("moments_title_in_zone", S("moments_label_person"), "porch")
 NOT_NOW, BACK, CONNECT = S("connection_biometric_not_now"), S("common_back"), S("connection_connect")
-NAV = ["#bottom_nav_home", "#bottom_nav_moments", "#bottom_nav_settings"]
+NAV = ["Home", "Moments", "Settings"]
 FIELDS = {"#sign_in_server_url": S("connection_server_url_placeholder"), "#sign_in_username": S("connection_username_placeholder"),
           "#sign_in_password": S("connection_password_placeholder")}
 
@@ -129,8 +129,9 @@ class App:
             "settings": [S("presence_title"), script.plural("settings_cameras_summary_all", 3, 3), *NAV],
             "camera": [BACK, "Back Yard", S("camera_action_clip_description", "Back Yard"), S("camera_previous_detection"), *NAV],
         }
-        self.taps = {"#sign_in_apps": "drawer", "#sign_in_connect": "offer", NOT_NOW: "home", "#bottom_nav_home": "home",
-                     "#bottom_nav_moments": "moments", "#bottom_nav_settings": "settings", "Back Yard": "camera", BACK: "home"}
+        self.taps = {"#sign_in_apps": "drawer", "#sign_in_connect": "offer", NOT_NOW: "home", "Home": "home",
+                     "Moments": "moments", "Settings": "settings", "Back Yard": "camera", BACK: "home"}
+        self.bar = "UITabBarButton"
         self.kept = ""  # the last server signed in to
         self.launch()
 
@@ -152,6 +153,10 @@ class App:
         if verb == "nodes":
             return "".join(f'[0,{10 * i},100,{10 * i + 10}] ' + (f'id="{what[1:]}" ' + (f'desc="{value}" ' if value else "") if what[0] == "#" else f'text="{what}" ') + "; "
                            for i, (what, value) in enumerate(self.nodes())).rstrip()
+        if verb == "viewtree":
+            return "UITabBar @0,1538 786x166; " + "; ".join(
+                f'  {self.bar} @0,{10 * i} 100x10 click a11y="{what}"; UITabBarButtonLabel @0,{10 * i} 100x5 text="{what}"'
+                for i, (what, _) in enumerate(self.nodes()) if what in NAV)
         if verb == "tap":
             what = self.nodes()[int(rest.split()[1]) // 10][0]
             if what in FIELDS:
@@ -238,10 +243,15 @@ class JourneyTest(unittest.TestCase):
             self.fails(script.tabs, app, content, "never came")
 
     def test_a_tab_that_does_not_open_fails(self):
-        for tab, stays, names in (("#bottom_nav_moments", "home", "#home_feed"), ("#bottom_nav_settings", "moments", PERSON)):
+        for tab, stays, names in (("Moments", "home", "#home_feed"), ("Settings", "moments", PERSON)):
             app = App()
             app.taps[tab] = stays
             self.fails(script.tabs, app, names, "never went")
+
+    def test_a_bar_that_the_system_did_not_make_fails(self):
+        app = App()
+        app.bar = "AccessibilityElement"
+        self.fails(script.tabs, app, "The system's tab bar has no “Moments”")
 
     def test_another_camera_than_the_one_tapped_fails(self):
         app = App()

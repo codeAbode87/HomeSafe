@@ -35,6 +35,7 @@ STRINGS = ROOT / "resources/src/commonMain/composeResources/values"
 SCREEN_TESTS = ".uitest."  # each draws a screen, and takes as long as some thirty of the others
 NAME = f"hsj-{os.getpid()}"  # what the name of every container starts with, so that all of them can be removed
 JAVA = "eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b"
+IOS = "26.0"  # from which on the app has SwiftUI's tab bar, and not one that it draws itself (ContentView.swift)
 SERVER = "http://localhost:8971"  # the fake Frigate, with its login and its cameras (FakeFrigateState)
 USERNAME, PASSWORD = "admin", "correct-horse"
 CAMERAS = ("Back Yard", "Driveway", "Front Door")
@@ -281,6 +282,15 @@ class Screen:
         if (answer := self.control(f"tap {(node.left + node.right) // 2} {(node.top + node.bottom) // 2}")) != "ok":
             raise Failed(f"“{what}” could not be tapped: {answer}")
 
+    def tap_tab(self, title: str):
+        """Taps a tab of the system's own tab bar: only that is made of UITabBarButtons, and the one that Compose draws below
+        iOS 26 has the same words."""
+        if not (button := re.search(rf'\bUITabBarButton @(\d+),(\d+) (\d+)x(\d+) [^;]*?a11y="{title}"', self.control("viewtree"))):
+            raise Failed(f"The system's tab bar has no “{title}”. The screen had: {words(self.nodes())}")
+        left, top, width, height = map(int, button.groups())
+        if (answer := self.control(f"tap {left + width // 2} {top + height // 2}")) != "ok":
+            raise Failed(f"The tab “{title}” could not be tapped: {answer}")
+
     def scroll_to(self, what: str):
         width, height = map(int, re.match(r"(\d+)x(\d+)", self.control("display")).groups())
         for _ in range(5):
@@ -369,16 +379,16 @@ def sign_in(screen: Screen):
 
 
 def tabs(screen: Screen):
-    """Every tab opens its page"""
+    """Every tab of the native bar opens its page"""
     sign_in(screen)
     # Each with something that the server said, as a page that got nothing from it has its headings too.
     moments = [string("moments_filter_all_cameras"), string("moments_title_in_zone", string("moments_label_person"), "porch")]
     settings = [string("presence_title"), plural("settings_cameras_summary_all", len(CAMERAS), len(CAMERAS))]
-    screen.turns(lambda: screen.tap("#bottom_nav_moments"), to=moments, away_from=["#home_feed"])
+    screen.turns(lambda: screen.tap_tab("Moments"), to=moments, away_from=["#home_feed"])
     screen.picture("tab-moments")
-    screen.turns(lambda: screen.tap("#bottom_nav_settings"), to=settings, away_from=moments)
+    screen.turns(lambda: screen.tap_tab("Settings"), to=settings, away_from=moments)
     screen.picture("tab-settings")
-    screen.turns(lambda: screen.tap("#bottom_nav_home"), to=HOME, away_from=settings)
+    screen.turns(lambda: screen.tap_tab("Home"), to=HOME, away_from=settings)
     screen.picture("tab-home")
 
 
@@ -449,7 +459,7 @@ class Journey:
 def run_journey(journey, image: str, app: Path, out: Path, online: bool) -> Journey:
     name, start = journey.__name__.replace("_", "-"), time.monotonic()
     network = ["--network", f"container:{NAME}-server"] if online else ["--network", "none"]
-    command = container(name, image, app, *([] if online else ["--no-network"]), "--timeout", "240", "--control", "7600",
+    command = container(name, image, app, *([] if online else ["--no-network"]), "--ios-version", IOS, "--timeout", "240", "--control", "7600",
                         docker=[*network, "-v", f"{out.resolve()}:/out"])
     problems, screen = [], None
     with running(name, command, out / f"journey-{name}.log") as process:
