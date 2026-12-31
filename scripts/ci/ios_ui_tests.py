@@ -293,7 +293,7 @@ def main() -> int:
         device = simctl("create", f"{SIMULATOR} {os.getpid()}", phone, runtime).strip()
     try:
         simctl("boot", device, check=not arguments.device)  # an error when it is on already
-        simctl("bootstatus", device, timeout=300)
+        simctl("bootstatus", device, timeout=900)  # 221 s on a Mac of GitHub's, a minute on ours
         # A new device's first keyboard is a page about typing by sliding, over the whole of the keyboard.
         simctl("spawn", device, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true")
         print(f"The simulator started in {time.monotonic() - began:.0f} s", flush=True)
