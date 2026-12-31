@@ -154,12 +154,15 @@ CI runs them on [apksim](https://github.com/aglose/apksim) next to the job with 
 JVM, API 36, in apksim's published Linux image (`ghcr.io/aglose/apksim`, pinned to a release in the workflow).
 [`scripts/ci/tandoor_device_apks.py`](../scripts/ci/tandoor_device_apks.py) builds the APKs a device would install, and
 [`scripts/ci/apksim-device-tests.py`](../scripts/ci/apksim-device-tests.py) runs each module's suite, the journeys
-package split over two processes (`--shards 2`), the rest of `:app` (`notPackage`), and each end-to-end test in a process
-of its own, three suites at a time, longest first (a container each; a 4-CPU runner is full with three). A test that fails
+package split over processes (`--shards`), the rest of `:app` (`notPackage`), and each end-to-end test in a process
+of its own, three suites at a time, longest first (a container each; a 4-CPU runner is full with three). Two runners share
+the suites: `--part app` is `:app`'s with the journeys in four processes, `--part other` is all the rest. Without `--part`
+every suite runs, with the journeys in two processes. If a shard reports no tests, the run fails. A test that fails
 is run once more on its own; if it passes then, the job passes and names it as flaky in a warning and the job summary. A
 new test needs listing nowhere, but every compiled test class has to show up in the results or the job fails.
 
-Every device test runs, not a selection: `ci-green` requires the job's proof that all suites ran on that very commit.
+Every device test runs, not a selection: `ci-green` requires proof from both parts that all their suites ran on that very
+commit. A suite is always in exactly one part, a new one in `other`.
 
 Every night all of them run on main as it is, twice
 ([`.github/workflows/device-tests-nightly.yml`](../.github/workflows/device-tests-nightly.yml)): once as main runs them,

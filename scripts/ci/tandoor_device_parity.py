@@ -4,6 +4,9 @@ Export immediately after a successful run into a fresh results directory.
 Selected runs replay the runner's class filters against native results. They
 only establish coverage of the executed subset. E2E process isolation differs
 by design and Axiom recording adds an agent, so report these separately.
+
+DEVICE_PART in the environment says that the results are of one part of the suites (apksim-device-tests.py
+--part). Then exactly that part's suites must have reported. The compiled classes are always those of every suite.
 """
 import argparse
 from collections import Counter
@@ -12,6 +15,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -42,6 +46,12 @@ def inventory():
     names = set(suites(root, (root / "tandoor.lock").read_text()))
     require(not names.intersection({"journeys", "e2e"}))
     return sorted((names - {"androidApp"}) | {"journeys", "e2e"})
+
+
+def expected_suites(names):
+    """The suites that must have run here: all of them, or the part in DEVICE_PART."""
+    part = os.environ.get("DEVICE_PART")
+    return [name for name in names if runner.in_part(name, part)]
 
 
 def class_inventory(names, native):
@@ -114,7 +124,7 @@ def collect(plan, sha, results):
     require(plan in (*REFERENCE, "native") and results.is_dir() and not results.is_symlink())
     names = inventory()
     classes = class_inventory(names, plan == "native")
-    scope = filters(names, results) if plan == "select" else {name: [] for name in names}
+    scope = filters(names, results) if plan == "select" else {name: [] for name in expected_suites(names)}
     summary = results / "results.json"
     require(not summary.is_symlink())
     outcomes = {}
@@ -160,9 +170,10 @@ def validate(data, sha, plans):
     require({suite for owners in classes.values() for suite in owners} == set(names))
     require(all(re.fullmatch("[0-9a-f]{64}", cls) for cls in classes))
     require(isinstance(scope, dict) and isinstance(reports, dict) and reports.keys() == scope.keys() <= set(names))
-    require(scope.get("e2e") == [])
-    if data["plan"] != "select":
-        require(scope == {name: [] for name in names})
+    if data["plan"] == "select":
+        require(scope.get("e2e") == [])
+    else:
+        require(scope == {name: [] for name in expected_suites(names)})
     for name, rows in reports.items():
         require(isinstance(rows, list) and rows)
         tokens = scope[name]
@@ -223,6 +234,12 @@ def check_selection(report, results):
         records[key] = name
         if name != "e2e" and outcome == "passed" and method.isidentifier():
             passing.append(key)
+    # The suites of the other part didn't run here. Their compiled test classes stand in for their tests.
+    for cls, owners in runner.strict_compiled_classes(report["inventory"], native=True).items():
+        if len(owners) == 1:
+            (name, path), = owners.items()
+            if name not in report["reports"] and b"Lorg/junit/Test;" in path.read_bytes():
+                records[cls + "#ranElsewhere"] = name
     sizes = Counter(key.partition("#")[0] for key in records)
     selected = next((key for key in passing if sizes[key.partition("#")[0]] > 1), None)
     require(selected is not None)

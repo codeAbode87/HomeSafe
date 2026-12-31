@@ -14,6 +14,7 @@ from scripts.ci import test_tandoor_device_parity as fixture
 class FullDeviceEvidence(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, REQUIRE_DEVICE_FULL="false"))
+        os.environ.pop("DEVICE_PART", None)
         self.started = time.time_ns()
         self.run_fixture = fixture.DeviceParity()
         self.addCleanup(self.run_fixture.doCleanups)
@@ -55,6 +56,52 @@ class FullDeviceEvidence(unittest.TestCase):
                                   env=dict(os.environ, TANDOOR_DEVICE_STARTED_NS=str(self.started), GITHUB_SHA=fixture.SHA))
             self.assertEqual(proc.returncode, int(selected), proc.stderr)
             self.assertNotIn("Private", proc.stdout + proc.stderr)
+
+    def test_each_part_proves_its_own_suites(self):
+        rows = self.run_fixture.rows
+        journey = gate.parity.runner.JOURNEYS + ".PrivateJourney"
+        counts = []
+        for part, cls, suite in (("app", journey, "journeys"), ("other", "Privatee2e", "e2e")):
+            self.run_fixture.rows = rows
+            self.run_fixture.part(part)
+            self.write_summary()
+            counts.append(self.verify())
+            # A compiled test class of this part that never ran.
+            unseen = self.run_fixture.compile(suite, cls + "Unseen", True)
+            unseen.write_bytes(b"\xca\xfe\xba\xbeLorg/junit/Test;")
+            self.reject()
+            unseen.unlink()
+            (self.results / f"{suite}.xml").unlink()
+            self.reject()
+        self.assertEqual(counts, [dict(suites=2, tests=2, flaky=0, e2e=0), dict(suites=4, tests=5, flaky=0, e2e=1)])
+        # One part's results can't stand for the other's, nor for all of them.
+        self.run_fixture.save()
+        self.verify()
+        for part in ("app", None):
+            os.environ.pop("DEVICE_PART")
+            if part:
+                os.environ["DEVICE_PART"] = part
+            self.reject()
+            os.environ["DEVICE_PART"] = "other"
+
+    def test_an_edited_test_is_matched_in_the_part_that_ran_it(self):
+        os.environ["REQUIRE_DEVICE_FULL"] = "true"
+        edited = ("e2e", "Privatee2e", ("first",))
+        rows = self.run_fixture.rows
+        with patch.object(gate.route, "changed_tests", return_value=[edited]) as changes, \
+                patch.object(gate.methods, "declared", return_value={"first"}):
+            for part in ("app", "other"):
+                self.run_fixture.rows = rows
+                self.run_fixture.part(part)
+                self.write_summary()
+                self.verify()
+                changes.return_value = [("nowhere", "Privatee2e", ("first",))]
+                self.reject()
+                changes.return_value = [edited]
+            self.run_fixture.rows["e2e"] = [("Privatee2e", "other", "")]
+            self.run_fixture.save()
+            self.write_summary()
+            self.reject()
 
     def test_full_summary_and_fresh_regular_files(self):
         text = self.summary.read_text()

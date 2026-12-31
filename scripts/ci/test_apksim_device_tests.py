@@ -2,6 +2,7 @@
 release every workflow pins."""
 from pathlib import Path
 import contextlib, glob, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("apksim_device_tests", f"{HERE}/apksim-device-tests.py")
@@ -184,9 +185,14 @@ cls = suite + ".T" if "RECORD" in open("mode").read() else "a.T"
 if "--jvm" in args and suite != "shared":
     path = args[-1].split(",out=")[1].split(",")[0].replace("{pid}", "123")
     Path(path).write_text(json.dumps({"test": cls + "#one"}) + "\\n")
+shards = int(args[args.index("--shards") + 1]) if "--shards" in args else 0
+mode = open("mode").read()
+for shard in range(1, shards + 1 - ("LOST_SHARD" in mode)):
+    print(f"  shard {shard} of {shards}: {0 if 'EMPTY_SHARD' in mode and shard == 1 else 1} tests in 1.0 s", file=sys.stderr)
+more = "".join(f'<testcase classname="{cls}" name="shard{i}"/>' for i in range(2, shards + 1 - ("LOST_TEST" in mode)))
 with xml.open("w") as f:
     f.write(f'<testsuite><testcase classname="{cls}" name="one">'
-            + ('<failure message="boom">boom</failure>' if broken else "") + "</testcase></testsuite>")
+            + ('<failure message="boom">boom</failure>' if broken else "") + "</testcase>" + more + "</testsuite>")
 """
 
 
@@ -284,6 +290,69 @@ class OneProcessTest(unittest.TestCase):
         self.assertNotIn(script.LEAKED, done.stdout)
 
 
+class PartTest(unittest.TestCase):
+    """The two parts CI runs side by side, over the same stand-in."""
+    run_script = OneProcessTest.run_script
+
+    def suites(self, *options, **kwargs):
+        done, calls, _ = self.run_script("--isolate-e2e", *options, **kwargs)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        first = [call for call in calls if not call[call.index("--xml") + 1].endswith("-rerun.xml")]
+        return {Path(call[call.index("--xml") + 1]).stem: call for call in first}
+
+    @staticmethod
+    def feature(root):
+        (root / "features/new").mkdir(parents=True)
+        (root / "features/new/tandoor.xdl").write_text("kmpLibrary { android { deviceTest true } }")
+        return []
+
+    def test_the_parts_are_every_suite_once_also_a_new_one(self):
+        everything = self.suites(prepare=self.feature)
+        app, other = (self.suites("--part", part, prepare=self.feature) for part in script.PARTS)
+        self.assertEqual(set(app), {"app", "journeys"})
+        self.assertIn("new", other)
+        self.assertEqual(sorted([*app, *other]), sorted(everything))
+        # The same tests in the same way, except for the number of processes the journeys take.
+        for name, call in {**app, **other}.items():
+            same = [arg for arg in everything[name]]
+            if name == "journeys":
+                self.assertEqual([call[i := call.index("--shards")], call[i + 1]], ["--shards", "4"])
+                same[same.index("--shards") + 1] = "4"
+            strip = lambda args: [Path(arg).name if arg.endswith(".apk") else arg for arg in args]
+            self.assertEqual(strip(call), strip(same))
+
+    def test_the_long_end_to_end_suite_starts_before_the_short_ones(self):
+        with patch.dict(os.environ, APKSIM_SUITES_AT_ONCE="1"):
+            self.assertEqual(next(iter(self.suites("--part", "other"))), "e2e")
+            self.assertEqual(next(iter(self.suites("--part", "app"))), "journeys")
+
+    def test_a_part_never_narrows_further_or_changes_the_nightly_run(self):
+        for options in (("--part", "other", "--one-process"), ("--part", "app", "--selected", "a", "--suites", "b"),
+                        ("--part", ""), ("--part", "both")):
+            done = subprocess.run([sys.executable, script.__file__, "-", "out", *options], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 2, options)
+        with self.assertRaises(ValueError):
+            script.in_part("app", "")
+
+    def test_shards_that_end_together_are_still_told_apart(self):
+        log = "2 shards, one process each, all at once\n  shard 2 of 2: 128 tests in 9.1 s  shard 1 of 2: 143 tests in 9.1 s\n\n"
+        self.assertFalse(script.lost_shards(log, 2, 271))
+        for wrong in ((log, 2, 270), (log, 4, 271), (log.replace("128", "0"), 2, 143), (log + log, 2, 542)):
+            self.assertTrue(script.lost_shards(*wrong))
+
+    def test_a_lost_or_empty_shard_or_a_lost_test_fails(self):
+        for part in ((), ("--part", "app")):
+            self.assertEqual(self.run_script("--isolate-e2e", *part)[0].returncode, 0)
+            for mode in ("LOST_SHARD", "EMPTY_SHARD", "LOST_TEST"):
+                with self.subTest(part=part, mode=mode):
+                    done, calls, outcomes = self.run_script("--isolate-e2e", *part, mode=mode)
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn("not every shard reported its tests", done.stdout)
+                    self.assertEqual(outcomes["(shards)#journeys"], "failed")
+                    # It is no flake: nothing runs again to make up for it.
+                    self.assertFalse([call for call in calls if "journeys-rerun" in call[call.index("--xml") + 1]])
+
+
 class NativeRecordingTest(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
@@ -343,11 +412,22 @@ class NativeRecordingTest(unittest.TestCase):
             self.assertIn(f"/{name}-{{pid}}.jsonl,packages={script.RECORDED_PACKAGES},isolation=jvm,env=android", call[-1])
         self.assertTrue((self.record / "witness/core-data-rerun-123.jsonl").exists())
         rows = (self.record / "suites.tsv").read_text().splitlines()
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 7)  # two journeys, one from each shard
         self.assertIn("e2e.T#one\te2e\talways", rows)
         self.assertIn("shared.T#one\tshared\talways", rows)
         self.assertIn("app.T#one\tapp\twitness", rows)
         self.assertFalse((self.root / "summary").exists())
+
+    def test_a_part_records_its_suites_and_checks_the_packages_of_all(self):
+        result = self.record_run("--part", "app")
+        self.assertEqual(0, result.returncode, result.stderr + result.stdout)
+        owners = {row.split("\t")[1] for row in (self.record / "suites.tsv").read_text().splitlines()}
+        self.assertEqual(owners, {"app", "journeys"})
+
+    def test_a_part_rejects_an_unknown_package_of_the_other(self):
+        self.compile("core-model", "homesafeevil/Unknown")
+        self.assertIn("RECORDED_PACKAGES", self.record_run("--part", "app").stderr)
+        self.assertFalse((self.root / "calls.jsonl").exists())
 
     def test_installed_app_retry_stays_isolated_unrecorded_and_fails(self):
         result = self.record_run(mode="E2E_RETRY FAILS_ALONE")

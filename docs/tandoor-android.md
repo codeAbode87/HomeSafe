@@ -77,9 +77,9 @@ stay Gradle-free. That includes the standalone run on `main`, which starts
 every night and after a merge that changes `tandoor.lock`.
 
 The native workflow runs full suites without publishing or using release
-secrets, in two jobs side by side. One builds the debug app with the device
-test APKs and runs every device suite. The other runs the host tests, lint and
-the drift check. Each reports the commit it passed on, and `ci-green` compares
+secrets, in three jobs side by side. Two build the debug app with the device
+test APKs, and each runs a part of the device suites. The third runs the host tests,
+lint and the drift check. Each reports the commit it passed on, and `ci-green` compares
 those with its own, so a part that was skipped or lost blocks the merge.
 
 The required Compose stability gate builds the debug APK with the stability
@@ -199,11 +199,12 @@ workflow never changes the required tests.
 
 ## Device tests
 
-A job beside it builds every device test APK, runs all suites on apksim with
-the installed-app E2Es isolated, and validates fresh reports against the
-compiled test inventory. `ci-green` requires it to report the exact commit
-it ran on. It keeps the JUnit XML, summary and results JSON as
-`apksim-results` for seven days, without raw logs. **Journey model audit**
+Two jobs beside it build every device test APK and share the suites on apksim,
+with the installed-app E2Es isolated. Each validates fresh reports of all its
+suites against the compiled test inventory. `ci-green` requires both to report
+the exact commit they ran on. They keep the JUnit XML, summary and results JSON
+for seven days, without raw logs: `apksim-results-app` has `app` and `journeys`,
+`apksim-results` every other suite. **Journey model audit**
 checks the journey model separately.
 
 On same-repository pull requests it also checks supported edits against the

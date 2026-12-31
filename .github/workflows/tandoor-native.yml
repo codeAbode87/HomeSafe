@@ -19,15 +19,19 @@ on:
     outputs:
       # Each is the commit its checks passed on. ci-green compares them with its own, so a part that
       # was skipped or lost can't pass for one that ran.
-      device-full:
-        value: ${{ jobs.native.outputs.device-full }}
+      device-app:
+        value: ${{ jobs.native.outputs.device-app }}
+      device-other:
+        value: ${{ jobs.native.outputs.device-other }}
       host-lint:
         value: ${{ jobs.checks.outputs.host-lint }}
       model:
         value: ${{ jobs.checks.outputs.model }}
-      # What the modules the stability analyzer sees compile to without it.
-      classes:
-        value: ${{ jobs.native.outputs.classes }}
+      # What the modules the stability analyzer sees compile to without it, in the build each part tested.
+      classes-app:
+        value: ${{ jobs.native.outputs.classes-app }}
+      classes-other:
+        value: ${{ jobs.native.outputs.classes-other }}
     secrets:
       RUNNER_STATUS_TOKEN:
         required: false
@@ -56,9 +60,9 @@ jobs:
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
-  # Two jobs side by side. `native` builds the debug app and every device test APK and runs them,
-  # which nothing else needs. `checks` compiles the libraries once for the host tests and lint, then
-  # compares the model. A job for each would build the app again: see docs/ci-improvements.md.
+  # Three jobs side by side. `native` builds the debug app and every device test APK and runs them,
+  # which nothing else needs, on two runners that each take a part of the suites. `checks` compiles the
+  # libraries once for the host tests and lint, then compares the model. Why these: docs/ci-improvements.md.
   # `checks` is always GitHub-hosted: the one homesafe-android guest runs the device suites meanwhile.
   checks:
     name: Host tests, lint and model
@@ -105,6 +109,8 @@ jobs:
           python3 -B -m unittest scripts.ci.test_tandoor_device_full scripts.ci.test_tandoor_device_route \
             scripts.ci.test_tandoor_device_route_workflow
           python3 -B -m unittest scripts.ci.test_tandoor_device_sources scripts.ci.test_tandoor_device_methods
+          python3 -B -m unittest scripts.ci.test_tandoor_device_parity scripts.ci.test_tandoor_device_parity_workflow \
+            scripts.ci.test_tandoor_device_stage
           python3 -B -m unittest scripts.ci.test_tandoor_device_icons scripts.ci.test_tandoor_icon_link
           python3 -B -m unittest scripts.ci.test_tandoor_device_strings scripts.ci.test_tandoor_string_link
           python3 -B -m unittest scripts.ci.test_tandoor_device_resources scripts.ci.test_tandoor_compose_values
@@ -242,15 +248,32 @@ jobs:
           scripts/ci/tandoor_model.sh "$GITHUB_WORKSPACE/tandoor/engine/target/release/tandoor" "$GITHUB_SHA" "$RUNNER_TEMP/tandoor-model"
           echo "model=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
+  # The device suites keep four CPUs busy for longer than any other check takes, so two runners share them. Both
+  # build everything, on a pull request from main's outputs. Together the parts are every suite, whatever is added:
+  # `other` is all that isn't in `app` (scripts/ci/apksim-device-tests.py). ci-green needs the proof of both.
   native:
-    name: Locked Android debug build and apksim
+    name: ${{ matrix.name }}
     needs: runner
+    strategy:
+      # One part's failure says nothing about the other's tests.
+      fail-fast: false
+      matrix:
+        include:
+          - part: other
+            name: Locked Android debug build and apksim
+          - part: app
+            name: App and journey tests on apksim
+    # Named by part, because the parts of a matrix share these.
     outputs:
-      device-full: ${{ steps.full.outputs.device-full }}
-      classes: ${{ steps.classes.outputs.classes }}
-    runs-on: ${{ needs.runner.outputs.runner }}
+      device-app: ${{ steps.full.outputs.device-app }}
+      device-other: ${{ steps.full.outputs.device-other }}
+      classes-app: ${{ steps.classes.outputs.classes-app }}
+      classes-other: ${{ steps.classes.outputs.classes-other }}
+    # There is one self-hosted guest, and waiting for it would put the parts one after the other.
+    runs-on: ${{ matrix.part == 'app' && 'ubuntu-24.04' || needs.runner.outputs.runner }}
     timeout-minutes: 120
     env:
+      DEVICE_PART: ${{ matrix.part }}
       TANDOOR_CMDLINE_TOOLS: '24.0'
       # What Tandoor picks by itself on a hosted runner. This job may get the self-hosted guest, whose size it doesn't know.
       TANDOOR_THREADS: '4'
@@ -320,7 +343,7 @@ jobs:
         working-directory: app
         run: tandoor build :androidApp --variant debug --locked --once --json > "$RUNNER_TEMP/device-app.json"
 
-      - name: Run every device suite with Tandoor APKs
+      - name: Run this part's device suites with Tandoor APKs
         id: full
         working-directory: app
         env:
@@ -354,10 +377,10 @@ jobs:
           test ! -e apksim-results && test ! -L apksim-results || exit 1
           touch "$RUNNER_TEMP/tandoor-device-started"
           started_ns=$(python3 -I -B -c 'import time; print(time.time_ns())')
-          scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e
+          scripts/ci/apksim-device-tests.py ghcr.io/aglose/apksim:0.104.0 apksim-results --isolate-e2e --part "$DEVICE_PART"
           TANDOOR_DEVICE_STARTED_NS="$started_ns" python3 -I -B scripts/ci/tandoor_device_full.py
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          echo "device-full=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "device-$DEVICE_PART=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
       # ci-green compares this with the debug APK's build, which runs the stability analyzer.
       - name: Fingerprint the classes compiled without the stability analyzer
@@ -366,7 +389,7 @@ jobs:
         run: |
           set -euo pipefail
           classes=$(python3 -B -m scripts.ci.tandoor_stability_classes "$PWD")
-          echo "classes=$classes" >> "$GITHUB_OUTPUT"
+          echo "classes-$DEVICE_PART=$classes" >> "$GITHUB_OUTPUT"
 
       # Keep raw logs, selection files and Axiom records out of the artifact.
       - name: Stage native device diagnostics
@@ -398,13 +421,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always() && steps.reports.outcome == 'success'
         with:
-          name: apksim-results
+          name: apksim-results${{ matrix.part == 'app' && '-app' || '' }}
           path: ${{ runner.temp }}/device-reports
           retention-days: 7
           overwrite: true
 
-      # Exercise selection on the completed run without changing what runs.
+      # Exercise selection on the completed run without changing what runs. It always keeps the end-to-end tests,
+      # which are in `other`. Compiled test classes stand in for the tests of `app`.
       - name: Check native device selection consumption
+        if: matrix.part == 'other'
         continue-on-error: true
         working-directory: app
         run: |
@@ -466,7 +491,7 @@ jobs:
           trap 'rm -rf -- "$scratch"' EXIT
           started="$(python3 -c 'import time; print(time.time_ns())')"
           if ! env -i PATH="$PATH" HOME="$HOME" python3 -B scripts/ci/apksim-device-tests.py \
-            ghcr.io/aglose/apksim:0.104.0 "$scratch/results" --isolate-e2e \
+            ghcr.io/aglose/apksim:0.104.0 "$scratch/results" --isolate-e2e --part "$DEVICE_PART" \
             --record "$scratch/recording" --axiom-home "$AXIOM_HOME" >/dev/null 2>&1; then
             shopt -s nullglob
             reports=("$scratch/results/"*.xml)
@@ -476,5 +501,8 @@ jobs:
           fi
           python3 -B -m scripts.ci.tandoor_device_snapshot --scratch "$scratch" \
             --sha "$GITHUB_SHA" --started-ns "$started"
-          python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
-            --sha "$GITHUB_SHA" --started-ns "$started"
+          # It edits core-model, whose recording is in `other`.
+          if [[ "$DEVICE_PART" == other ]]; then
+            python3 -B -m scripts.ci.tandoor_device_control --scratch "$scratch" \
+              --sha "$GITHUB_SHA" --started-ns "$started"
+          fi

@@ -18,7 +18,7 @@ class NativeRecordingWorkflow(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", AXIOM_HOME=str(self.root),
-                        GITHUB_SHA="a" * 40, GITHUB_OUTPUT=str(self.root / "output"))
+                        GITHUB_SHA="a" * 40, GITHUB_OUTPUT=str(self.root / "output"), DEVICE_PART="other")
 
     def tool(self, name, body):
         path = self.bin / name
@@ -26,7 +26,7 @@ class NativeRecordingWorkflow(unittest.TestCase):
         path.chmod(0o755)
 
     def test_full_run_precedes_optional_gate(self):
-        full = step(NATIVE, "Run every device suite with Tandoor APKs")
+        full = step(NATIVE, "Run this part's device suites with Tandoor APKs")
         self.assertLess(NATIVE.index(full), NATIVE.index(DECIDE))
         self.assertIn("ref: ${{ github.sha }}", NATIVE)
         self.assertIn("working-directory: app", RECORD)
@@ -70,11 +70,12 @@ case "$*" in
   "-c "*) echo 123 ;;
   "-B scripts/ci/apksim-device-tests.py "*)
     [[ -z "${GITHUB_STEP_SUMMARY-}${APKSIM_INSTRUMENT-}" ]]
-    [[ "$4" == "$PWD"/.snapshot.*/results && "$5" == --isolate-e2e && "$6" == --record ]]
-    [[ "$7" == "${4%/results}/recording" && "$8" == --axiom-home && "$9" == "$PWD" ]]
+    [[ "$4" == "$PWD"/.snapshot.*/results && "$5" == --isolate-e2e && "$6" == --part ]]
+    [[ "$7" == "$(cat part)" && "$8" == --record ]]
+    [[ "$9" == "${4%/results}/recording" && "${10}" == --axiom-home && "${11}" == "$PWD" ]]
     echo PRIVATE-DATA
     echo PRIVATE-DATA >&2
-    mkdir "$4" "$7"
+    mkdir "$4" "$9"
     test ! -f fail-record ;;
   "-B -m scripts.ci.tandoor_device_snapshot "*)
     [[ "$4" == --scratch && -d "$5/recording" && -d "$5/results" ]]
@@ -89,6 +90,7 @@ case "$*" in
   *) exit 12 ;;
 esac
 """)
+        (self.root / "part").write_text("other")
         for mode in ("wrong-version", "fail-tests", "fail-record", "fail-probe", "fail-control", "success"):
             with self.subTest(mode=mode):
                 (self.root / mode).touch()
@@ -104,3 +106,9 @@ esac
                 (self.root / mode).unlink()
                 (self.root / "probed").unlink(missing_ok=True)
                 (self.root / "controlled").unlink(missing_ok=True)
+        # The other part records its own suites, and has no recording of the one the control edits.
+        (self.root / "part").write_text("app")
+        run = run_script(RECORD, self.root, **{**self.env, "DEVICE_PART": "app"}, VERSION="0.17.0")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue((self.root / "probed").exists())
+        self.assertFalse((self.root / "controlled").exists())

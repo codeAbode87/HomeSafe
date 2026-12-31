@@ -104,11 +104,52 @@ takes its modules one after another. The app is built first, which compiles them
 
 Splits that cost more than they save:
 
-- **Device suites over two jobs.** Each needs its own app build, over 200 s, to shorten a step of about 190 s whose
-  longest suite would still take most of it.
+- **Device suites over two jobs.** Each needed its own app build, over 200 s, to shorten a step of about 190 s. This
+  changed once pull requests started from `main`'s outputs: see [the next section](#device-suites-on-two-runners).
 - **Host tests with the device suites, lint and the model apart.** About the same runner time, but 35 to 45 s slower.
 - **The model comparison in a third job.** About 40 s of setup, on build changes only, where the cold launch comparison
   takes 490 to 545 s anyway. Move it if the second job turns out to be the longest.
+
+### Device suites on two runners
+
+With `main`'s outputs the build takes 30 to 45 s, so the device suites set the length of required CI. **Measured** on two
+pull requests that change one line in `:shared`, from the steps and from what apksim writes in its reports:
+
+| | [Job 163523010172](https://github.com/codeAbode87/HomeSafe/actions/runs/52825813862/job/163523010172) | [Job 163720711604](https://github.com/codeAbode87/HomeSafe/actions/runs/52884279464/job/163720711604) |
+|---|---:|---:|
+| Whole job | 278 s | 332 s |
+| Setup and app build | 70 s | 66 s |
+| Device test APKs | 17 s | 7 s |
+| All 13 suites | 172 s | 226 s |
+| `journeys`, two processes | 172 s | 226 s |
+| `e2e`, one process per test | 104 s | 153 s |
+| The other 11 together, one after another | 197 s | 277 s |
+| CPU time of all suites | 490 s | 741 s |
+| Check of the staged classes | 12 s | 23 s |
+
+The limit is the CPU. Three suites run at a time. While the journeys ran, 3.1 and 3.5 of the 4 cores were busy on
+average, and apksim names the other suites as what slows most of them. The second runner was half as slow again at the same work.
+
+What was compared, all **estimated** from those numbers:
+
+| Option | Whole job | Why |
+|---|---:|---|
+| More shards or another order on one runner | 240 to 305 s | The CPU time alone fills 3.7 cores for 132 to 200 s |
+| Start suites as their APKs are ready | 7 to 17 s less | That is all the test APKs take |
+| Check the staged classes four suites at a time | 9 to 17 s less | They don't depend on each other |
+| Build once, hand the APKs to a second runner | 15 to 30 s longer than building twice | The second runner waits for the build, an upload and a download |
+| Build on both runners, from `main`'s outputs | 175 to 235 s | Each has half of the CPU time |
+
+The last one is in place, with the faster check. One part is `app` and `journeys`, which share an APK, with the journeys in
+four processes. The other is every other suite, starting with `e2e`. That is 241 and 249 s of CPU time in the first run,
+373 and 368 s in the second. AndroidJUnitRunner spreads tests over shards by a hash of their names. For four shards that
+gives the longest 83 and 106 s of tests, where two had 151 and 204 s.
+
+It costs about 2 runner minutes more per pull request (estimated), because setup and build happen twice. On `main`, which
+builds from nothing, it is about 4. The second runner is always GitHub-hosted.
+
+If this becomes the slowest check again, `e2e` is what sets the length of its part. Two of its tests at a time would take
+about 30 s off, each still in its own process.
 
 ### One debug build instead of two
 

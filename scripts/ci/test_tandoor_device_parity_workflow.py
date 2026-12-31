@@ -24,7 +24,7 @@ def run_script(body, root, **env):
 class DeviceParityWorkflow(unittest.TestCase):
     def test_reject_stale_output_before_selection_or_tests(self):
         check = "Check for a fresh native device directory"
-        self.assertLess(NATIVE.index(check), NATIVE.index("Run every device suite with Tandoor APKs"))
+        self.assertLess(NATIVE.index(check), NATIVE.index("Run this part's device suites with Tandoor APKs"))
         guard = step(NATIVE, check)
         self.assertNotIn("        if:", guard)
         self.assertIn("continue-on-error: true", guard)
@@ -38,20 +38,23 @@ class DeviceParityWorkflow(unittest.TestCase):
             self.assertNotEqual(run_script(guard, temp).returncode, 0)
 
     def test_selection_check_only_reads_after_full_native_execution(self):
-        full = "Run every device suite with Tandoor APKs"
+        full = "Run this part's device suites with Tandoor APKs"
         probe = "Check native device selection consumption"
         self.assertLess(NATIVE.index(full), NATIVE.index(probe))
-        self.assertIn(" apksim-results --isolate-e2e\n", step(NATIVE, full) + "\n")
+        self.assertIn(" apksim-results --isolate-e2e --part \"$DEVICE_PART\"\n", step(NATIVE, full) + "\n")
         self.assertNotIn("--selected", step(NATIVE, full))
         check = step(NATIVE, probe)
+        # Selection keeps every end-to-end test, so it can only be checked where those ran.
+        self.assertIn("        if: matrix.part == 'other'\n", check)
         self.assertIn("continue-on-error: true", check)
         self.assertIn('tandoor_device_parity.py check-selection --sha "$GITHUB_SHA"', check)
         self.assertNotIn("apksim-device-tests.py", check)
 
     def test_staging_probe_is_bounded_and_advisory_after_execution(self):
         probe = "Check native device class staging"
-        self.assertLess(NATIVE.index("Run every device suite with Tandoor APKs"), NATIVE.index(probe))
+        self.assertLess(NATIVE.index("Run this part's device suites with Tandoor APKs"), NATIVE.index(probe))
         check = step(NATIVE, probe)
+        self.assertNotIn("        if:", check)  # each part checks its own suites
         self.assertIn("continue-on-error: true", check)
         self.assertIn("timeout-minutes: 5", check)
         self.assertIn("python3 -B -m scripts.ci.tandoor_device_stage", check)

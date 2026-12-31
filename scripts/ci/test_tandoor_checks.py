@@ -205,7 +205,8 @@ test "$GRADLE_USER_HOME:$HOME" = "{scratch}/gradle:{scratch}/home"
             "journey-audit": {"result": "success"},
             "gradle": {"result": "success", "outputs": {"classes": "c" * 64}},
             "tandoor-native": {"result": native_result, "outputs": {
-                "device-full": "a" * 40, "host-lint": "a" * 40, "model": "a" * 40, "classes": "c" * 64}},
+                "device-app": "a" * 40, "device-other": "a" * 40, "host-lint": "a" * 40, "model": "a" * 40,
+                "classes-app": "c" * 64, "classes-other": "c" * 64}},
             "tandoor-preview": {"result": preview_result},
             "ios-watch": {"result": "success", "outputs": {"result": "passed"}},
             "ios-hosted": {"result": "skipped"},
