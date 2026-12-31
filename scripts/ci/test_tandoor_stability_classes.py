@@ -45,6 +45,22 @@ class ClassFingerprint(unittest.TestCase):
             seen.add(classes.digest(self.root))
         self.assertEqual(len(seen), 5)
 
+    def test_each_module_has_a_fingerprint_of_its_own(self):
+        first = classes.fingerprints(self.root)
+        self.assertEqual(first.keys(), {Path(module).name for module in MODULES})
+        java = self.root / ".tandoor/debug/androidApp/javac"
+        java.mkdir(parents=True)
+        (java / "B.class").write_bytes(b"java")
+        (self.root / ".tandoor/debug/resources").mkdir()
+        self.file.write_bytes(b"traced")
+        second = classes.fingerprints(self.root)
+        self.assertEqual(second.keys() - first.keys(), {"androidApp"})
+        self.assertEqual({name for name in first if first[name] != second[name]}, {"atlas"})
+        java.rename(self.root / "moved")
+        java.symlink_to(self.root / "moved")
+        with self.assertRaisesRegex(ValueError, "redirected"):
+            classes.fingerprints(self.root)
+
     def test_missing_empty_or_redirected_output_fails(self):
         outside = self.root / "elsewhere"
         self.file.rename(outside)

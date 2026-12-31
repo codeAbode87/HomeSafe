@@ -136,7 +136,8 @@ class SplitJobs(unittest.TestCase):
         for job in (native, checks):
             header = job.split("    steps:\n", 1)[0]
             self.assertNotRegex(header, r"(?m)^    (if|continue-on-error):")
-            self.assertIn("      TANDOOR_THREADS: '4'\n      TANDOOR_HEAP: 6g\n", header)
+            # A whole hosted runner needs no limits. The self-hosted guest may run other jobs, so it gets them.
+            self.assertEqual("      TANDOOR_THREADS: '4'\n      TANDOOR_HEAP: 6g\n" in header, job is native)
             self.assertIn("scripts/ci/tandoor_downloads.py", job)
         self.assertIn("needs: runner\n", native)
         self.assertIn("runs-on: ${{ needs.runner.outputs.runner }}\n", native)

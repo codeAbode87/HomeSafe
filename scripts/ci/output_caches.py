@@ -22,7 +22,7 @@ def surplus(caches, prefix, keep):
     families = {}
     for cache in caches:
         # Startup APKs have no family, and old versions of either key count as well.
-        if match := re.match(re.escape(prefix) + r"v\d+-((?:debug|benchmarkRelease)-)?", cache["key"]):
+        if match := re.match(re.escape(prefix) + r"v\d+-((?:debug|benchmarkRelease|lint)-)?", cache["key"]):
             families.setdefault(match[1], []).append(cache)
     return [cache for found in families.values()
             for cache in sorted(found, key=lambda c: (c["created_at"], c["id"]), reverse=True)[keep:]]

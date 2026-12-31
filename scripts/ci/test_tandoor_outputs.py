@@ -1,9 +1,9 @@
 """Compiled outputs that cross CI runs: what is carried, how it is checked, and what is deleted."""
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import hashlib
 import json
 from pathlib import Path
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,8 +12,8 @@ from unittest.mock import patch
 from scripts.ci import output_caches as cleanup
 from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_outputs_check as checks
-from scripts.ci import tandoor_stability_reuse as reuse
-from scripts.ci.tandoor_stability import MODULES, ROOT
+from scripts.ci import tandoor_stability_native as stability
+from scripts.ci.tandoor_stability import MODULES
 
 
 class Scratch(unittest.TestCase):
@@ -78,6 +78,24 @@ class Carrying(Scratch):
             outputs.transfer(self.root / "source", self.root / "kept", limit=3)
         self.assertFalse((self.root / "kept").exists())
 
+    def test_merge_adds_only_what_is_missing(self):
+        actions, more = self.root / "actions", self.root / "more"
+        self.entry(actions, "a", notes=["mine"])
+        kept = self.entry(actions, "b").read_text()
+        self.entry(more, "b", notes=["other"])
+        self.entry(more, "c", content="d")
+        (more / "ac/cc/name").write_text("no digest")
+        with self.assertRaisesRegex(ValueError, "more than"):
+            outputs.merge(more, actions, 3)
+        self.assertEqual(outputs.results(actions).keys(), {"a" * 64, "b" * 64})
+        outputs.merge(more, actions, 10**6)
+        self.assertEqual(outputs.results(actions).keys(), {"a" * 64, "b" * 64, "c" * 64})
+        self.assertEqual((actions / "ac/bb" / ("b" * 64)).read_text(), kept)
+        self.assertFalse((actions / "ac/cc/name").exists())
+        # What another folder lacks can be taken alone. These two share their blob.
+        self.assertEqual(outputs.transfer(actions, self.root / "new", without=more)[0], 1)
+        self.assertEqual(outputs.results(self.root / "new").keys(), {"a" * 64})
+
     def test_place_moves_into_the_home_store(self):
         self.entry(self.root / "source", "a")
         with patch.dict("os.environ", HOME=str(self.root)), redirect_stdout(io.StringIO()) as out:
@@ -94,7 +112,7 @@ class Checking(Scratch):
         self.wrong = lambda number, start: False
         self.earlier = self.root / "earlier"
         patches = (patch.dict(checks.BUILD, debug=self.build), patch.object(checks, "edit", return_value="edited"),
-                   patch.object(checks, "packed", return_value=10**6), patch.object(checks, "save_reports", self.reports))
+                   patch.object(checks, "packed", return_value=10**6), patch.object(checks, "add_analyzer", self.analyzer))
         for item in patches:
             item.start()
             self.addCleanup(item.stop)
@@ -112,10 +130,10 @@ class Checking(Scratch):
         steps.append({"step": ":shared kotlin", "why": "first time" if compiled else checks.RESTORED, "seconds": 5.0})
         return checks.Built(1, steps, {"androidApp": apk}, {"app": "classes"})
 
-    def reports(self, source, sha, engine, output, classes, earlier, full, say):
-        # After the comparison of outputs, and from this build's own.
+    def analyzer(self, source, sha, engine, output, classes, full, say):
         self.assertTrue(any(outputs.entries(output)))
-        self.saved.append((sha, classes, earlier, full))
+        self.saved.append((sha, classes, full))
+        self.entry(output, "f", content="analyzed")
         return "Reports are saved."
 
     def check(self, **options):
@@ -124,9 +142,9 @@ class Checking(Scratch):
     def test_push_builds_once_from_nothing(self):
         self.check()
         self.assertEqual(self.builds, [("main", False, True)])
-        self.assertEqual(self.saved, [("main", {"app": "classes"}, None, False)])
+        self.assertEqual(self.saved, [("main", {"app": "classes"}, False)])
         self.assertIn("Reports are saved.", self.said[-1])
-        self.assertEqual(len(list(outputs.entries(self.root / "output"))), 2)
+        self.assertIn("4 files,", self.said[-1])
 
     def test_night_also_builds_from_what_main_saved_unchanged_and_edited(self):
         self.entry(self.earlier, "a", notes=["warnings may differ"])
@@ -155,6 +173,11 @@ class Checking(Scratch):
     def test_a_bad_entry_fails(self):
         self.entry(self.earlier, "a", content="bad")
         with self.assertRaisesRegex(checks.Mismatch, "1 kotlin\n  kotlin A.class: 7 bytes here, 3 saved, 1 lines only here"):
+            self.check(restored=self.earlier)
+
+    def test_a_bad_entry_of_an_analyzed_module_fails(self):
+        self.entry(self.earlier, "f", content="another report")
+        with self.assertRaisesRegex(checks.Mismatch, "1 kotlin"):
             self.check(restored=self.earlier)
 
     def test_only_the_log_that_varies_between_clean_builds_may_differ(self):
@@ -198,84 +221,100 @@ class Checking(Scratch):
             checks.check("debug", self.root, self.root, "main", Path(folder) / "output", full=True, say=self.said.append)
 
 
-class Reports(Scratch):
-    """main saves the analyzer's reports only for the class files of its clean build."""
+class Analyzer(Scratch):
+    """main also saves the modules as the stability analyzer compiles them, if their classes are those of its clean build."""
     def setUp(self):
         super().setUp()
-        self.output, self.earlier = self.root / "output", self.root / "earlier"
-        self.output.mkdir()
-        self.earlier.mkdir()
-        self.classes = {folder: folder for folder in reuse.models(ROOT)}
+        self.output = self.root / "output"
+        self.entry(self.output, "a")
+        self.classes = {Path(module).name: module for module in (*MODULES, "icons")}
         self.runs, self.said = [], []
         self.change = lambda number, classes, reports: None
+        self.analyzed = ("app", "shared", checks.ANALYZED)
+        self.lost = ()
 
-    def analyze(self, source, sha, engine, start, saved=None):
-        """As if one composable of finance were edited in the second and third build."""
-        self.runs.append((sha, saved))
+    def analyze(self, source, sha, engine, start, new=None):
+        """As if a composable of finance and a body in :shared were edited in the second and third build."""
         self.assertEqual(start, self.output)
-        classes, reports = dict(self.classes), {module: self.report(module) for module in MODULES}
+        self.runs.append((sha, len(outputs.results(start))))
+        classes, reports = dict(self.classes), {module: module.encode() for module in MODULES}
         if sha == "edited":
-            classes["features/finance"] = "edited"
-            reports["features/finance"] = self.report("edited")
+            classes.update(finance="edited", shared="edited")
+            reports[checks.ANALYZED] = b"edited"
         self.change(len(self.runs), classes, reports)
-        modules = ("app", "features/finance") if saved else MODULES
-        return 1, classes, reports, type("Made", (), {"modules": modules})
+        if new is not None:
+            for number, module in enumerate(MODULES):
+                if module not in self.lost:
+                    self.result(new, f"{number:064x}", module, reports[module])
+        return 1, classes, reports, self.analyzed if len(self.runs) == 3 else MODULES
 
     @staticmethod
-    def report(name):
-        return json.dumps({"composables": [dict(qualifiedName=name, simpleName=name, visibility="public", returnType="Unit",
-                                                skippable=True, restartable=True, parameters=[])]}).encode()
+    def result(actions, key, module, report):
+        blob = hashlib.sha256(report).hexdigest()
+        path = f"{stability.FOLDER}/{stability.REPORT}"
+        body = json.dumps({"key": key, "files": [["kotlin/A.class", 0, "0" * 64], [path, len(report), blob]], "dirs": []})
+        for kind, name, data in (("ac", key, f"{'1' * 64}\nkotlin {blob} {len(report)}\n{body}".encode()), ("cas", blob, report)):
+            file = actions / kind / name[:2] / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
 
-    def save(self, full=False):
-        with patch.object(checks, "analyze", self.analyze), patch.object(checks, "edit", return_value="edited"), \
+    def add(self, full=False):
+        self.edits = []
+
+        def edit(source, sha, project, folder, added, body):
+            self.edits.append((folder, added, body))
+            return "edited"
+        with patch.object(checks, "analyze", self.analyze), patch.object(checks, "edit", edit), \
                 redirect_stdout(io.StringIO()) as out:
-            self.note = checks.save_reports(ROOT, "main", ROOT, self.output, self.classes, self.earlier, full,
-                                            self.said.append)
+            self.note = checks.add_analyzer(self.root, "main", self.root, self.output, self.classes, full, self.said.append)
         return out.getvalue()
 
-    def test_a_push_analyzes_once_and_a_night_checks_an_edit_both_ways(self):
-        self.save()
-        self.assertEqual(self.runs, [("main", None)])
-        self.assertIn("11 stability reports, 0 of them", self.note)
-        saved = self.output / reuse.FOLDER
-        self.assertEqual(set(reuse.plan(saved, ROOT)), set(MODULES))
-        self.assertEqual(reuse.load(saved)[1:], (self.classes, {module: self.report(module) for module in MODULES}))
-        # The next run finds the same.
-        saved.rename(self.earlier / reuse.FOLDER)
-        self.runs.clear()
-        self.save(full=True)
-        self.assertEqual(self.runs, [("main", None), ("edited", None), ("edited", saved)])
-        self.assertIn("11 of them already saved", self.note)
-        self.assertIn("| The same edit, with the saved reports | 1 | 2 of 11 modules analyzed |", self.said)
+    def test_a_push_analyzes_once_and_adds_the_results(self):
+        self.add()
+        self.assertEqual(self.runs, [("main", 1)])
+        self.assertEqual(len(outputs.results(self.output)), 12)
+        self.assertEqual(len(checks.kept_reports(self.output)), 11)
+        self.assertIn("11 modules were also compiled", self.note)
 
-    def test_nothing_is_saved_if_the_analyzer_changes_a_class(self):
+    def test_a_night_compares_two_edits_analyzed_in_full_and_from_the_saved_results(self):
+        self.add(full=True)
+        # The full analysis starts before the analyzer's results are there.
+        self.assertEqual(self.runs, [("main", 1), ("edited", 1), ("edited", 12)])
+        self.assertEqual(self.edits, [(checks.ANALYZED + "/src/commonMain/kotlin", checks.COMPOSABLE, True)])
+        self.assertIn("| The same edits, from those outputs | 1 | 3 of 11 modules analyzed |", self.said)
+
+    def test_nothing_is_added_if_the_analyzer_changes_a_class(self):
         self.change = lambda number, classes, reports: classes.update(kit="other")
-        self.assertIn("::warning::The stability analyzer changed classes of kit,", self.save())
-        self.assertFalse((self.output / reuse.FOLDER).exists())
+        self.assertIn("::warning::The stability analyzer changed classes of kit,", self.add())
+        self.assertEqual(len(outputs.results(self.output)), 1)
 
-    def test_other_reports_from_the_same_inputs_fail(self):
-        self.save()
-        (self.output / reuse.FOLDER).rename(self.earlier / reuse.FOLDER)
-        self.change = lambda number, classes, reports: reports.update(kit=self.report("other"))
-        with self.assertRaisesRegex(checks.Mismatch, "clean build's: kit$"):
-            self.save()
-        self.assertFalse((self.output / reuse.FOLDER).exists())
-        # Other classes below it explain another report. :shared doesn't use :kit, so it is still compared.
-        self.classes["kit"] = "new"
-        self.save()
-        self.assertIn("4 of them already saved", self.note)
+    def test_every_module_must_be_kept(self):
+        self.lost = ("kit",)
+        with self.assertRaisesRegex(ValueError, "didn't keep"):
+            self.add()
+        self.assertEqual(len(outputs.results(self.output)), 1)
 
-    def test_an_edit_must_give_the_same_with_saved_reports_and_be_visible(self):
-        def same(number, classes, reports):
-            reports["features/finance"] = self.report("features/finance")
-        for number, change in enumerate((
-                (lambda n, classes, reports: reports.update(app=self.report("other")) if n == 3 else None),
-                (lambda n, classes, reports: classes.update(app="other") if n == 3 else None), same)):
-            self.change = change
-            self.runs.clear()
-            with self.subTest(number=number), self.assertRaises((checks.Mismatch, ValueError)):
-                self.save(full=True)
-            shutil.rmtree(self.output / reuse.FOLDER)
+    def test_reuse_must_give_the_same_and_be_real(self):
+        def on(run, **changes):
+            def change(number, classes, reports):
+                if number in run:
+                    reports.update({key: value for key, value in changes.items() if key in reports and isinstance(value, bytes)})
+                    classes.update({key: value for key, value in changes.items() if isinstance(value, str)})
+            return change
+        some = self.analyzed
+        for name, change, analyzed in (
+                ("another report", on((3,), app=b"other"), some), ("another class", on((3,), app="other"), some),
+                ("hidden composable", on((2, 3), **{checks.ANALYZED: checks.ANALYZED.encode()}), some),
+                ("hidden body", on((2, 3), shared="shared"), some),
+                ("nothing restored", on(()), MODULES), ("edit not analyzed", on(()), ("app", checks.ANALYZED))):
+            with self.subTest(name=name), TemporaryDirectory(dir=self.root) as folder:
+                self.output = Path(folder)
+                self.entry(self.output, "a")
+                self.change, self.analyzed = change, analyzed
+                self.runs.clear()
+                with self.assertRaises((checks.Mismatch, ValueError)):
+                    self.add(full=True)
+                self.assertEqual(len(self.runs), 3)
 
 
 class Editing(Scratch):
@@ -294,12 +333,23 @@ class Editing(Scratch):
         self.assertEqual(file.read_text(), "package a\n")
         checks.edit(source, sha, self.root / "other", "shared", checks.COMPOSABLE)
         self.assertEqual((self.root / "other" / checks.EDITED / "A.kt").read_text(), f"package a\n\n{checks.COMPOSABLE}\n")
+        with self.assertRaisesRegex(ValueError, "no function"):
+            checks.edit(source, sha, self.root / "none", body=True)
+        (file.parent / "B.kt").write_text("inline fun a() {\n}\nfun b() {\n}\n")
+        (file.parent / "C.kt").write_text("fun c() = 1\nclass C {\n    private suspend fun d(a: Int): Int {\n        return a\n    }\n}\n")
+        checks.git(source, "add", ".")
+        checks.git(source, "commit", "--quiet", "--message", "more")
+        checks.edit(source, checks.git(source, "rev-parse", "HEAD"), self.root / "body", body=True)
+        self.assertEqual(checks.git(self.root / "body", "diff", "--name-only", "HEAD^"), f"{checks.EDITED}/A.kt\n{checks.EDITED}/C.kt")
+        self.assertIn('fun d(a: Int): Int {\n        println("outputs check")\n        return a\n',
+                      (self.root / "body" / checks.EDITED / "C.kt").read_text())
 
 
 class Deleting(unittest.TestCase):
     CACHES = [dict(id=i, key=f"homesafe-tandoor-outputs-v1-{family}-Linux-x86_64-{i}", size_in_bytes=10**9,
                    created_at=f"2026-12-{day:02}T00:00:00Z")
-              for i, (family, day) in enumerate([("debug", 3), ("debug", 1), ("benchmarkRelease", 1), ("debug", 4)])]
+              for i, (family, day) in enumerate([("debug", 3), ("debug", 1), ("benchmarkRelease", 1), ("debug", 4),
+                                                ("lint", 1), ("lint", 2), ("lint", 5)])]
 
     APKS = [dict(id=100 + i, key=f"startup-apk-v{version}-{i}", size_in_bytes=10**8, created_at=f"2026-12-{day:02}T00:00:00Z")
             for i, (version, day) in enumerate([(2, 1), (3, 9), (3, 8), (3, 7), (3, 6), (3, 5), (3, 4), (1, 2)])]
@@ -325,11 +375,11 @@ class Deleting(unittest.TestCase):
             return deleted, cleanup.main("owner/repo", everything)
 
     def test_keeps_the_two_newest_of_each_family_and_six_startup_apks(self):
-        self.assertEqual(self.run_with(False), ([1, 107, 100], 0))
+        self.assertEqual(self.run_with(False), ([1, 4, 107, 100], 0))
 
     def test_distrust_deletes_every_output_and_nothing_else(self):
         deleted, failed = self.run_with(True, failing={0})
-        self.assertEqual((sorted(deleted), failed), ([1, 2, 3, *range(100, 108)], 1))
+        self.assertEqual((sorted(deleted), failed), ([1, 2, 3, 4, 5, 6, *range(100, 108)], 1))
 
 
 if __name__ == "__main__":

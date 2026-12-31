@@ -69,8 +69,6 @@ jobs:
     timeout-minutes: 90
     env:
       TANDOOR_CMDLINE_TOOLS: '24.0'
-      TANDOOR_THREADS: '4'
-      TANDOOR_HEAP: 6g
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -82,7 +80,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 2532fdba519fe3df3a5853687b14a879b9112519
+          ref: 514e75da176bcbacba321fca89e227b8b9b2eb70
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -97,7 +95,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2532fdba519fe3df3a5853687b14a879b9112519
+          test "$(git rev-parse HEAD)" = 514e75da176bcbacba321fca89e227b8b9b2eb70
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       - name: Test CI adapters
@@ -119,10 +117,11 @@ jobs:
       - name: Use the pinned Tandoor engine
         run: echo "$GITHUB_WORKSPACE/tandoor/engine/target/release" >> "$GITHUB_PATH"
 
-      # Downloads cross runs here, checked against the lock. Compiled outputs do only through this action, which
-      # does nothing on main: see docs/ci-compiled-outputs.md.
+      # Downloads cross runs here, checked against the lock. Compiled outputs and lint results do only through this
+      # action, which does nothing on main: see docs/ci-compiled-outputs.md. Lint results are found only if this job and
+      # `lint` in tandoor-outputs.yml have the same folders, tools and variables. A test compares the two.
       - uses: ./app/.github/actions/tandoor-outputs
-        with: { mode: restore, family: debug, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
+        with: { mode: restore, family: lint, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         id: downloads
         with:
@@ -253,6 +252,7 @@ jobs:
     timeout-minutes: 120
     env:
       TANDOOR_CMDLINE_TOOLS: '24.0'
+      # What Tandoor picks by itself on a hosted runner. This job may get the self-hosted guest, whose size it doesn't know.
       TANDOOR_THREADS: '4'
       TANDOOR_HEAP: 6g
     steps:
@@ -266,7 +266,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: aglose/tandoor
-          ref: 2532fdba519fe3df3a5853687b14a879b9112519
+          ref: 514e75da176bcbacba321fca89e227b8b9b2eb70
           path: tandoor
           persist-credentials: false
       - uses: ./app/.github/actions/tandoor-engine
@@ -281,7 +281,7 @@ jobs:
         working-directory: tandoor/engine
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 2532fdba519fe3df3a5853687b14a879b9112519
+          test "$(git rev-parse HEAD)" = 514e75da176bcbacba321fca89e227b8b9b2eb70
           python3 tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
 
       # The first suite waits for it. If this fails, that suite's own pull reports why.

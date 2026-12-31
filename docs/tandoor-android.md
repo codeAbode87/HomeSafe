@@ -345,9 +345,8 @@ and `gradle` on `PATH`, and requires an empty, isolated `GRADLE_USER_HOME`, no
 project `.gradle` directory and an unchanged model afterward. These checks do
 not establish offline operation.
 
-The builder uses the [verified engine](ci-runners.md#prebuilt-tandoor) with four threads,
-a 6 GB heap and no restored compiled outputs. It supplies a temporary key and removes its
-signature. A separate hosted job verifies the handoff digests and signs with the upload key
+The builder uses the [verified engine](ci-runners.md#prebuilt-tandoor) and no restored compiled
+outputs. It has no key and builds the bundle with `--unsigned`. A separate hosted job verifies the handoff digests and signs with the upload key
 using JDK 21. It then checks [what is in the finished bundle](release-to-play.md#what-the-bundle-has-to-pass).
 SHA-256-verified bundletool 1.18.3 generates its split APKs for arm64-v8a on
 API 36 and x86_64 on API 34, both at 480 dpi. This neither installs the APKs

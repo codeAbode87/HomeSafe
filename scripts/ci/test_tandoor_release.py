@@ -204,11 +204,11 @@ class CandidateTest(unittest.TestCase):
         for path in (self.project / "tandoor.xdl", self.module):
             path.write_bytes(b"original")
         self.reset()
-        self.bundle = self.project / "private.aab"
+        self.bundle = self.project / "private-unsigned.aab"
         self.bundle.touch()
-        self.report = {"signed": True, "bundle": str(self.bundle)}
+        self.report = {"signed": False, "bundle": str(self.bundle)}
         self.driver = SimpleNamespace(Blocked=Blocked, tandoor=Mock(return_value=self.report))
-        self.signing = {"ANDROID_KEY_PASSWORD": "private-password", "PATH": "/usr/bin"}
+        self.env = {"PATH": "/usr/bin"}
 
     def reset(self):
         """A new work folder and the Gradle launchers that a build removes."""
@@ -219,7 +219,7 @@ class CandidateTest(unittest.TestCase):
             path.write_bytes(b"wrapper")
 
     def build(self):
-        return build_candidate(self.driver, self.work, self.project, self.signing, self.store)
+        return build_candidate(self.driver, self.work, self.project, self.env)
 
     def assertBlocked(self, *codes):
         out, err = StringIO(), StringIO()
@@ -229,14 +229,13 @@ class CandidateTest(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
         self.reset()
 
-    def test_locked_success_removes_store(self):
+    def test_locked_success_needs_no_key(self):
         self.assertEqual(self.build(), self.bundle)
-        self.assertFalse(self.store.exists())
         (project, env, *command), _ = self.driver.tandoor.call_args
         self.assertEqual((project, command),
-                         (self.project, ["build", "release", ":androidApp", "--bundle", "--once", "--locked"]))
-        self.assertEqual(env["ANDROID_KEY_PASSWORD"], "private-password")
-        self.assertEqual((env["TANDOOR_THREADS"], env["TANDOOR_HEAP"], env["TANDOOR_CACHE"]), ("4", "6g", "off"))
+                         (self.project, ["build", "release", ":androidApp", "--bundle", "--unsigned", "--once", "--locked"]))
+        self.assertFalse(env.keys() & {*release.RELEASE_SIGNING.values(), "TANDOOR_THREADS", "TANDOOR_HEAP"})
+        self.assertEqual(env["TANDOOR_CACHE"], "off")
         self.driver.tandoor.assert_called_once()
 
     def test_gradle_attempt_or_leftovers_block(self):
@@ -256,7 +255,6 @@ class CandidateTest(unittest.TestCase):
             with self.subTest(build.__name__):
                 self.driver.tandoor.side_effect = build
                 self.assertBlocked("candidate.gradle")
-        self.assertTrue(self.store.exists())
 
     def test_only_fixed_labels_from_build_counters(self):
         self.driver.tandoor.side_effect = Blocked(
@@ -295,12 +293,12 @@ class CandidateTest(unittest.TestCase):
         self.driver.tandoor.side_effect = Blocked("build: no valid JSON report (exit=-9)")
         self.assertBlocked("candidate.build", "candidate.build.invalid-report")
 
-    def test_requires_boolean_signed_flag(self):
-        for value in (False, 1, "private-password"):
+    def test_a_signed_bundle_or_unclear_answer_blocks(self):
+        for value in (True, 0, None, "private-password"):
             self.report["signed"] = value
-            self.assertBlocked("candidate.signed")
+            self.assertBlocked("candidate.unsigned")
         del self.report["signed"]
-        self.assertBlocked("candidate.signed")
+        self.assertBlocked("candidate.unsigned")
 
     def test_lock_or_model_changed_during_the_build(self):
         for path in (self.lock, self.module):
@@ -332,10 +330,10 @@ class CandidateTest(unittest.TestCase):
         for path in ("missing-secret", ".", "../secret-store", str(self.store), "link"):
             self.report["bundle"] = path
             self.assertBlocked("candidate.output")
-
-    def test_cleanup_failure_blocks_the_release(self):
-        self.store.unlink()
-        self.assertBlocked("candidate.cleanup")
+        # The name of a signed one.
+        signed = self.bundle.rename(self.project / "private.aab")
+        self.report["bundle"] = str(signed)
+        self.assertBlocked("candidate.output")
 
 
 class BuildTest(unittest.TestCase):
@@ -392,6 +390,38 @@ class BuildTest(unittest.TestCase):
                 self.assertFalse(self.build(**change)[0])
         self.driver.tandoor.assert_not_called()
 
+    def test_the_build_has_no_key_and_makes_none(self):
+        run = Mock(side_effect=self.run_command)
+        built = []
+
+        def checkout(driver, app, project, env, sha):
+            (project / "androidApp").mkdir(parents=True)
+
+        def candidate(driver, work, project, env):
+            built.append(env)
+            self.assertFalse([path for path in work.rglob("*") if path.suffix in (".p12", ".jks")])
+            return project / "a-unsigned.aab"
+        for name, extra in (("clean", {}), ("a key in the tools' environment", {"ANDROID_KEYSTORE_FILE": "/private"})):
+            self.driver.sanitized_env = lambda work: {"PATH": "/usr/bin", "JAVA_HOME": "/jdk", **extra}
+            built.clear()
+            with (self.subTest(name), tempfile.TemporaryDirectory(dir=self.work) as work, patch.dict(os.environ, self.env, clear=True),
+                  patch.dict(sys.modules, homesafe_release=self.driver), patch.object(sys, "path", sys.path.copy()),
+                  patch.object(self.driver, "run", run), patch.object(release, "protected_main"),
+                  patch.object(release, "checkout_model", checkout), patch.object(release, "check_release_model"),
+                  patch.object(release, "build_candidate", candidate), patch.object(release, "throwaway") as throwaway,
+                  patch.object(release, "stage_unsigned") as staged, redirect_stdout(StringIO())):
+                if extra:
+                    with self.assertRaises(ValueError):
+                        release.build(Path(work), self.workspace, False)
+                    self.assertEqual(built, [])
+                    continue
+                release.build(Path(work), self.workspace, False)
+                staged.assert_called_once()
+                throwaway.assert_not_called()
+            self.assertFalse(built[0].keys() & set(release.RELEASE_SIGNING.values()))
+            self.assertEqual(built[0]["ORG_GRADLE_PROJECT_versionCode"], "43")
+        self.assertEqual({call.args[3] for call in run.call_args_list}, {"checkout", "engine"})
+
     def test_another_engine_revision_never_builds(self):
         self.heads[self.workspace / "tandoor/engine"] = "f" * 40
         self.assertFalse(self.build()[0])
@@ -406,8 +436,6 @@ class HandoffTest(unittest.TestCase):
         bundle = self.root / "built.aab"
         with ZipFile(bundle, "w") as archive:
             archive.writestr("base/dex/classes.dex", b"payload")
-            for name in ("MANIFEST.MF", "TEMP.SF", "TEMP.RSA"):
-                archive.writestr("META-INF/" + name, b"disposable")
         with ZipFile(self.root / "linked.ap_", "w") as archive:
             archive.writestr("res/raw/data", b"private")
             archive.writestr("resources.pb", b"private")
@@ -417,13 +445,24 @@ class HandoffTest(unittest.TestCase):
         self.driver = SimpleNamespace(_locate_r8_reports=lambda *_: reports, run=self.run_command)
         output = self.root / "output"
         with patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
-            release.stage_unsigned(self.driver, {"PATH": os.environ["PATH"]}, bundle, self.folder)
+            release.stage_unsigned(self.driver, bundle, self.folder)
         outputs = dict(line.split("=") for line in output.read_text().splitlines())
         self.env = {"BUNDLE_SHA256": outputs["bundle"], "REPORTS_SHA256": outputs["reports"]}
 
     @staticmethod
     def run_command(root, env, args, stage):
         return subprocess.run(args, cwd=root, env=env, capture_output=True, check=True, timeout=30).stdout
+
+    def test_a_bundle_with_a_signature_is_not_handed_over(self):
+        for name in ("META-INF/MANIFEST.MF", "meta-inf/TEMP.SF"):
+            bundle = self.root / "signed.aab"
+            with ZipFile(bundle, "w") as archive:
+                archive.writestr("base/dex/classes.dex", b"payload")
+                archive.writestr(name, b"signature")
+            output = self.root / "none"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), self.assertRaises(ValueError):
+                release.stage_unsigned(self.driver, bundle, Path(tempfile.mkdtemp(dir=self.root)) / "handoff")
+            self.assertFalse(output.exists())
 
     def test_only_public_data_crosses_the_boundary(self):
         self.assertEqual({p.name for p in self.folder.iterdir()},

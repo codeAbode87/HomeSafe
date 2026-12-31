@@ -137,7 +137,7 @@ In the same run `tandoor-native` built the same app from `main`'s outputs in 45 
 does differently:
 
 - A pull request [starts from `main`'s outputs and stability reports](tandoor-stability.md#reports-from-main), and
-  analyzes only the modules it can affect.
+  analyzes only the modules it affects.
 - The first build is the whole app, not its libraries. Making dex of the external libraries no longer waits for the last
   Kotlin module. In run 52819804994 the eight slowest of those steps took 77 s together, on four threads.
 - The SDK installs while the scripts are tested.
@@ -154,8 +154,7 @@ does differently:
 
 Of the last 31 commits on `main` that changed the app or its lock, 7 would analyze nothing, 4 one or two modules and 20
 all of them. Four of the 20 changed the lock or another shared file. The other 16 changed `:shared`, `:core-data`,
-`:resources` or another module near the bottom. Those gain little until Tandoor itself can cache a compilation with a
-plugin whose outputs are declared.
+`:resources` or another module near the bottom. The next section is about those.
 
 `main` pays with one more build with the analyzer in every `tandoor-outputs.yml` run, about 2 minutes (estimated), and
 two more each night.
@@ -176,19 +175,40 @@ took 63 and 1 s. The other 246 s each are 367 pictures in two renderers, so outp
 
 The job isn't required for a merge, and later pushes of a branch already reuse its base.
 
+## Engine 514e75da
+
+Measured in [this run](https://github.com/codeAbode87/HomeSafe/actions/runs/52874479170) on engine 297751f0, each family on one runner. 514e75da adds only a
+faster start of clean optimized builds: 5 to 10% less for the APK and the bundle in Tandoor's CI.
+
+| Build | From nothing | Nothing changed | After an edit |
+|---|---:|---:|---|
+| Debug app and device tests | 140 s | 2 s | 67 s, a function in `:shared` |
+| Lint | 125 s | 1 s | 35 s, one feature |
+| Debug app with the stability analyzer | 82 s | | 62 s, 3 of 11 modules analyzed |
+
+What a pull request restores from `main` on another runner isn't measured yet. "analyzed N of 11 modules" in the stability
+gate's log and "N reports reused from main" in "Host tests, lint and model" show it. The release bundle is now built
+without a key, and Tandoor picks threads and heap itself on hosted runners: "4 threads, 6g heap" in the stability gate's log.
+
+What `main` pays: one more job in every `tandoor-outputs.yml` run, about 5 runner minutes (estimated: a compile, lint from
+nothing and the setup), and about 4 more each night. The analyzer build there already existed. The lint entry was 21 MB
+compressed in Tandoor's CI. The `debug` entry grows by 73 MB before compression.
+
+Values that are lower on purpose stay, and so do four threads and 6 GB where a job may get a self-hosted runner: the device
+job of `tandoor-native` and the cold launch builds.
+
 ## Play internal release
 
 The previous run took 628 s including 149 s of preparation, 401 s building and checking the bundle,
 and 58 s uploading. The old rehearsal took 12m05s. **Estimated** savings are 100–140 s per publish.
 Replacing the Rust compile should save about 120–140 s. The measured 7–9% improvement in build time
-with four threads and a 6 GB heap may save another 25–35 s. Allow 30–50 s for the second runner,
+with four threads and a 6 GB heap, now Tandoor's own choice, may save another 25–35 s. Allow 30–50 s for the second runner,
 artifact transfer and signing. Measure both jobs together, including queue time. The estimate still
 exceeds the historical Gradle median of 365 s.
 
 The Play builder and rehearsal verify a pinned Linux engine with SHA-256 and GitHub build provenance.
-Both start clean with compiled output caching off. A temporary signature lets the locked model build
-unchanged. CI strips that signature and transfers the unsigned bundle and qualification inputs for
-one day. The builder needs the repository Firebase client only. A fresh runner verifies both digests,
+Both start clean with compiled output caching off. The bundle is built with `--unsigned`, so the builder
+has no key at all. CI transfers the unsigned bundle and qualification inputs for one day. The builder needs the repository Firebase client only. A fresh runner verifies both digests,
 uses jarsigner and runs the existing checks. Only that runner receives the upload key and Play account.
 [Release details and reruns](release-to-play.md#what-the-job-does).
 

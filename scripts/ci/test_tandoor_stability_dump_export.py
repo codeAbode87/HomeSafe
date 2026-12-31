@@ -40,13 +40,12 @@ class NativeDump(unittest.TestCase):
     def test_complete_review_tree_preserves_regression_status(self):
         def build(checkout, env, lock, *, instrumented, output=None):
             if instrumented:
-                reports = checkout.parent / "reports"
-                os.utime(reports / "started", (1, 1))
-                for source in self.reports.rglob("*.json"):
-                    target = reports / source.relative_to(self.reports)
+                os.utime(checkout.parent / "started", (1, 1))
+                for module in gate.MODULES:
+                    target = checkout / ".tandoor/debug" / Path(module).name / native.FOLDER / native.REPORT
                     target.parent.mkdir(parents=True)
-                    target.write_bytes(source.read_bytes())
-            return {}
+                    target.write_bytes((self.reports / module / native.REPORT).read_bytes())
+            return {}, [dict(step=f":{Path(module).name} kotlin", why="first time") for module in gate.MODULES]
 
         lock = self.checkout / "tandoor.lock"
         lock.write_bytes((gate.ROOT / "tandoor.lock").read_bytes())
