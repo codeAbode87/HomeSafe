@@ -19,6 +19,13 @@
 			remoteGlobalIDString = D0A1B2C3D4E5F60718293A06;
 			remoteInfo = WorkoutWidget;
 		};
+		E0A1B2C3D4E5F60718293008 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AED7E291E04E13ACA8B75867 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2E7DB0F169B6DCE1B5FA325F;
+			remoteInfo = iosApp;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -38,6 +45,7 @@
 /* Begin PBXFileReference section */
 		B7BB30FEAB4F6B0CE4499E39 /* HomeSafe.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HomeSafe.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0A1B2C3D4E5F60718293A01 /* WorkoutWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = WorkoutWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E0A1B2C3D4E5F60718293001 /* iosAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -85,6 +93,11 @@
 			path = WorkoutWidget;
 			sourceTree = "<group>";
 		};
+		E0A1B2C3D4E5F60718293002 /* iosAppUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = iosAppUITests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +116,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0A1B2C3D4E5F60718293005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -113,6 +133,7 @@
 				02CB003D93FBD37AE1EE3D96 /* iosApp */,
 				D0A1B2C3D4E5F60718293A03 /* WorkoutActivity */,
 				D0A1B2C3D4E5F60718293A04 /* WorkoutWidget */,
+				E0A1B2C3D4E5F60718293002 /* iosAppUITests */,
 				CCCFC7AFAA50AC47FE2B8270 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -122,6 +143,7 @@
 			children = (
 				B7BB30FEAB4F6B0CE4499E39 /* HomeSafe.app */,
 				D0A1B2C3D4E5F60718293A01 /* WorkoutWidget.appex */,
+				E0A1B2C3D4E5F60718293001 /* iosAppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -177,6 +199,27 @@
 			productReference = D0A1B2C3D4E5F60718293A01 /* WorkoutWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		E0A1B2C3D4E5F60718293003 /* iosAppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E0A1B2C3D4E5F60718293009 /* Build configuration list for PBXNativeTarget "iosAppUITests" */;
+			buildPhases = (
+				E0A1B2C3D4E5F60718293004 /* Sources */,
+				E0A1B2C3D4E5F60718293005 /* Frameworks */,
+				E0A1B2C3D4E5F60718293006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E0A1B2C3D4E5F60718293007 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E0A1B2C3D4E5F60718293002 /* iosAppUITests */,
+			);
+			name = iosAppUITests;
+			productName = iosAppUITests;
+			productReference = E0A1B2C3D4E5F60718293001 /* iosAppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -192,6 +235,10 @@
 					};
 					D0A1B2C3D4E5F60718293A06 = {
 						CreatedOnToolsVersion = 26.1;
+					};
+					E0A1B2C3D4E5F60718293003 = {
+						CreatedOnToolsVersion = 26.1;
+						TestTargetID = 2E7DB0F169B6DCE1B5FA325F;
 					};
 				};
 			};
@@ -215,6 +262,7 @@
 			targets = (
 				2E7DB0F169B6DCE1B5FA325F /* iosApp */,
 				D0A1B2C3D4E5F60718293A06 /* WorkoutWidget */,
+				E0A1B2C3D4E5F60718293003 /* iosAppUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -228,6 +276,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D0A1B2C3D4E5F60718293A09 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E0A1B2C3D4E5F60718293006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -273,6 +328,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0A1B2C3D4E5F60718293004 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -280,6 +342,11 @@
 			isa = PBXTargetDependency;
 			target = D0A1B2C3D4E5F60718293A06 /* WorkoutWidget */;
 			targetProxy = D0A1B2C3D4E5F60718293A0C /* PBXContainerItemProxy */;
+		};
+		E0A1B2C3D4E5F60718293007 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2E7DB0F169B6DCE1B5FA325F /* iosApp */;
+			targetProxy = E0A1B2C3D4E5F60718293008 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -532,6 +599,32 @@
 			};
 			name = Release;
 		};
+		E0A1B2C3D4E5F6071829300A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).UITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iosApp;
+			};
+			name = Debug;
+		};
+		E0A1B2C3D4E5F6071829300B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(inherited).UITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = iosApp;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -558,6 +651,15 @@
 			buildConfigurations = (
 				D0A1B2C3D4E5F60718293A0E /* Debug */,
 				D0A1B2C3D4E5F60718293A0F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E0A1B2C3D4E5F60718293009 /* Build configuration list for PBXNativeTarget "iosAppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0A1B2C3D4E5F6071829300A /* Debug */,
+				E0A1B2C3D4E5F6071829300B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

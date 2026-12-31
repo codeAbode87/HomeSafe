@@ -1,12 +1,13 @@
 name: iOS tests and build
 description: >-
-  The iOS simulator unit tests and the iOS app build, on whichever Mac the job got: the
+  The iOS simulator unit tests, the iOS app build and the app's UI tests, on whichever Mac the job got: the
   self-hosted one or a GitHub-hosted one (the ios and ios-hosted jobs in ci.yml both run this).
   Expects the repository checked out.
 inputs:
   run-tests:
     description: >-
-      "false" only links the test executable, for a job that runs it elsewhere (ios-on-linux-nightly.yml).
+      "false" only links the test executable and builds the app, for a job that runs them elsewhere
+      (ios-on-linux-nightly.yml).
     default: 'true'
 runs:
   using: composite
@@ -65,10 +66,13 @@ runs:
         TASK: ${{ inputs.run-tests == 'true' && 'iosSimulatorArm64AllTest' || 'linkAllDebugTestIosSimulatorArm64' }}
       run: ./gradlew ":app:$TASK" --continue --stacktrace --max-workers="$WORKERS"
 
+    # build-for-testing is the same build of the app, and the UI tests beside it.
     - name: Build iOS app
       shell: bash
+      env:
+        ACTION: ${{ inputs.run-tests == 'true' && 'build-for-testing' || 'build' }}
       run: |
-        xcodebuild build \
+        xcodebuild "$ACTION" \
           -project iosApp/iosApp.xcodeproj \
           -scheme iosApp \
           -destination 'generic/platform=iOS Simulator' \
@@ -77,3 +81,24 @@ runs:
           CODE_SIGNING_REQUIRED=NO \
           CODE_SIGN_IDENTITY="" \
           DEVELOPMENT_TEAM=""
+
+    # The app that was just built, on a simulator that the script makes and deletes, against the fake
+    # Frigate. exec, so that a cancelled job's signal reaches the script and it can clean up.
+    - name: Build the fake Frigate
+      if: inputs.run-tests == 'true'
+      shell: bash
+      run: ./gradlew :fake-frigate:installDist
+    - name: iOS app UI tests
+      id: ui-tests
+      if: inputs.run-tests == 'true'
+      shell: bash
+      run: exec python3 scripts/ci/ios_ui_tests.py --out build/ios-ui-tests
+    - name: Keep what the UI tests saw
+      if: failure() && steps.ui-tests.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ios-ui-tests-${{ runner.environment }}
+        path: build/ios-ui-tests
+        overwrite: true
+        retention-days: 7
+        if-no-files-found: ignore
