@@ -1,8 +1,8 @@
-# Every iOS test and the iOS app itself on apksim's Linux iOS runner (github.com/aglose/apksim-ios-lab), an experiment
-# that runs simulator builds without a Mac. This is that project's test with a large app: once a night, HomeSafe as main
-# has it and the runner as its own main branch (ios-support) has it. A Mac builds, and an arm64 Linux machine runs
-# (scripts/ci/ios_on_linux.py). Apple's simulator, in ci.yml, stays what a pull request has to pass, and ci-green does
-# not wait for this.
+# Every iOS test, and a few journeys through the iOS app itself, on apksim's Linux iOS runner
+# (github.com/aglose/apksim-ios-lab), an experiment that runs simulator builds without a Mac. This is that project's
+# test with a large app: once a night, HomeSafe as main has it and the runner as its own main branch (ios-support) has
+# it. A Mac builds, and an arm64 Linux machine runs (scripts/ci/ios_on_linux.py). Apple's simulator, in ci.yml, stays
+# what a pull request has to pass, and ci-green does not wait for this.
 #
 # A failure turns the run red and goes in an issue ("iOS on Linux failed"), a comment on it while it stays open. To try
 # a change of the runner before it is merged there, run this by hand with its branch as `runner`; such a run files no
@@ -94,9 +94,34 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # The server that the app signs in to. Its jars run anywhere, and here Gradle has the Android SDK that this project
+  # wants before it does anything. It is done long before the Mac is.
+  server:
+    name: Build the fake server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - run: ./gradlew :fake-frigate:installDist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-fake-frigate
+          path: fake-frigate/build/install
+          retention-days: 1
+          if-no-files-found: error
+
   run:
     name: Run on Linux
-    needs: [build, image]
+    needs: [build, image, server]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -114,14 +139,14 @@ jobs:
           docker load -i ios-runner-image.tar.gz
           tar -xzf ios-simulator-build.tar.gz
           rm ./*.tar.gz
-      - name: Every iOS test, and the app
+      - name: The app's journeys, and every iOS test
         env:
           RUNNER_COMMIT: ${{ needs.image.outputs.commit }}
         run: |
           in=build/ios-on-linux-input
           status=0
           python3 scripts/ci/ios_on_linux.py apksim-ios-linux --tests "$in/tests" --app "$in/HomeSafe.app" \
-            --out build/ios-on-linux || status=$?
+            --server "$in/fake-frigate" --out build/ios-on-linux || status=$?
           {
             echo "Runner: aglose/apksim-ios-lab@$RUNNER_COMMIT"
             echo
@@ -140,12 +165,12 @@ jobs:
 
   report:
     name: Report
-    needs: [build, image, run]
+    needs: [build, image, server, run]
     # Only the scheduled run files an issue: any other has somebody who looks at it. A night on which GitHub had no Mac
-    # free is red and files none, unless the runner didn't build either.
+    # free is red and files none, unless the runner or the fake server didn't build either.
     if: >-
       ${{ failure() && github.event_name == 'schedule'
-      && (needs.build.outputs.started == 'true' || needs.image.result == 'failure') }}
+      && (needs.build.outputs.started == 'true' || needs.image.result == 'failure' || needs.server.result == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -164,7 +189,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RESULTS: "build for the simulator: ${{ needs.build.result }}, build the runner: ${{ needs.image.result }}, run: ${{ needs.run.result }}"
+          RESULTS: "build for the simulator: ${{ needs.build.result }}, build the runner: ${{ needs.image.result }}, build the fake server: ${{ needs.server.result }}, run: ${{ needs.run.result }}"
         run: |
           {
             echo "From the [nightly run]($RUN_URL) on \`${GITHUB_SHA::8}\` ($RESULTS)."
