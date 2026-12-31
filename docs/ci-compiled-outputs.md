@@ -1,11 +1,11 @@
 # Compiled outputs from `main`
 
-A pull request's checks can start from what Tandoor compiled on `main`, and compile only what the
+A pull request's checks can start from what Tandoor compiled and linted on `main`, and redo only what the
 change affects. Three rules hold:
 
 - **Only `main` saves**, in one workflow, [`tandoor-outputs.yml`](../.github/workflows/tandoor-outputs.yml).
 - **Pull requests and branches only restore**, in reviewed jobs.
-- **Releases compile everything.** No job that builds, rehearses, signs or publishes one uses this or
+- **Releases compile everything.** So does lint on `main`. No job that builds, rehearses, signs or publishes one uses this or
   any other Actions cache. `restore` also does nothing on `main`, so the checks there compile everything too.
 
 [`test_tandoor_outputs_workflow.py`](../scripts/ci/test_tandoor_outputs_workflow.py) fails if a workflow
@@ -13,29 +13,42 @@ breaks one of these, or if a job that isn't on its list starts to restore.
 
 ## What is saved
 
-The engine's action cache (`$TANDOOR_STORE/actions`): aapt2, KSP, Hilt, Kotlin, Java, dex and R8 results.
+The engine's action cache (`$TANDOOR_STORE/actions`): aapt2, KSP, Hilt, Kotlin, Java, dex, R8 and lint results.
 Its keys cover the engine, OS, JDK, tools, options and every input file. Nothing else from the store is
 saved, because the engine checks nothing else when it reads it. Library dexing and packaging still run.
 
 | Family | Made from | Used by |
 |---|---|---|
-| `debug` | the app, its device tests and host tests | UI previews, clip journeys, lint, `tandoor-native`, the CLI journeys and the stability gate |
+| `debug` | the app, its device tests and host tests | UI previews, clip journeys, the nightly lint, the device job of `tandoor-native`, the CLI journeys and the stability gate |
 | `benchmarkRelease` | the APK for cold launches | cold launch |
+| `lint` | the libraries and host tests, and lint | host tests and lint in `tandoor-native` |
 
 R8 reads the whole app and runs again after any change to it, so `benchmarkRelease` mostly saves
 compilation.
 
-The `debug` entry also holds the [Compose stability reports](tandoor-stability.md#reports-from-main) of the same
-commit, less than 1 MB. The analyzer that makes them is a third-party compiler plugin, and Tandoor doesn't cache a
-compilation with one. With them the stability gate (`gradle` in `ci.yml`) runs the analyzer only in the modules a
-change can affect, and restores the others.
+The `debug` entry also holds the 11 modules that the [stability gate](tandoor-stability.md#reports-from-main) analyzes,
+compiled once more with the analyzer, and their reports. The analyzer is part of the key, so nothing mixes them up. In Tandoor's
+CI they added 73 MB before compression. The gate (`gradle` in `ci.yml`) then analyzes only what a change affects.
 
 That gate has a secret, the debug services. It takes the outputs before the secret arrives and saves nothing. The
 cache is off in the only build that has the services.
 
-`ci-green` compares the gate's classes with those of `tandoor-native`. Until the gate restored too, that also compared
-restored classes with compiled ones on every pull request. Now it does so only for the modules the gate analyzes. The
-others are compared here, on `main`: every run compares its clean results with the saved ones.
+`ci-green` compares the gate's classes with those of `tandoor-native`. On a pull request both may be restored, from two
+different results: one was compiled with the analyzer, one without. `main` checks both against clean builds.
+
+### Lint
+
+Lint's reports name files with their full path, so Tandoor finds a result only where the checkout, the store, the SDK, the
+JDK, the home folder and a few variables are the same. `lint` in `tandoor-outputs.yml` therefore has the setup of `checks` in
+`tandoor-native.yml`, and [a test](../scripts/ci/test_tandoor_outputs_workflow.py) compares the two. Change them together.
+
+Both use `tandoor lint --offline`. Otherwise lint asks the network for newer versions, and Tandoor keeps no result that
+depends on the answer. Lint reads a few libraries nothing else needs. They come with the downloads `tandoor-native` saves on
+`main`. If one is missing, for example after a change to the lock, the gate runs once more without `--offline`. That run
+analyzes everything and keeps nothing. If anything else fails, there is no second run.
+
+The gate prints how many of the 17 reports it reused, and why Tandoor couldn't keep one. It checks every report in the same
+way, reused or not. On `main` it fails if any was reused.
 
 An entry's name holds the family, OS, architecture, engine binary, JDK and commit. A job takes the newest
 one for its own engine and JDK. After an engine or JDK change there is none until `main` has saved again.
@@ -45,7 +58,8 @@ one for its own engine and JDK. After an engine or JDK change there is none unti
 No existing job could be relied on. Previews and clips don't run on `main`. `tandoor-native` is skipped
 there when the pull request already passed on the same tree. The cold launch gates publishing. So
 `tandoor-outputs.yml` runs on pushes to `main` that can change the app, every night, and by hand. Each run
-builds with an empty store and saves only its own results, so nothing passes from entry to entry.
+builds and lints with a store that holds no results and saves only its own, so nothing passes from entry to entry. The lint job
+starts with the downloads, checked against the lock.
 
 ### The base of cold launches
 
@@ -80,10 +94,12 @@ an entry only takes longer.
 - GitHub lets a pull request read `main`'s caches, but not write them. The action also refuses to save
   unless the ref is `main` and the event is a push, a schedule or a manual run. `pull_request_target` and
   `workflow_run` use `main`'s ref with a pull request's code, so they aren't on that list.
-- The stability reports are saved only for the class files of the clean build, and compared with the previous ones.
+- What the stability analyzer compiled is saved only if its class files are those of the clean build.
 - The seeding job has no secrets and builds only commits that are on `main`.
 - The engine checks each entry's checksums, key and paths. That finds damage, not a dishonest author.
-- Every run on `main` compares each result it shares with the previous entry. The nightly run also builds
+- Every run on `main` compares each result it shares with the previous entry, lint and stability reports too. The nightly
+  run lints once more from its own results, unchanged and with an edit in `:atlas`. Every report must have the same bytes as
+  without them. It also builds
   the app from the saved outputs, once unchanged and once with an edit in `:shared`. Both APKs must be
   identical to clean ones. The unchanged one is built from the whole checkout, so it also proves that what the startup
   key leaves out doesn't matter to the APK. One file may differ: `r8/resources.txt`, R8's log of why it kept each
@@ -110,7 +126,8 @@ everything until the workflow passes on `main` again. To delete them by hand, ru
 ## Measuring
 
 A pull request that changes this machinery runs the nightly check by itself. For each family it builds the
-app four times: clean, from outputs, with an edit clean, and with the edit from outputs. The run's summary
+app four times: clean, from outputs, with an edit clean, and with the edit from outputs. The debug family adds three builds
+with the stability analyzer, and lint runs four times. The run's summary
 lists the seconds, how many steps were restored, the slowest steps that still ran, and the entry's size. It
 saves nothing. The transfer from GitHub's cache can only be seen once `main` has saved an entry: look at the
 "Starting from main's outputs" line of a pull request's job, and at the time of its build.
@@ -125,3 +142,14 @@ restored APK was identical to its clean one.
 
 `:shared` is near the bottom of the module graph, so most other edits should reuse more. R8 always reruns
 after an edit. What the jobs themselves save can only be seen once `main` has saved an entry.
+
+For lint and the stability analyzer the only numbers so far are from Tandoor's own CI, which used HomeSafe on two hosted
+runners: [lint](https://github.com/aglose/tandoor/actions/runs/52833122676) and
+[the analyzer](https://github.com/aglose/tandoor/actions/runs/52836083267).
+
+| Seconds | From nothing | Nothing changed | Edit in one feature | Edit in `:core-model` |
+|---|---:|---:|---:|---:|
+| Lint | 123 | 15 | 43 | 107 |
+| Debug build with the analyzer | 74 to 86 | 27 to 30 | not measured | not measured |
+
+The first column of the analyzer's row had everything restored but the 11 modules.

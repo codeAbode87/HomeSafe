@@ -6,7 +6,7 @@ description: >-
   Run it after tandoor-engine and setup-java, before the engine's checkout is moved. See docs/ci-compiled-outputs.md.
 inputs:
   mode: { description: "restore; or, in tandoor-outputs.yml alone, verify (restore on main as well) or save", required: true }
-  family: { description: "debug or benchmarkRelease", required: true }
+  family: { description: "debug, benchmarkRelease or lint", required: true }
   engine: { description: "The Tandoor checkout, relative to the workspace", required: true }
   store: { description: "Put what was restored into this Tandoor store. Without it, it stays in the output `path`", default: '' }
 outputs:

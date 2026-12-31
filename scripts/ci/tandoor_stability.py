@@ -1,8 +1,8 @@
 """Compare fresh Android Skydoves 0.15.0 reports with HomeSafe's baselines.
 
 Before compiling, create a new reports directory and a marker file in it.
-Set each plugin's stabilityOutputDir to REPORTS/<module path>. After a successful
-main compilation, pass --reports REPORTS --started MARKER and both pinned jars.
+After a successful main compilation, put each module's report in
+REPORTS/<module path> (tandoor_stability_native.py does) and pass --reports REPORTS --started MARKER and both pinned jars.
 No Gradle project, task, or daemon is loaded.
 """
 import argparse

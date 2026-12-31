@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -92,7 +92,6 @@ jobs:
             scripts.ci.test_tandoor_stability_dump scripts.ci.test_tandoor_stability_dump_export \
             scripts.ci.test_tandoor_stability_artifacts scripts.ci.test_tandoor_stability_workflow \
             scripts.ci.test_tandoor_debug_delivery scripts.ci.test_tandoor_stability_classes \
-            scripts.ci.test_tandoor_stability_reuse \
             scripts.ci.test_tandoor_services_mode scripts.ci.test_tandoor_debug_gate
           wait "$sdk" || { cat "$RUNNER_TEMP/sdk.log"; exit 1; }
 
@@ -146,7 +145,7 @@ jobs:
           env -i PATH="$GITHUB_WORKSPACE/tandoor/engine/target/release:$PATH" \
             HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP/tmp" JAVA_HOME="$JAVA_HOME" ANDROID_HOME="$ANDROID_HOME" \
             JAVA_TOOL_OPTIONS="-Duser.home=$RUNNER_TEMP/home -Djava.io.tmpdir=$RUNNER_TEMP/tmp" \
-            TANDOOR_CMDLINE_TOOLS=24.0 TANDOOR_THREADS=4 TANDOOR_HEAP=6g \
+            TANDOOR_CMDLINE_TOOLS=24.0 \
             TANDOOR_STRICT_IMPORT="${TANDOOR_STRICT_IMPORT-}" \
             python3 -B -m scripts.ci.tandoor_stability_native --sha "$GITHUB_SHA" --jars "$RUNNER_TEMP/jars" \
               --services-root "$RUNNER_TEMP/debug-services" --output "$RUNNER_TEMP/stability-output" \
@@ -271,7 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests
-        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py scripts/ci/test_tandoor_outputs.py scripts/ci/test_tandoor_outputs_workflow.py scripts/ci/test_ios_on_linux.py
+        run: python3 -m unittest relay/test_relay.py scripts/ci/test_dependency_gate.py scripts/ci/test_watch_ios_job.py scripts/ci/test_build_runner.py scripts/ci/test_tandoor_checks.py scripts/ci/test_tandoor_release.py scripts/ci/test_already_tested.py scripts/ci/test_apksim_device_tests.py scripts/ci/test_copilot_review.py scripts/ci/test_protected_files.py scripts/ci/test_startup_inputs.py scripts/ci/test_startup_perf.py scripts/ci/test_tandoor_version.py scripts/ci/test_tandoor_publish.py scripts/ci/test_run_journeys_on_device.py scripts/ci/test_tandoor_previews.py scripts/ci/test_tandoor_local.py scripts/ci/test_dependency_lock.py scripts/ci/test_closed_pr_caches.py scripts/ci/test_tandoor_outputs.py scripts/ci/test_tandoor_outputs_workflow.py scripts/ci/test_tandoor_outputs_lint.py scripts/ci/test_ios_on_linux.py
       - name: Build the relay image
         run: docker build --tag homesafe-relay relay
       - name: Import the relay against its installed packages
@@ -387,7 +386,7 @@ jobs:
     env:
       # The release tandoor-native.yml pins (scripts/ci/test_apksim_device_tests.py checks they agree).
       APKSIM_IMAGE: ghcr.io/aglose/apksim:0.104.0
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
       EVENT_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       SDK_PACKAGES: platforms;android-37.0 platforms;android-36 build-tools;36.0.0 cmdline-tools;24.0 platform-tools ndk;28.2.13676358
     steps:
@@ -959,7 +958,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
     # Only for GOOGLE_SERVICES_JSON, which exists nowhere else. A runner receives only the secrets
     # its job names, so the upload key and Play account never reach this one. A test checks that.
     environment: play-internal
@@ -1048,7 +1047,7 @@ jobs:
       - name: Prepare the Android SDK
         if: env.STILL_NEWEST == 'true'
         run: python3 -I release/tandoor/engine/tests/install_sdk.py 'platforms;android-37.0' 'platforms;android-36' 'build-tools;36.0.0' 'cmdline-tools;24.0'
-      - name: Build with a temporary key and remove its signature
+      - name: Build the bundle without a key
         if: env.STILL_NEWEST == 'true'
         id: build
         env:
@@ -1096,7 +1095,7 @@ jobs:
       actions: read
       pull-requests: read
     env:
-      ENGINE_SHA: 2532fdba519fe3df3a5853687b14a879b9112519
+      ENGINE_SHA: 514e75da176bcbacba321fca89e227b8b9b2eb70
       ARTIFACT_ID: ${{ needs.publish-internal.outputs.artifact }}
       BUNDLE_SHA256: ${{ needs.publish-internal.outputs.bundle }}
       REPORTS_SHA256: ${{ needs.publish-internal.outputs.reports }}

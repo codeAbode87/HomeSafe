@@ -6,6 +6,7 @@ locked Android lint run, so it needs no Gradle handoff script or saved setup.
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,35 @@ MODULES = frozenset("""
     androidApp app home finance weather fitness atlas packages charging car3d
     kit shared icons core-data core-model resources database
 """.split())
+
+# Tandoor finds a result of main only for the same arguments, and keeps one only if lint asked nothing of the network
+# (docs/ci-compiled-outputs.md).
+OFFLINE = ["tandoor", "lint", ":androidApp", "--variant", "debug", "--once", "--locked", "--offline", "--json"]
+
+
+class Missing(Exception):
+    """Libraries that --offline did not find on this machine."""
+
+
+def offline(root, env=None):
+    result = subprocess.run(OFFLINE, cwd=root, env=env, stdout=subprocess.PIPE)
+    if result.returncode:
+        missing = re.findall(rb"[\w.:@#-]+: (\S+) is not on this machine", result.stdout)
+        if missing:
+            raise Missing(" ".join(sorted({name.decode() for name in missing})))
+        raise subprocess.CalledProcessError(result.returncode, OFFLINE)
+    return json.loads(result.stdout)
+
+
+def online(root, env=None):
+    """This fetches libraries and analyzes everything. Tandoor keeps none of its results."""
+    command = [argument for argument in OFFLINE if argument != "--offline"]
+    return json.loads(subprocess.run(command, cwd=root, env=env, stdout=subprocess.PIPE, check=True).stdout)
+
+
+def unkept(result):
+    """Why Tandoor keeps a module's result to itself. It names libraries and variables, nothing of the app."""
+    return sorted({text.split("because ", 1)[1] for text in result.get("warnings", ()) if "lint runs each time, because " in text})
 
 
 def collect(root, result):
@@ -96,15 +126,24 @@ def gate(root):
         "tandoor.lock", "androidApp/lint-baseline.xml", "config/greenlight/baseline.txt",
     )]
     before = [p.read_bytes() for p in protected]
-    lint = subprocess.run(
-        ["tandoor", "lint", ":androidApp", "--variant", "debug", "--once", "--locked", "--json"],
-        cwd=root, stdout=subprocess.PIPE, check=True,
-    )
-    merged = collect(root, json.loads(lint.stdout))
+    try:
+        result = offline(root)
+    except Missing as error:
+        print(f"Lint again with the network, to fetch {error}", flush=True)
+        result = online(root)
+    merged = collect(root, result)
+    reused = result["reused"]
+    if type(reused) is not int or not 0 <= reused <= len(MODULES):
+        raise ValueError("Unexpected number of reused lint results")
+    # Releases rely on this run, so it must not take a result from anywhere.
+    if reused and os.environ.get("GITHUB_REF") == "refs/heads/main":
+        raise ValueError("Lint on main reused results")
     if before != [p.read_bytes() for p in protected]:
         raise ValueError("Lint changed the lock or a baseline")
     gate_report(root, merged)
-    print(f"Greenlight accepted {len(MODULES)} Tandoor lint reports ({len(merged)} findings)")
+    for note in unkept(result):
+        print("Lint can't be reused, because " + note)
+    print(f"Greenlight accepted {len(MODULES)} Tandoor lint reports ({len(merged)} findings, {reused} reports reused from main)")
 
 
 if __name__ == "__main__":

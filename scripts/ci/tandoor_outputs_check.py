@@ -6,7 +6,7 @@
         [--apk FILE]       keep the clean benchmarkRelease APK, for main to save as the cold launch comparison's base
 
 Run it from the checkout (.github/workflows/tandoor-outputs.yml). --output receives this build's own entries, for main to
-save. For the debug family it also receives the Compose stability reports of the same commit (tandoor_stability_reuse.py).
+save. For the debug family that includes the modules compiled with the stability analyzer, and its reports.
 Every build has its own clone and an empty store, downloads included, as each CI job does. It holds no credentials, so a
 failed build may show its errors.
 """
@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -25,20 +26,22 @@ import time
 from scripts.ci import tandoor_device_apks as device
 from scripts.ci import tandoor_outputs as outputs
 from scripts.ci import tandoor_previews as previews
+from scripts.ci import tandoor_stability_classes
 from scripts.ci import tandoor_stability_native as stability
-from scripts.ci import tandoor_stability_reuse as reuse
 from scripts.ci import tandoor_startup as startup
 from scripts.ci import tandoor_startup_build as benchmark
 from scripts.ci.tandoor_startup_inputs import fingerprint
 
-RESTORED = "restored from the action cache"
+RESTORED = stability.RESTORED
 # Every other module compiles against this one, so an edit in it is a demanding case.
 EDITED = "shared/src/commonMain/kotlin"
 ADDED = "private fun outputsCheckEdit(value: Int): Int = value * 31"
-# For the stability reports the edit is in a module that only :app uses, and it is something the analyzer reports.
+# For the stability analyzer there are two edits. One adds something it reports, in a module that only :app uses. The other
+# changes a method body in :shared. Its report and all others that build on it must then be the same with and without reuse.
 ANALYZED = "features/finance"
 COMPOSABLE = """@androidx.compose.runtime.Composable
 internal fun OutputsCheckEdit(values: MutableList<Int>): Int = values.size"""
+FUNCTION = re.compile(r"(?m)^ *(?:(?:private|internal|public|override|suspend) )*fun [^=\n]*\{$")
 
 
 # R8's log of why it kept each resource. When several references keep one, its threads decide which is named, so two
@@ -91,7 +94,6 @@ def environment(work, store, engine):
         (work / name).mkdir()
         env[key] = str(work / name)
     env.update(TANDOOR_STORE=str(store), TANDOOR_CACHE="on", TANDOOR_STRICT_IMPORT="1", TANDOOR_CMDLINE_TOOLS="24.0",
-               TANDOOR_THREADS="4", TANDOOR_HEAP="6g",
                JAVA_TOOL_OPTIONS=f'-Duser.home="{work / "home"}" -Djava.io.tmpdir="{work / "tmp"}"')
     return env
 
@@ -104,7 +106,7 @@ def build_debug(source, sha, work, store, engine, everything, whole):
     report = tandoor(project, env, "build", ":androidApp")
     seconds = time.monotonic() - started
     apks = {"androidApp": sha256(device.apk(project, report, "apk", "androidApp"))}
-    classes = reuse.fingerprints(project)
+    classes = tandoor_stability_classes.fingerprints(project)
     if everything:
         modules = device.suites(project, (project / "tandoor.lock").read_text())
         reports = tandoor(project, env, "device-test", *(":" + name for name in modules), "--assemble-only")
@@ -144,18 +146,30 @@ def build_benchmark(source, sha, work, store, engine, everything, whole):
 BUILD = {"debug": build_debug, "benchmarkRelease": build_benchmark}
 
 
-def edit(source, sha, project, folder=EDITED, added=ADDED):
-    """A commit that adds one function to a file of this folder."""
+def edit(source, sha, project, folder=EDITED, added=ADDED, body=False):
+    """A commit that adds one function to a file of this folder, and with `body` a line inside an existing one in :shared."""
     clone(source, sha, project)
     file = min((project / folder).rglob("*.kt"))
     with file.open("a") as out:
         out.write(f"\n{added}\n")
+    if body:
+        for file in sorted((project / EDITED).rglob("*.kt")):
+            text = file.read_text()
+            # Callers compile what an inline function holds, and a contract must come first.
+            if (found := FUNCTION.search(text)) and not re.search(r"\binline\b|\bcontract\b", text):
+                file.write_text(f'{text[:found.end()]}\n        println("outputs check"){text[found.end():]}')
+                break
+        else:
+            raise ValueError("no function to edit in :shared")
     git(project, "commit", "--quiet", "--all", "--message", "edit")
     return git(project, "rev-parse", "HEAD")
 
 
-def analyze(source, sha, engine, start, saved=None):
-    """Seconds, class files, reports and analyzed modules of a build with the stability analyzer that starts from `start`."""
+def analyze(source, sha, engine, start, new=None):
+    """Seconds, class files, reports and analyzed modules of a build with the stability analyzer that starts from `start`.
+
+    `new` receives the entries it adds to those.
+    """
     with TemporaryDirectory(prefix="outputs-") as scratch:
         work = Path(scratch).resolve()
         store = work / "store"
@@ -166,60 +180,60 @@ def analyze(source, sha, engine, start, saved=None):
         compiler = stability.artifact(work, "compose-stability-compiler")
         started = time.monotonic()
         (work / "analysis").mkdir()
-        made = stability.analyze(work / "analysis", sha, env, compiler, root=source, saved=saved)
+        made = stability.analyze(work / "analysis", sha, env, compiler, root=source)
         seconds = time.monotonic() - started
-        reports = {module: (made.reports / module / "stability-info.json").read_bytes() for module in stability.gate.MODULES}
-        return seconds, reuse.fingerprints(made.checkout), reports, made
+        reports = {module: (made.reports / module / stability.REPORT).read_bytes() for module in stability.gate.MODULES}
+        if new is not None:
+            outputs.transfer(store / "actions", new, without=start)
+        return seconds, tandoor_stability_classes.fingerprints(made.checkout), reports, made.analyzed
 
 
-def save_reports(source, sha, engine, output, classes, earlier, full, say):
-    """Put the analyzer's reports of this commit beside its outputs. Returns what to say about them.
+def kept_reports(actions):
+    """The SHA-256 of every stability report that a restored module would bring."""
+    return sorted(file[2] for kind, _, files, _ in outputs.results(actions).values() if kind == "kotlin"
+                  for file in files if file[0].endswith(f"{stability.FOLDER}/{stability.REPORT}"))
 
-    They are only for builds with the same class files, so the analyzer must have left those of the clean build alone.
+
+def add_analyzer(source, sha, engine, output, classes, full, say):
+    """Compile the 11 modules once more with the stability analyzer, and add the results to this commit's outputs.
+
+    The gate compares its classes with those of a build without the analyzer, so results that differ there aren't saved.
     """
-    def write(target, reports, compiled):
-        with TemporaryDirectory(prefix="reports-") as scratch:
-            for module, data in reports.items():
-                path = Path(scratch) / module / "stability-info.json"
-                path.parent.mkdir(parents=True)
-                path.write_bytes(data)
-            reuse.record(target, source, compiled, Path(scratch))
+    def row(name, seconds, analyzed):
+        say(f"| {name} | {seconds:.0f} | {len(analyzed)} of {len(modules)} modules analyzed |")
 
-    def row(name, seconds, made):
-        say(f"| {name} | {seconds:.0f} | {len(made.modules)} of {len(reports)} modules analyzed |")
-
-    seconds, compiled, reports, made = analyze(source, sha, engine, output)
-    row("With the stability analyzer, from the clean build's outputs", seconds, made)
-    if compiled != classes:
-        changed = ", ".join(sorted(name for name in classes if compiled.get(name) != classes[name]))
-        print(f"::warning::The stability analyzer changed classes of {changed}, so its reports aren't saved", flush=True)
-        return "No stability reports are saved: the analyzer changed classes."
-    try:
-        sources, before, saved = reuse.load(earlier / reuse.FOLDER)
-    except (AttributeError, TypeError, ValueError):
-        sources, before, saved = {}, {}, {}
-    now, uses = reuse.sources(source), reuse.models(source)
-    same = [module for module in saved if sources[module] == now[module]
-            and all(before.get(used) == compiled[used] for used in reuse.closure(uses, module))]
-    if wrong := [module for module in same if saved[module] != reports[module]]:
-        raise Mismatch("saved stability reports differ from a clean build's: " + ", ".join(wrong))
-    target = output / reuse.FOLDER
-    write(target, reports, compiled)
-    if full:
-        with TemporaryDirectory(prefix="outputs-edit-") as scratch:
+    modules = stability.gate.MODULES
+    with TemporaryDirectory(prefix="outputs-analyzer-") as scratch:
+        new = Path(scratch).resolve() / "actions"
+        seconds, compiled, reports, analyzed = analyze(source, sha, engine, output, new)
+        row("With the stability analyzer, from the clean build's outputs", seconds, analyzed)
+        if analyzed != modules:
+            raise ValueError("the clean build's outputs already had analyzed modules")
+        if compiled != classes:
+            changed = ", ".join(sorted(name for name in classes.keys() | compiled.keys() if compiled.get(name) != classes.get(name)))
+            print(f"::warning::The stability analyzer changed classes of {changed}, so its results aren't saved", flush=True)
+            return "Nothing compiled with the stability analyzer is saved: it changed classes."
+        if kept_reports(new) != sorted(hashlib.sha256(data).hexdigest() for data in reports.values()):
+            raise ValueError("Tandoor didn't keep every module compiled with the stability analyzer")
+        if full:
             tree = Path(scratch).resolve() / "app"
-            commit = edit(source, sha, tree, ANALYZED + "/src/commonMain/kotlin", COMPOSABLE)
-            seconds, whole, expected, made = analyze(tree, commit, engine, output)
-            row(f"One edit in {ANALYZED}, with the analyzer", seconds, made)
-            seconds, part, found, made = analyze(tree, commit, engine, output, target)
-            row("The same edit, with the saved reports", seconds, made)
-        if made.modules != ("app", ANALYZED):
-            raise ValueError("unexpected modules were analyzed: " + ", ".join(made.modules))
-        if (whole, expected) != (part, found):
-            raise Mismatch("stability reports made with the saved ones differ from those of a full analysis")
-        if found[ANALYZED] == reports[ANALYZED]:
-            raise ValueError("the edit is not in its report, so nothing was compared")
-    return f"{len(reports)} stability reports, {len(same)} of them already saved by an earlier build of main, with identical contents."
+            commit = edit(source, sha, tree, ANALYZED + "/src/commonMain/kotlin", COMPOSABLE, body=True)
+            name = f"A new composable in {ANALYZED} and another body in :shared, with the analyzer"
+            seconds, whole, expected, analyzed = analyze(tree, commit, engine, output)
+            row(name, seconds, analyzed)
+            if analyzed != modules:
+                raise ValueError("the comparison didn't analyze everything")
+        outputs.merge(new, output, outputs.LIMIT)
+        if full:
+            seconds, part, found, analyzed = analyze(tree, commit, engine, output)
+            row("The same edits, from those outputs", seconds, analyzed)
+            if not {"app", "shared", ANALYZED} <= set(analyzed) or len(analyzed) == len(modules):
+                raise ValueError("unexpected modules were analyzed: " + ", ".join(analyzed))
+            if (whole, expected) != (part, found):
+                raise Mismatch("restored stability reports or classes differ from those of a full analysis")
+            if found[ANALYZED] == reports[ANALYZED] or part["shared"] == compiled["shared"]:
+                raise ValueError("an edit doesn't show, so nothing was compared")
+    return f"{len(reports)} modules were also compiled with the stability analyzer, to the same classes. Their reports are saved too."
 
 
 def contents(actions, result):
@@ -312,16 +326,14 @@ def check(family, source, engine, sha, output, restored=None, full=False, apk=No
 
     say(f"### Tandoor outputs, {family}\n\n| Build of the app | Seconds | Steps restored |\n|---|---:|---:|")
     clean = run("Clean", source, sha, keep=output, everything=True, take=apk)
-    count, size = len(list(outputs.entries(output))), sum((output / n).stat().st_size for n in outputs.entries(output))
-    if not count:
+    if not any(outputs.entries(output)):
         raise ValueError("the clean build left no outputs")
-    notes = []
+    notes = [add_analyzer(source, sha, engine, output, clean.classes, full, say)] if family == "debug" else []
+    count, size = len(list(outputs.entries(output))), sum((output / n).stat().st_size for n in outputs.entries(output))
     has_saved = restored is not None and any(outputs.entries(restored))
     if has_saved:
         both, mine = compare(output, restored)
         notes.append(f"{both} of {mine} results were already saved by an earlier build of main, with identical files.")
-    if family == "debug":
-        notes.append(save_reports(source, sha, engine, output, clean.classes, restored, full, say))
     if full:
         start = restored if has_saved else output
         # From the whole checkout: what the clean benchmark build deleted first must not matter to the APK.
@@ -347,7 +359,7 @@ def check(family, source, engine, sha, output, restored=None, full=False, apk=No
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--family", choices=outputs.FAMILIES, required=True)
+    parser.add_argument("--family", choices=BUILD, required=True)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--output", type=Path, required=True)

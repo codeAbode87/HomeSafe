@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import unittest
 
-from scripts.ci import tandoor_stability_reuse, tandoor_startup_key
+from scripts.ci import tandoor_startup_key
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +14,9 @@ RESTORING = {("ui-previews.yml", "previews"), ("clip-tests.yml", "clips"), ("and
              ("ci.yml", "gradle"), ("ci.yml", "startup-perf"), ("tandoor-native.yml", "native"), ("tandoor-native.yml", "checks"),
              ("android-cli-journeys.yml", "build")}
 SEED = ("tandoor-outputs.yml", "outputs")
+# Lint has a job of its own there, because its results hold only for the folders of the job that looks for them.
+LINT, GATE = ("tandoor-outputs.yml", "lint"), ("tandoor-native.yml", "checks")
+SEEDS = {SEED, LINT}
 # What only a job that builds, signs, rehearses or publishes a release contains.
 RELEASE = re.compile(r"tandoor_release\.py|ANDROID_KEY|PLAY_SERVICE_ACCOUNT|upload-google-play|environment:|gh release"
                      r"|scripts\.ci\.tandoor_preview\b|tandoor_preview\.py")
@@ -49,9 +52,9 @@ class Trust(unittest.TestCase):
 
     def test_only_reviewed_jobs_restore(self):
         using = {job for job, text in JOBS.items() if USE in text}
-        self.assertLessEqual(using, RESTORING | {SEED})
-        self.assertIn(SEED, using)
-        for job in using - {SEED}:
+        self.assertLessEqual(using, RESTORING | SEEDS)
+        self.assertLessEqual(SEEDS, using)
+        for job in using - SEEDS:
             steps = [step for step in re.split(r"\n      - ", JOBS[job]) if USE in step]
             self.assertEqual(len(steps), 1, job)
             self.assertIn("mode: restore,", steps[0], job)
@@ -94,12 +97,15 @@ class Seeding(unittest.TestCase):
     def test_every_family_is_made_on_main_without_secrets(self):
         job = JOBS[SEED]
         for family in {match for text in JOBS.values() for match in re.findall(r"mode: restore, family: (\w+)", text)}:
-            self.assertIn(f"- family: {family}\n", job)
+            if family == "lint":
+                self.assertIn("mode: save, family: lint, engine: 'tandoor' }", JOBS[LINT])
+            else:
+                self.assertIn(f"- family: {family}\n", job)
         self.assertNotIn("secrets.", self.TEXT)
         self.assertIn("  push:\n    branches: [main]\n", self.TEXT)
         self.assertIn("  schedule:\n", self.TEXT)
         self.assertEqual(self.TEXT.count(": write"), 2)
-        self.assertNotIn(": write", job)
+        self.assertNotIn(": write", job + JOBS[LINT])
 
     def test_saves_last_and_only_after_the_comparison(self):
         steps = re.split(r"\n      - ", JOBS[SEED])
@@ -114,8 +120,48 @@ class Seeding(unittest.TestCase):
 
     def test_a_failure_on_main_drops_everything_saved(self):
         job = JOBS["tandoor-outputs.yml", "distrust"]
+        self.assertIn("needs: [outputs, lint]\n", job)
         self.assertIn("if: failure() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", job)
         self.assertIn("output_caches.py --all\n", job)
+
+
+class Lint(unittest.TestCase):
+    """Tandoor finds a lint result only where the folders, tools and variables are those it was made with."""
+    SEED, USER = JOBS[LINT], JOBS[GATE]
+
+    def test_both_jobs_have_the_same_setup(self):
+        for name, pattern in {
+            "runner": r"\n    runs-on: (.+)", "variables of the job": r"\n    env:\n((?:      .+\n)+)",
+            "JDK": r"(distribution: .+\n +java-version: .+)", "SDK": r"(python3 tests/install_sdk\.py .+)",
+            "checkouts": r"\n +path: (app|tandoor)\n", "engine": r"\n +(?:ref: |test .* = )(\w{40})\n",
+            "store": r'echo "(TANDOOR_STORE=\S+)" >> "\$GITHUB_ENV"', "downloads": r"(key: homesafe-tandoor-files\S.+)",
+            "download folder": r"path: (.*tandoor-store.*)", "verified": r"(python3 -B scripts/ci/tandoor_downloads\.py .+)",
+        }.items():
+            seed, user = ({*re.findall(pattern, job)} for job in (self.SEED, self.USER))
+            self.assertTrue(seed, name)
+            self.assertEqual(seed, user, name)
+
+    def test_nothing_else_in_the_key_is_set(self):
+        for job in (self.SEED, self.USER):
+            self.assertNotRegex(job, r"\b(JAVA_TOOL_OPTIONS|JAVA_OPTS|LINT_OPTS|GRADLE_USER_HOME|ANDROID_HOME|HOME|TZ|LANG|LC_\w+|USER|LOGNAME)[=:]")
+            self.assertNotIn("container:", job)
+
+    def test_the_seed_starts_from_nothing_and_the_gate_from_what_it_saved(self):
+        steps = re.split(r"\n      - ", self.SEED)
+        verify, save = [step for step in steps if USE in step]
+        self.assertIn("with: { mode: verify, family: lint, engine: 'tandoor' }", verify)
+        self.assertNotIn("store:", self.SEED)
+        self.assertIs(save, steps[-1])
+        self.assertIn("if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'\n", save)
+        self.assertIn("scripts.ci.tandoor_outputs_lint", steps[-2])
+        self.assertNotIn("continue-on-error", self.SEED)
+        self.assertNotIn("secrets.", self.SEED)
+        restore = "mode: restore, family: lint, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }"
+        self.assertIn(restore, self.USER)
+        self.assertLess(self.USER.index(restore), self.USER.index("scripts/ci/tandoor_greenlight.py"))
+
+    def test_only_this_gate_looks_for_lint_results(self):
+        self.assertEqual({job for job, text in JOBS.items() if "mode: restore, family: lint" in text}, {GATE})
 
 
 class Base(unittest.TestCase):
@@ -158,9 +204,10 @@ class Base(unittest.TestCase):
             return found
         for name in (*tandoor_startup_key.BUILDER, "tandoor_startup_key.py", "startup-build.sh"):
             self.assertTrue(starts("scripts/ci/" + name), name)
-        for name in tandoor_stability_reuse.SHARED:
-            self.assertTrue(starts(name), name)
-        for name in ("tandoor.version", "tandoor.lock", "shared/src/commonMain/kotlin/A.kt", ".github/workflows/tandoor-outputs.yml"):
+        # The second line is what the modules with the stability analyzer are made with.
+        for name in ("tandoor.version", "tandoor.lock", "shared/src/commonMain/kotlin/A.kt", ".github/workflows/tandoor-outputs.yml",
+                     "tandoor.xdl", "compose_stability_config.conf", "scripts/ci/tandoor_stability_native.py",
+                     "scripts/ci/tandoor_greenlight.py", "scripts/ci/tandoor_outputs_lint.py", "androidApp/lint-baseline.xml"):
             self.assertTrue(starts(name), name)
         self.assertFalse(starts("docs/a.md"))
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n", text)
