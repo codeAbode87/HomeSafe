@@ -284,7 +284,9 @@ much for Docker's virtual machine when that has less: it kills some of them, and
 #### The five XCUITests on Linux (manual only)
 
 Dispatch **iOS on Linux** with **xcuitest** checked and **runner** set to a trusted
-apksim-ios-lab ref with `--xcuitest` support (aglose/apksim-ios-lab#28). The Mac uses `build-for-testing` once and sends the same
+apksim-ios-lab ref that supports both `--xcuitest` and keyboard focus for Compose text views
+([runner PR #30](https://github.com/aglose/apksim-ios-lab/pull/30)).
+The Mac uses `build-for-testing` once and sends the same
 `HomeSafe.app` as for the journeys, plus the executable and Info.plist from our `iosAppUITests.xctest`.
 The Xcode runner and its frameworks stay on the Mac. This adds a step to the dispatch. It neither files
 issues nor changes the required simulator tests.
