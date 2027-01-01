@@ -196,7 +196,7 @@
       "id": "modal:GitHubScreen.GitHubAlertsSheet",
       "kind": "modal",
       "label": "ModalBottomSheet",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:548"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:564"
     },
     {
       "id": "modal:MomentCarTagging.TagCarDialog",
@@ -952,7 +952,7 @@
       "id": "screen:GitHubScreen",
       "kind": "screen",
       "label": "GitHubScreen",
-      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:235"
+      "source": "features/home/src/commonMain/kotlin/com/meticulouscreations/homesafe/github/GitHubScreen.kt:239"
     },
     {
       "id": "screen:GlossaryScreen",
