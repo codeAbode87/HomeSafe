@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import plistlib
 import re
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -60,11 +61,39 @@ class OutcomeTest(unittest.TestCase):
 
 
 class RunTest(unittest.TestCase):
+    def test_runner_output_cannot_split_a_test_result(self):
+        # Docker can write stderr between a TeamCity message and its newline, or inside the message.
+        start = lines("testSuiteStarted name='a.Test'", "testStarted name='passes'", "testFinished name='passes' duration='0'")
+        end = lines("testStarted name='fails'", "testFailed name='fails' message='wrong'", "testFinished name='fails'")
+        first, last = end.split("wrong")
+        diagnostic = "[apksim] exit 0: the app's main returned\n"
+        emit = """
+import os, sys
+for fd, text in zip((1, 2, 1, 2, 1), sys.argv[1:]):
+    os.write(fd, text.encode())
+"""
+        command = [sys.executable, "-c", emit, start[:-1], diagnostic, "\n" + first, "[app] log message\n", "wrong" + last]
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(script, "container", return_value=command):
+            log = Path(out) / "tests-0.log"
+            results, status = script.run_part("image", Path("Tests.app"), ["a.Test"], log, 10)
+            self.assertEqual(status, 0)
+            self.assertEqual(results, {"a.Test.passes": "passed", "a.Test.fails": "wrong"})
+            self.assertEqual(log.read_text(), start + end)
+            self.assertIn(diagnostic, log.with_suffix(".stderr.log").read_text())
+
     def run_with(self, part, listing=LIST, status=0):
         with tempfile.TemporaryDirectory() as out, \
                 mock.patch.object(script.subprocess, "run", return_value=mock.Mock(stdout=listing, returncode=status)), \
                 mock.patch.object(script, "run_part", side_effect=part):
             return script.run_tests("image", Path("Tests.app"), Path(out), 1, 1)
+
+    def test_a_diagnostic_cannot_add_tests_to_the_listing(self):
+        command = [sys.executable, "-c", "import sys; print('a.Test.'); print('  one', flush=True); print('  diagnostic', file=sys.stderr)"]
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(script, "container", return_value=command), \
+                mock.patch.object(script, "run_part", return_value=({"a.Test.one": "passed"}, 0)):
+            results, problems = script.run_tests("image", Path("Tests.app"), Path(out), 1, 1)
+            self.assertEqual((results, problems), ({"a.Test.one": "passed"}, []))
+            self.assertEqual((Path(out) / "list.stderr.log").read_text(), "  diagnostic\n")
 
     def test_a_test_that_never_ran_is_not_a_pass(self):
         results, problems = self.run_with(lambda *_: ({"a.FirstTest.one": "passed"}, 0))
