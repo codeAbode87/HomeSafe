@@ -41,7 +41,7 @@ internal fun Question.awaitingReply(viewerLogin: String?): Post? {
 
 /** A tap can request any outstanding reply. Automatic drafts are only for direct questions. */
 internal fun Question.draftTarget(viewerLogin: String?, manual: Boolean = false): Post? {
-    if (viewerLogin == null) return null
+    if (contributors || viewerLogin == null) return null
     val post = awaitingReply(viewerLogin) ?: return null
     if (manual) return post
     if (post.author == null || (post.id == id && kind != "Discussion")) return null
@@ -69,6 +69,7 @@ private fun asksViewer(body: String, viewer: String): Boolean {
 
 /** The draft for this thread as it stands: one written before a newer post came is out of date. */
 internal fun Map<String, ReplyDraft>.draftFor(question: Question, viewerLogin: String?): ReplyDraft? {
+    if (question.contributors) return null
     val post = question.awaitingReply(viewerLogin) ?: return null
     return this[question.id]?.takeIf { it.postId == post.id }
 }
@@ -98,6 +99,7 @@ internal class GitHubDrafter(private val github: GitHub, api: AnthropicApi) {
         manual: Boolean = false,
         kept: (Post) -> ReplyDraft? = { null },
     ): ReplyDraft? {
+        if (question.contributors) return null
         val thread = github.thread(question.number, question.kind)
         val post = thread.draftTarget(inbox.viewer.login, manual) ?: return null
         kept(post)?.let { return it }
@@ -139,7 +141,8 @@ internal fun replyIn(message: JsonObject): String? {
 
 internal fun draftRequest(thread: Question, post: Post, inbox: Inbox, related: String, news: String): String {
     val viewer = inbox.viewer.login
-    val voice = inbox.questions
+    // Private conversations never go to the drafting service, even as writing samples.
+    val voice = inbox.publicQuestions
         .flatMap { question -> question.posts.filter { it.id != question.id && it.author?.login == viewer && it.bodyText.isNotBlank() } }
         .sortedByDescending { it.createdAt }
         .take(VOICE_SAMPLES)

@@ -59,7 +59,11 @@ class GitHubActivity : ComponentActivity() {
                 val github = GitHub(client, token)
                 val number = intent.getIntExtra(NUMBER, 0)
                 if (number > 0) {
-                    val question = github.thread(number, checkNotNull(intent.getStringExtra(KIND)))
+                    val question = github.thread(
+                        number,
+                        checkNotNull(intent.getStringExtra(KIND)),
+                        intent.getBooleanExtra(CONTRIBUTORS_EXTRA, false),
+                    )
                     state = state.copy(thread = question, viewerLogin = store.viewer ?: state.viewerLogin)
                     startDrafting(listOf(question))
                 } else {
@@ -105,7 +109,8 @@ class GitHubActivity : ComponentActivity() {
             startActivity(
                 Intent(this@GitHubActivity, GitHubActivity::class.java)
                     .putExtra(NUMBER, question.number)
-                    .putExtra(KIND, question.kind),
+                    .putExtra(KIND, question.kind)
+                    .putExtra(CONTRIBUTORS_EXTRA, question.contributors),
             )
         }
 

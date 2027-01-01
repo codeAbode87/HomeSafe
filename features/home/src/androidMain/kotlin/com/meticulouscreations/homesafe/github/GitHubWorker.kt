@@ -22,6 +22,7 @@ import com.meticulouscreations.homesafe.ui.notification.NotificationGlyph
 import com.meticulouscreations.homesafe.ui.notification.drawableRes
 import homesafe.shared.generated.resources.Res
 import homesafe.shared.generated.resources.github_channel
+import homesafe.shared.generated.resources.github_contributor_notice
 import homesafe.shared.generated.resources.github_draft_notice
 import homesafe.shared.generated.resources.github_expired
 import homesafe.shared.generated.resources.github_interval
@@ -45,6 +46,7 @@ private const val MAX_DRAFTED = 3
 internal const val CHANNEL = "github_apksim"
 internal const val NUMBER = "number"
 internal const val KIND = "kind"
+internal const val CONTRIBUTORS_EXTRA = "contributors"
 
 internal fun gitHubClient() = HttpClient(OkHttp) {
     followRedirects = false
@@ -141,7 +143,11 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private suspend fun title(question: Question, post: Post) = getString(Res.string.github_notice, question.number, checkNotNull(post.author).login)
+    private suspend fun title(question: Question, post: Post) = getString(
+        if (question.contributors) Res.string.github_contributor_notice else Res.string.github_notice,
+        question.number,
+        checkNotNull(post.author).login,
+    )
 
     /** Puts Claude's draft in the alert already showing for [question], unless it has been opened or swiped away since. */
     private suspend fun addDraft(question: Question, post: Post, inbox: Inbox) {
@@ -155,14 +161,11 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         } catch (_: Exception) {
             null
         } ?: return
-        if (manager.activeNotifications.none { it.tag == CHANNEL && it.id == noticeId(question) }) return
+        if (manager.activeNotifications.none { it.tag == CHANNEL && it.id == question.noticeId }) return
         show(title(question, post), getString(Res.string.github_draft_notice, question.title, draft.text), question, update = true)
     }
 
     private fun canNotify() = !NotificationMuteStore.isMuted(applicationContext) && manager.areNotificationsEnabled()
-
-    // Discussions are numbered apart from issues and pull requests, so #5 can exist as both.
-    private fun noticeId(question: Question) = question.number * 2 + if (question.kind == "Discussion") 1 else 0
 
     private suspend fun show(title: String, body: String, question: Question? = null, update: Boolean = false) {
         if (isStopped || !store.enabled) return
@@ -172,9 +175,10 @@ class GitHubWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (question != null) {
                 putExtra(NUMBER, question.number)
                 putExtra(KIND, question.kind)
+                putExtra(CONTRIBUTORS_EXTRA, question.contributors)
             }
         }
-        val id = question?.let(::noticeId) ?: 0
+        val id = question?.noticeId ?: 0
         val tap = PendingIntent.getActivity(applicationContext, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val notice = Notification.Builder(applicationContext, CHANNEL)
             .setSmallIcon(NotificationGlyph.GITHUB.drawableRes)
