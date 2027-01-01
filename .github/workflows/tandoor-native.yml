@@ -128,7 +128,7 @@ jobs:
       # `lint` in tandoor-outputs.yml have the same folders, tools and variables. A test compares the two.
       - uses: ./app/.github/actions/tandoor-outputs
         with: { mode: restore, family: lint, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: downloads
         with:
           path: ${{ runner.temp }}/tandoor-store/files
@@ -230,7 +230,7 @@ jobs:
         working-directory: app
         run: python3 -B scripts/ci/tandoor_device_apks.py
 
-      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/tandoor-store/files
@@ -318,7 +318,7 @@ jobs:
       # does nothing on main: see docs/ci-compiled-outputs.md.
       - uses: ./app/.github/actions/tandoor-outputs
         with: { mode: restore, family: debug, engine: 'tandoor', store: '${{ runner.temp }}/tandoor-store' }
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: downloads
         with:
           path: ${{ runner.temp }}/tandoor-store/files
