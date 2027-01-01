@@ -111,20 +111,23 @@ def outcomes(output: str) -> dict[str, str]:
 
 def run_part(image: str, app: Path, names: list[str], log: Path, seconds: int) -> tuple[dict[str, str], int]:
     arguments = ["--ktest_logger=TEAMCITY", "--ktest_gradle_filter=" + ",".join(f"{name}.*" for name in names)]
-    with log.open("wb") as f:
+    # Docker forwards the two streams independently. A diagnostic mixed into stdout can split
+    # a TeamCity event, losing either a failure or the notification that a test finished.
+    with log.open("wb") as f, log.with_suffix(".stderr.log").open("wb") as diagnostics:
         status = subprocess.run(container(log.stem, image, app, "--no-network", "--timeout", str(seconds), arguments=arguments),
-                                stdout=f, stderr=subprocess.STDOUT).returncode
+                                stdout=f, stderr=diagnostics).returncode
     return outcomes(log.read_text(errors="replace")), status
 
 
 def run_tests(image: str, app: Path, out: Path, parts: int, seconds: int) -> tuple[dict[str, str], list[str]]:
     """Every test's outcome, and what else went wrong."""
-    listing = subprocess.run(container("list", image, app, "--no-network", "--timeout", "120", arguments=["--ktest_list_tests"]),
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    with (out / "list.stderr.log").open("wb") as diagnostics:
+        listing = subprocess.run(container("list", image, app, "--no-network", "--timeout", "120", arguments=["--ktest_list_tests"]),
+                                 stdout=subprocess.PIPE, stderr=diagnostics, text=True, errors="replace")
     (out / "list.log").write_text(listing.stdout)
     classes = listed(listing.stdout)
     if listing.returncode or not classes:
-        return {}, [f"The test executable did not list its tests (exit {listing.returncode}, list.log)."]
+        return {}, [f"The test executable did not list its tests (exit {listing.returncode}, list.log and list.stderr.log)."]
     shards = split(classes, parts)
     results, problems = {}, []
     with concurrent.futures.ThreadPoolExecutor(len(shards)) as pool:
