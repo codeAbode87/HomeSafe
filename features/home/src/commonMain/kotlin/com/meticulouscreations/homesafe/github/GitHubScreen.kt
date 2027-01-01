@@ -102,6 +102,8 @@ import homesafe.shared.generated.resources.github_badge_code_review
 import homesafe.shared.generated.resources.github_badge_draft
 import homesafe.shared.generated.resources.github_badge_replied
 import homesafe.shared.generated.resources.github_connect
+import homesafe.shared.generated.resources.github_contributor_access
+import homesafe.shared.generated.resources.github_contributor_label
 import homesafe.shared.generated.resources.github_deleted
 import homesafe.shared.generated.resources.github_disconnect
 import homesafe.shared.generated.resources.github_discussion
@@ -123,6 +125,7 @@ import homesafe.shared.generated.resources.github_filter_prs
 import homesafe.shared.generated.resources.github_generate
 import homesafe.shared.generated.resources.github_handle
 import homesafe.shared.generated.resources.github_hide_token
+import homesafe.shared.generated.resources.github_instructions
 import homesafe.shared.generated.resources.github_interval
 import homesafe.shared.generated.resources.github_issue
 import homesafe.shared.generated.resources.github_keystore_badge
@@ -155,6 +158,7 @@ import homesafe.shared.generated.resources.github_step_two
 import homesafe.shared.generated.resources.github_summary
 import homesafe.shared.generated.resources.github_title
 import homesafe.shared.generated.resources.github_token
+import homesafe.shared.generated.resources.github_token_settings
 import homesafe.shared.generated.resources.settings_refresh
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -263,6 +267,7 @@ internal fun GitHubScreen(
 
 @Composable
 internal fun questionLabel(question: Question): String {
+    if (question.contributors) return stringResource(Res.string.github_contributor_label, question.number)
     val label = when (question.kind) {
         "Discussion" -> Res.string.github_discussion
         "PullRequest" -> Res.string.github_pr
@@ -384,6 +389,7 @@ private fun GitHubInboxView(
     var filter by rememberSaveable { mutableStateOf(InboxFilter.ALL) }
     var showAlertsSheet by rememberSaveable { mutableStateOf(false) }
     val viewerLogin = state.resolvedViewerLogin
+    val uri = LocalUriHandler.current
     val allQuestions = remember(state.inbox) { state.inbox?.questions.orEmpty() }
     val needsReplyCount = remember(allQuestions, viewerLogin) { allQuestions.count { it.needsReply(viewerLogin) } }
     val filtered = remember(allQuestions, filter, viewerLogin) {
@@ -443,6 +449,16 @@ private fun GitHubInboxView(
                                 isError = true,
                                 actionLabel = if (state.inbox == null && !state.busy) stringResource(Res.string.github_disconnect) else null,
                                 onAction = actions::disconnect,
+                            )
+                        }
+                    }
+                    if (state.inbox != null && state.inbox.contributorDiscussions == null && viewerLogin == "aglose") {
+                        item(key = "contributor_access") {
+                            StatusBannerCard(
+                                message = stringResource(Res.string.github_contributor_access),
+                                isError = false,
+                                actionLabel = stringResource(Res.string.github_token_settings),
+                                onAction = { uri.openUri("https://github.com/settings/personal-access-tokens") },
                             )
                         }
                     }
@@ -806,7 +822,7 @@ private fun InboxThreadRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = stringResource(Res.string.github_number, question.number),
+                        text = if (question.contributors) questionLabel(question) else stringResource(Res.string.github_number, question.number),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 0.sp,
@@ -1224,6 +1240,11 @@ private fun GitHubConnectView(
                 }
 
                 SetupStepCard(stepNumber = STEP_ONE_NUMBER, title = stringResource(Res.string.github_step_one)) {
+                    Text(
+                        text = stringResource(Res.string.github_instructions),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1453,6 +1474,8 @@ private val sampleDiscussion = Question(
     kind = "Discussion",
 )
 
+private val sampleContributorDiscussion = sampleDiscussion.copy(id = "private", number = 1, contributors = true)
+
 private val sampleAnsweredIssue = Question(
     id = "q2",
     number = 1531,
@@ -1562,10 +1585,24 @@ private fun GitHubInboxPreview() {
             discussions = Nodes(listOf(sampleDiscussion)),
             pullRequests = Nodes(listOf(samplePr)),
         ),
+        contributorDiscussions = Nodes(listOf(sampleContributorDiscussion)),
     )
     FrigatePreview {
         GitHubInboxView(
             state = GitHubState(connected = true, inbox = inbox, viewerLogin = "aglose", drafts = mapOf(sampleIssue.id to sampleDraft), canDraft = true),
+            actions = PreviewActions,
+            nowEpochSeconds = PREVIEW_NOW_EPOCH,
+        )
+    }
+}
+
+@Preview(name = "GitHub private access", widthDp = 412, heightDp = 915)
+@Composable
+private fun GitHubPrivateAccessPreview() {
+    val inbox = Inbox(Author("aglose"), Repository(Nodes(listOf(sampleIssue)), Nodes()))
+    FrigatePreview {
+        GitHubInboxView(
+            state = GitHubState(connected = true, inbox = inbox),
             actions = PreviewActions,
             nowEpochSeconds = PREVIEW_NOW_EPOCH,
         )
@@ -1592,6 +1629,19 @@ private fun GitHubDiscussionPreview() {
         GitHubThreadView(
             question = sampleDiscussion,
             state = GitHubState(connected = true, thread = sampleDiscussion, viewerLogin = "aglose"),
+            actions = PreviewActions,
+            nowEpochSeconds = PREVIEW_NOW_EPOCH,
+        )
+    }
+}
+
+@Preview(name = "GitHub private discussion", widthDp = 412, heightDp = 915)
+@Composable
+private fun GitHubPrivateDiscussionPreview() {
+    FrigatePreview {
+        GitHubThreadView(
+            question = sampleContributorDiscussion,
+            state = GitHubState(connected = true, thread = sampleContributorDiscussion, viewerLogin = "aglose"),
             actions = PreviewActions,
             nowEpochSeconds = PREVIEW_NOW_EPOCH,
         )

@@ -30,6 +30,19 @@ class GitHubDraftsTest {
     private val draft = ReplyDraft("1", "Yes, it does.")
 
     @Test
+    fun privateMessagesNeverBecomeDraftsOrVoiceSamples() {
+        val thread = question.copy(kind = "Discussion", contributors = true)
+        assertTrue(thread.needsReply(viewer.login))
+        assertNull(thread.draftTarget(viewer.login))
+        assertNull(thread.draftTarget(viewer.login, manual = true))
+        val privateAnswer = thread.withReply(Post("private", asked.createdAt, viewer, "private sample"))
+        val mixed = inbox.copy(contributorDiscussions = Nodes(listOf(privateAnswer)))
+        val request = draftRequest(question, asked, mixed, "", "")
+        assertFalse(request.contains("private sample"))
+        assertTrue(request.contains("Yep, merged!"))
+    }
+
+    @Test
     fun aDraftIsForTheNewestPostAndGoesOnceAnswered() {
         val drafts = mapOf("q" to draft)
         assertEquals(draft, drafts.draftFor(question, "owner"))

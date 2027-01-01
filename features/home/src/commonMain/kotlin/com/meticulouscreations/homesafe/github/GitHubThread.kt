@@ -76,6 +76,7 @@ import homesafe.shared.generated.resources.github_badge_opened
 import homesafe.shared.generated.resources.github_badge_you
 import homesafe.shared.generated.resources.github_clear_inline
 import homesafe.shared.generated.resources.github_comment_count
+import homesafe.shared.generated.resources.github_contributor_reply
 import homesafe.shared.generated.resources.github_deleted
 import homesafe.shared.generated.resources.github_draft_again
 import homesafe.shared.generated.resources.github_draft_clear
@@ -293,6 +294,7 @@ internal fun GitHubThreadView(
             }
         }
         DockedReplyComposer(
+            contributors = question.contributors,
             draft = draft,
             onDraftChange = { draft = it },
             viewerLogin = viewerLogin,
@@ -305,7 +307,7 @@ internal fun GitHubThreadView(
             error = state.error?.let { stringResource(it) },
             onSend = { actions.reply(draft, activeThread?.id) },
             suggestionBar = {
-                if (state.draftsOn && question.awaitingReply(viewerLogin) != null) {
+                if (!question.contributors && state.draftsOn && question.awaitingReply(viewerLogin) != null) {
                     SuggestionBar(
                         suggested = suggestion != null,
                         placed = when {
@@ -734,6 +736,7 @@ private fun SuggestionAction(label: String, enabled: Boolean, onClick: () -> Uni
 
 @Composable
 private fun DockedReplyComposer(
+    contributors: Boolean,
     draft: String,
     onDraftChange: (String) -> Unit,
     viewerLogin: String?,
@@ -747,6 +750,7 @@ private fun DockedReplyComposer(
     val extra = LocalFrigateExtraColors.current
     val blue = extra.vehiclesMarker
     val placeholder = when {
+        contributors -> stringResource(Res.string.github_contributor_reply)
         targetThread != null -> stringResource(Res.string.github_reply_inline_placeholder, targetThread.locationLabel())
         viewerLogin != null -> stringResource(Res.string.github_reply_placeholder, viewerLogin)
         else -> stringResource(Res.string.github_reply_placeholder_generic)

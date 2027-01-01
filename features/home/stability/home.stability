@@ -39,10 +39,11 @@ private fun com.meticulouscreations.homesafe.github.CommentCard(post: com.meticu
     - nowEpochSeconds: STABLE (class with no mutable properties)
 
 @Composable
-private fun com.meticulouscreations.homesafe.github.DockedReplyComposer(draft: kotlin.String, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, viewerLogin: kotlin.String?, targetThread: com.meticulouscreations.homesafe.github.ReviewThread?, onClearTarget: kotlin.Function0<kotlin.Unit>, busy: kotlin.Boolean, error: kotlin.String?, onSend: kotlin.Function0<kotlin.Unit>, suggestionBar: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
+private fun com.meticulouscreations.homesafe.github.DockedReplyComposer(contributors: kotlin.Boolean, draft: kotlin.String, onDraftChange: kotlin.Function1<kotlin.String, kotlin.Unit>, viewerLogin: kotlin.String?, targetThread: com.meticulouscreations.homesafe.github.ReviewThread?, onClearTarget: kotlin.Function0<kotlin.Unit>, busy: kotlin.Boolean, error: kotlin.String?, onSend: kotlin.Function0<kotlin.Unit>, suggestionBar: @[Composable] androidx.compose.runtime.internal.ComposableFunction0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
+    - contributors: STABLE (primitive type)
     - draft: STABLE (String is immutable)
     - onDraftChange: STABLE (function type)
     - viewerLogin: STABLE (class with no mutable properties)

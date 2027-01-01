@@ -69,7 +69,9 @@ class GitHubTest {
             val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
             val query = payload.getValue("query").jsonPrimitive.content
             val vars = payload.getValue("variables").jsonObject
-            if (query.startsWith("mutation")) {
+            if (query.contains("apksim-contributors")) {
+                respond("""{"errors":[{"type":"NOT_FOUND"}],"data":{"repository":null}}""")
+            } else if (query.startsWith("mutation")) {
                 assertFalse(query.contains(text))
                 assertEquals(text, vars.getValue("body").jsonPrimitive.content)
                 if (query.contains("addDiscussionComment")) {
@@ -100,6 +102,69 @@ class GitHubTest {
             }
             assertFailsWith<IllegalArgumentException> { github.reply(original, "  ") }
         }
+    }
+
+    @Test
+    fun privateDiscussionHasItsOwnAlertLinkAndReplyTarget() = runTest {
+        val public = original.copy(kind = "Discussion", author = viewer)
+        val reply = Post("nested", later, author, "Will the command change?")
+        val comment = Post("parent", original.createdAt, viewer, replies = Nodes(listOf(reply)))
+        val privateThread = public.copy(id = "private", comments = Nodes(listOf(comment)))
+        val wire = Json.encodeToString(privateThread)
+        val posted = Post("posted", "2026-01-01T03:00:00Z", viewer, "No")
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+            val query = payload.getValue("query").jsonPrimitive.content
+            val vars = payload.getValue("variables").jsonObject
+            when {
+                query.contains("addDiscussionComment") -> {
+                    assertEquals("private", vars.getValue("id").jsonPrimitive.content)
+                    assertEquals(posted.bodyText, vars.getValue("body").jsonPrimitive.content)
+                    respond("""{"data":{"addDiscussionComment":{"comment":${Json.encodeToString(posted)}}}}""")
+                }
+
+                query.contains("apksim-contributors") -> {
+                    assertTrue(query.contains("replies("))
+                    if (query.contains("discussion(number:")) {
+                        assertEquals("12", vars.getValue("number").jsonPrimitive.content)
+                        respond("""{"data":{"repository":{"isPrivate":true,"discussion":$wire}}}""")
+                    } else {
+                        respond("""{"data":{"repository":{"isPrivate":true,"discussions":{"nodes":[$wire]}}}}""")
+                    }
+                }
+
+                else -> respond("""{"data":${Json.encodeToString(Inbox(viewer, Repository(Nodes(), Nodes(listOf(public)))))}}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val github = GitHub(client, "test")
+            val combined = github.inbox()
+            assertEquals(2, combined.questions.size)
+            val (question, latest) = combined.alertsSince(Cursor.after(inbox())).single()
+            assertEquals(reply, latest)
+            assertTrue(question.contributors)
+            assertEquals("https://github.com/aglose/apksim-contributors/discussions/12", question.url)
+            assertTrue(question.noticeId != public.noticeId && question.noticeId != original.noticeId)
+            val loaded = github.thread(question.number, question.kind, question.contributors)
+            assertEquals(question, loaded)
+            assertEquals(posted, github.reply(loaded, posted.bodyText))
+            assertFailsWith<IllegalArgumentException> { github.thread(12, "Issue", contributors = true) }
+        }
+    }
+
+    @Test
+    fun publicProgressDoesNotHidePrivateRepliesAfterAnOutage() {
+        val question = original.copy(id = "d", kind = "Discussion", author = viewer, contributors = true)
+        val first = inbox().copy(contributorDiscussions = Nodes(listOf(question)))
+        val before = Cursor.after(first)
+        val advanced = inbox(Post("newer", "2026-01-01T03:00:00Z", author))
+        val saved = Json.encodeToString(Cursor.after(advanced, before))
+        val restored = Json.decodeFromString<Cursor>(saved)
+        val returned = advanced.copy(contributorDiscussions = Nodes(listOf(question.withReply(Post("missed", later, author)))))
+        assertEquals("missed", returned.alertsSince(restored).single().second.id)
+        assertTrue(returned.alertsSince(Cursor.after(returned, restored)).isEmpty())
+        val legacy = Json.decodeFromString<Cursor>("""{"time":"2026-01-01T03:00:00Z","ids":["newer"]}""")
+        assertEquals("missed", returned.alertsSince(legacy).single().second.id)
     }
 
     @Test

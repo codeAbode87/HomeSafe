@@ -12,6 +12,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -25,6 +26,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 internal const val TOKEN_URL = "https://github.com/settings/personal-access-tokens/new?name=HomeSafe+apksim&target_name=aglose&expires_in=90&issues=write&discussions=write&pull_requests=write"
+
+private const val CONTRIBUTORS = "apksim-contributors"
 
 @Immutable
 @Serializable
@@ -72,8 +75,17 @@ internal data class Question(
     val reviews: Nodes<Post>? = null,
     val reviewThreads: Nodes<ReviewThread> = Nodes(),
     val body: String? = null,
+    val contributors: Boolean = false,
 ) {
-    val url get() = "https://github.com/aglose/apksim/${pathFor(kind)}/$number"
+    val url get() = "https://github.com/aglose/${if (contributors) CONTRIBUTORS else "apksim"}/${pathFor(kind)}/$number"
+
+    // Keep existing notification and PendingIntent IDs. Private discussions have their own number space.
+    val noticeId get() = when {
+        contributors -> -number
+        kind == "Discussion" -> number * 2 + 1
+        else -> number * 2
+    }
+
     val posts: List<Post> by lazy {
         buildList {
             add(Post(id, createdAt, author, bodyText, body = body))
@@ -138,8 +150,13 @@ private fun pathFor(kind: String) = when (kind) {
 
 @Immutable
 @Serializable
-internal data class Inbox(val viewer: Author, val repository: Repository) {
-    val questions get() = (repository.issues.nodes + repository.discussions.nodes + repository.pullRequests.nodes).sortedByDescending { it.posts.last().createdAt }
+internal data class Inbox(
+    val viewer: Author,
+    val repository: Repository,
+    val contributorDiscussions: Nodes<Question>? = null,
+) {
+    val publicQuestions get() = repository.issues.nodes + repository.discussions.nodes + repository.pullRequests.nodes
+    val questions get() = (publicQuestions + contributorDiscussions?.nodes.orEmpty()).sortedByDescending { it.latestPost.createdAt }
 }
 
 @Immutable
@@ -149,12 +166,18 @@ internal data class Repository(val issues: Nodes<Question>, val discussions: Nod
 // GitHub timestamps are UTC with second precision. Keep every ID on the boundary, so two
 // questions in one second remain distinct. An edit, label change or reopen isn't a new post.
 @Serializable
-internal data class Cursor(val time: String, val ids: Set<String>) {
+internal data class Cursor(val time: String, val ids: Set<String>, val contributors: Cursor? = null) {
     fun accepts(post: Post) = post.createdAt > time || (post.createdAt == time && post.id !in ids)
 
     companion object {
         fun after(inbox: Inbox, previous: Cursor? = null): Cursor {
-            val posts = inbox.questions.flatMap { it.posts }
+            // An unavailable private feed must not lose comments when the public cursor advances.
+            val privateCursor = inbox.contributorDiscussions?.let { advance(it.nodes, previous?.contributors) }
+            return advance(inbox.publicQuestions, previous).copy(contributors = privateCursor ?: previous?.contributors)
+        }
+
+        private fun advance(questions: List<Question>, previous: Cursor?): Cursor {
+            val posts = questions.flatMap { it.posts }
             val time = maxOf(previous?.time.orEmpty(), posts.maxOfOrNull { it.createdAt }.orEmpty())
             val ids = if (previous?.time == time) previous.ids else emptySet()
             return Cursor(time, ids + posts.filter { it.createdAt == time }.map { it.id })
@@ -165,8 +188,9 @@ internal data class Cursor(val time: String, val ids: Set<String>) {
 internal fun Inbox.alertsSince(cursor: Cursor?): List<Pair<Question, Post>> {
     if (cursor == null) return emptyList()
     return questions.mapNotNull { question ->
+        val position = if (question.contributors) cursor.contributors else cursor
         question.posts.lastOrNull {
-            it.author != null && it.author.login != viewer.login && it.author.kind != "Bot" && cursor.accepts(it)
+            it.author != null && it.author.login != viewer.login && it.author.kind != "Bot" && position?.accepts(it) != false
         }?.let { question to it }
     }
 }
@@ -190,14 +214,30 @@ private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimiti
 
 internal class GitHubDenied : Exception()
 
-// No Frigate cookies, request logging or relay. All node IDs come from this repository's
+// No Frigate cookies, request logging or relay. All node IDs come from GitHub's
 // authenticated response. Never accept a mutation target or endpoint from a notification.
 internal class GitHub(private val client: HttpClient, private val token: String) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun inbox(): Inbox = json.decodeFromJsonElement(Inbox.serializer(), execute(INBOX))
+    suspend fun inbox(): Inbox {
+        val inbox = json.decodeFromJsonElement(Inbox.serializer(), execute(INBOX))
+        // Existing tokens may only have access to the public repository.
+        val discussions = try {
+            val repo = execute(CONTRIBUTOR_INBOX).getValue("repository").jsonObject
+            check(repo.text("isPrivate") == "true")
+            val feed = json.decodeFromJsonElement(Nodes.serializer(Question.serializer()), repo.getValue("discussions"))
+            feed.copy(nodes = feed.nodes.map { it.copy(contributors = true) })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        return inbox.copy(contributorDiscussions = discussions)
+    }
 
-    suspend fun thread(number: Int, kind: String): Question {
+    suspend fun thread(number: Int, kind: String, contributors: Boolean = false): Question {
+        require(!contributors || kind == "Discussion")
+        val name = if (contributors) CONTRIBUTORS else "apksim"
         val (field, fields) = when (kind) {
             "Discussion" -> "discussion" to DISCUSSION_DETAIL
             "Issue" -> "issue" to ISSUE_DETAIL
@@ -205,10 +245,12 @@ internal class GitHub(private val client: HttpClient, private val token: String)
             else -> error("Unknown thread kind")
         }
         val data = execute(
-            """query(${'$'}number:Int!){repository(owner:"aglose",name:"apksim"){$field(number:${'$'}number){$fields}}}""",
+            """query(${'$'}number:Int!){repository(owner:"aglose",name:"$name"){isPrivate $field(number:${'$'}number){$fields}}}""",
             buildJsonObject { put("number", number) },
         )
-        return json.decodeFromJsonElement(Question.serializer(), data.getValue("repository").jsonObject.getValue(field))
+        val repo = data.getValue("repository").jsonObject
+        if (contributors) check(repo.text("isPrivate") == "true")
+        return json.decodeFromJsonElement(Question.serializer(), repo.getValue(field)).copy(contributors = contributors)
     }
 
     /** The pull requests that name thread [number], described for Claude. A search for a number alone matches it anywhere, so each is checked. */
@@ -313,6 +355,9 @@ internal class GitHub(private val client: HttpClient, private val token: String)
         const val REVIEWS = "reviews(last:20){nodes{$POST_BODY submittedAt state}}"
         const val PR_DETAIL = "$ISSUE_DETAIL $REVIEWS reviewThreads(last:50){totalCount nodes{id path line comments(last:20){totalCount nodes{$POST_BODY publishedAt state}}}}"
         const val RECENT = "first:30,orderBy:{field:UPDATED_AT,direction:DESC}"
+        const val CONTRIBUTOR_INBOX = """query { repository(owner:"aglose",name:"$CONTRIBUTORS") {
+            isPrivate discussions($RECENT) { nodes { $DISCUSSION_DETAIL } }
+        } }"""
         const val INBOX = """query {
             viewer { login }
             repository(owner:"aglose",name:"apksim") {
